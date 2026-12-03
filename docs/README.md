@@ -1,0 +1,24 @@
+# Documentação do VehicleCraft
+
+Mapa de leitura. Cada fato tem um dono: motivos nos ADRs, contratos na fundação, estado no [ROADMAP](../ROADMAP.md), histórico no [CHANGELOG](../CHANGELOG.md).
+
+## Para implementar uma família
+
+1. [AGENTS.md](../AGENTS.md) — constituição.
+2. [Fundação](vehicles/FOUNDATION.md) — contratos comuns.
+3. A ficha da família em [vehicles/families/](vehicles/README.md) e as fichas dos módulos que ela usa em [vehicles/modules/](vehicles/modules/README.md).
+4. Skill `.agents/skills/vehicle-family-authoring`.
+
+## Índice
+
+| Documento | Conteúdo |
+| --- | --- |
+| [ARCHITECTURE](ARCHITECTURE.md) | Pastas, fronteiras de camada, fluxo |
+| [CLEAN_CODE](CLEAN_CODE.md) | Regras verificáveis (CC-01…CC-18) e Definition of Done |
+| [REFERENCE_REUSE](REFERENCE_REUSE.md) | O que foi reaproveitado, adaptado ou deixado de fora dos repositórios de referência |
+| [decisoes/](decisoes/README.md) | ADR-01 a ADR-08 |
+| [vehicles/README](vehicles/README.md) | Catálogo com prioridades e matriz de reuso |
+| [vehicles/FOUNDATION](vehicles/FOUNDATION.md) | Camadas, schema, sub-seeds, sockets, pivôs, bounds, diagnósticos, exportação |
+| [vehicles/modules/](vehicles/modules/README.md) | Fichas de módulos (4 implementados, 6 propostos) |
+| [vehicles/families/](vehicles/families/TEMPLATE.md) | Template + ficha detalhada de `ground.car` + 13 esqueletos |
+| [materials/](materials/README.md) | Sistema de materiais e registro de porte GLSL → TS |
