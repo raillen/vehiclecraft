@@ -1,0 +1,114 @@
+// Acceptance criteria of docs/vehicles/families/ground.car.md.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { CAR_TRIANGLE_BUDGET } from '../src/generators/ground/car/generate';
+import { computeCarLayout } from '../src/model/families/ground/car';
+import { car, errorsOf, generateValid, PRESETS, presetRecipe, recipeWith } from './helpers';
+
+const close = (a: number, b: number, tolerance: number): boolean => Math.abs(a - b) <= tolerance;
+
+describe('ground.car presets and LODs', () => {
+  it('ships at least 5 presets, all valid, error-free and within the LOD budgets', () => {
+    assert.ok(PRESETS.length >= 5);
+    for (const preset of PRESETS) {
+      let previous = Infinity;
+      for (const lod of [0, 1, 2] as const) {
+        const result = generateValid(presetRecipe(preset, lod));
+        assert.deepEqual(errorsOf(result), [], `${preset.id} LOD${lod}`);
+        assert.ok(result.metrics.triangleCount <= CAR_TRIANGLE_BUDGET[lod], `${preset.id} LOD${lod}: ${result.metrics.triangleCount}`);
+        assert.ok(result.metrics.triangleCount < previous, `${preset.id}: LOD${lod} must be lighter than LOD${lod - 1}`);
+        previous = result.metrics.triangleCount;
+      }
+    }
+  });
+
+  it('uses every shared module: wheel-set, lights, glazing and powertrain all own parts', () => {
+    const result = generateValid(car.createDefaultRecipe());
+    for (const owner of ['wheel-set', 'lights', 'glazing', 'powertrain', 'ground.car']) {
+      assert.ok(result.parts.some((part) => part.ownerModule === owner), owner);
+    }
+    assert.deepEqual(result.metadata.modules.map((module) => module.id), ['base', 'wheel-set', 'lights', 'glazing', 'powertrain', 'ground.car']);
+  });
+});
+
+describe('ground.car geometry contracts', () => {
+  it('matches the requested dimensions: body length/height/width and wheel contact on the ground', () => {
+    const parameters = { 'car.lengthMeters': 3.9, 'car.heightMeters': 1.5, 'car.widthMeters': 1.7, 'car.mirrors': false };
+    const result = generateValid(recipeWith(parameters));
+    const body = result.parts.filter((part) => part.ownerModule === 'ground.car' && part.tags.includes('body') && !part.tags.includes('trim'));
+    const minZ = Math.min(...body.map((part) => part.bounds.min[2]));
+    const maxZ = Math.max(...body.map((part) => part.bounds.max[2]));
+    const maxY = Math.max(...body.map((part) => part.bounds.max[1]));
+    const maxX = Math.max(...body.map((part) => part.bounds.max[0]));
+    assert.ok(close(maxZ - minZ, 3.9, 0.01), `body length ${maxZ - minZ}`);
+    assert.ok(close(maxY, 1.5, 0.01), `roof ${maxY}`);
+    assert.ok(close(maxX * 2, 1.7, 0.01), `width ${maxX * 2}`);
+    const tires = result.parts.filter((part) => part.tags.includes('tire'));
+    assert.equal(tires.length, 4);
+    for (const tire of tires) assert.ok(close(tire.bounds.min[1], 0, 0.002), `${tire.partId} floats at ${tire.bounds.min[1]}`);
+    assert.equal(result.metadata.groundContacts.length, 4);
+  });
+
+  it('declares spin pivots for 4 wheels and steer pivots only on the front axle, at the part node origins', () => {
+    const result = generateValid(car.createDefaultRecipe());
+    const pivots = result.metadata.pivots;
+    assert.equal(pivots.filter((pivot) => pivot.role === 'wheel-spin').length, 4);
+    const steer = pivots.filter((pivot) => pivot.role === 'wheel-steer');
+    assert.equal(steer.length, 2);
+    assert.ok(steer.every((pivot) => pivot.id.startsWith('wheel.front.') && pivot.limits[1] === 35));
+    for (const pivot of pivots) {
+      for (const partId of pivot.partIds) {
+        const part = result.parts.find((candidate) => candidate.partId === partId);
+        assert.ok(part, `${pivot.id} references missing part ${partId}`);
+        assert.deepEqual(part.transform.position, pivot.origin, `${partId} origin must equal pivot ${pivot.id}`);
+      }
+    }
+  });
+
+  it('records socket occupancy: fog only when enabled, exhaust vs charge port by powertrain', () => {
+    const combustion = generateValid(recipeWith({ 'lights.fogLamps': false }));
+    const occupied = (id: string): boolean | undefined => combustion.metadata.sockets.find((socket) => socket.id === id)?.occupied;
+    assert.equal(occupied('lamp.fog.left'), false);
+    assert.equal(occupied('lamp.head.left'), true);
+    assert.equal(occupied('exhaust.right'), true);
+    assert.equal(occupied('charge-port'), false);
+    const electric = generateValid(recipeWith({ 'powertrain.type': 'electric', 'lights.fogLamps': true }));
+    assert.ok(electric.metadata.sockets.filter((socket) => socket.kind === 'exhaust').every((socket) => !socket.occupied));
+    assert.equal(electric.metadata.sockets.find((socket) => socket.id === 'charge-port')?.occupied, true);
+    assert.equal(electric.metadata.sockets.find((socket) => socket.id === 'lamp.fog.right')?.occupied, true);
+    assert.equal(electric.parts.some((part) => part.tags.includes('exhaust')), false);
+  });
+
+  it('5 doors produce one more window per side than 3 doors', () => {
+    const windows = (doors: string): number =>
+      generateValid(recipeWith({ 'car.doorCount': doors })).metadata.sockets.filter((socket) => socket.kind === 'aperture').length;
+    assert.equal(windows('3'), 6);
+    assert.equal(windows('5'), 8);
+  });
+
+  it('applies the universal pivot, forward axis and scale conventions', () => {
+    const reference = generateValid(car.createDefaultRecipe());
+    const rearAxle = generateValid(recipeWith({ 'base.pivotMode': 'rear-axle' }));
+    const layout = computeCarLayout(reference.recipe.parameters);
+    const shift = rearAxle.metadata.bounds.max[2] - reference.metadata.bounds.max[2];
+    assert.ok(close(shift, -layout.zRearAxle, 1e-4));
+    const sideways = generateValid(recipeWith({ 'base.forwardAxis': '+x' }));
+    assert.ok(close(sideways.metadata.dimensions[0], reference.metadata.dimensions[2], 1e-4));
+    assert.equal(sideways.metadata.axes.forward, '+x');
+    const frontSpin = sideways.metadata.pivots.find((pivot) => pivot.id === 'wheel.front.left.spin');
+    assert.ok(frontSpin && close(frontSpin.axis[2], -1, 1e-6), 'spin axis rotates with the vehicle');
+    const toy = generateValid(recipeWith({ 'base.scaleMultiplier': 0.5 }));
+    assert.ok(close(toy.metadata.dimensions[1], reference.metadata.dimensions[1] * 0.5, 1e-4));
+  });
+
+  it('stays error-free across 30 property-based random recipes', () => {
+    for (let k = 0; k < 30; k += 1) {
+      const outcome = car.randomize(car.createDefaultRecipe(), { seed: `prop-${k}` });
+      if (!outcome.ok) continue;
+      for (const lod of [0, 2] as const) {
+        const result = generateValid({ ...car.createDefaultRecipe(lod, `prop-${k}`), parameters: outcome.parameters });
+        assert.deepEqual(errorsOf(result), [], `prop-${k} LOD${lod}`);
+      }
+    }
+  });
+});
