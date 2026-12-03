@@ -65,3 +65,20 @@ flowchart TD
 ```
 
 Comandos que mudam a receita são transacionais: validam, geram, inspecionam e só então trocam o asset; um erro nunca substitui o último asset válido. Sem WebGL, a UI segue funcionando (cards com ícones SVG, viewport com aviso) e a exportação continua headless.
+
+## Interface
+
+Referência: demo do PropCraft (https://raillen.com/propcraft/) e `src/ui/` do repositório. Tokens e classes foram copiados de lá (`src/styles.css`, constantes `FLOAT_CARD`, `FLOAT_BUTTON`, `ICON_BUTTON` em `src/ui/dom.ts`).
+
+| Região | Arquivo | Conteúdo |
+| --- | --- | --- |
+| Viewport em tela cheia | `rendering/viewport/viewport.ts` | ciclorama + névoa, grade, sombra de contato, 3 luzes; zoom, enquadrar, giro automático, wireframe, ângulos, overlays (bounds, pivôs, sockets) |
+| Pílulas superiores | `ui/shell.ts` | marca + métricas (tris, peças, malha), Ocultar 3D, desfazer/refazer, estilo + fundo, tema claro/escuro |
+| Barra inferior esquerda | `ui/shell.ts` | câmera e visualização |
+| Dock inferior direita | `ui/shell.ts` | Aleatório e menu Arquivo (GLB, receita JSON, importar) |
+| Painel "Personalização" | `ui/inspector.ts` | abas Modelos / Geometria / Estrutura / Aparência; seções colapsáveis com sortear e travar; linhas com travar e restaurar; banner de erros com "Como resolver"; inspeção técnica |
+| Cards de parte | `ui/part-card-grid.ts` | mesmo desenho dos "Modelos prontos"; teclado e rótulos (ADR-07) |
+
+Diferenças deliberadas em relação ao PropCraft: escolha de **parte** do veículo é grade de cards (o PropCraft usa dropdown); enums que não são parte usam rádio segmentado; abas agrupam as camadas de parâmetros do ADR-01 (Geometria = dimensões e carroceria, Estrutura = rodas, luzes, vidros, motorização e detalhes, Aparência = materiais, desgaste, universais e pivô). Ainda ausentes: "Salvar preset" do usuário, exportar OBJ e Viewer HTML.
+
+Configurações de exibição (`session.setViewport`) ficam fora da receita e do histórico.

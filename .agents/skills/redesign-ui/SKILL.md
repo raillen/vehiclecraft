@@ -62,4 +62,4 @@ Para semântica/a11y, use `semantic-web`.
 
 ## No VehicleCraft
 
-Layout herdado do PropCraft (catálogo, viewport, inspetor). Regra do projeto: escolha de parte = cards (`src/ui/part-card-grid.ts`); enums = rádio segmentado; nada de dropdown para parte.
+Antes de qualquer mudança visual, abra a demo https://raillen.com/propcraft/ e compare (a primeira versão deste projeto foi desenhada sem abri-la e precisou ser refeita). Layout, tokens e classes vêm de lá: pílulas flutuantes, painel "Personalização" com abas, tema claro/escuro. Regra do projeto: escolha de parte = cards (`src/ui/part-card-grid.ts`); enums = rádio segmentado; nada de dropdown para parte.

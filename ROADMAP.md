@@ -9,9 +9,10 @@ Estado: **F0 + P0 (`ground.car` hatch) entregues em 03/12/2026**, aguardando rev
 - [x] PRNG e sub-seeds isoladas por dono — `tests/determinism.test.ts`.
 - [x] Motores: loft de estações, torno, painel/contorno, assembly com conversão de pivô/eixo/escala.
 - [x] Materiais na CPU portados do GLSL Studies + bake PNG no GLB (ADR-02) — `tests/export-and-materials.test.ts`.
-- [x] Registro de 21 comandos com teste de sucesso e erro — `tests/commands.test.ts`.
+- [x] Registro de 24 comandos com teste de sucesso e erro — `tests/commands.test.ts`.
 - [x] Gates de arquitetura: camadas, ciclos, famílias isoladas, módulos sem família, geradores headless — `tests/architecture.test.ts`.
-- [x] UI: catálogo, viewport, inspetor por camada, **cards de parte** com miniatura offscreen + cache + ícone SVG, teclado; fallback sem WebGL.
+- [x] UI no padrão visual do PropCraft (comparada com a demo): pílulas flutuantes, painel "Personalização" com abas, temas claro/escuro, **cards de parte** com miniatura offscreen + cache + ícone SVG, teclado; fallback sem WebGL.
+- [ ] UI: salvar presets do usuário, exportar OBJ e Viewer HTML (existem no PropCraft, fora do slice).
 - [x] Exportação GLB 2.0 + receita JSON com round-trip.
 - [ ] Bridge MCP stdio fino sobre o registro (como no PropCraft).
 - [ ] Workflow de CI + GitHub Pages (`base: './'` já configurado).

@@ -7,7 +7,7 @@ Estúdio web para gerar veículos 3D procedurais, modulares, determinísticos e 
 - **Família implementada:** `ground.car` (hatch 3/5 portas), 51 parâmetros, 7 presets, LOD0–2, 3 estilos (PBR realista, Estilizado HQ, Retrô PS1).
 - **Módulos compartilhados:** `wheel-set`, `lights`, `glazing`, `powertrain`.
 - **Exportação:** GLB 2.0 com texturas procedurais assadas e metadados (pivôs, sockets, receita) + receita JSON reimportável.
-- **API:** 21 comandos headless; a UI é cliente do registro.
+- **API:** 24 comandos headless; a UI é cliente do registro.
 - **Catálogo documentado:** 14 famílias com prioridade P0–P3 ([catálogo](docs/vehicles/README.md)).
 
 Detalhes e pendências: [ROADMAP](ROADMAP.md).

@@ -2,6 +2,23 @@
 
 Histórico factual. Formato: data, o que mudou, evidência.
 
+## 0.1.1 — 03/12/2026
+
+### Alterado
+
+- **UI refeita para seguir a referência do PropCraft** (a versão 0.1.0 foi desenhada sem abrir a demo e divergia dela): tema claro por padrão com alternância escuro, 3D em tela cheia com pílulas flutuantes, painel único "Personalização" com 4 abas, seções colapsáveis, cards de modelo com miniatura 4:3, menu Arquivo, popover de estilo e fundo, barra de câmera, toast, modal "Sobre", atalhos (Ctrl+Z/Y, F, V), gaveta em telas estreitas.
+- Viewport com ciclorama, névoa, grade, sombra de contato, zoom, ângulos de câmera e overlays (bounds, pivôs, sockets).
+- Cards de parte no mesmo desenho dos cards de modelo; miniaturas também para os presets.
+
+### Adicionado
+
+- Comandos `session.setViewport`, `session.resetParameters` e `preset.preview` (24 comandos, todos com teste de sucesso e erro).
+
+### Evidência
+
+- Capturas WebGL (Chrome + SwiftShader) lado a lado com a demo do PropCraft nos temas claro e escuro; navegação por setas nos cards; banner de erro.
+- `tests/commands.test.ts`: 53/53.
+
 ## 0.1.0 — 03/12/2026
 
 ### Adicionado

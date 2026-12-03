@@ -16,3 +16,7 @@
 - Miniatura é **representativa**, não exata: pode não refletir mudanças de outra camada (ex.: o tamanho do farol depende da carroceria).
 - Cache sem limite (atalho registrado em `part-thumbnails.ts`).
 - Fila com `setTimeout` para não travar a interação; ~25 gerações LOD1 de ~4–7 ms após mudar uma medida do carro.
+
+## Adendo (0.1.1)
+
+Os cards de parte usam o mesmo desenho dos cards de "Modelos prontos" do PropCraft (palco 4:3, borda e selo ✓ quando ativo). Os presets ganharam miniatura pelo comando `preset.preview` (LOD1, vista 3/4, 304×228 px). Limitação: nos cards de banda de rodagem a miniatura não distingue os desenhos (a textura é pequena demais na vista lateral).
