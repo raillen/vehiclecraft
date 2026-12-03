@@ -2,7 +2,7 @@
 // Each wheel = tire part + rim part, both with node origin at the hub center (= spin/steer pivot origin).
 import { mergeMeshes, mirrorMeshX } from '../../core/geometry/mesh-math';
 import type { MeshData, NamedPivot, VectorTuple } from '../../model/assets/contract';
-import { readNumber, readString } from '../../model/assets/parameter-schema';
+import { readBoolean, readNumber, readString } from '../../model/assets/parameter-schema';
 import {
   computeWheelDimensions,
   WHEEL_SET_MODULE_ID,
@@ -90,18 +90,42 @@ function buildLugNuts(faceX: number, dims: WheelDimensions, count: number): Mesh
   return meshes;
 }
 
+/** Ventilated disc + hat, behind the spokes; spins with the wheel. */
+function buildBrakeDiscMesh(dims: WheelDimensions, faceX: number, segments: number): MeshData {
+  const r = dims.rimRadius;
+  const x0 = faceX - 0.05;
+  const x1 = x0 - 0.024;
+  return buildLatheMesh({ profile: [[x1, r * 0.28], [x1, r * 0.8], [x0, r * 0.8], [x0, r * 0.36], [x0 + 0.03, r * 0.3], [x0 + 0.03, 0]], segments });
+}
+
+/** Caliper clamped on the upper rear of the disc; steers with the wheel but never spins. */
+function buildCaliperMesh(dims: WheelDimensions, faceX: number): MeshData {
+  const r = dims.rimRadius;
+  const x0 = faceX - 0.05 + 0.014;
+  const x1 = x0 - 0.052;
+  // Clockwise rectangle in (x, r); angle range on the rear-upper quadrant (from +Y toward -Z).
+  return buildLatheMesh({
+    profile: [[x1, r * 0.66], [x1, r * 0.9], [x0, r * 0.9], [x0, r * 0.66], [x1, r * 0.66]],
+    segments: 6,
+    startAngle: -Math.PI * 0.62,
+    endAngle: -Math.PI * 0.32,
+  });
+}
+
 /** Rim facing +X (vehicle left side); the right side mirrors it. */
 function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: number): MeshData {
   const style = readString(context.parameters, 'wheels.rimStyle');
   const r = dims.rimRadius;
   const hw = dims.tireWidth / 2;
-  const faceX = hw * 0.5;
+  const lipX = hw * 0.5;
+  // Concave rims: spokes, hub and dish sit behind the lip by up to 45 mm.
+  const faceX = lipX - readNumber(context.parameters, 'wheels.rimDepth') * 0.045;
   const pieces: MeshData[] = [];
   // Barrel seen through the spokes: walked toward -x so it faces the axle.
   pieces.push(buildLatheMesh({ profile: [[faceX, r * 0.98], [-hw * 0.82, r * 0.98]], segments }));
-  // Outer lip, facing +x.
+  // Outer lip facing +x, then the inner barrel wall down to the recessed face.
   pieces.push(
-    buildLatheMesh({ profile: [[faceX, r * 1.05], [faceX + 0.01, r * 1.0], [faceX + 0.01, r * 0.93], [faceX, r * 0.88]], segments }),
+    buildLatheMesh({ profile: [[lipX, r * 1.05], [lipX + 0.01, r * 1.0], [lipX + 0.01, r * 0.93], [lipX, r * 0.9], [faceX, r * 0.86]], segments }),
   );
 
   const dish = (depthAtCenter: number): MeshData =>
@@ -173,18 +197,26 @@ function rimMaterial(context: BuildContext, textureSeed: number) {
 export function buildWheelSet(context: BuildContext, axles: readonly AxleSocket[]): ModuleBuildOutput {
   const dims = computeWheelDimensions(context.parameters);
   const segments = resolveSegments(context, 48, 8);
+  const faceX = dims.tireWidth / 4 - readNumber(context.parameters, 'wheels.rimDepth') * 0.045;
   const tireLeft = buildTireMesh(dims, segments, context.lod < 2);
   const rimLeft = buildRimMesh(context, dims, segments);
+  const brakeLeft = buildBrakeDiscMesh(dims, faceX, resolveSegments(context, 32, 8));
+  const caliperLeft = buildCaliperMesh(dims, faceX);
   const tireRight = mirrorMeshX(tireLeft);
   const rimRight = mirrorMeshX(rimLeft);
+  const brakeRight = mirrorMeshX(brakeLeft);
+  const caliperRight = mirrorMeshX(caliperLeft);
+  const showBrakes = context.lod < 2;
   const seed = (component: string): number => deriveComponentSeed(context, WHEEL_SET_MODULE_ID, WHEEL_SET_MODULE_VERSION, component);
   const tireMaterial = createMaterial(context, {
     preset: 'rubber-tire',
     textureSeed: seed('tire'),
-    variant: readString(context.parameters, 'wheels.treadPattern'),
+    variant: `${readString(context.parameters, 'wheels.treadPattern')}${readBoolean(context.parameters, 'wheels.whitewall') ? '|whitewall' : ''}`,
     agingScale: 0.8,
   });
   const rim = rimMaterial(context, seed('rim'));
+  const disc = createMaterial(context, { preset: 'metal-dark', textureSeed: seed('disc'), agingScale: 1 });
+  const caliper = createMaterial(context, { preset: 'steel-painted', textureSeed: seed('caliper'), color: readString(context.parameters, 'wheels.caliperColor'), agingScale: 0.5 });
 
   const parts: AddPartInput[] = [];
   const pivots: NamedPivot[] = [];
@@ -196,28 +228,47 @@ export function buildWheelSet(context: BuildContext, axles: readonly AxleSocket[
       const origin: VectorTuple = [x, dims.tireRadius, axle.positionZ];
       const baseId = `wheel.${axle.id}.${side}`;
       const mirrored = side === 'right';
+      const sideLabel = side === 'left' ? 'esquerda' : side === 'right' ? 'direita' : 'central';
+      const axleLabel = axle.id === 'front' ? 'dianteira' : axle.id === 'rear' ? 'traseira' : axle.id;
       parts.push({
-        partId: `${baseId}.tire`, label: `Pneu ${axle.id} ${side}`, ownerModule: WHEEL_SET_MODULE_ID,
+        partId: `${baseId}.tire`, label: `Pneu ${axleLabel} ${sideLabel}`, ownerModule: WHEEL_SET_MODULE_ID,
         tags: ['wheel', 'tire'], materialSlot: 'tire', material: tireMaterial,
         mesh: mirrored ? tireRight : tireLeft, position: origin,
       });
       parts.push({
-        partId: `${baseId}.rim`, label: `Aro ${axle.id} ${side}`, ownerModule: WHEEL_SET_MODULE_ID,
+        partId: `${baseId}.rim`, label: `Aro ${axleLabel} ${sideLabel}`, ownerModule: WHEEL_SET_MODULE_ID,
         tags: ['wheel', 'rim'], materialSlot: 'rim', material: rim,
         mesh: mirrored ? rimRight : rimLeft, position: origin,
       });
-      const partIds = [`${baseId}.tire`, `${baseId}.rim`];
-      // Continuous rotation: ±360° marks "no end stop".
-      pivots.push({ id: `${baseId}.spin`, kind: 'rotation', role: 'wheel-spin', ownerModule: WHEEL_SET_MODULE_ID, origin, axis: [1, 0, 0], limits: [-360, 360], partIds });
-      if (axle.steerable) {
+      const spinParts = [`${baseId}.tire`, `${baseId}.rim`];
+      const steerParts = [...spinParts];
+      if (showBrakes) {
+        parts.push({
+          partId: `${baseId}.disc`, label: `Disco de freio ${axleLabel} ${sideLabel}`, ownerModule: WHEEL_SET_MODULE_ID,
+          tags: ['wheel', 'brake'], materialSlot: 'brake-disc', material: disc, mesh: mirrored ? brakeRight : brakeLeft, position: origin,
+        });
+        parts.push({
+          partId: `${baseId}.caliper`, label: `Pinça ${axleLabel} ${sideLabel}`, ownerModule: WHEEL_SET_MODULE_ID,
+          tags: ['wheel', 'brake'], materialSlot: 'caliper', material: caliper, mesh: mirrored ? caliperRight : caliperLeft, position: origin,
+        });
+        spinParts.push(`${baseId}.disc`);
+        steerParts.push(`${baseId}.disc`, `${baseId}.caliper`);
+      }
+      const steerId = axle.steerable ? `${baseId}.steer` : null;
+      if (steerId) {
         // shortcut: steer axis passes through the hub center, not a real kingpin with caster/KPI.
         pivots.push({
-          id: `${baseId}.steer`, kind: 'rotation', role: 'wheel-steer', ownerModule: WHEEL_SET_MODULE_ID,
-          origin, axis: [0, 1, 0], limits: [-axle.maxSteerDegrees, axle.maxSteerDegrees], partIds,
+          id: steerId, label: `Esterço ${axleLabel} ${sideLabel}`, parentPivotId: null, kind: 'rotation', role: 'wheel-steer',
+          ownerModule: WHEEL_SET_MODULE_ID, origin, axis: [0, 1, 0], limits: [-axle.maxSteerDegrees, axle.maxSteerDegrees], partIds: steerParts,
         });
       }
+      // Continuous rotation: ±360° marks "no end stop". Spin nests inside steer so both animate independently.
+      pivots.push({
+        id: `${baseId}.spin`, label: `Giro ${axleLabel} ${sideLabel}`, parentPivotId: steerId, kind: 'rotation', role: 'wheel-spin',
+        ownerModule: WHEEL_SET_MODULE_ID, origin, axis: [1, 0, 0], limits: [-360, 360], partIds: spinParts,
+      });
       contacts.push([x, 0, axle.positionZ]);
     }
   }
-  return { parts, pivots, occupiedSocketIds: axles.map((axle) => axle.id), groundContacts: contacts };
+  return { parts, pivots, lightChannels: [], occupiedSocketIds: axles.map((axle) => axle.id), groundContacts: contacts };
 }
