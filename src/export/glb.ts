@@ -1,9 +1,12 @@
-// Headless GLB 2.0 writer/reader (adapted from PropCraft src/export/asset-glb.ts).
-// Adds: baked PNG base-color textures (ADR-02), one node per part with translation = node origin
-// (so named pivots rotate nodes in place, ADR-05) and VehicleCraft metadata in `extras`.
+// Headless GLB 2.0 writer/reader v2 (adapted from PropCraft src/export/asset-glb.ts; ADR-02, ADR-05, ADR-09).
+// - Node hierarchy from pivots: root → pivot nodes (nested steer → spin) → part nodes; every pivot node sits on
+//   its origin, so rotating/translating it animates its parts in any glTF consumer.
+// - Animations: one glTF animation per clip (rotation/translation on pivot nodes, scale on light emitters).
+// - PBR maps baked on the CPU: baseColor, normal and metallicRoughness PNGs; clearcoat, iridescence and
+//   emissive strength through core-supported KHR extensions.
 import { encodePngRgba } from '../core/encoding/png';
-import { bakeTexture, createTextureBakeInput, textureCacheKey } from '../core/materials/texture-recipes';
-import { getStyleDescriptor, type AssetResult, type PartMaterialSpec } from '../model/assets/contract';
+import { bakeMaterialMaps, createTextureBakeInput, textureCacheKey, type TextureImage } from '../core/materials/texture-recipes';
+import { getStyleDescriptor, type AssetPart, type AssetResult, type NamedPivot, type VectorTuple } from '../model/assets/contract';
 
 const GLB_MAGIC = 0x46546c67;
 const CHUNK_JSON = 0x4e4f534a;
@@ -23,6 +26,23 @@ function hexToLinear(hex: string): [number, number, number] {
 
 const align4 = (n: number): number => (n + 3) & ~3;
 
+function axisAngleQuaternion(axis: VectorTuple, degrees: number): [number, number, number, number] {
+  const length = Math.hypot(axis[0], axis[1], axis[2]) || 1;
+  const half = (degrees * Math.PI) / 360;
+  const s = Math.sin(half) / length;
+  return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)];
+}
+
+function pivotDepth(pivot: NamedPivot, byId: ReadonlyMap<string, NamedPivot>): number {
+  let depth = 0;
+  let current = pivot.parentPivotId ? byId.get(pivot.parentPivotId) : undefined;
+  while (current) {
+    depth += 1;
+    current = current.parentPivotId ? byId.get(current.parentPivotId) : undefined;
+  }
+  return depth;
+}
+
 export function exportAssetToGlb(asset: AssetResult): Uint8Array {
   const chunks: Uint8Array[] = [];
   let byteOffset = 0;
@@ -35,6 +55,7 @@ export function exportAssetToGlb(asset: AssetResult): Uint8Array {
   const textureIndex = new Map<string, number>();
   const meshes: Record<string, unknown>[] = [];
   const nodes: Record<string, unknown>[] = [];
+  const extensionsUsed = new Set<string>();
   const style = getStyleDescriptor(asset.recipe.style);
 
   const appendBytes = (bytes: Uint8Array, target?: number): number => {
@@ -47,63 +68,59 @@ export function exportAssetToGlb(asset: AssetResult): Uint8Array {
     byteOffset += padded.byteLength;
     return bufferViews.length - 1;
   };
-  const appendTyped = (array: Float32Array | Uint32Array, target: number): number =>
+  const appendTyped = (array: Float32Array | Uint32Array, target?: number): number =>
     appendBytes(new Uint8Array(array.buffer, array.byteOffset, array.byteLength), target);
 
-  const textureFor = (material: PartMaterialSpec): number => {
-    const input = createTextureBakeInput(material, asset.recipe.style);
-    const key = textureCacheKey(input);
+  const imageTexture = (key: string, image: TextureImage): number => {
     const existing = textureIndex.get(key);
     if (existing !== undefined) return existing;
-    const image = bakeTexture(input);
     images.push({ bufferView: appendBytes(encodePngRgba(image.width, image.height, image.data)), mimeType: 'image/png' });
     textures.push({ source: images.length - 1, sampler: 0 });
     textureIndex.set(key, textures.length - 1);
     return textures.length - 1;
   };
 
-  const materialFor = (part: AssetResult['parts'][number]): number => {
+  const materialFor = (part: AssetPart): number => {
     const key = JSON.stringify([part.materialSlot, part.material]);
     const existing = materialIndex.get(key);
     if (existing !== undefined) return existing;
     const m = part.material;
-    const emissive = hexToLinear(m.emissiveColor).map((c) => Math.min(1, c * m.emissiveIntensity));
+    const input = createTextureBakeInput(m, asset.recipe.style);
+    const bakeKey = textureCacheKey(input);
+    const maps = bakeMaterialMaps(input);
+    const detailed = m.texture !== 'flat';
     const entry: Record<string, unknown> = {
       name: `${part.materialSlot}_${m.preset}`,
       pbrMetallicRoughness: {
         baseColorFactor: [1, 1, 1, m.opacity],
-        baseColorTexture: { index: textureFor(m) },
-        metallicFactor: m.metalness,
-        roughnessFactor: m.roughness,
+        baseColorTexture: { index: imageTexture(`${bakeKey}:base`, maps.baseColor) },
+        metallicFactor: detailed ? 1 : m.metalness,
+        roughnessFactor: detailed ? 1 : m.roughness,
+        ...(detailed ? { metallicRoughnessTexture: { index: imageTexture(`${bakeKey}:mr`, maps.metallicRoughness) } } : {}),
       },
-      emissiveFactor: emissive,
-      extras: { preset: m.preset, texture: m.texture, textureVariant: m.textureVariant, clearcoat: m.clearcoat },
+      ...(detailed ? { normalTexture: { index: imageTexture(`${bakeKey}:normal`, maps.normal), scale: 1 } } : {}),
+      emissiveFactor: m.emissiveIntensity > 0 ? hexToLinear(m.emissiveColor) : [0, 0, 0],
+      extras: { preset: m.preset, texture: m.texture, textureVariant: m.textureVariant, paint: m.paint },
     };
+    const extensions: Record<string, unknown> = {};
+    if (m.clearcoat > 0) {
+      extensions['KHR_materials_clearcoat'] = { clearcoatFactor: m.clearcoat, clearcoatRoughnessFactor: m.paint?.clearcoatRoughness ?? 0.05 };
+    }
+    if ((m.paint?.iridescence ?? 0) > 0) {
+      extensions['KHR_materials_iridescence'] = { iridescenceFactor: m.paint?.iridescence, iridescenceIor: 1.6, iridescenceThicknessMinimum: 250, iridescenceThicknessMaximum: 650 };
+    }
+    if (m.emissiveIntensity > 0) extensions['KHR_materials_emissive_strength'] = { emissiveStrength: 1 + m.emissiveIntensity * 5 };
+    if (Object.keys(extensions).length > 0) {
+      entry['extensions'] = extensions;
+      for (const name of Object.keys(extensions)) extensionsUsed.add(name);
+    }
     if (m.opacity < 0.999) entry['alphaMode'] = 'BLEND';
     materials.push(entry);
     materialIndex.set(key, materials.length - 1);
     return materials.length - 1;
   };
 
-  const childIndices: number[] = [];
-  nodes.push({
-    name: `${asset.recipe.generatorId}:${asset.recipe.seed}`,
-    children: childIndices,
-    extras: {
-      vehiclecraft: {
-        recipe: asset.recipe,
-        axes: asset.metadata.axes,
-        pivotMode: asset.metadata.pivotMode,
-        dimensions: asset.metadata.dimensions,
-        pivots: asset.metadata.pivots,
-        sockets: asset.metadata.sockets,
-        groundContacts: asset.metadata.groundContacts,
-        modules: asset.metadata.modules,
-      },
-    },
-  });
-
-  for (const part of asset.parts) {
+  const meshFor = (part: AssetPart): number => {
     const { positions, normals, uvs, indices } = part.mesh;
     const vertexCount = positions.length / 3;
     const min = [Infinity, Infinity, Infinity];
@@ -116,28 +133,114 @@ export function exportAssetToGlb(asset: AssetResult): Uint8Array {
       }
     }
     accessors.push({ bufferView: appendTyped(positions, ARRAY_BUFFER), componentType: 5126, count: vertexCount, type: 'VEC3', min, max });
-    const positionAccessor = accessors.length - 1;
+    const position = accessors.length - 1;
     accessors.push({ bufferView: appendTyped(normals, ARRAY_BUFFER), componentType: 5126, count: vertexCount, type: 'VEC3' });
-    const normalAccessor = accessors.length - 1;
+    const normal = accessors.length - 1;
     accessors.push({ bufferView: appendTyped(uvs, ARRAY_BUFFER), componentType: 5126, count: vertexCount, type: 'VEC2' });
-    const uvAccessor = accessors.length - 1;
+    const uv = accessors.length - 1;
     accessors.push({ bufferView: appendTyped(indices, ELEMENT_ARRAY_BUFFER), componentType: 5125, count: indices.length, type: 'SCALAR' });
-    const indexAccessor = accessors.length - 1;
-    meshes.push({
-      name: part.partId,
-      primitives: [{ attributes: { POSITION: positionAccessor, NORMAL: normalAccessor, TEXCOORD_0: uvAccessor }, indices: indexAccessor, material: materialFor(part) }],
+    const index = accessors.length - 1;
+    meshes.push({ name: part.partId, primitives: [{ attributes: { POSITION: position, NORMAL: normal, TEXCOORD_0: uv }, indices: index, material: materialFor(part) }] });
+    return meshes.length - 1;
+  };
+
+  // ---- Hierarchy: root → pivot nodes → part nodes ----
+  const pivots = asset.metadata.pivots;
+  const pivotById = new Map(pivots.map((pivot) => [pivot.id, pivot]));
+  const rootChildren: number[] = [];
+  nodes.push({
+    name: `${asset.recipe.generatorId}:${asset.recipe.seed}`,
+    children: rootChildren,
+    extras: {
+      vehiclecraft: {
+        recipe: asset.recipe,
+        axes: asset.metadata.axes,
+        pivotMode: asset.metadata.pivotMode,
+        dimensions: asset.metadata.dimensions,
+        pivots,
+        lightChannels: asset.metadata.lightChannels,
+        animations: asset.metadata.animations.map(({ name, label, loop }) => ({ name, label, loop })),
+        sockets: asset.metadata.sockets,
+        groundContacts: asset.metadata.groundContacts,
+        modules: asset.metadata.modules,
+      },
+    },
+  });
+  const pivotNode = new Map<string, number>();
+  const pivotChildren = new Map<string, number[]>();
+  const orderedPivots = [...pivots].sort((a, b) => pivotDepth(a, pivotById) - pivotDepth(b, pivotById));
+  for (const pivot of orderedPivots) {
+    const parent = pivot.parentPivotId ? pivotById.get(pivot.parentPivotId) : undefined;
+    const base: VectorTuple = parent ? parent.origin : [0, 0, 0];
+    const children: number[] = [];
+    nodes.push({
+      name: pivot.id,
+      translation: [pivot.origin[0] - base[0], pivot.origin[1] - base[1], pivot.origin[2] - base[2]],
+      children,
+      extras: { role: pivot.role, kind: pivot.kind, axis: pivot.axis, limits: pivot.limits, label: pivot.label },
     });
+    pivotNode.set(pivot.id, nodes.length - 1);
+    pivotChildren.set(pivot.id, children);
+    const parentChildren = parent ? pivotChildren.get(parent.id) : rootChildren;
+    parentChildren?.push(nodes.length - 1);
+  }
+
+  const offLights = new Set(asset.metadata.lightChannels.filter((channel) => !channel.defaultOn).flatMap((channel) => channel.partIds));
+  const partNode = new Map<string, number>();
+  for (const part of asset.parts) {
+    const owner = pivots
+      .filter((pivot) => pivot.partIds.includes(part.partId))
+      .sort((a, b) => pivotDepth(b, pivotById) - pivotDepth(a, pivotById))[0];
+    const base: VectorTuple = owner ? owner.origin : [0, 0, 0];
+    const p = part.transform.position;
     nodes.push({
       name: part.partId,
-      mesh: meshes.length - 1,
-      translation: [...part.transform.position],
+      mesh: meshFor(part),
+      translation: [p[0] - base[0], p[1] - base[1], p[2] - base[2]],
+      ...(offLights.has(part.partId) ? { scale: [0, 0, 0] } : {}),
       extras: { label: part.label, ownerModule: part.ownerModule, tags: part.tags, materialSlot: part.materialSlot },
     });
-    childIndices.push(nodes.length - 1);
+    partNode.set(part.partId, nodes.length - 1);
+    (owner ? pivotChildren.get(owner.id) : rootChildren)?.push(nodes.length - 1);
+  }
+
+  // ---- Animations ----
+  const animations: Record<string, unknown>[] = [];
+  for (const clip of asset.metadata.animations) {
+    const samplers: Record<string, unknown>[] = [];
+    const channels: Record<string, unknown>[] = [];
+    for (const track of clip.tracks) {
+      const times = Float32Array.from(track.times);
+      accessors.push({ bufferView: appendTyped(times), componentType: 5126, count: times.length, type: 'SCALAR', min: [Math.min(...track.times)], max: [Math.max(...track.times)] });
+      const input = accessors.length - 1;
+      const addSampler = (values: Float32Array, type: 'VEC3' | 'VEC4', node: number, path: string): void => {
+        accessors.push({ bufferView: appendTyped(values), componentType: 5126, count: track.times.length, type });
+        samplers.push({ input, output: accessors.length - 1, interpolation: track.interpolation });
+        channels.push({ sampler: samplers.length - 1, target: { node, path } });
+      };
+      if (track.target.kind === 'pivot') {
+        const pivot = pivotById.get(track.target.id);
+        const node = pivotNode.get(track.target.id);
+        if (!pivot || node === undefined) continue;
+        if (pivot.kind === 'rotation') {
+          addSampler(Float32Array.from(track.values.flatMap((value) => axisAngleQuaternion(pivot.axis, value))), 'VEC4', node, 'rotation');
+        } else {
+          const rest = (nodes[node]?.['translation'] as number[] | undefined) ?? [0, 0, 0];
+          addSampler(Float32Array.from(track.values.flatMap((value) => [0, 1, 2].map((axis) => (rest[axis] ?? 0) + (pivot.axis[axis] ?? 0) * value))), 'VEC3', node, 'translation');
+        }
+      } else {
+        const channel = asset.metadata.lightChannels.find((candidate) => candidate.id === track.target.id);
+        for (const partId of channel?.partIds ?? []) {
+          const node = partNode.get(partId);
+          if (node !== undefined) addSampler(Float32Array.from(track.values.flatMap((value) => [value, value, value])), 'VEC3', node, 'scale');
+        }
+      }
+    }
+    if (channels.length > 0) animations.push({ name: clip.name, samplers, channels, extras: { label: clip.label, loop: clip.loop } });
   }
 
   const nearest = style.quantizeRgb555;
-  const gltf = {
+  const gltf: Record<string, unknown> = {
     asset: { version: '2.0', generator: 'VehicleCraft Studio' },
     scene: 0,
     scenes: [{ nodes: [0] }],
@@ -150,6 +253,8 @@ export function exportAssetToGlb(asset: AssetResult): Uint8Array {
     accessors,
     bufferViews,
     buffers: [{ byteLength: byteOffset }],
+    ...(animations.length > 0 ? { animations } : {}),
+    ...(extensionsUsed.size > 0 ? { extensionsUsed: Array.from(extensionsUsed).sort() } : {}),
   };
 
   const jsonBytes = new TextEncoder().encode(JSON.stringify(gltf));
@@ -181,6 +286,7 @@ export interface GlbSummary {
   readonly meshCount: number;
   readonly materialCount: number;
   readonly imageCount: number;
+  readonly animationCount: number;
   readonly triangleCount: number;
   readonly binary: Uint8Array;
 }
@@ -219,6 +325,7 @@ export function parseGlb(bytes: Uint8Array): GlbSummary {
     meshCount: asArray(json['meshes'], 'meshes').length,
     materialCount: asArray(json['materials'], 'materials').length,
     imageCount: asArray(json['images'], 'images').length,
+    animationCount: Array.isArray(json['animations']) ? json['animations'].length : 0,
     triangleCount,
     binary,
   };
