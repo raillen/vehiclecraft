@@ -1,6 +1,6 @@
 # ADR-08 — Carroceria por loft de estações, sem operações booleanas
 
-- **Status:** provisória (funciona em 7 presets + 70 receitas aleatórias sem diagnóstico de geometria; falta avaliação visual do mantenedor)
+- **Status:** provisória; **parcialmente substituída por [ADR-11](adr-11-estilos-portas-paineis.md)** (portas, tampas e para-brisa deixam de ser vidro sobre a pintura)
 - **Revisar se:** a família precisar de portas abertas, interior visível, recortes não convexos ou superfícies de classe A.
 
 ## Contexto

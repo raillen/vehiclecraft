@@ -2,6 +2,41 @@
 
 Histórico factual. Formato: data, o que mudou, evidência.
 
+## 0.2.0 — 03/12/2026
+
+### Adicionado
+
+- **Carrocerias e portas:** `car.bodyStyle` (hatch, sedã, perua, SUV, picape) e `car.doorCount` 2/3/4/5 com paridade pela tampa traseira; cards indisponíveis ficam desabilitados com explicação; comandos de edição normalizam 2↔3 e 4↔5 (ADR-11).
+- **Animação (ADR-09):** pivôs aninhados (esterço → giro), portas, capô, porta-malas/tampa/caçamba e teto solar como painéis recortados do loft; 7 canais de luz (+ neblina); 14 clipes padrão; GLB com hierarquia de nós e animações; aba "Animação" e comandos `pose.get|set|reset` (pose fora da receita).
+- **Qualidade do modelo:** carroceria com ombro, vinco, para-lamas e para-choques por varredura; interior visível (painel, volante, bancos do módulo novo `seating`); vidros recortados (portas, tampa e para-brisa) sem fundo escuro; discos e pinças; DRL; maçanetas e retrovisores em dois estilos; molduras laterais.
+- **Pintura e materiais:** 7 acabamentos (brilhante, metálica, perolizada, acetinada, fosca, cromo, camaleão) e 7 envelopamentos por zona; mapas de cor, normal e metallicRoughness; clearcoat, iridescência e emissão; PNG com LZ77 + Huffman fixo (~7×).
+- **Sorteio coerente (ADR-10):** ordem de chaves, faixas e pesos por carroceria e época.
+- 14 presets (antes 7), `docs/research/vehicle-references.md`, ADR-09, ADR-10, ADR-11.
+
+### Alterado
+
+- `ground.car` `generatorVersion` 2; módulos `wheel-set`, `lights`, `glazing`, `powertrain` v2; orçamento de triângulos 36k/18k/9k.
+- Parâmetros do carro: 51 → 68. Comandos: 24 → 27.
+- Normal da pintura reduzida (0,3) para o clearcoat não parecer amassado.
+
+### Corrigido durante a implementação
+
+- Para-choque: em balanço curto o grampo da caixa de roda empurrava o início da varredura além do canto e a malha dobrava (`GEOM_WINDING_MISMATCH` em 3 de 200 sorteios); agora o início fica sempre antes do canto.
+- Janela de porta dianteira com borda de 1,7 cm invertia a moldura: polígono exato por semiplanos, poda de arestas < 5 cm e recuo seguro.
+- O para-brisa era vidro sobre a pintura: faixas e envelopamento atravessavam o vidro; agora é furo na cabine.
+
+### Evidência
+
+- `npm test`: 109/109; `npm run build` verde; `tsc --noEmit` limpo.
+- Sondas: 14 presets × 3 LODs sem erro; 200 sorteios × 3 LODs sem erro de geometria; GLB do hatch e da picape lidos por `parseGlb`.
+- Capturas WebGL (Chrome + SwiftShader): hatch, sedã e picape fechados e abertos; 6 acabamentos e 2 envelopamentos; aba "Animação".
+
+### Não verificado
+
+- Reprodução dos clipes em um visualizador glTF externo (só `parseGlb`, hierarquia e contagens foram testados).
+- Desempenho em GPU real; bake de pintura em 512 px ≈ 330 ms por material no Node.
+- Revisão estética do mantenedor.
+
 ## 0.1.1 — 03/12/2026
 
 ### Alterado

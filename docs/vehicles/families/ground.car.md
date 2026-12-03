@@ -1,15 +1,16 @@
 # Ficha de família — `ground.car`
 
 - **Prioridade:** P0 (fatia vertical)
-- **Estado:** implementada — `generatorVersion` 1, estilo de carroceria **hatch** (sedã, SUV, esportivo e picape planejados como `car.bodyStyle`, P1)
-- **Módulos compostos:** [wheel-set](../modules/wheel-set.md), [lights](../modules/lights.md), [glazing](../modules/glazing.md), [powertrain](../modules/powertrain.md)
-- **Código:** `src/model/families/ground/car.ts`, `src/generators/ground/car/{body,details,generate}.ts`
+- **Estado:** implementada — `generatorVersion` 2: hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
+- **Módulos compostos:** [wheel-set](../modules/wheel-set.md) v2, [lights](../modules/lights.md) v2, [glazing](../modules/glazing.md) v2, [powertrain](../modules/powertrain.md) v2, [seating](../modules/seating.md) v1
+- **Código:** `src/model/families/ground/car/{index,schema,layout,archetypes}.ts`, `src/generators/ground/car/{sections,body,details,interior,generate}.ts`
+- **Decisões:** [ADR-08](../../decisoes/adr-08-carroceria-loft.md), [ADR-09](../../decisoes/adr-09-animacao-pivos-luzes.md), [ADR-10](../../decisoes/adr-10-aleatoriedade-coerente.md), [ADR-11](../../decisoes/adr-11-estilos-portas-paineis.md); pesquisa em [vehicle-references](../../research/vehicle-references.md)
 
 ## 1. Escopo
 
-Carro de passeio com carroceria hatch de 3 ou 5 portas, do popular quadrado dos anos 1980–90 ao compacto moderno, hot hatch e elétrico urbano. Exterior completo: carroceria, cabine, caixas de roda, para-choques, grade, faróis/lanternas, vidros, retrovisores, frestas e maçanetas, placas, teto em dois tons, rack, aerofólio, escapamento ou tomada de recarga.
+Carro de passeio em cinco carrocerias (`car.bodyStyle`): hatch (3/5 portas), sedã (2/4 — o cupê é o sedã de 2 portas), perua e SUV (3/5) e picape (cabine simples 2 / dupla 4, com caçamba). Quatro épocas de desenho (`car.era`) guiam o sorteio coerente. Exterior completo, interior básico (painel, volante, bancos, forro) visível pelos vidros e portas abertas, e partes animáveis: portas, capô, porta-malas/tampa/caçamba, teto solar, esterço e giro das rodas, luzes por função.
 
-Fora do escopo do v1: interior, portas como peças móveis, suspensão, sedã/SUV/picape (P1, mesma família com `car.bodyStyle`).
+Fora do escopo do v2: suspensão, limpadores, conversível, recortes não convexos nas janelas laterais fixas (ver §9).
 
 ## 2. Referências reais
 
@@ -23,125 +24,146 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 
 ## 3. Anatomia em partes
 
-| `partId` | Tags | Dono | Motor |
+| Grupo | `partId` (exemplos) | Dono | Motor |
 | --- | --- | --- | --- |
-| `body.lower` | body | ground.car | loft de estações com caixa de roda (ADR-08) |
-| `body.greenhouse` | body | ground.car | loft da cabine (tumblehome, para-brisa, traseira) |
-| `body.roof-cap` | body, roof | ground.car | caixa fina (só com `car.twoToneRoof`) |
-| `body.bumpers` | bumper | ground.car | contorno arredondado extrudado em X |
-| `body.wheel-liners` | body, liner | ground.car | torno parcial (meia-lua) por eixo |
-| `body.door-trim` | body, trim | ground.car | frestas verticais + maçanetas (caixas) |
-| `grille.frame`, `grille.insert`, `grille.bars` | grille | ground.car | painéis + frisos/barra |
-| `body.mirrors`, `body.mirror-stalks` | mirror | ground.car | caixas (com `car.mirrors`) |
-| `body.plates`, `body.plate-bands` | plate | ground.car | painéis 400 × 130 mm + faixa azul |
-| `body.roof-rails` | roof-rails | ground.car | caixas (com `car.roofRails`) |
-| `body.spoiler` | spoiler | ground.car | caixas (lip ou asa) |
-| `wheel.{front,rear}.{left,right}.{tire,rim}` | wheel, tire/rim | wheel-set | torno + painéis |
-| `lights.{headlamp,taillamp,fog}.{bezel,emitter,lens}` | lamp + papel | lights | painéis |
-| `glazing.{backing,glass,frame}` | glazing | glazing | painéis |
-| `powertrain.exhaust`, `powertrain.charge-port.{door,seam}` | exhaust / charge-port | powertrain | torno / painéis |
+| Carroceria fixa | `body.lower`, `body.greenhouse`, `body.front-face`, `body.rear-face`, `body.bumpers` | ground.car | loft de estações com furos onde há painel móvel ou vidro (ADR-08, ADR-11); para-choques por varredura em planta |
+| Painéis móveis | `door.<linha>.<lado>.skin[-1]`, `hood.skin`, `hatch.skin`, `trunk.skin`, `tailgate.skin` | ground.car | o mesmo loft recortado por faixa de índice, com fresta de 5 mm e casca interna |
+| Detalhes | grade, placas, retrovisores, maçanetas, molduras, forros de caixa de roda, rack, aerofólio, teto solar | ground.car | painéis, varredura, torno |
+| Interior | `interior.dash`, `interior.headliner`, volante, assoalho | ground.car | painéis + casca interna |
+| Bancos | `seating.*` | seating | painéis arredondados |
+| Rodas | `wheel.<eixo>.<lado>.{tire,rim,disc,caliper}` | wheel-set | torno + painéis |
+| Luzes | `lights.<função>.<lado>.{bezel,emitter,lens}` | lights | painéis; emissores com origem no próprio centro |
+| Vidros | `glazing.<grupo>.{glass,frame,backing}` | glazing | contorno convexo; vidro de painel móvel vai no grupo do painel |
+| Motorização | escapamento, tomada de recarga, bocal de combustível, cofre | powertrain | torno / painéis |
 
 ## 4. Parâmetros
 
 ### 4.1 Próprios (`car.*`)
 
-| Chave | Tipo | Limites | Default | Random | Grupo |
-| --- | --- | --- | --- | --- | --- |
-| `car.lengthMeters` | float | 3,30–4,50 m (0,01) | 3,70 | triangular | dimensions |
-| `car.widthMeters` | float | 1,50–1,85 m | 1,62 | triangular | dimensions |
-| `car.heightMeters` | float | 1,35–1,70 m | 1,45 | triangular | dimensions |
-| `car.wheelbaseMeters` | float | 2,20–2,75 m | 2,40 | triangular | dimensions |
-| `car.frontOverhangRatio` | float | 0,45–0,65 (fração do balanço total) | 0,56 | triangular | dimensions |
-| `car.groundClearanceMeters` | float | 0,10–0,25 m (0,005) | 0,15 | triangular | dimensions |
-| `car.beltLineRatio` | float | 0,52–0,70 × altura | 0,62 | triangular | body |
-| `car.windshieldRakeDegrees` | float | 40–68° da vertical | 56 | triangular | body |
-| `car.tumblehomeRatio` | float | 0–0,25 | 0,12 | triangular | body |
-| `car.noseShape` | part | rounded, wedge, boxy | rounded | weighted | body |
-| `car.rearShape` | part | upright, sloped, kammback | upright | weighted | body |
-| `car.doorCount` | part | 3, 5 | 5 | weighted | body |
-| `car.grilleStyle` | part | slot, mesh, closed, bar | slot | weighted | body |
-| `car.bumperStyle` | part | body-color, black-plastic, chrome | black-plastic | weighted | body |
-| `car.spoiler` | part | none, roof-lip, wing | none | weighted | details |
-| `car.archFlareMeters` | float | 0–0,05 m | 0 | triangular | body |
-| `car.twoToneRoof` | bool | — | false | weighted (0,3) | details |
-| `car.roofRails` | bool | — | false | weighted (0,25) | details |
-| `car.mirrors` | bool | — | true | weighted (0,95) | details |
-| `car.licensePlates` | bool | — | true | weighted (0,8) | details |
+¹ Disponibilidade depende de outros campos (ADR-11): 2/4 portas só sem tampa traseira (sedã, picape); 3/5 só com tampa (hatch, perua, SUV); `kammback` só em hatch e SUV. Card indisponível aparece desabilitado com a explicação; comandos de edição aplicam `normalizeCarParameters` (2↔3, 4↔5, kammback→upright) antes de validar.
+
+| Chave | Rótulo | Tipo | Valores |
+| --- | --- | --- | --- |
+| `car.bodyStyle` | Carroceria | part | `hatch`, `sedan`, `wagon`, `suv`, `pickup` |
+| `car.era` | Época de design | part | `eighties`, `nineties`, `two-thousands`, `modern` |
+| `car.doorCount` | Portas | part | `2`¹, `3`¹, `4`¹, `5`¹ |
+| `car.lengthMeters` | Comprimento | float | 3,3–5,2 m |
+| `car.widthMeters` | Largura | float | 1,5–1,92 m |
+| `car.heightMeters` | Altura | float | 1,32–1,85 m |
+| `car.wheelbaseMeters` | Entre-eixos | float | 2,2–3,2 m |
+| `car.frontOverhangRatio` | Balanço dianteiro | float | 0,4–0,65 fração |
+| `car.groundClearanceMeters` | Vão livre | float | 0,1–0,27 m |
+| `car.dashToAxleMeters` | Painel ao eixo (dash-to-axle) | float | 0–0,5 m |
+| `car.beltLineRatio` | Linha de cintura | float | 0,52–0,72 fração |
+| `car.windshieldRakeDegrees` | Inclinação do para-brisa | float | 40–68 ° |
+| `car.tumblehomeRatio` | Afinamento da cabine | float | 0–0,25 fração |
+| `car.rearShape` | Traseira | part | `upright`, `sloped`, `kammback`¹ |
+| `car.deckLengthMeters` | Tampa do porta-malas | float | 0,3–0,95 m |
+| `car.noseShape` | Frente | part | `rounded`, `wedge`, `boxy` |
+| `car.characterLine` | Linha de caráter | part | `smooth`, `crease` |
+| `car.grilleStyle` | Grade | part | `slot`, `mesh`, `closed`, `bar` |
+| `car.bumperStyle` | Para-choques | part | `body-color`, `black-plastic`, `chrome` |
+| `car.cladding` | Proteções laterais | part | `none`, `rocker`, `full` |
+| `car.spoiler` | Aerofólio | part | `none`, `roof-lip`, `wing` |
+| `car.sunroof` | Teto solar | part | `none`, `sliding`, `panoramic` |
+| `car.archFlareMeters` | Alargador de para-lama | float | 0–0,05 m |
+| `car.twoToneRoof` | Teto em dois tons | bool | sim/não |
+| `car.roofRails` | Rack de teto | bool | sim/não |
+| `car.mirrors` | Retrovisores | bool | sim/não |
+| `car.mirrorStyle` | Retrovisor | part | `classic`, `aero` |
+| `car.handleStyle` | Maçanetas | part | `pull`, `flush` |
+| `car.licensePlates` | Placas | bool | sim/não |
 
 ### 4.2 Herdados
 
-- Base universal: todas as chaves `base.*` ([Fundação §1](../FOUNDATION.md)).
-- `wheel-set` com overrides: `rimDiameterInches` 12–20 (default 14), `tireWidthMm` 135–265 (175), `tireAspectPercent` 30–80 (65), `boltCount` 3–6 (4).
-- `lights`, `glazing`, `powertrain`: sem override.
+- Base universal: 12 chaves `base.*`, incluindo **acabamento da pintura** (brilhante, metálica, perolizada, acetinada, fosca, cromo, camaleão) e **envelopamento** (liso, faixas, faixa lateral, duas cores, degradê, fibra de carbono, camuflado) — [Fundação §1](../FOUNDATION.md), [materiais](../../materials/README.md).
+- `wheel-set` v2 (aro, raios, ISO do pneu, banda, acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v2 (formatos, DRL, neblina), `glazing` v2, `powertrain` v2, `seating` v1.
 
-Total: 51 parâmetros (20 próprios + 31 herdados).
+Total: 68 parâmetros (30 próprios + 38 herdados), medidos por `family.describe`.
 
-### 4.3 Layout dimensional (`computeCarLayout`)
+### 4.3 Sorteio coerente (ADR-10)
 
-`overhang = L − WB`; `zFrontAxle = WB/2`, `zRearAxle = −WB/2`; `zNose = zFrontAxle + overhang × frontRatio`; `zTail = zRearAxle − overhang × (1 − frontRatio)`; `yBelt = H × beltRatio`; `zCowl = zFrontAxle − 0,10`; `zRoofFront = zCowl − (H − yBelt) × tan(rake)`; `zCabinRearBase = zTail + 0,06`; `zRoofRear = zCabinRearBase + (H − yBelt)(1 − vf) × tan(ângulo traseiro)` com ângulo 12° (upright), 50° (sloped), 38° + 30% de corte vertical (kammback). `halfTrack = W/2 − largura do pneu/2 − 0,02`; raio da caixa = raio do pneu + 0,035. Raio do canto dianteiro em planta: 0,32 (rounded), 0,22 (wedge), 0,10 (boxy); queda do capô: 0,13 / 0,21 / 0,05 m.
+`car.bodyStyle` e `car.era` são sorteados primeiro; comprimento, entre-eixos (fração do comprimento), altura, largura, vão livre e balanço vêm do envelope da carroceria; inclinação do para-brisa, cintura, afinamento e aro vêm do envelope da época; pesos de grade, para-choque, frente e retrovisor também dependem da época. Tabelas em `src/model/families/ground/car/archetypes.ts`.
 
-### 4.4 Regras semânticas
+### 4.4 Layout dimensional
 
-| Código | Condição | Campos relacionados |
-| --- | --- | --- |
-| `CAR_WHEEL_TOO_TALL` | topo da caixa (2R + 0,035) > min(cintura, capô no eixo) − 0,12 | rodas, altura, cintura, frente |
-| `CAR_OVERHANG_TOO_SHORT` | balanço dianteiro < raio da caixa + 0,15 ou traseiro < raio + 0,12 | comprimento, entre-eixos, balanço, rodas |
-| `CAR_TIRES_TOO_WIDE` | assoalho entre caixas < 0,90 m | largura do pneu, largura |
-| `CAR_CABIN_TOO_SHORT` | teto < 0,60 m | para-brisa, traseira, comprimento, cintura, altura |
-| `CAR_FLOOR_ABOVE_WHEELS` | vão livre ≥ 1,6 × raio do pneu | vão livre, rodas |
-| `CAR_ELECTRIC_OPEN_GRILLE` (info) | elétrico com grade slot/mesh | grade, motorização |
+`computeCarLayout` (`src/model/families/ground/car/layout.ts`) converte as medidas em cotas: eixos a ±entre-eixos/2, nariz e cauda pelos balanços, cintura pela fração da altura, base do para-brisa (`zCowl`) recuada do eixo dianteiro pelo dash-to-axle, teto pelas linhas do para-brisa e da traseira, vãos de porta (`doors`), abertura traseira (`rearOpening`: hatch, trunk ou tailgate), caçamba (`bed`) e arredondamentos de frente, queixo e traseira. As seções transversais ficam em `src/generators/ground/car/sections.ts`. O código é a fonte das fórmulas; esta ficha não as repete para não envelhecer.
+
+### 4.5 Regras semânticas
+
+| Código | Condição (resumo) |
+| --- | --- |
+| `CAR_WHEEL_TOO_TALL` | topo da caixa de roda acima da cintura/capô menos 0,12 m |
+| `CAR_OVERHANG_TOO_SHORT` | balanço menor que o raio da caixa + folga |
+| `CAR_TIRES_TOO_WIDE` | assoalho entre caixas < 0,90 m |
+| `CAR_CABIN_TOO_SHORT` | teto curto demais para a cabine |
+| `CAR_FLOOR_ABOVE_WHEELS` | vão livre ≥ 1,6 × raio do pneu |
+| `CAR_DOORS_PAST_CABIN` | portas passam do fim da cabine |
+| `CAR_REAR_DOOR_TOO_SHORT` | porta traseira estreita demais entre a coluna B e a caixa de roda |
+| `CAR_BED_TOO_SHORT` | picape sem comprimento para caçamba atrás da cabine |
+| `CAR_ELECTRIC_OPEN_GRILLE` (info) | elétrico com grade aberta |
 
 ## 5. Presets
 
-| Id | Rótulo | Intenção | Estilo |
-| --- | --- | --- | --- |
-| `car.popular-classico` | Popular clássico | Uno-like: 3,65 m, quadrado, 3 portas, calota 155/70 R13 | PBR |
-| `car.compacto-moderno` | Compacto moderno | Golf-like: 4,05 m, 5 portas, traseira inclinada, liga 5 raios 205/55 R16, metálico | PBR |
-| `car.hot-hatch` | Hot hatch | Cunha, asa, alargadores, 225/40 R18, escape central duplo, teto preto | PBR |
-| `car.eletrico-urbano` | Elétrico urbano | Kammback, grade fechada, LED fino, vidros faceados, tomada de recarga | Estilizado HQ |
-| `car.aventureiro` | Aventureiro rural | Vão 0,21 m, uso misto 205/70 R15, rack, para-choques pretos, sujeira alta | PBR |
-| `car.retro-ps1` | Hatch retrô PS1 | Popular em 64 px RGB555, faróis redondos | Retrô PS1 |
-| `car.abandonado` | Popular abandonado | Ferrugem 0,75, desgaste 0,85, cromados, luzes apagadas | PBR |
+Medido em 03/12/2026 (`family.generate`, Node):
 
-## 6. Pivôs e sockets oferecidos
+| Preset | Estilo | Carroceria | Portas | LOD0 / LOD1 / LOD2 (tris) |
+| --- | --- | --- | --- | --- |
+| Popular clássico (`car.popular-classico`) | realistic-pbr | hatch | 3 | 19645 / 10437 / 5359 |
+| Compacto moderno (`car.compacto-moderno`) | realistic-pbr | hatch | 5 | 20107 / 10605 / 5745 |
+| Hot hatch (`car.hot-hatch`) | realistic-pbr | hatch | 3 | 21099 / 11271 / 6075 |
+| Elétrico urbano (`car.eletrico-urbano`) | stylized-hq | hatch | 5 | 17017 / 9321 / 5531 |
+| Aventureiro rural (`car.aventureiro`) | realistic-pbr | hatch | 5 | 22169 / 11783 / 6301 |
+| Sedã familiar (`car.sedan-familiar`) | realistic-pbr | sedan | 4 | 20238 / 10706 / 5830 |
+| Cupê clássico (`car.cupe-classico`) | realistic-pbr | sedan | 2 | 20500 / 10740 / 5460 |
+| Perua (`car.perua`) | realistic-pbr | wagon | 5 | 20723 / 11033 / 5931 |
+| SUV urbano (`car.suv-urbano`) | realistic-pbr | suv | 5 | 21365 / 11523 / 6375 |
+| Picape cabine dupla (`car.picape-cabine-dupla`) | realistic-pbr | pickup | 4 | 21444 / 11228 / 6058 |
+| Picape de trabalho (`car.picape-trabalho`) | realistic-pbr | pickup | 2 | 19796 / 10230 / 5208 |
+| Esportivo envelopado (`car.envelopado`) | realistic-pbr | hatch | 3 | 21049 / 11445 / 6393 |
+| Hatch retrô PS1 (`car.retro-ps1`) | retro-ps1 | hatch | 3 | 7671 / 5569 / 4705 |
+| Popular abandonado (`car.abandonado`) | realistic-pbr | hatch | 3 | 19745 / 10121 / 5137 |
 
-| Socket | Consumidor | Posição / regra |
+## 6. Pivôs, canais de luz e sockets
+
+Carro padrão (hatch 5 portas):
+
+| Pivô | Papel | Limites |
 | --- | --- | --- |
-| `front`, `rear` (eixos) | wheel-set | z = ±WB/2, halfTrack; dianteiro esterçável ±35° |
-| `lamp.head.{left,right}` | lights | fáscia em zNose; largura máx. min(0,36, metade da fáscia × 0,5); altura máx. ≤ 0,20 entre para-choque e capô; normal +Z |
-| `lamp.tail.{left,right}` | lights | traseira em zTail; largura máx. min(0,32, ...); centro entre topo do para-choque e cintura; normal −Z |
-| `lamp.fog.{left,right}` | lights | face do para-choque dianteiro, 0,09 × 0,07 m |
-| `window.{windshield,rear}`, `window.{front-door,rear-door,quarter}.{left,right}` | glazing | cantos no plano exato da cabine; colunas A 0,08 m e C 0,11 m; 3 portas sem `rear-door` |
-| `exhaust.{left,center,right}` | powertrain | sob o para-choque traseiro, y = vão + 0,05, direção −Z |
-| `charge-port` | powertrain | lateral esquerda traseira, 0,20 m à frente da caixa traseira, 0,14 m abaixo da cintura |
+| `door.{front,rear}.{left,right}` | `door-hinge` | 0–68° |
+| `hood` | `hood-hinge` | 0–58° |
+| `hatch` / `trunk` / `tailgate` | conforme a carroceria | 0–85° (hatch) |
+| `sunroof` | `sunroof-slide` (translação) | só com `car.sunroof = sliding` |
+| `wheel.front.{left,right}.steer` → `.spin` | `wheel-steer` (pai) → `wheel-spin` | ±35° / giro contínuo |
+| `wheel.rear.{left,right}.spin` | `wheel-spin` | giro contínuo |
 
-Pivôs: 4 `wheel-spin` e 2 `wheel-steer` (do wheel-set). Âncoras de pivô do veículo: `ground-center` (0,0,0) e `rear-axle` (0,0,zRearAxle).
+Canais de luz: `low-beam`, `high-beam`, `tail`, `brake`, `reverse`, `indicator-left`, `indicator-right` e, com neblina, `fog`. Clipes padrão: `doors_open`, `hood_open`, `rear_open`, `sunroof_open`, `wheels_spin`, `steer_sweep`, `lights_low`, `lights_high`, `lights_brake`, `lights_reverse`, `lights_fog`, `indicator_left`, `indicator_right`, `hazard`.
+
+Sockets: eixos (wheel-set), lâmpadas (lights), aberturas de vidro com `attachGroup` do painel (glazing), escapamento/recarga/combustível/cofre (powertrain), bancos (seating).
 
 ## 7. Materiais
 
-Pintura (`paint-solid`/`paint-metallic` pelo acabamento universal) na cor primária: carroceria, cabine, retrovisores, aerofólio, grade fechada, tampa de recarga, para-choques `body-color`. Teto: cor secundária. Plástico texturizado na cor de acabamento: frestas, hastes, moldura da grade, rack, para-choques pretos. Caixas de roda: plástico #121314. Placas: plástico claro + faixa azul #1c3f94. Sub-seeds: `ground.car:{paint,trim,bumper,liner,grille,roof,plate,…}`.
+Pintura em três zonas (`lower`, `upper`, `detail`) com o acabamento e o envelopamento da base; vidros sem fundo escuro (o interior aparece); interior em plástico escuro e bancos em tecido, couro ou vinil. Mapas baked na CPU: cor, normal e metallicRoughness, iguais no viewport e no GLB ([materiais](../../materials/README.md)).
 
 ## 8. LODs e orçamento
 
-| LOD | Estações (corpo / arco / canto / arco de seção / cabine) | Orçamento | Medido (máx. dos presets, 03/12/2026) |
-| --- | --- | --- | --- |
-| 0 | 40 / 12 / 6 / 4 / 8 | 20 000 | 14 276 (pior caso pesado: 15 220) |
-| 1 | 20 / 6 / 3 / 2 / 4 | 10 000 | 7 048 (8 152) |
-| 2 | 10 / 3 / 2 / 1 / 2 | 5 000 | 3 596 (4 588) |
-
-O estilo multiplica segmentos (retro-ps1 × 0,34). Porcas só em LOD0. Tempo de geração medido no Node: ≤ 25 ms (LOD0, primeira execução fria), ~7 ms LOD1.
+| LOD | Orçamento (`CAR_TRIANGLE_BUDGET`) | Medido (máx. dos 14 presets) |
+| --- | --- | --- |
+| 0 | 36 000 | 22 169 |
+| 1 | 18 000 | 11 783 |
+| 2 | 9 000 | 6 393 |
 
 ## 9. Critérios de aceite
 
-- [x] 7 presets × 3 LODs sem diagnóstico de erro e dentro do orçamento; cada LOD mais leve que o anterior.
-- [x] 30 + 40 receitas aleatórias sem erro de geometria.
-- [x] Comprimento, altura e largura da carroceria = parâmetros (± 1 cm); pneus tocam o chão (± 2 mm).
-- [x] 4 pivôs de giro, 2 de esterço, origem dos nós = pivô.
-- [x] Sockets: neblina só quando ligada; elétrico sem escapamento e com tomada.
-- [x] GLB round-trip com hash de geometria idêntico.
-- [x] Verificação visual WebGL (SwiftShader/headless Chrome): 4 presets × 3 vistas + traseira.
+- [x] 14 presets × 3 LODs sem diagnóstico de erro e dentro do orçamento.
+- [x] 200 receitas totalmente aleatórias × 3 LODs e 40 com comprimento travado sem erro de geometria.
+- [x] 5 carrocerias × 2 contagens de porta: pivôs de porta com vidro, capô, abertura traseira certa, clipes e canais de luz.
+- [x] Hierarquia de pivôs no GLB: posição mundial de cada peça = transform da peça; pneu sob o pivô de giro, que fica sob o de esterço.
+- [x] Pose (`pose.set`) não altera receita nem histórico e descarta pivôs que deixam de existir.
+- [x] Verificação visual WebGL (Chrome + SwiftShader): 3 carrocerias fechadas e abertas, 6 acabamentos, interior pelo para-brisa.
+- [ ] Janelas laterais fixas (quarter) ainda ficam sobre pintura, sem furo.
 - [ ] Revisão estética do mantenedor.
 
 ## 10. Testes
 
-`tests/car.test.ts` (aceite acima), `tests/determinism.test.ts` (isolamento de sub-seed), `tests/schema-and-validation.test.ts` (limites e regras), `tests/export-and-materials.test.ts` (GLB/JSON), `tests/commands.test.ts`.
+`tests/car.test.ts`, `tests/determinism.test.ts`, `tests/schema-and-validation.test.ts`, `tests/export-and-materials.test.ts`, `tests/commands.test.ts` (inclui pose e acoplamentos).

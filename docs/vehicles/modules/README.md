@@ -6,11 +6,11 @@ Um módulo é a camada 2 do ADR-01: schema com namespace próprio, tipos de sock
 
 | Módulo | Namespace | Estado | Consumidores (atuais → previstos) | Ficha |
 | --- | --- | --- | --- | --- |
-| `wheel-set` | `wheels.*` | implementado v1 | ground.car → moto, bicicleta, caminhão, ônibus, carroça, trem de pouso | [wheel-set](wheel-set.md) |
-| `lights` | `lights.*` | implementado v1 | ground.car → todos com faróis/luzes de navegação | [lights](lights.md) |
-| `glazing` | `glazing.*` | implementado v1 | ground.car → caminhão, ônibus, lancha, avião, helicóptero, nave | [glazing](glazing.md) |
-| `powertrain` | `powertrain.*` | implementado v1 | ground.car → moto, caminhão, ônibus, barcos | [powertrain](powertrain.md) |
-| `seating` | `seating.*` | proposto | moto, bicicleta, carroça, barco, ônibus | [seating](seating.md) |
+| `wheel-set` | `wheels.*` | implementado v2 | ground.car → moto, bicicleta, caminhão, ônibus, carroça, trem de pouso | [wheel-set](wheel-set.md) |
+| `lights` | `lights.*` | implementado v2 | ground.car → todos com faróis/luzes de navegação | [lights](lights.md) |
+| `glazing` | `glazing.*` | implementado v2 | ground.car → caminhão, ônibus, lancha, avião, helicóptero, nave | [glazing](glazing.md) |
+| `powertrain` | `powertrain.*` | implementado v2 | ground.car → moto, caminhão, ônibus, barcos | [powertrain](powertrain.md) |
+| `seating` | `seating.*` | implementado v1 (carro) | ground.car → moto, bicicleta, carroça, barco, ônibus | [seating](seating.md) |
 | `hull` | `hull.*` | proposto | barcos, navio, hovercraft | [hull](hull.md) |
 | `propulsion` | `propulsion.*` | proposto | barco, lancha, avião, navio, hovercraft, nave | [propulsion](propulsion.md) |
 | `wing-set` | `wings.*` | proposto | avião, nave | [wing-set](wing-set.md) |

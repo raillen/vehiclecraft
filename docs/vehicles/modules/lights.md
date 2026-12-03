@@ -1,10 +1,16 @@
-# Módulo `lights` (v1)
+# Módulo `lights` (v2)
 
 Código: `src/model/modules/lights.ts` · `src/generators/modules/lights.ts`.
 
 ## Escopo
 
 Faróis, lanternas e faróis de neblina sobre soquetes oferecidos pela família. Cada lâmpada = moldura (laje sobre a superfície) + núcleo emissor + lente translúcida. Fora do v1: setas separadas, luz de freio central (CHMSL), faixas de LED contínuas entre lanternas, luzes de navegação aeronáuticas (vermelho/verde/branco, previstas para `air.*`).
+
+## Mudanças da v2 (ADR-09, ADR-11)
+
+- Nova chave `lights.drlStyle` (nenhuma, faixa, anel).
+- **Canais de luz** (`LightChannel`): `low-beam`, `high-beam`, `tail`, `brake`, `reverse`, `indicator-left/right`, `fog`, `drl`. Cada emissor tem a origem do nó no próprio centro e liga/desliga por escala (ADR-09).
+- Setas, freio e ré existem como emissores próprios (antes fora do escopo).
 
 ## Referências
 

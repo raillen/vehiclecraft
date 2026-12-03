@@ -1,4 +1,4 @@
-# Módulo `glazing` (v1)
+# Módulo `glazing` (v2)
 
 Código: `src/model/modules/glazing.ts` · `src/generators/modules/glazing.ts`.
 
@@ -29,3 +29,8 @@ Por abertura: fundo (`interior-dark`, 1,5 mm), vidro (contorno recuado 60% da mo
 ## Testes exigidos
 
 Número de aberturas por variante da família (carro: 6 com 3 portas, 8 com 5 portas); isolamento de sub-seed; vidro translúcido exportado com `BLEND`.
+
+## Mudanças da v2 (ADR-09, ADR-11)
+
+- `ApertureSocket` com `corners` de qualquer número de lados (convexo), `attachGroup` e `attachOrigin`: o vidro de uma porta ou tampa vira peça do painel e acompanha o pivô.
+- Sem fundo escuro quando a família modela o interior (`darkBacking: false`). Moldura com recuo seguro: se a abertura for pequena demais, usa só o vidro.

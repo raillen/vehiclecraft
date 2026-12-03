@@ -1,10 +1,16 @@
-# Módulo `wheel-set` (v1)
+# Módulo `wheel-set` (v2)
 
 Código: `src/model/modules/wheel-set.ts` (schema, `AxleSocket`, `computeWheelDimensions`) · `src/generators/modules/wheel-set.ts` (geometria).
 
 ## Escopo
 
 Pneu + aro + cubo + porcas em cada lado de cada eixo oferecido. Pivôs de giro e de esterço. Contatos com o chão. Fora do escopo v1: rodado duplo, aro raiado de bicicleta (arame), roda de madeira de carroça, freios/pinças, suspensão.
+
+## Mudanças da v2 (ADR-09, ADR-11)
+
+- Peças por roda: pneu, aro, **disco de freio e pinça** (`wheel.<eixo>.<lado>.{tire,rim,disc,caliper}`).
+- Novas chaves: `wheels.rimDepth` (profundidade do aro), `wheels.caliperColor`, `wheels.whitewall` (faixa branca).
+- Pivôs aninhados: `…steer` (pai, eixo vertical) → `…spin` (filho, eixo do eixo). Clipes `wheels_spin` e `steer_sweep` (ADR-09).
 
 ## Referências
 

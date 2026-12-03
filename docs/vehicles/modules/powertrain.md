@@ -1,4 +1,4 @@
-# Módulo `powertrain` (v1)
+# Módulo `powertrain` (v2)
 
 Código: `src/model/modules/powertrain.ts` · `src/generators/modules/powertrain.ts`. Decisão: [ADR-03](../../decisoes/adr-03-eletrico-variante.md).
 
@@ -30,3 +30,7 @@ Ponteira: tubo em torno (pele externa, lábio, furo interno) de 90 mm, orientado
 ## Testes exigidos
 
 Elétrico: nenhuma peça `exhaust`, soquetes de escape vazios, tomada ocupada. Combustão: tomada vazia. Preset `car.eletrico-urbano` gera sem erros.
+
+## Mudanças da v2 (ADR-09, ADR-11)
+
+- Novos sockets: `FuelPortSocket` (tampa de combustível na lateral) e `EngineBaySocket` (bloco simples sob o capô aberto).

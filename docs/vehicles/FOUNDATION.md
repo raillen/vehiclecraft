@@ -56,7 +56,8 @@ Arquivo: `src/model/assets/parameter-schema.ts`. Todo parâmetro tem:
 | `affects` | `geometry`, `material`, `both`, `metadata`. |
 | `randomPolicy` | `fixed`, `uniform`, `triangular` (em torno do valor atual), `weighted` (pesos das choices). |
 | `subSeedComponent` | `<owner>:<componente>`; chaves que devem variar juntas podem compartilhar o componente. |
-| `choices` (`enum`/`part`) | `value`, `label`, `weight?`; em `part` também `description` e `icon` (`PartIconId`). |
+| `choices` (`enum`/`part`) | `value`, `label`, `weight?`; em `part` também `description` e `icon` (`PartIconId`); `availableWhen?` e `unavailableHint?` desabilitam o card com explicação (ADR-11). |
+| `randomOrder`, `randomRangeWhen`, `randomWeightsWhen` | Só por override da família: ordem do sorteio e faixas/pesos condicionados a valores já sorteados (ADR-10). |
 | `previewTags`, `previewView` (`part`) | Tags das peças mostradas na miniatura e vista da câmera (`front`, `rear`, `side`, `three-quarter`, `wheel`). |
 
 **Regra de UI**: toda escolha de **parte** do veículo é `type: 'part'`. Nunca use `enum` para uma parte. Use `enum` apenas para opções que não são peças (paleta, acabamento, pivô).
@@ -85,7 +86,7 @@ A família transforma cada oferta em `SocketRecord` (`provider`, `consumer`, `po
 
 ## 5. Pivôs nomeados (ADR-05)
 
-`NamedPivot` em `src/model/assets/contract.ts`. Invariante testada: cada peça de `partIds` tem origem do nó igual a `origin`. Papéis previstos: `wheel-spin`, `wheel-steer`, `door-hinge`, `hatch-hinge`, `propeller-spin`, `rotor-spin`, `rudder`, `aileron`, `landing-gear`, `handlebar-steer`. Limites em graus (rotação) ou metros (translação); ±360 significa sem batente. Só declare pivô de peça que existe como nó próprio.
+`NamedPivot` em `src/model/assets/contract.ts` (ADR-05, ADR-09): `kind`, `role`, `origin`, `axis`, `limits`, `partIds` e `parentPivotId` (esterço → giro). Peças presas ao pivô por `attachGroup`; o GLB nomeia a hierarquia raiz → pivô → peça. Canais de luz (`LightChannel`) e clipes padrão (`buildStandardAnimations`) saem de pivôs e emissores. Papéis: `wheel-spin`, `wheel-steer`, `door-hinge`, `hood-hinge`, `trunk-hinge`, `hatch-hinge`, `tailgate-hinge`, `sunroof-slide`; previstos: `propeller-spin`, `rotor-spin`, `rudder`, `aileron`, `landing-gear`, `handlebar-steer`. Limites em graus (rotação) ou metros (translação); ±360 significa sem batente. Só declare pivô de peça que existe como nó próprio.
 
 ## 6. Peças, materiais e assembly
 
@@ -108,13 +109,13 @@ LOD0 = detalhe completo; LOD1 ≈ metade dos segmentos; LOD2 ≈ um quarto e sem
 
 ## 9. Exportação (ADR-02, ADR-05)
 
-- **GLB 2.0** (`src/export/glb.ts`): nó raiz com `extras.vehiclecraft` = receita, eixos, pivô, dimensões, pivôs, sockets, contatos e versões de módulo; um nó por peça com `translation` = origem; PBR metallic-roughness com textura PNG assada; `alphaMode: BLEND` quando opaco < 1; amostrador `NEAREST` no estilo retro-ps1.
+- **GLB 2.0** (`src/export/glb.ts`): nó raiz com `extras.vehiclecraft` = receita, eixos, pivô, dimensões, pivôs, canais de luz, clipes, sockets, contatos e versões de módulo; **hierarquia** raiz → nós de pivô → nós de peça; **animações** (rotação/translação dos pivôs, escala dos emissores); PBR com 3 PNGs assados (cor, normal, metallicRoughness) e extensões `KHR_materials_clearcoat`, `KHR_materials_iridescence` e `KHR_materials_emissive_strength`; `alphaMode: BLEND` quando opaco < 1; amostrador `NEAREST` no estilo retro-ps1.
 - **Receita JSON** (`src/export/serialize.ts`): reimportável (`recipe.import`, limite 1 MiB).
 - Round-trip obrigatório: regenerar a partir da receita embutida produz geometria idêntica (hash).
 
 ## 10. Comandos (UI é cliente)
 
-Todo controle e toda escolha existem como comando em `src/agent/commands.ts`: `catalog.list`, `family.describe`, `recipe.create|validate|patch|randomize|import`, `part.listChoices|select|preview|previewKey`, `preset.list|apply`, `asset.inspect|getParts|getPivots|getSockets|export`, `session.getState|undo|redo`. Cada comando tem teste de sucesso e de erro (`tests/commands.test.ts` falha se faltar).
+Todo controle e toda escolha existem como comando em `src/agent/commands.ts`: `catalog.list`, `family.describe`, `recipe.create|validate|patch|randomize|import`, `part.listChoices|select|preview|previewKey`, `preset.list|apply|preview`, `asset.inspect|getParts|getPivots|getSockets|export`, `pose.get|set|reset`, `session.getState|setViewport|resetParameters|undo|redo`. A pose (aberturas, luzes, giro) é estado de sessão: não entra na receita nem no histórico (ADR-09). Cada comando tem teste de sucesso e de erro (`tests/commands.test.ts` falha se faltar).
 
 ## 11. Como adicionar uma família (resumo; detalhe na skill `vehicle-family-authoring`)
 
