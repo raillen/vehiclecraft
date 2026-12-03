@@ -8,6 +8,9 @@ import { createMaterialFactory } from '../materials/material-factory';
 
 export interface ThumbnailRequest {
   readonly cacheKey: string;
+  /** Output size in px; defaults to 112×84 (part cards). Presets use 304×228. */
+  readonly width?: number;
+  readonly height?: number;
   readonly view: string;
   readonly style: ArtisticStyleId;
   readonly parts: readonly AssetPart[];
@@ -26,6 +29,15 @@ const VIEW_DIRECTIONS: Readonly<Record<string, THREE.Vector3>> = {
   'three-quarter': new THREE.Vector3(0.75, 0.35, 0.8),
   wheel: new THREE.Vector3(1, 0.1, 0.15),
 };
+
+/**
+ * Stores a rendered thumbnail. `cache` is a Map, so iteration order = insertion order.
+ * Called once per newly rendered card; cache hits never reach this function.
+ */
+function rememberThumbnail(cache: Map<string, string>, cacheKey: string, dataUrl: string): void {
+  // TODO(human): bound the cache (eviction policy). Until then it grows without limit.
+  cache.set(cacheKey, dataUrl);
+}
 
 /** Wheels repeat four times; the card shows only the front-left one. */
 function selectViewParts(parts: readonly AssetPart[], view: string): readonly AssetPart[] {
@@ -48,7 +60,6 @@ export function createThumbnailRenderer(width = 112, height = 84): ThumbnailRend
   scene.add(key);
   const camera = new THREE.PerspectiveCamera(30, width / height, 0.01, 100);
   const materials = createMaterialFactory();
-  // shortcut: unbounded cache; one entry per card state is small (~5 KB data URL). Add LRU if memory grows.
   const cache = new Map<string, string>();
 
   return {
@@ -56,6 +67,11 @@ export function createThumbnailRenderer(width = 112, height = 84): ThumbnailRend
     render(request) {
       const cached = cache.get(request.cacheKey);
       if (cached) return cached;
+      const outWidth = request.width ?? width;
+      const outHeight = request.height ?? height;
+      renderer.setSize(outWidth, outHeight, false);
+      camera.aspect = outWidth / outHeight;
+      camera.updateProjectionMatrix();
       const group = buildPartsGroup(selectViewParts(request.parts, request.view), request.style, materials);
       scene.add(group);
       const box = new THREE.Box3().setFromObject(group);
@@ -70,7 +86,7 @@ export function createThumbnailRenderer(width = 112, height = 84): ThumbnailRend
       const url = canvas.toDataURL('image/png');
       scene.remove(group);
       disposeGroupGeometry(group);
-      cache.set(request.cacheKey, url);
+      rememberThumbnail(cache, request.cacheKey, url);
       return url;
     },
     dispose() {

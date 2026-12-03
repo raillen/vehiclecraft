@@ -19,12 +19,15 @@ const SUCCESS: Readonly<Record<string, Case>> = {
   'recipe.import': { input: 'EXPORTED_JSON' },
   'preset.list': { input: { familyId: 'ground.car' } },
   'preset.apply': { input: { presetId: 'car.eletrico-urbano' } },
+  'preset.preview': { input: { presetId: 'car.hot-hatch' } },
   'asset.inspect': {},
   'asset.getParts': { input: { tag: 'wheel' } },
   'asset.getPivots': { input: { role: 'wheel-steer' } },
   'asset.getSockets': { input: { kind: 'lamp' } },
   'asset.export': { input: { format: 'glb' } },
   'session.getState': {},
+  'session.setViewport': { input: { viewport: { showGrid: false, background: 'studio-dark', autoRotate: true } } },
+  'session.resetParameters': { prepare: (agent) => void agent.registry.dispatch('part.select', { key: 'wheels.rimStyle', value: 'mesh' }) },
   'session.undo': { prepare: (agent) => void agent.registry.dispatch('recipe.patch', { seed: 'undo-me' }) },
   'session.redo': {
     prepare: (agent) => {
@@ -47,6 +50,8 @@ const FAILURE: Readonly<Record<string, unknown>> = {
   'recipe.import': { json: '{ not json' },
   'preset.list': { familyId: 'space.starship' },
   'preset.apply': { presetId: 'car.nope' },
+  'preset.preview': { presetId: 'car.nope' },
+  'session.setViewport': { viewport: { showGrid: 'sim' } },
   'asset.getParts': { tag: 42 },
   'asset.getPivots': { role: 7 },
   'asset.getSockets': { kind: false },
@@ -56,7 +61,7 @@ const FAILURE: Readonly<Record<string, unknown>> = {
 };
 
 /** Commands without input cannot fail by input; their error path is the registry's unknown-command guard. */
-const NO_INPUT = new Set(['catalog.list', 'asset.inspect', 'session.getState']);
+const NO_INPUT = new Set(['catalog.list', 'asset.inspect', 'session.getState', 'session.resetParameters']);
 
 describe('command registry', () => {
   const names = createStudioAgent().registry.list().map((command) => command.name);
@@ -91,6 +96,31 @@ describe('command registry', () => {
       assert.equal(agent.getSnapshot().asset, before.asset);
     });
   }
+
+  it('session.setViewport never touches the recipe or the undo history, and rejects unknown settings', () => {
+    const agent = createStudioAgent();
+    const before = agent.getSnapshot();
+    assert.ok(agent.registry.dispatch('session.setViewport', { viewport: { showWireframe: true, background: 'warm-atelier' } }).ok);
+    const after = agent.getSnapshot();
+    assert.equal(after.viewport.showWireframe, true);
+    assert.equal(after.viewport.background, 'warm-atelier');
+    assert.equal(after.recipe, before.recipe);
+    assert.equal(after.canUndo, false);
+    for (const bad of [{ viewport: { nope: true } }, { viewport: { background: 'neon' } }, { viewport: 'x' }]) {
+      assert.equal(agent.registry.dispatch('session.setViewport', bad).ok, false);
+    }
+  });
+
+  it('session.resetParameters restores unlocked parameters, keeps locked ones, seed and LOD', () => {
+    const agent = createStudioAgent();
+    agent.registry.dispatch('recipe.patch', { seed: 'keep-me', lod: 2, parameters: { 'car.lengthMeters': 4.2, 'wheels.rimStyle': 'mesh' }, lockedParameters: ['car.lengthMeters'] });
+    assert.ok(agent.registry.dispatch('session.resetParameters').ok);
+    const recipe = agent.getSnapshot().recipe;
+    assert.equal(recipe.parameters['car.lengthMeters'], 4.2);
+    assert.equal(recipe.parameters['wheels.rimStyle'], 'steel-hubcap');
+    assert.equal(recipe.seed, 'keep-me');
+    assert.equal(recipe.lod, 2);
+  });
 
   it('part.select is the same as recipe.patch on that key and is undoable', () => {
     const agent = createStudioAgent();

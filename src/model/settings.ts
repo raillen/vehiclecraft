@@ -1,0 +1,70 @@
+// Viewport/session display settings. Not part of the recipe: never exported, never in undo history.
+export type ViewportBackgroundId = 'light-cyclorama' | 'studio-dark' | 'slate-neutral' | 'warm-atelier';
+
+export type CameraPresetId = 'three-quarter' | 'front' | 'side' | 'back' | 'top';
+
+export interface ViewportSettings {
+  readonly showPreviewPane: boolean;
+  readonly showGrid: boolean;
+  readonly showWireframe: boolean;
+  readonly showBounds: boolean;
+  readonly showPivots: boolean;
+  readonly showSockets: boolean;
+  readonly autoRotate: boolean;
+  readonly background: ViewportBackgroundId;
+}
+
+export const DEFAULT_VIEWPORT_SETTINGS: ViewportSettings = {
+  showPreviewPane: true,
+  showGrid: true,
+  showWireframe: false,
+  showBounds: false,
+  showPivots: false,
+  showSockets: false,
+  autoRotate: false,
+  background: 'light-cyclorama',
+};
+
+export interface BackgroundPreset {
+  readonly id: ViewportBackgroundId;
+  readonly label: string;
+  readonly hexColor: string;
+  readonly floorColor: string;
+  readonly gridMajorColor: string;
+  readonly gridMinorColor: string;
+  readonly isLight: boolean;
+}
+
+// Values copied from PropCraft src/model/settings.ts so both studios look alike.
+export const VIEWPORT_BACKGROUNDS: readonly BackgroundPreset[] = [
+  { id: 'light-cyclorama', label: 'Estúdio Claro', hexColor: '#edf2f7', floorColor: '#e7eef5', gridMajorColor: '#cfd9e5', gridMinorColor: '#dde6f0', isLight: true },
+  { id: 'studio-dark', label: 'Estúdio Escuro', hexColor: '#131720', floorColor: '#171c26', gridMajorColor: '#2d3648', gridMinorColor: '#1f2634', isLight: false },
+  { id: 'slate-neutral', label: 'Ardósia Neutra', hexColor: '#232934', floorColor: '#282f3c', gridMajorColor: '#414b5d', gridMinorColor: '#313948', isLight: false },
+  { id: 'warm-atelier', label: 'Ateliê Quente', hexColor: '#211d1a', floorColor: '#27221e', gridMajorColor: '#463c34', gridMinorColor: '#332c26', isLight: false },
+];
+
+export const CAMERA_PRESETS: readonly { readonly id: CameraPresetId; readonly label: string; readonly direction: readonly [number, number, number] }[] = [
+  { id: 'three-quarter', label: '3/4', direction: [0.62, 0.32, 0.72] },
+  { id: 'front', label: 'Frente', direction: [0, 0.12, 1] },
+  { id: 'side', label: 'Lado', direction: [1, 0.1, 0] },
+  { id: 'back', label: 'Trás', direction: [0, 0.15, -1] },
+  { id: 'top', label: 'Topo', direction: [0, 1, 0.001] },
+];
+
+const BOOLEAN_KEYS = ['showPreviewPane', 'showGrid', 'showWireframe', 'showBounds', 'showPivots', 'showSockets', 'autoRotate'] as const;
+
+/** Validates a partial patch at the command boundary; returns an error string or the merged settings. */
+export function mergeViewportSettings(current: ViewportSettings, patch: Record<string, unknown>): ViewportSettings | string {
+  const next: Record<string, unknown> = { ...current };
+  for (const [key, value] of Object.entries(patch)) {
+    if ((BOOLEAN_KEYS as readonly string[]).includes(key)) {
+      if (typeof value !== 'boolean') return `"${key}" precisa ser verdadeiro ou falso.`;
+    } else if (key === 'background') {
+      if (!VIEWPORT_BACKGROUNDS.some((background) => background.id === value)) return `Fundo "${String(value)}" não existe.`;
+    } else {
+      return `A configuração "${key}" não existe.`;
+    }
+    next[key] = value;
+  }
+  return next as unknown as ViewportSettings;
+}

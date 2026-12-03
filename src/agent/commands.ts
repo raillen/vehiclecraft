@@ -19,6 +19,7 @@ import { isPlainObject } from '../model/assets/validation';
 import { VEHICLE_CATALOG } from '../model/catalog';
 import { CAR_FAMILY_ID } from '../model/families/ground/car';
 import { findPreset, listPresetsForFamily } from '../model/presets';
+import { DEFAULT_VIEWPORT_SETTINGS, mergeViewportSettings, type ViewportSettings } from '../model/settings';
 
 const MAX_HISTORY = 60;
 
@@ -29,6 +30,7 @@ export interface SessionSnapshot {
   readonly diagnostics: readonly Diagnostic[];
   readonly canUndo: boolean;
   readonly canRedo: boolean;
+  readonly viewport: ViewportSettings;
 }
 
 export type SessionListener = (snapshot: SessionSnapshot) => void;
@@ -92,12 +94,13 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
   let asset = initialFamily.generate(recipe);
   let diagnostics: readonly Diagnostic[] = asset.diagnostics;
   let revision = 1;
+  let viewport: ViewportSettings = DEFAULT_VIEWPORT_SETTINGS;
   let seedCounter = 1;
   const undoStack: AssetRecipe[] = [];
   const redoStack: AssetRecipe[] = [];
   const listeners = new Set<SessionListener>();
 
-  const getSnapshot = (): SessionSnapshot => ({ revision, recipe, asset, diagnostics, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 });
+  const getSnapshot = (): SessionSnapshot => ({ revision, recipe, asset, diagnostics, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0, viewport });
   const emit = (): void => {
     const snapshot = getSnapshot();
     for (const listener of listeners) listener(snapshot);
@@ -416,6 +419,27 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
   });
 
   registry.register({
+    name: 'preset.preview',
+    summary: 'Gera (sem ativar) as peças de um preset em LOD1 para miniatura, com chave de cache estável.',
+    inputSchema: { description: 'Preset.', fields: [{ name: 'presetId', type: 'string', required: true, description: 'Ex.: car.hot-hatch.' }] },
+    execute: (raw) => {
+      const preset = typeof input(raw)['presetId'] === 'string' ? findPreset(input(raw)['presetId'] as string) : undefined;
+      const family = preset ? familyOf(preset.familyId) : undefined;
+      if (!preset || !family) return fail('preset.preview', [inputError('presetId', 'Preset desconhecido.', 'Use preset.list para ver os IDs.')]);
+      const base = family.createDefaultRecipe(1, preset.seed);
+      const validation = family.validateRecipe({ ...base, style: preset.style, presetId: preset.id, parameters: { ...base.parameters, ...preset.parameters } });
+      if (!validation.normalizedRecipe) return fail('preset.preview', validation.diagnostics);
+      const generated = family.generate(validation.normalizedRecipe);
+      return ok('preset.preview', {
+        presetId: preset.id,
+        style: preset.style,
+        cacheKey: stableHash(JSON.stringify([family.id, family.version, preset.id, preset.style])),
+        parts: generated.parts,
+      });
+    },
+  });
+
+  registry.register({
     name: 'asset.inspect',
     summary: 'Métricas, dimensões, bounds, eixos e diagnósticos do asset ativo.',
     inputSchema: { description: 'Sem entrada.', fields: [] },
@@ -496,10 +520,39 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
   });
 
   registry.register({
+    name: 'session.setViewport',
+    summary: 'Altera configurações de exibição (grade, wireframe, giro automático, overlays, fundo, painel 3D). Não entra no histórico nem na receita.',
+    inputSchema: { description: 'Objeto parcial em "viewport".', fields: [{ name: 'viewport', type: 'object', required: true, description: 'Ex.: { showGrid: false, background: "studio-dark" }.' }] },
+    execute: (raw) => {
+      const patch = input(raw)['viewport'];
+      if (!isPlainObject(patch)) {
+        return fail('session.setViewport', [inputError('viewport', 'Envie "viewport" como objeto com as configurações a mudar.', 'Ex.: { "viewport": { "showGrid": false } }.')]);
+      }
+      const merged = mergeViewportSettings(viewport, patch);
+      if (typeof merged === 'string') return fail('session.setViewport', [inputError(`viewport`, merged, 'Use session.getState para ver as configurações válidas.')]);
+      viewport = merged;
+      emit();
+      return ok('session.setViewport', { viewport });
+    },
+  });
+
+  registry.register({
+    name: 'session.resetParameters',
+    summary: 'Restaura os parâmetros destravados para o padrão da família, mantendo semente, estilo e LOD.',
+    inputSchema: { description: 'Sem entrada.', fields: [] },
+    execute: () => {
+      const family = activeFamily();
+      const defaults = family.createDefaultRecipe(recipe.lod, recipe.seed).parameters;
+      const parameters = Object.fromEntries(family.schema.map((definition) => [definition.key, recipe.lockedParameters.includes(definition.key) ? recipe.parameters[definition.key] : defaults[definition.key]]));
+      return commitResult('session.resetParameters', { ...recipe, presetId: undefined, parameters });
+    },
+  });
+
+  registry.register({
     name: 'session.getState',
     summary: 'Receita ativa, revisão e disponibilidade de undo/redo.',
     inputSchema: { description: 'Sem entrada.', fields: [] },
-    execute: () => ok('session.getState', { revision, recipe, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 }),
+    execute: () => ok('session.getState', { revision, recipe, viewport, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 }),
   });
 
   const travel = (command: string, from: AssetRecipe[], to: AssetRecipe[]): CommandResult<SessionSnapshot> => {
