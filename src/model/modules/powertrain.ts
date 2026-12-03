@@ -5,7 +5,7 @@ import type { ParameterRecord, VectorTuple } from '../assets/contract';
 import { readString, type ParameterDefinition } from '../assets/parameter-schema';
 
 export const POWERTRAIN_MODULE_ID = 'powertrain';
-export const POWERTRAIN_MODULE_VERSION = 1;
+export const POWERTRAIN_MODULE_VERSION = 2;
 
 export interface ExhaustSocket {
   readonly id: string;
@@ -20,6 +20,23 @@ export interface ChargePortSocket {
   readonly position: VectorTuple;
   readonly normal: VectorTuple;
   readonly up: VectorTuple;
+}
+
+export interface FuelPortSocket {
+  readonly id: string;
+  readonly position: VectorTuple;
+  readonly normal: VectorTuple;
+  readonly up: VectorTuple;
+}
+
+/** Free box under the hood/frunk where the motor is placed (seen when the hood opens). */
+export interface EngineBaySocket {
+  readonly id: string;
+  /** Center of the bay floor. */
+  readonly origin: VectorTuple;
+  readonly width: number;
+  readonly length: number;
+  readonly height: number;
 }
 
 export interface PowertrainFeatures {

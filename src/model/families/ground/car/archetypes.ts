@@ -1,0 +1,187 @@
+// Archetype tables for coherent randomization of ground.car (docs/decisoes/adr-10-aleatoriedade-coerente.md).
+// Body style fixes the proportions (references in docs/vehicles/families/ground.car.md §2 and
+// docs/research/vehicle-references.md); era fixes the styling vocabulary. Values drawn earlier
+// (body style, era, length, rim) shape the ranges and weights of everything drawn later.
+import type { ParameterRecord } from '../../../assets/contract';
+import type { NumericRandomRange } from '../../../assets/parameter-schema';
+
+export type CarBodyStyle = 'hatch' | 'sedan' | 'wagon' | 'suv' | 'pickup';
+export type CarEra = 'eighties' | 'nineties' | 'two-thousands' | 'modern';
+
+const styleOf = (p: ParameterRecord): CarBodyStyle => (typeof p['car.bodyStyle'] === 'string' ? p['car.bodyStyle'] : 'hatch') as CarBodyStyle;
+const eraOf = (p: ParameterRecord): CarEra => (typeof p['car.era'] === 'string' ? p['car.era'] : 'nineties') as CarEra;
+const num = (p: ParameterRecord, key: string, fallback: number): number => (typeof p[key] === 'number' ? (p[key] as number) : fallback);
+const ERA_INDEX: Readonly<Record<CarEra, number>> = { eighties: 0, nineties: 1, 'two-thousands': 2, modern: 3 };
+
+interface Range3 {
+  readonly min: number;
+  readonly mode: number;
+  readonly max: number;
+}
+const r = (min: number, mode: number, max: number): Range3 => ({ min, mode, max });
+
+/** Proportion envelopes per body style (meters / ratios). */
+export const BODY_STYLE_ARCHETYPES: Readonly<
+  Record<CarBodyStyle, { length: Range3; wheelbaseRatio: Range3; height: Range3; width: Range3; clearance: Range3; frontOverhang: Range3 }>
+> = {
+  hatch: { length: r(3.6, 3.9, 4.3), wheelbaseRatio: r(0.62, 0.645, 0.67), height: r(1.4, 1.46, 1.55), width: r(1.58, 1.68, 1.8), clearance: r(0.12, 0.15, 0.18), frontOverhang: r(0.52, 0.56, 0.6) },
+  sedan: { length: r(4.2, 4.5, 4.9), wheelbaseRatio: r(0.57, 0.6, 0.62), height: r(1.38, 1.44, 1.5), width: r(1.65, 1.75, 1.85), clearance: r(0.12, 0.14, 0.16), frontOverhang: r(0.45, 0.48, 0.52) },
+  wagon: { length: r(4.2, 4.45, 4.8), wheelbaseRatio: r(0.57, 0.6, 0.62), height: r(1.42, 1.48, 1.56), width: r(1.65, 1.75, 1.85), clearance: r(0.12, 0.145, 0.17), frontOverhang: r(0.45, 0.48, 0.52) },
+  suv: { length: r(4.1, 4.4, 4.8), wheelbaseRatio: r(0.58, 0.6, 0.63), height: r(1.58, 1.68, 1.8), width: r(1.75, 1.82, 1.9), clearance: r(0.18, 0.2, 0.24), frontOverhang: r(0.5, 0.54, 0.58) },
+  pickup: { length: r(4.4, 4.75, 5.2), wheelbaseRatio: r(0.56, 0.59, 0.62), height: r(1.55, 1.7, 1.82), width: r(1.7, 1.82, 1.9), clearance: r(0.19, 0.22, 0.25), frontOverhang: r(0.42, 0.46, 0.5) },
+};
+
+/** Styling envelopes per era. */
+const ERA_RANGES: Readonly<Record<CarEra, { rake: Range3; belt: Range3; tumblehome: Range3; rim: Range3 }>> = {
+  eighties: { rake: r(48, 53, 57), belt: r(0.54, 0.58, 0.62), tumblehome: r(0.03, 0.06, 0.1), rim: r(12, 13, 14) },
+  nineties: { rake: r(52, 56, 60), belt: r(0.57, 0.61, 0.64), tumblehome: r(0.07, 0.11, 0.15), rim: r(13, 14, 16) },
+  'two-thousands': { rake: r(55, 59, 63), belt: r(0.6, 0.63, 0.66), tumblehome: r(0.09, 0.13, 0.17), rim: r(14, 16, 17) },
+  modern: { rake: r(57, 62, 67), belt: r(0.62, 0.66, 0.7), tumblehome: r(0.1, 0.15, 0.22), rim: r(16, 17, 19) },
+};
+
+const toRange = (range: Range3): NumericRandomRange => ({ min: range.min, max: range.max, mode: range.mode });
+
+export const archetypeRange = {
+  length: (p: ParameterRecord): NumericRandomRange => toRange(BODY_STYLE_ARCHETYPES[styleOf(p)].length),
+  height: (p: ParameterRecord): NumericRandomRange => toRange(BODY_STYLE_ARCHETYPES[styleOf(p)].height),
+  width: (p: ParameterRecord): NumericRandomRange => {
+    const base = BODY_STYLE_ARCHETYPES[styleOf(p)].width;
+    const lengthShare = (num(p, 'car.lengthMeters', 4) - 3.6) / 1.6;
+    return { min: base.min, max: base.max, mode: base.min + (base.max - base.min) * Math.min(1, Math.max(0, lengthShare + 0.2)) };
+  },
+  wheelbase: (p: ParameterRecord): NumericRandomRange => {
+    const ratio = BODY_STYLE_ARCHETYPES[styleOf(p)].wheelbaseRatio;
+    const length = num(p, 'car.lengthMeters', 4);
+    return { min: length * ratio.min, max: length * ratio.max, mode: length * ratio.mode };
+  },
+  clearance: (p: ParameterRecord): NumericRandomRange => toRange(BODY_STYLE_ARCHETYPES[styleOf(p)].clearance),
+  frontOverhang: (p: ParameterRecord): NumericRandomRange => toRange(BODY_STYLE_ARCHETYPES[styleOf(p)].frontOverhang),
+  rake: (p: ParameterRecord): NumericRandomRange => {
+    const rake = ERA_RANGES[eraOf(p)].rake;
+    const upright = styleOf(p) === 'pickup' || styleOf(p) === 'suv' ? 4 : 0;
+    return { min: rake.min - upright, max: rake.max - upright, mode: rake.mode - upright };
+  },
+  belt: (p: ParameterRecord): NumericRandomRange => toRange(ERA_RANGES[eraOf(p)].belt),
+  tumblehome: (p: ParameterRecord): NumericRandomRange => toRange(ERA_RANGES[eraOf(p)].tumblehome),
+  /** Rim grows with era, with SUVs/pickups and with long cars. */
+  rim: (p: ParameterRecord): NumericRandomRange => {
+    const rim = ERA_RANGES[eraOf(p)].rim;
+    const bump = (styleOf(p) === 'suv' || styleOf(p) === 'pickup' ? 1 : 0) + (num(p, 'car.lengthMeters', 4) > 4.45 ? 1 : 0);
+    return { min: rim.min + bump, max: rim.max + bump, mode: rim.mode + bump };
+  },
+  /** Section width ≈ 12.5 mm per rim inch (155/70 R13 … 235/40 R19), +15 mm for SUVs and pickups. */
+  tireWidth: (p: ParameterRecord): NumericRandomRange => {
+    const mode = 12.5 * num(p, 'wheels.rimDiameterInches', 14) + (styleOf(p) === 'suv' || styleOf(p) === 'pickup' ? 15 : 0);
+    return { min: mode - 15, max: mode + 15, mode };
+  },
+  /** Aspect chosen so the overall diameter hits the class target (ISO tire code relation). */
+  aspect: (p: ParameterRecord): NumericRandomRange => {
+    const tall = styleOf(p) === 'suv' || styleOf(p) === 'pickup' ? 0.1 : styleOf(p) === 'hatch' ? 0 : 0.02;
+    const diameter = 0.57 + 0.02 * ERA_INDEX[eraOf(p)] + tall;
+    const rimMm = num(p, 'wheels.rimDiameterInches', 14) * 25.4;
+    const mode = ((diameter * 1000 - rimMm) / (2 * num(p, 'wheels.tireWidthMm', 175))) * 100;
+    return { min: mode - 5, max: mode + 5, mode };
+  },
+};
+
+type WeightTable = Readonly<Record<string, number>>;
+
+const byEra = (table: Readonly<Record<CarEra, WeightTable>>) => (p: ParameterRecord): WeightTable => table[eraOf(p)];
+const byStyle = (table: Readonly<Record<CarBodyStyle, WeightTable>>) => (p: ParameterRecord): WeightTable => table[styleOf(p)];
+
+export const archetypeWeights = {
+  era: (): WeightTable => ({ eighties: 1, nineties: 1.3, 'two-thousands': 1.2, modern: 1.5 }),
+  doorCount: byStyle({
+    hatch: { '3': 1, '5': 2.5 },
+    sedan: { '2': 0.6, '4': 3 },
+    wagon: { '3': 0.2, '5': 3 },
+    suv: { '3': 0.4, '5': 3 },
+    pickup: { '2': 1.5, '4': 1.5 },
+  }),
+  rearShape: byStyle({
+    hatch: { upright: 2, sloped: 2, kammback: 1 },
+    sedan: { upright: 2, sloped: 1 },
+    wagon: { upright: 3, sloped: 1 },
+    suv: { upright: 2, sloped: 1.5, kammback: 1 },
+    pickup: { upright: 1 },
+  }),
+  nose: byEra({
+    eighties: { boxy: 4, wedge: 2, rounded: 0.5 },
+    nineties: { rounded: 3, wedge: 2, boxy: 1 },
+    'two-thousands': { rounded: 3, wedge: 1.5, boxy: 0.3 },
+    modern: { wedge: 2, rounded: 3, boxy: 0.6 },
+  }),
+  grille: byEra({
+    eighties: { slot: 3, bar: 1.5, mesh: 0.5, closed: 0.05 },
+    nineties: { slot: 2.5, mesh: 1, bar: 0.6, closed: 0.2 },
+    'two-thousands': { mesh: 2, slot: 1.5, bar: 1, closed: 0.3 },
+    modern: { mesh: 2.5, closed: 1, bar: 1, slot: 0.5 },
+  }),
+  bumper: byEra({
+    eighties: { 'black-plastic': 2, chrome: 2, 'body-color': 0.2 },
+    nineties: { 'body-color': 2, 'black-plastic': 1.5, chrome: 0.1 },
+    'two-thousands': { 'body-color': 3, 'black-plastic': 0.6, chrome: 0.05 },
+    modern: { 'body-color': 3, 'black-plastic': 0.8, chrome: 0.02 },
+  }),
+  headlamp: byEra({
+    eighties: { rectangular: 3, round: 2, 'twin-round': 1.5, swept: 0.2, 'slim-led': 0 },
+    nineties: { rectangular: 2, swept: 2, round: 0.5, 'twin-round': 0.3, 'slim-led': 0 },
+    'two-thousands': { swept: 3, rectangular: 1, 'twin-round': 0.6, 'slim-led': 0.4, round: 0.2 },
+    modern: { 'slim-led': 3, swept: 2, rectangular: 0.3, round: 0.2, 'twin-round': 0.1 },
+  }),
+  taillamp: byEra({
+    eighties: { 'vertical-strip': 2, 'horizontal-bar': 2, wraparound: 1, round: 1 },
+    nineties: { 'vertical-strip': 2.5, wraparound: 1.5, 'horizontal-bar': 1, round: 0.3 },
+    'two-thousands': { wraparound: 2.5, 'vertical-strip': 1.5, 'horizontal-bar': 1, round: 0.5 },
+    modern: { 'horizontal-bar': 3, wraparound: 2, 'vertical-strip': 1, round: 0.1 },
+  }),
+  drl: byEra({
+    eighties: { none: 1, strip: 0, ring: 0 },
+    nineties: { none: 1, strip: 0.05, ring: 0 },
+    'two-thousands': { none: 2, strip: 1, ring: 1 },
+    modern: { strip: 3, ring: 2, none: 0.3 },
+  }),
+  rimStyle: byEra({
+    eighties: { 'steel-hubcap': 3, 'steel-plain': 2, mesh: 1, 'multi-spoke': 1, 'five-spoke': 0.5 },
+    nineties: { 'steel-hubcap': 2, 'five-spoke': 2, 'multi-spoke': 1, 'steel-plain': 1, mesh: 0.5 },
+    'two-thousands': { 'five-spoke': 3, 'multi-spoke': 2, mesh: 1, 'steel-hubcap': 1, 'steel-plain': 0.3 },
+    modern: { 'multi-spoke': 3, 'five-spoke': 2, mesh: 1, 'steel-hubcap': 0.3, 'steel-plain': 0.2 },
+  }),
+  finish: byEra({
+    eighties: { gloss: 4, metallic: 2, pearl: 0.2, satin: 0, matte: 0.1, chrome: 0, chameleon: 0 },
+    nineties: { gloss: 3, metallic: 3, pearl: 0.6, satin: 0.1, matte: 0.1, chrome: 0, chameleon: 0.05 },
+    'two-thousands': { metallic: 3, gloss: 2, pearl: 1, satin: 0.3, matte: 0.3, chrome: 0.05, chameleon: 0.1 },
+    modern: { metallic: 3, gloss: 2, pearl: 1.5, satin: 0.8, matte: 0.6, chrome: 0.1, chameleon: 0.15 },
+  }),
+  sunroof: byEra({
+    eighties: { none: 4, sliding: 1, panoramic: 0 },
+    nineties: { none: 4, sliding: 1, panoramic: 0.05 },
+    'two-thousands': { none: 3, sliding: 1, panoramic: 0.5 },
+    modern: { none: 2, sliding: 1, panoramic: 1.5 },
+  }),
+  mirrorStyle: byEra({
+    eighties: { classic: 3, aero: 0.2 },
+    nineties: { classic: 1, aero: 1 },
+    'two-thousands': { aero: 3, classic: 0.3 },
+    modern: { aero: 3, classic: 0.1 },
+  }),
+  handleStyle: byEra({
+    eighties: { pull: 3, flush: 0.2 },
+    nineties: { pull: 3, flush: 0.5 },
+    'two-thousands': { pull: 3, flush: 0.5 },
+    modern: { pull: 1.5, flush: 2 },
+  }),
+  characterLine: byEra({
+    eighties: { smooth: 2, crease: 1.5 },
+    nineties: { smooth: 3, crease: 0.5 },
+    'two-thousands': { smooth: 1.5, crease: 1.5 },
+    modern: { crease: 3, smooth: 1 },
+  }),
+  cladding: byStyle({
+    hatch: { none: 4, rocker: 0.6, full: 0.3 },
+    sedan: { none: 5, rocker: 0.4, full: 0 },
+    wagon: { none: 3, rocker: 0.6, full: 0.5 },
+    suv: { none: 0.5, rocker: 1, full: 3 },
+    pickup: { none: 1, rocker: 1, full: 2 },
+  }),
+};

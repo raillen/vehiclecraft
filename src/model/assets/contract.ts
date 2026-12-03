@@ -105,6 +105,8 @@ export type TextureRecipeId =
   | 'glass'
   | 'lamp-lens'
   | 'honeycomb-grille'
+  | 'fabric'
+  | 'leather'
   | 'flat';
 
 export type MaterialPresetId =
@@ -120,6 +122,9 @@ export type MaterialPresetId =
   | 'lamp-lens'
   | 'lamp-emitter'
   | 'interior-dark'
+  | 'interior-plastic'
+  | 'seat-fabric'
+  | 'seat-leather'
   | 'grille-mesh';
 
 export interface MaterialPresetDescriptor {
@@ -147,7 +152,45 @@ export const MATERIAL_PRESETS: readonly MaterialPresetDescriptor[] = [
   { id: 'lamp-emitter', label: 'Emissor de luz', texture: 'flat', defaultColor: '#fff6e0', roughness: 0.4, metalness: 0, clearcoat: 0 },
   { id: 'interior-dark', label: 'Interior escuro', texture: 'flat', defaultColor: '#0d0f12', roughness: 0.95, metalness: 0, clearcoat: 0 },
   { id: 'grille-mesh', label: 'Tela de grade', texture: 'honeycomb-grille', defaultColor: '#16181b', roughness: 0.6, metalness: 0.2, clearcoat: 0 },
+  { id: 'interior-plastic', label: 'Plástico interno', texture: 'plastic-grain', defaultColor: '#2a2c30', roughness: 0.8, metalness: 0, clearcoat: 0 },
+  { id: 'seat-fabric', label: 'Tecido de banco', texture: 'fabric', defaultColor: '#3a3d44', roughness: 0.92, metalness: 0, clearcoat: 0 },
+  { id: 'seat-leather', label: 'Couro de banco', texture: 'leather', defaultColor: '#4a2e22', roughness: 0.55, metalness: 0, clearcoat: 0 },
 ] as const;
+
+/**
+ * Paint finishes (base.paintFinish). Values follow common OEM paint and vinyl-wrap families
+ * (docs/research/vehicle-references.md): gloss, metallic, pearl, satin, matte, chrome, color shift.
+ */
+export type PaintFinishId = 'gloss' | 'metallic' | 'pearl' | 'satin' | 'matte' | 'chrome' | 'chameleon';
+
+export interface PaintFinishDescriptor {
+  readonly id: PaintFinishId;
+  readonly roughness: number;
+  readonly metalness: number;
+  readonly clearcoat: number;
+  readonly clearcoatRoughness: number;
+  /** Thin-film interference strength (KHR_materials_iridescence). */
+  readonly iridescence: number;
+  /** Strength of the micro-flake sparkle in the baked maps. */
+  readonly flake: number;
+}
+
+export const PAINT_FINISHES: readonly PaintFinishDescriptor[] = [
+  { id: 'gloss', roughness: 0.16, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 0, flake: 0 },
+  { id: 'metallic', roughness: 0.34, metalness: 0.62, clearcoat: 1, clearcoatRoughness: 0.05, iridescence: 0, flake: 1 },
+  { id: 'pearl', roughness: 0.26, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, iridescence: 0.35, flake: 0.5 },
+  { id: 'satin', roughness: 0.44, metalness: 0.1, clearcoat: 0.35, clearcoatRoughness: 0.35, iridescence: 0, flake: 0 },
+  { id: 'matte', roughness: 0.74, metalness: 0, clearcoat: 0, clearcoatRoughness: 1, iridescence: 0, flake: 0 },
+  { id: 'chrome', roughness: 0.07, metalness: 1, clearcoat: 0.2, clearcoatRoughness: 0.05, iridescence: 0, flake: 0 },
+  { id: 'chameleon', roughness: 0.22, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 1, flake: 0.6 },
+] as const;
+
+export function getPaintFinish(id: string): PaintFinishDescriptor {
+  return PAINT_FINISHES.find((entry) => entry.id === id) ?? (PAINT_FINISHES[0] as PaintFinishDescriptor);
+}
+
+/** Vinyl wrap / livery patterns baked into paint textures (base.wrapPattern). */
+export type WrapPatternId = 'none' | 'racing-stripes' | 'side-stripe' | 'two-tone' | 'fade' | 'carbon' | 'camo';
 
 export function getMaterialPresetDescriptor(materialId: MaterialPresetId): MaterialPresetDescriptor {
   const found = MATERIAL_PRESETS.find((entry) => entry.id === materialId);
@@ -176,6 +219,20 @@ export interface PartMaterialSpec {
   readonly opacity: number;
   readonly emissiveColor: string;
   readonly emissiveIntensity: number;
+  /** Paint layer data; `null` for non-paint materials. */
+  readonly paint: PaintLayerSpec | null;
+}
+
+export interface PaintLayerSpec {
+  readonly finish: PaintFinishId;
+  readonly wrap: WrapPatternId;
+  /** Second color used by stripes, two-tone, fade and camo. */
+  readonly secondaryColor: string;
+  readonly clearcoatRoughness: number;
+  readonly iridescence: number;
+  readonly flake: number;
+  /** `lower` body, `upper` greenhouse or `detail` part: wrap graphics differ per zone. */
+  readonly zone: 'lower' | 'upper' | 'detail';
 }
 
 export interface MeshData {
@@ -220,7 +277,11 @@ export type PivotRole =
   | 'wheel-spin'
   | 'wheel-steer'
   | 'door-hinge'
+  | 'hood-hinge'
+  | 'trunk-hinge'
   | 'hatch-hinge'
+  | 'tailgate-hinge'
+  | 'sunroof-slide'
   | 'propeller-spin'
   | 'rotor-spin'
   | 'rudder'
@@ -229,12 +290,15 @@ export type PivotRole =
   | 'handlebar-steer';
 
 /**
- * A named pivot for a movable part. No animation is generated; the contract guarantees that
- * every part listed in `partIds` has its node origin exactly at `origin`, so a consumer can
- * rotate or translate the node around/along `axis` without re-centering.
+ * A named pivot for a movable part (ADR-05, ADR-09). Every part listed in `partIds` has its node origin
+ * exactly at `origin`, so a consumer rotates or translates the node around/along `axis` in place.
+ * Positive values open/turn the part (doors swing out, lids lift, sunroofs slide back).
+ * Nested pivots (steer → spin) declare `parentPivotId`; the GLB writes them as a node chain.
  */
 export interface NamedPivot {
   readonly id: string;
+  readonly label: string;
+  readonly parentPivotId: string | null;
   readonly kind: PivotKind;
   readonly role: PivotRole;
   readonly ownerModule: ProvenanceId;
@@ -245,7 +309,49 @@ export interface NamedPivot {
   readonly partIds: readonly string[];
 }
 
-export type SocketKind = 'axle' | 'lamp' | 'aperture' | 'exhaust' | 'charge-port';
+export type SocketKind = 'axle' | 'lamp' | 'aperture' | 'exhaust' | 'charge-port' | 'fuel-port' | 'seat';
+
+export type LightChannelId =
+  | 'low-beam'
+  | 'high-beam'
+  | 'drl'
+  | 'indicator-left'
+  | 'indicator-right'
+  | 'tail'
+  | 'brake'
+  | 'reverse'
+  | 'fog';
+
+/**
+ * An independently switchable light function. Its emitter parts have their node origin at their own
+ * center, so scaling the node to 0 switches the light off in any glTF consumer (no extension needed).
+ */
+export interface LightChannel {
+  readonly id: LightChannelId;
+  readonly label: string;
+  readonly ownerModule: ProvenanceId;
+  readonly partIds: readonly string[];
+  readonly color: string;
+  readonly defaultOn: boolean;
+  readonly blinks: boolean;
+}
+
+export type AnimationTarget = { readonly kind: 'pivot'; readonly id: string } | { readonly kind: 'light'; readonly id: LightChannelId };
+
+/** Keyframes: pivot values in degrees/meters, light values 0 (off) or 1 (on). */
+export interface AnimationTrack {
+  readonly target: AnimationTarget;
+  readonly times: readonly number[];
+  readonly values: readonly number[];
+  readonly interpolation: 'LINEAR' | 'STEP';
+}
+
+export interface AnimationClip {
+  readonly name: string;
+  readonly label: string;
+  readonly loop: boolean;
+  readonly tracks: readonly AnimationTrack[];
+}
 
 /** Inspectable record of a socket a family offered to a module (see FOUNDATION §Sockets). */
 export interface SocketRecord {
@@ -277,6 +383,8 @@ export interface AssetMetadata {
   readonly pivotMode: string;
   readonly axes: AxisConvention;
   readonly pivots: readonly NamedPivot[];
+  readonly lightChannels: readonly LightChannel[];
+  readonly animations: readonly AnimationClip[];
   readonly sockets: readonly SocketRecord[];
   readonly groundContacts: readonly VectorTuple[];
   readonly collisionBounds: readonly BoundingBox3D[];

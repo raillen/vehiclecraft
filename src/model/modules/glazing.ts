@@ -5,19 +5,24 @@ import type { VectorTuple } from '../assets/contract';
 import type { ParameterDefinition } from '../assets/parameter-schema';
 
 export const GLAZING_MODULE_ID = 'glazing';
-export const GLAZING_MODULE_VERSION = 1;
+export const GLAZING_MODULE_VERSION = 2;
 
 export type ApertureRole = 'windshield' | 'side' | 'rear' | 'canopy';
 
 /**
- * A planar quad window opening on a family surface. Corners are ordered counter-clockwise
- * when seen from outside (along -normal), starting at the lower-rear corner.
+ * A planar convex window opening on a family surface (3+ corners in perimeter order, either direction).
+ * Windows on a movable panel name its `attachGroup` and node `attachOrigin` (the panel hinge), so the
+ * glass rides with the door/hatch (ADR-09).
  */
 export interface ApertureSocket {
   readonly id: string;
   readonly role: ApertureRole;
-  readonly corners: readonly [VectorTuple, VectorTuple, VectorTuple, VectorTuple];
+  readonly corners: readonly VectorTuple[];
   readonly normal: VectorTuple;
+  readonly attachGroup?: string;
+  readonly attachOrigin?: VectorTuple;
+  /** Opaque dark layer behind the glass for families without a modeled interior. */
+  readonly darkBacking: boolean;
 }
 
 const GLAZING_SCHEMA: readonly ParameterDefinition[] = [

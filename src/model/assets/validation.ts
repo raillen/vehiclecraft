@@ -7,7 +7,7 @@ import {
   type ParameterRecord,
   type ParameterValue,
 } from './contract';
-import type { ParameterDefinition } from './parameter-schema';
+import { isChoiceAvailable, type ParameterDefinition } from './parameter-schema';
 import { validateSeed } from './seed';
 
 export interface ValidationResult {
@@ -279,6 +279,21 @@ export function validateRecipeEnvelope(
         diagnostics.push(paramError);
       } else {
         normalizedParams[def.key] = candidate as ParameterValue;
+      }
+    }
+
+    // Choice availability depends on other values, so it is checked once every value is known.
+    for (const def of schema) {
+      if (def.type !== 'enum' && def.type !== 'part') continue;
+      const choice = def.choices.find((entry) => entry.value === normalizedParams[def.key]);
+      if (choice && !isChoiceAvailable(choice, normalizedParams)) {
+        diagnostics.push({
+          code: 'PARAM_CHOICE_UNAVAILABLE',
+          severity: 'error',
+          path: `parameters.${def.key}`,
+          message: `A opção "${choice.label}" de "${def.label}" não combina com as outras escolhas atuais.`,
+          hint: choice.unavailableHint ?? 'Escolha outra opção ou mude primeiro o parâmetro que a restringe.',
+        });
       }
     }
   }

@@ -1,0 +1,172 @@
+// Family `ground.car` (docs/vehicles/families/ground.car.md): explicit composition of base + wheel-set + lights
+// + glazing + powertrain + seating with the `car.*` layer, plus validation and coupling normalization.
+import { RECIPE_SCHEMA_VERSION } from '../../../../app-version';
+import { composeVehicleSchema, type ComposedSchema } from '../../../assets/composition';
+import type { AssetLod, AssetRecipe, Diagnostic, ParameterRecord, ParameterValue } from '../../../assets/contract';
+import { readString } from '../../../assets/parameter-schema';
+import { DEFAULT_SEED } from '../../../assets/seed';
+import { BASE_MODULE } from '../../../modules/base';
+import { GLAZING_MODULE } from '../../../modules/glazing';
+import { LIGHTS_MODULE } from '../../../modules/lights';
+import { describePowertrainFeatures, POWERTRAIN_MODULE } from '../../../modules/powertrain';
+import { SEATING_MODULE } from '../../../modules/seating';
+import { WHEEL_SET_MODULE } from '../../../modules/wheel-set';
+import { archetypeRange, archetypeWeights } from './archetypes';
+import { ARCH_CLEARANCE_METERS, computeCarLayout, computeHoodHeightAt } from './layout';
+import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch } from './schema';
+
+export { CAR_FAMILY_ID } from './schema';
+export * from './layout';
+export type { CarBodyStyle, CarEra } from './archetypes';
+
+/** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
+export const CAR_GENERATOR_VERSION = 2;
+
+const COMPOSED: ComposedSchema = composeVehicleSchema(
+  { module: BASE_MODULE, overrides: { 'base.paintFinish': { randomWeightsWhen: archetypeWeights.finish } } },
+  [
+    {
+      module: WHEEL_SET_MODULE,
+      overrides: {
+        'wheels.rimStyle': { randomWeightsWhen: archetypeWeights.rimStyle },
+        'wheels.rimDiameterInches': { min: 12, max: 20, defaultValue: 14, randomRangeWhen: archetypeRange.rim, randomOrder: -10 },
+        'wheels.tireWidthMm': { min: 135, max: 275, defaultValue: 175, randomRangeWhen: archetypeRange.tireWidth, randomOrder: -9 },
+        'wheels.tireAspectPercent': { min: 30, max: 80, defaultValue: 65, randomRangeWhen: archetypeRange.aspect, randomOrder: -8 },
+        'wheels.boltCount': { min: 3, max: 6, defaultValue: 4 },
+      },
+    },
+    {
+      module: LIGHTS_MODULE,
+      overrides: {
+        'lights.headlampShape': { randomWeightsWhen: archetypeWeights.headlamp },
+        'lights.taillampShape': { randomWeightsWhen: archetypeWeights.taillamp },
+        'lights.drlStyle': { randomWeightsWhen: archetypeWeights.drl },
+      },
+    },
+    { module: GLAZING_MODULE },
+    { module: POWERTRAIN_MODULE },
+    { module: SEATING_MODULE },
+  ],
+  { id: CAR_FAMILY_ID, namespace: 'car', schema: CAR_SCHEMA },
+);
+
+export const CAR_PARAMETER_SCHEMA = COMPOSED.schema;
+export const CAR_MODULES = COMPOSED.modules;
+
+export const CAR_DEFAULT_PARAMETERS: ParameterRecord = Object.fromEntries(
+  CAR_PARAMETER_SCHEMA.map((definition): [string, ParameterValue] => [definition.key, definition.defaultValue]),
+);
+
+export function createDefaultCarRecipe(lod: AssetLod = 0, seed: string = DEFAULT_SEED): AssetRecipe {
+  return {
+    schemaVersion: RECIPE_SCHEMA_VERSION,
+    generatorId: CAR_FAMILY_ID,
+    generatorVersion: CAR_GENERATOR_VERSION,
+    seed,
+    style: 'realistic-pbr',
+    lod,
+    lockedParameters: [],
+    parameters: CAR_DEFAULT_PARAMETERS,
+  };
+}
+
+/**
+ * Deterministic couplings applied before validation by editing commands (ADR-11): switching between a
+ * tailgate body (3/5 doors) and a trunk body (2/4 doors) keeps the number of side doors.
+ */
+export function normalizeCarParameters(parameters: ParameterRecord): ParameterRecord {
+  const next: Record<string, ParameterValue> = { ...parameters };
+  const doors = next['car.doorCount'];
+  if (hasRearHatch(next)) {
+    if (doors === '2') next['car.doorCount'] = '3';
+    if (doors === '4') next['car.doorCount'] = '5';
+  } else {
+    if (doors === '3') next['car.doorCount'] = '2';
+    if (doors === '5') next['car.doorCount'] = '4';
+  }
+  const style = next['car.bodyStyle'];
+  if (next['car.rearShape'] === 'kammback' && style !== 'hatch' && style !== 'suv') next['car.rearShape'] = 'upright';
+  return next;
+}
+
+function error(code: string, path: string, message: string, hint: string, relatedPaths: readonly string[]): Diagnostic {
+  return { code, severity: 'error', path, message, hint, relatedPaths };
+}
+
+const fmt = (value: number): string => value.toFixed(2).replace('.', ',');
+
+export function validateCarSemantics(parameters: ParameterRecord): readonly Diagnostic[] {
+  const diagnostics: Diagnostic[] = [];
+  const layout = computeCarLayout(parameters);
+  const wheelSize = ['wheels.rimDiameterInches', 'wheels.tireAspectPercent', 'wheels.tireWidthMm'];
+  const archTop = layout.wheel.tireRadius * 2 + ARCH_CLEARANCE_METERS;
+  const hoodAtAxle = computeHoodHeightAt(layout, layout.zFrontAxle);
+
+  // 0.12 m keeps room for the sill corner and shoulder radii of the body section above the arch.
+  if (archTop > Math.min(layout.yBelt, hoodAtAxle) - 0.12) {
+    diagnostics.push(error('CAR_WHEEL_TOO_TALL', 'parameters.wheels.rimDiameterInches',
+      `A roda tem ${fmt(layout.wheel.tireRadius * 2)} m de diâmetro e não cabe sob o capô e a linha de cintura (topo da caixa de roda em ${fmt(archTop)} m).`,
+      'Diminua o aro ou o perfil do pneu, ou aumente a altura do carro ou a linha de cintura.',
+      [...wheelSize, 'car.heightMeters', 'car.beltLineRatio', 'car.noseShape']));
+  }
+
+  const frontOverhang = layout.zNose - layout.zFrontAxle;
+  const rearOverhang = layout.zRearAxle - layout.zTail;
+  if (frontOverhang < layout.archRadius + 0.15 || rearOverhang < layout.archRadius + 0.12) {
+    diagnostics.push(error('CAR_OVERHANG_TOO_SHORT', 'parameters.car.wheelbaseMeters',
+      `O balanço dianteiro (${fmt(frontOverhang)} m) ou traseiro (${fmt(rearOverhang)} m) é curto demais para envolver rodas de ${fmt(layout.archRadius)} m de raio de caixa.`,
+      'Reduza o entre-eixos, aumente o comprimento ou ajuste o balanço dianteiro.',
+      ['car.lengthMeters', 'car.wheelbaseMeters', 'car.frontOverhangRatio', ...wheelSize]));
+  }
+
+  const innerWell = layout.halfTrack - layout.wheel.tireWidth / 2 - 0.04;
+  if (innerWell < 0.45) {
+    diagnostics.push(error('CAR_TIRES_TOO_WIDE', 'parameters.wheels.tireWidthMm',
+      `Os pneus de ${Math.round(layout.wheel.tireWidth * 1000)} mm deixam só ${fmt(innerWell * 2)} m de assoalho entre as caixas de roda (mínimo 0,90 m).`,
+      'Use pneus mais estreitos ou aumente a largura do carro.', ['wheels.tireWidthMm', 'car.widthMeters']));
+  }
+
+  const roofLength = layout.zRoofFront - layout.zRoofRear;
+  const minimumRoof = layout.bodyStyle === 'pickup' ? 0.45 : 0.6;
+  if (roofLength < minimumRoof) {
+    diagnostics.push(error('CAR_CABIN_TOO_SHORT', 'parameters.car.windshieldRakeDegrees',
+      `Com essas proporções o teto fica com só ${fmt(roofLength)} m (mínimo ${fmt(minimumRoof)} m).`,
+      'Deixe o para-brisa mais em pé, diminua o painel ao eixo, encurte a tampa do porta-malas ou aumente o comprimento.',
+      ['car.windshieldRakeDegrees', 'car.rearShape', 'car.lengthMeters', 'car.dashToAxleMeters', 'car.deckLengthMeters', 'car.doorCount']));
+  }
+
+  if (layout.yFloor >= layout.wheel.tireRadius * 1.6) {
+    diagnostics.push(error('CAR_FLOOR_ABOVE_WHEELS', 'parameters.car.groundClearanceMeters',
+      `O assoalho (${fmt(layout.yFloor)} m) fica alto demais para rodas de ${fmt(layout.wheel.tireRadius)} m de raio.`,
+      'Reduza o vão livre ou use rodas maiores.', ['car.groundClearanceMeters', ...wheelSize]));
+  }
+
+  if (layout.sideDoorCount === 4 && layout.zBPillar - layout.zDoorsRear < 0.55) {
+    diagnostics.push(error('CAR_REAR_DOOR_TOO_SHORT', 'parameters.car.doorCount',
+      `Entre a coluna B e a caixa de roda traseira sobram só ${fmt(layout.zBPillar - layout.zDoorsRear)} m para a porta traseira (mínimo 0,55 m).`,
+      'Aumente o entre-eixos ou escolha uma versão com menos portas.', ['car.doorCount', 'car.wheelbaseMeters', ...wheelSize]));
+  }
+
+  if (layout.zDoorsRear < layout.zCabinRearBase + 0.05 && layout.rearOpening !== 'hatch') {
+    diagnostics.push(error('CAR_DOORS_PAST_CABIN', 'parameters.car.doorCount',
+      'As portas terminam atrás da cabine: não sobra coluna traseira.',
+      'Encurte a tampa do porta-malas, aumente o entre-eixos ou use menos portas.', ['car.doorCount', 'car.deckLengthMeters', 'car.wheelbaseMeters']));
+  }
+
+  if (layout.bed && layout.bed.zFront - layout.zTail < 0.9) {
+    diagnostics.push(error('CAR_BED_TOO_SHORT', 'parameters.car.lengthMeters',
+      `A caçamba ficou com ${fmt(layout.bed.zFront - layout.zTail)} m (mínimo 0,90 m).`,
+      'Aumente o comprimento ou o balanço traseiro, ou use cabine simples (2 portas).', ['car.lengthMeters', 'car.doorCount', 'car.frontOverhangRatio']));
+  }
+
+  const features = describePowertrainFeatures(parameters);
+  const grille = readString(parameters, 'car.grilleStyle');
+  if (!features.needsCoolingIntake && (grille === 'slot' || grille === 'mesh')) {
+    diagnostics.push({
+      code: 'CAR_ELECTRIC_OPEN_GRILLE', severity: 'info', path: 'parameters.car.grilleStyle',
+      message: 'Carros elétricos quase não precisam de entrada de ar frontal; a grade aberta é só estética.',
+      hint: 'Se quiser um visual típico de elétrico, escolha a grade "Fechada".', relatedPaths: ['powertrain.type'],
+    });
+  }
+  return diagnostics;
+}

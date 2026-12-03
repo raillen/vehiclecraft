@@ -27,6 +27,17 @@ export interface ParameterChoice {
   readonly value: string;
   readonly label: string;
   readonly weight?: number;
+  /** Choice is only valid when this holds (e.g. 4 doors only for sedans); cards show it disabled otherwise. */
+  readonly availableWhen?: ParameterCondition;
+  /** Shown on a disabled card and in the validation message. */
+  readonly unavailableHint?: string;
+}
+
+/** Archetype-driven randomization (ADR-10): ranges and weights may depend on values drawn earlier. */
+export interface NumericRandomRange {
+  readonly min: number;
+  readonly max: number;
+  readonly mode: number;
 }
 
 /** Built-in SVG fallback icons for part cards (src/ui/part-icons.ts). */
@@ -76,7 +87,53 @@ export type PartIconId =
   | 'exhaust-single'
   | 'exhaust-dual'
   | 'exhaust-center'
-  | 'palette';
+  | 'palette'
+  | 'style-hatch'
+  | 'style-sedan'
+  | 'style-wagon'
+  | 'style-suv'
+  | 'style-pickup'
+  | 'doors-2'
+  | 'doors-4'
+  | 'era-80s'
+  | 'era-90s'
+  | 'era-00s'
+  | 'era-modern'
+  | 'finish-gloss'
+  | 'finish-metallic'
+  | 'finish-pearl'
+  | 'finish-satin'
+  | 'finish-matte'
+  | 'finish-chrome'
+  | 'finish-chameleon'
+  | 'wrap-none'
+  | 'wrap-stripes'
+  | 'wrap-side'
+  | 'wrap-two-tone'
+  | 'wrap-fade'
+  | 'wrap-carbon'
+  | 'wrap-camo'
+  | 'sunroof-none'
+  | 'sunroof-sliding'
+  | 'sunroof-panoramic'
+  | 'cladding-none'
+  | 'cladding-rocker'
+  | 'cladding-full'
+  | 'mirror-classic'
+  | 'mirror-aero'
+  | 'handle-pull'
+  | 'handle-flush'
+  | 'drl-none'
+  | 'drl-strip'
+  | 'drl-ring'
+  | 'line-smooth'
+  | 'line-crease'
+  | 'seat-bucket'
+  | 'seat-bench'
+  | 'seat-sport'
+  | 'upholstery-fabric'
+  | 'upholstery-leather'
+  | 'upholstery-vinyl';
 
 export interface PartChoice extends ParameterChoice {
   readonly description: string;
@@ -100,6 +157,8 @@ export interface ParameterDefinitionBase<TValue extends ParameterValue> {
   readonly randomPolicy: RandomPolicy;
   /** Sub-seed component used by randomization: always `<owner>:<component>`. */
   readonly subSeedComponent: string;
+  /** Lower values are drawn first (archetype keys such as body style and era use negative values). */
+  readonly randomOrder?: number;
 }
 
 export interface NumericParameterDefinition extends ParameterDefinitionBase<number> {
@@ -107,11 +166,14 @@ export interface NumericParameterDefinition extends ParameterDefinitionBase<numb
   readonly min: number;
   readonly max: number;
   readonly step: number;
+  /** Coherent random range given values drawn earlier; clamped to [min, max]. */
+  readonly randomRangeWhen?: (parameters: ParameterRecord) => NumericRandomRange;
 }
 
 export interface EnumParameterDefinition extends ParameterDefinitionBase<string> {
   readonly type: 'enum';
   readonly choices: readonly ParameterChoice[];
+  readonly randomWeightsWhen?: (parameters: ParameterRecord) => Readonly<Record<string, number>>;
 }
 
 export interface BoolParameterDefinition extends ParameterDefinitionBase<boolean> {
@@ -131,6 +193,7 @@ export interface PartParameterDefinition extends ParameterDefinitionBase<string>
   /** Part tags rendered in the card thumbnail (AssetPart.tags). */
   readonly previewTags: readonly string[];
   readonly previewView: 'front' | 'rear' | 'side' | 'three-quarter' | 'wheel';
+  readonly randomWeightsWhen?: (parameters: ParameterRecord) => Readonly<Record<string, number>>;
 }
 
 export type ParameterDefinition =
@@ -191,4 +254,8 @@ export function readBoolean(parameters: ParameterRecord, key: string): boolean {
   const value = parameters[key];
   if (typeof value !== 'boolean') throw new Error(`Parameter "${key}" is not a boolean.`);
   return value;
+}
+
+export function isChoiceAvailable(choice: ParameterChoice, parameters: ParameterRecord): boolean {
+  return choice.availableWhen ? choice.availableWhen(parameters) : true;
 }

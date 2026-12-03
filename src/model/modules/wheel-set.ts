@@ -6,7 +6,7 @@ import type { ParameterRecord } from '../assets/contract';
 import { readNumber, type ParameterDefinition } from '../assets/parameter-schema';
 
 export const WHEEL_SET_MODULE_ID = 'wheel-set';
-export const WHEEL_SET_MODULE_VERSION = 1;
+export const WHEEL_SET_MODULE_VERSION = 2;
 
 /** Socket offered by a family: one axle with a wheel on each side (or one centered wheel). */
 export interface AxleSocket {
@@ -199,6 +199,47 @@ const WHEEL_SET_SCHEMA: readonly ParameterDefinition[] = [
     affects: 'geometry',
     randomPolicy: 'uniform',
     subSeedComponent: 'wheel-set:hub',
+  },
+  {
+    key: 'wheels.rimDepth',
+    type: 'float',
+    owner: WHEEL_SET_MODULE_ID,
+    label: 'Profundidade do aro',
+    description: 'Quanto raios e cubo ficam recuados em relação ao lábio (0 = face plana, 1 = muito côncavo).',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    defaultValue: 0.35,
+    group: 'wheels',
+    affects: 'geometry',
+    randomPolicy: 'triangular',
+    subSeedComponent: 'wheel-set:rim',
+  },
+  {
+    key: 'wheels.caliperColor',
+    type: 'color',
+    owner: WHEEL_SET_MODULE_ID,
+    label: 'Cor das pinças de freio',
+    description: 'Pinça visível atrás dos raios (cinza = sem pintura).',
+    defaultValue: '#8d9297',
+    palette: ['#8d9297', '#c8102e', '#f2c200', '#1f5fbf', '#111214'],
+    group: 'wheels',
+    affects: 'material',
+    randomPolicy: 'weighted',
+    subSeedComponent: 'wheel-set:brake',
+  },
+  {
+    key: 'wheels.whitewall',
+    type: 'bool',
+    owner: WHEEL_SET_MODULE_ID,
+    label: 'Faixa branca',
+    description: 'Faixa branca clássica no flanco do pneu.',
+    defaultValue: false,
+    trueWeight: 0.08,
+    group: 'wheels',
+    affects: 'material',
+    randomPolicy: 'weighted',
+    subSeedComponent: 'wheel-set:tread',
   },
 ];
 

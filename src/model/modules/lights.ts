@@ -5,7 +5,7 @@ import type { VectorTuple } from '../assets/contract';
 import type { ParameterDefinition } from '../assets/parameter-schema';
 
 export const LIGHTS_MODULE_ID = 'lights';
-export const LIGHTS_MODULE_VERSION = 1;
+export const LIGHTS_MODULE_VERSION = 2;
 
 export type LampRole = 'headlamp' | 'taillamp' | 'fog';
 
@@ -66,6 +66,25 @@ const LIGHTS_SCHEMA: readonly ParameterDefinition[] = [
     subSeedComponent: 'lights:tail',
   },
   {
+    key: 'lights.drlStyle',
+    type: 'part',
+    owner: LIGHTS_MODULE_ID,
+    label: 'Luz diurna (DRL)',
+    description: 'Assinatura de luz diurna dentro do farol.',
+    defaultValue: 'none',
+    choices: [
+      { value: 'none', label: 'Sem DRL', description: 'Só farol baixo e alto.', icon: 'drl-none' },
+      { value: 'strip', label: 'Faixa', description: 'Filete de LED no topo do farol.', icon: 'drl-strip' },
+      { value: 'ring', label: 'Anel', description: 'Anel de LED em volta do projetor.', icon: 'drl-ring' },
+    ],
+    previewTags: ['headlamp'],
+    previewView: 'front',
+    group: 'lights',
+    affects: 'geometry',
+    randomPolicy: 'weighted',
+    subSeedComponent: 'lights:drl',
+  },
+  {
     key: 'lights.bezelFinish',
     type: 'enum',
     owner: LIGHTS_MODULE_ID,
@@ -98,8 +117,8 @@ const LIGHTS_SCHEMA: readonly ParameterDefinition[] = [
     key: 'lights.emissiveIntensity',
     type: 'float',
     owner: LIGHTS_MODULE_ID,
-    label: 'Luzes acesas',
-    description: 'Intensidade emissiva dos emissores (0 = apagados).',
+    label: 'Brilho das luzes',
+    description: 'Intensidade emissiva quando uma luz está acesa. Quais luzes acendem é pose (painel de animação), não receita.',
     min: 0,
     max: 1,
     step: 0.05,

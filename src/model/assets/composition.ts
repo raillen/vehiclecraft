@@ -1,9 +1,11 @@
 // Explicit schema composition: base universal layer + capability modules + family layer.
 // Families never import each other; modules never import families. The family descriptor is the
 // only place where the three layers meet (docs/decisoes/adr-01-parametros-em-camadas.md).
+import type { ParameterRecord } from './contract';
 import {
   isChoiceDefinition,
   namespaceOf,
+  type NumericRandomRange,
   type ParameterDefinition,
 } from './parameter-schema';
 
@@ -22,6 +24,10 @@ export interface ParameterOverride {
   readonly max?: number;
   readonly defaultValue?: number | string | boolean;
   readonly allowedChoices?: readonly string[];
+  /** Family archetype coherence (ADR-10): never widens limits, only shapes the random draw. */
+  readonly randomRangeWhen?: (parameters: ParameterRecord) => NumericRandomRange;
+  readonly randomWeightsWhen?: (parameters: ParameterRecord) => Readonly<Record<string, number>>;
+  readonly randomOrder?: number;
 }
 
 export interface ModuleUsage {
@@ -59,6 +65,21 @@ function assertNamespace(definitions: readonly ParameterDefinition[], namespace:
 }
 
 function applyOverride(definition: ParameterDefinition, override: ParameterOverride): ParameterDefinition {
+  const shaped = applyLimitOverride(definition, override);
+  const order = override.randomOrder !== undefined ? { randomOrder: override.randomOrder } : {};
+  if (shaped.type === 'float' || shaped.type === 'int') {
+    if (override.randomWeightsWhen) throw new SchemaCompositionError(`"${definition.key}" is numeric: use randomRangeWhen.`);
+    return { ...shaped, ...order, ...(override.randomRangeWhen ? { randomRangeWhen: override.randomRangeWhen } : {}) };
+  }
+  if (override.randomRangeWhen) throw new SchemaCompositionError(`"${definition.key}" is not numeric: use randomWeightsWhen.`);
+  if (shaped.type === 'enum' || shaped.type === 'part') {
+    return { ...shaped, ...order, ...(override.randomWeightsWhen ? { randomWeightsWhen: override.randomWeightsWhen } : {}) } as ParameterDefinition;
+  }
+  if (override.randomWeightsWhen) throw new SchemaCompositionError(`"${definition.key}" has no choices: randomWeightsWhen is invalid.`);
+  return { ...shaped, ...order } as ParameterDefinition;
+}
+
+function applyLimitOverride(definition: ParameterDefinition, override: ParameterOverride): ParameterDefinition {
   if (definition.type === 'float' || definition.type === 'int') {
     const min = override.min ?? definition.min;
     const max = override.max ?? definition.max;
@@ -96,10 +117,12 @@ function applyOverride(definition: ParameterDefinition, override: ParameterOverr
 }
 
 export function composeVehicleSchema(
-  base: CapabilityModuleSchema,
+  baseLayer: CapabilityModuleSchema | ModuleUsage,
   modules: readonly ModuleUsage[],
   family: FamilyLayer,
 ): ComposedSchema {
+  const baseUsage: ModuleUsage = 'module' in baseLayer ? baseLayer : { module: baseLayer };
+  const base = baseUsage.module;
   const layers: CapabilityModuleSchema[] = [base, ...modules.map((usage) => usage.module)];
   const namespaces = new Set<string>();
   for (const layer of [...layers, { namespace: family.namespace, id: family.id }]) {
@@ -109,10 +132,8 @@ export function composeVehicleSchema(
     namespaces.add(layer.namespace);
   }
 
-  assertNamespace(base.schema, base.namespace, base.id);
-  const composed: ParameterDefinition[] = [...base.schema];
-
-  for (const usage of modules) {
+  const composed: ParameterDefinition[] = [];
+  for (const usage of [baseUsage, ...modules]) {
     assertNamespace(usage.module.schema, usage.module.namespace, usage.module.id);
     const overrides = usage.overrides ?? {};
     for (const overriddenKey of Object.keys(overrides)) {
