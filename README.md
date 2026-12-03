@@ -23,6 +23,7 @@ npm test           # testes headless (node --test via tsx)
 npm run typecheck
 npm run build      # typecheck + bundle em dist/
 npm run preview
+npm run deploy     # build + publica dist/ na branch gh-pages (GitHub Pages)
 ```
 
 Requer Node `^20.19` ou `>=22.12`.
