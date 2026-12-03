@@ -26,6 +26,9 @@ const SUCCESS: Readonly<Record<string, Case>> = {
   'asset.getSockets': { input: { kind: 'lamp' } },
   'asset.export': { input: { format: 'glb' } },
   'session.getState': {},
+  'pose.get': {},
+  'pose.set': { input: { pose: { pivots: { 'door.front.left': 60, 'wheel.front.left.steer': -20 }, lights: { 'high-beam': true }, wheelsSpinning: true } } },
+  'pose.reset': {},
   'session.setViewport': { input: { viewport: { showGrid: false, background: 'studio-dark', autoRotate: true } } },
   'session.resetParameters': { prepare: (agent) => void agent.registry.dispatch('part.select', { key: 'wheels.rimStyle', value: 'mesh' }) },
   'session.undo': { prepare: (agent) => void agent.registry.dispatch('recipe.patch', { seed: 'undo-me' }) },
@@ -52,6 +55,7 @@ const FAILURE: Readonly<Record<string, unknown>> = {
   'preset.apply': { presetId: 'car.nope' },
   'preset.preview': { presetId: 'car.nope' },
   'session.setViewport': { viewport: { showGrid: 'sim' } },
+  'pose.set': { pose: { pivots: { 'door.front.left': 120 }, lights: { hazard: true } } },
   'asset.getParts': { tag: 42 },
   'asset.getPivots': { role: 7 },
   'asset.getSockets': { kind: false },
@@ -61,7 +65,7 @@ const FAILURE: Readonly<Record<string, unknown>> = {
 };
 
 /** Commands without input cannot fail by input; their error path is the registry's unknown-command guard. */
-const NO_INPUT = new Set(['catalog.list', 'asset.inspect', 'session.getState', 'session.resetParameters']);
+const NO_INPUT = new Set(['catalog.list', 'asset.inspect', 'session.getState', 'session.resetParameters', 'pose.get', 'pose.reset']);
 
 describe('command registry', () => {
   const names = createStudioAgent().registry.list().map((command) => command.name);
@@ -96,6 +100,27 @@ describe('command registry', () => {
       assert.equal(agent.getSnapshot().asset, before.asset);
     });
   }
+
+  it('pose.set never touches the recipe or history, and drops pivots the next asset no longer has', () => {
+    const agent = createStudioAgent();
+    const before = agent.getSnapshot();
+    assert.ok(agent.registry.dispatch('pose.set', { pose: { pivots: { 'door.rear.left': 50, hatch: 80 }, lights: { 'indicator-left': true } } }).ok);
+    const posed = agent.getSnapshot();
+    assert.equal(posed.recipe, before.recipe);
+    assert.equal(posed.canUndo, false);
+    assert.deepEqual(posed.pose.pivots, { 'door.rear.left': 50, hatch: 80 });
+    assert.ok(agent.registry.dispatch('part.select', { key: 'car.doorCount', value: '3' }).ok);
+    assert.deepEqual(agent.getSnapshot().pose.pivots, { hatch: 80 }, 'a 3-door hatch has no rear door pivot');
+    assert.equal(agent.getSnapshot().pose.lights['indicator-left'], true);
+  });
+
+  it('applies family couplings on every edit: a sedan cannot keep an odd door count (ADR-11)', () => {
+    const agent = createStudioAgent();
+    assert.ok(agent.registry.dispatch('recipe.patch', { parameters: { 'car.bodyStyle': 'sedan' } }).ok);
+    assert.equal(agent.getSnapshot().recipe.parameters['car.doorCount'], '4');
+    assert.ok(agent.registry.dispatch('recipe.patch', { parameters: { 'car.bodyStyle': 'hatch', 'car.doorCount': '2' } }).ok);
+    assert.equal(agent.getSnapshot().recipe.parameters['car.doorCount'], '3');
+  });
 
   it('session.setViewport never touches the recipe or the undo history, and rejects unknown settings', () => {
     const agent = createStudioAgent();
@@ -134,7 +159,7 @@ describe('command registry', () => {
     const agent = createStudioAgent();
     const preview = agent.registry.dispatch<PartPreview>('part.preview', { key: 'wheels.rimStyle', value: 'mesh' });
     const key = agent.registry.dispatch<{ cacheKey: string }>('part.previewKey', { key: 'wheels.rimStyle', value: 'mesh' });
-    assert.ok(preview.data && preview.data.parts.length === 8 && preview.data.parts.every((part) => part.tags.includes('wheel')));
+    assert.ok(preview.data && preview.data.parts.length === 16 && preview.data.parts.every((part) => part.tags.includes('wheel')));
     assert.equal(preview.data.cacheKey, key.data?.cacheKey);
     const otherLamp = agent.registry.dispatch<{ cacheKey: string }>('part.previewKey', { key: 'wheels.rimStyle', value: 'mesh' });
     agent.registry.dispatch('part.select', { key: 'lights.headlampShape', value: 'round' });

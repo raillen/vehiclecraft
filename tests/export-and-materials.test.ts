@@ -14,7 +14,8 @@ describe('GLB export round-trip', () => {
       const asset = generateValid(presetRecipe(preset, 1));
       const summary = parseGlb(exportAssetToGlb(asset));
       assert.equal(summary.meshCount, asset.parts.length);
-      assert.equal(summary.nodeCount, asset.parts.length + 1);
+      assert.equal(summary.nodeCount, asset.parts.length + asset.metadata.pivots.length + 1);
+      assert.equal(summary.animationCount, asset.metadata.animations.length);
       assert.equal(summary.triangleCount, asset.metrics.triangleCount);
       assert.ok(summary.imageCount > 0 && summary.materialCount > 0);
       const root = (summary.json['nodes'] as { extras?: { vehiclecraft?: { recipe: AssetRecipe; pivots: unknown[] } } }[])[0];
@@ -26,13 +27,22 @@ describe('GLB export round-trip', () => {
     }
   });
 
-  it('puts every part node at its pivot-ready origin (translation = part transform)', () => {
+  it('nests parts under their pivots so world positions equal the part transforms (ADR-09)', () => {
     const asset = generateValid(car.createDefaultRecipe(2));
-    const nodes = parseGlb(exportAssetToGlb(asset)).json['nodes'] as { name: string; translation?: number[] }[];
-    const tire = nodes.find((node) => node.name === 'wheel.front.left.tire');
-    const pivot = asset.metadata.pivots.find((candidate) => candidate.id === 'wheel.front.left.spin');
-    assert.ok(tire?.translation && pivot);
-    tire.translation.forEach((value, axis) => assert.ok(Math.abs(value - (pivot.origin[axis] ?? 0)) < 1e-6));
+    const nodes = parseGlb(exportAssetToGlb(asset)).json['nodes'] as { name: string; translation?: number[]; children?: number[] }[];
+    const parent = new Map<number, number>();
+    nodes.forEach((node, index) => node.children?.forEach((child) => parent.set(child, index)));
+    const world = (index: number): number[] => {
+      const own = nodes[index]?.translation ?? [0, 0, 0];
+      const up = parent.get(index);
+      return up === undefined ? own : world(up).map((value, axis) => value + (own[axis] ?? 0));
+    };
+    for (const part of asset.parts) {
+      const index = nodes.findIndex((node) => node.name === part.partId);
+      world(index).forEach((value, axis) => assert.ok(Math.abs(value - (part.transform.position[axis] ?? 0)) < 1e-5, part.partId));
+    }
+    const tire = nodes.findIndex((node) => node.name === 'wheel.front.left.tire');
+    assert.equal(nodes[parent.get(tire) ?? -1]?.name, 'wheel.front.left.spin', 'the tire rides on the spin pivot');
   });
 
   it('rejects corrupted GLB bytes', () => {
@@ -72,7 +82,7 @@ describe('PNG encoder', () => {
 describe('procedural textures (ADR-02)', () => {
   const input: TextureBakeInput = {
     recipe: 'paint', variant: 'metallic', baseColor: '#b3261e', wear: 0.6, dirt: 0.5, rust: 0.6, seed: 1234,
-    resolution: 64, quantizeRgb555: false, saturation: 1,
+    resolution: 64, quantizeRgb555: false, saturation: 1, roughness: 0.35, metalness: 0.4, paint: null, zone: 'lower',
   };
 
   it('is deterministic for the same input and changes with the seed', () => {

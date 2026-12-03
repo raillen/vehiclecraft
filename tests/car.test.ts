@@ -24,10 +24,10 @@ describe('ground.car presets and LODs', () => {
 
   it('uses every shared module: wheel-set, lights, glazing and powertrain all own parts', () => {
     const result = generateValid(car.createDefaultRecipe());
-    for (const owner of ['wheel-set', 'lights', 'glazing', 'powertrain', 'ground.car']) {
+    for (const owner of ['wheel-set', 'lights', 'glazing', 'powertrain', 'seating', 'ground.car']) {
       assert.ok(result.parts.some((part) => part.ownerModule === owner), owner);
     }
-    assert.deepEqual(result.metadata.modules.map((module) => module.id), ['base', 'wheel-set', 'lights', 'glazing', 'powertrain', 'ground.car']);
+    assert.deepEqual(result.metadata.modules.map((module) => module.id), ['base', 'wheel-set', 'lights', 'glazing', 'powertrain', 'seating', 'ground.car']);
   });
 });
 
@@ -111,4 +111,33 @@ describe('ground.car geometry contracts', () => {
       }
     }
   });
+});
+
+describe('ground.car body styles, panels and lights (ADR-09, ADR-11)', () => {
+  const REAR_ROLE: Readonly<Record<string, string>> = { hatch: 'hatch-hinge', wagon: 'hatch-hinge', suv: 'hatch-hinge', sedan: 'trunk-hinge', pickup: 'tailgate-hinge' };
+
+  for (const style of Object.keys(REAR_ROLE)) {
+    for (const requested of ['2', '4']) {
+      it(`${style} with ${requested} requested doors: hinged doors with their glass, hood, rear opening, clips and lights`, () => {
+        // A double cab needs pickup proportions; the default hatch length leaves no bed (CAR_BED_TOO_SHORT).
+        const base = style === 'pickup' ? (PRESETS.find((preset) => preset.id === 'car.picape-cabine-dupla')?.parameters ?? {}) : {};
+        const parameters = car.normalizeParameters({ ...car.createDefaultRecipe(1).parameters, ...base, 'car.bodyStyle': style, 'car.doorCount': requested });
+        const result = generateValid(recipeWith(parameters, { lod: 1 }));
+        assert.deepEqual(result.diagnostics.filter((d) => d.severity === 'error'), []);
+        const doors = result.metadata.pivots.filter((pivot) => pivot.role === 'door-hinge');
+        assert.equal(doors.length, requested === '2' ? 2 : 4, `doorCount ${String(parameters['car.doorCount'])}`);
+        const partIds = new Set(result.parts.map((part) => part.partId));
+        for (const pivot of result.metadata.pivots) for (const id of pivot.partIds) assert.ok(partIds.has(id), `${pivot.id} → ${id}`);
+        for (const door of doors) {
+          assert.ok(door.partIds.some((id) => result.parts.find((part) => part.partId === id)?.tags.includes('glazing')), `${door.id} carries its window`);
+        }
+        assert.ok(result.metadata.pivots.some((pivot) => pivot.role === 'hood-hinge'));
+        assert.ok(result.metadata.pivots.some((pivot) => pivot.role === REAR_ROLE[style]), `${style} rear opening`);
+        const clips = new Set(result.metadata.animations.map((clip) => clip.name));
+        for (const name of ['doors_open', 'hood_open', 'rear_open', 'wheels_spin', 'steer_sweep', 'hazard', 'lights_brake']) assert.ok(clips.has(name), name);
+        const channels = new Set<string>(result.metadata.lightChannels.map((channel) => channel.id));
+        for (const id of ['low-beam', 'high-beam', 'tail', 'brake', 'reverse', 'indicator-left', 'indicator-right']) assert.ok(channels.has(id), id);
+      });
+    }
+  }
 });

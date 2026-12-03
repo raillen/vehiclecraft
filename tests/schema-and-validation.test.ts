@@ -16,7 +16,7 @@ const family = { id: 'test.family', namespace: 'test', schema: [familyParam] };
 describe('schema composition (ADR-01)', () => {
   it('namespaces every car key by its owner layer and never duplicates keys', () => {
     const expected: Readonly<Record<string, string>> = {
-      base: 'base', wheels: 'wheel-set', lights: 'lights', glazing: 'glazing', powertrain: 'powertrain', car: 'ground.car',
+      base: 'base', wheels: 'wheel-set', lights: 'lights', glazing: 'glazing', powertrain: 'powertrain', seating: 'seating', car: 'ground.car',
     };
     const keys = new Set<string>();
     for (const definition of CAR_PARAMETER_SCHEMA) {
