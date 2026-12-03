@@ -17,12 +17,14 @@ import type {
   Diagnostic,
   MeshData,
   ModuleVersionRecord,
+  LightChannel,
   NamedPivot,
   PartMaterialSpec,
   SocketRecord,
   VectorTuple,
 } from '../../model/assets/contract';
 import { readNumber, readString } from '../../model/assets/parameter-schema';
+import { buildStandardAnimations } from './animation';
 
 export interface AddPartInput {
   readonly partId: string;
@@ -34,6 +36,8 @@ export interface AddPartInput {
   /** Mesh in the local frame of `position` (node origin). */
   readonly mesh: MeshData;
   readonly position?: VectorTuple;
+  /** Movable group this part rides with (e.g. `door.front.left`); the family collects pivot partIds from it. */
+  readonly attachGroup?: string;
 }
 
 export interface FinalizeOptions {
@@ -47,7 +51,9 @@ export interface FinalizeOptions {
 
 export interface AssemblyBuilder {
   addPart(input: AddPartInput): void;
-  addPivot(pivot: NamedPivot): void;
+  /** `attachGroups`: every part added with one of these groups joins the pivot's partIds at finalize. */
+  addPivot(pivot: NamedPivot, attachGroups?: readonly string[]): void;
+  addLightChannel(channel: LightChannel): void;
   addSocket(socket: SocketRecord): void;
   addGroundContact(point: VectorTuple): void;
   finalize(options: FinalizeOptions): AssetResult;
@@ -62,13 +68,15 @@ const FORWARD_ROTATION: Readonly<Record<AxisConvention['forward'], number>> = {
 
 export function createAssemblyBuilder(): AssemblyBuilder {
   const parts: AddPartInput[] = [];
-  const pivots: NamedPivot[] = [];
+  const pivots: { pivot: NamedPivot; groups: readonly string[] }[] = [];
+  const lightChannels: LightChannel[] = [];
   const sockets: SocketRecord[] = [];
   const contacts: VectorTuple[] = [];
 
   return {
     addPart: (input) => parts.push(input),
-    addPivot: (pivot) => pivots.push(pivot),
+    addPivot: (pivot, attachGroups = []) => pivots.push({ pivot, groups: attachGroups }),
+    addLightChannel: (channel) => lightChannels.push(channel),
     addSocket: (socket) => sockets.push(socket),
     addGroundContact: (point) => contacts.push(point),
 
@@ -149,12 +157,26 @@ export function createAssemblyBuilder(): AssemblyBuilder {
         });
       }
 
+      const resolvedPivots: NamedPivot[] = pivots.map(({ pivot, groups }) => {
+        const attached = parts.filter((part) => part.attachGroup !== undefined && groups.includes(part.attachGroup)).map((part) => part.partId);
+        return {
+          ...pivot,
+          origin: transformPoint(pivot.origin),
+          axis: transformDirection(pivot.axis),
+          // Slides are in meters, so they scale with the vehicle; rotations do not.
+          limits: pivot.kind === 'translation' ? [pivot.limits[0] * scale, pivot.limits[1] * scale] : pivot.limits,
+          partIds: Array.from(new Set([...pivot.partIds, ...attached])),
+        };
+      });
+
       const metadata: AssetMetadata = {
         dimensions: boundsDimensions(bounds),
         bounds,
         pivotMode,
         axes: { up: '+y', forward, handedness: 'right', unit: 'meter' },
-        pivots: pivots.map((pivot) => ({ ...pivot, origin: transformPoint(pivot.origin), axis: transformDirection(pivot.axis) })),
+        pivots: resolvedPivots,
+        lightChannels,
+        animations: buildStandardAnimations(resolvedPivots, lightChannels),
         sockets: sockets.map((socket) => ({ ...socket, position: transformPoint(socket.position), normal: transformDirection(socket.normal) })),
         groundContacts: contacts.map(transformPoint),
         collisionBounds: [bounds],

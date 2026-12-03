@@ -1,11 +1,11 @@
-// Station Loft Engine (docs/vehicles/FOUNDATION.md §Motores). Sweeps half cross-sections (x ≥ 0) along +Z
-// and mirrors them to -X. Stations may repeat a z value to create vertical faces (wheel-arch ends,
-// kammback cuts). Vertices of each half are smooth-shaded; creases come from the profile shape.
+// Station Loft Engine (FOUNDATION §Motores, ADR-08, ADR-11). Sweeps half cross-sections (x ≥ 0) along +Z and
+// mirrors them to -X. Stations may repeat a z value to create vertical faces (wheel-arch ends, cab walls).
+// A classifier splits faces into named groups (body, door skins…) or drops them (holes behind openings),
+// so movable panels are cut from the very same surface and line up exactly with the body.
 import {
   createMeshBuilder,
   finalizeMesh,
   pushQuad,
-  pushTriangle,
   pushVertex,
   recomputeSmoothNormals,
   type MutableMeshBuilder,
@@ -18,14 +18,29 @@ export interface LoftStation {
   readonly z: number;
   /** Half profile from the bottom centerline (x = 0) to the top centerline (x = 0). Same count for every station. */
   readonly points: readonly ProfilePoint[];
+  /**
+   * Texture V of this profile: V = vStart + arc × vPerMeter. Panels cut from a larger profile pass the parent's
+   * mapping so liveries and wear stay continuous across shut lines. Default: V spans 0..1 over this profile.
+   */
+  readonly vStart?: number;
+  readonly vPerMeter?: number;
 }
+
+/** Which half to build: both (mirrored), only +X (vehicle left) or only −X. */
+export type LoftSides = 'both' | 'positive' | 'negative';
+
+/**
+ * Group of the quad between stations s..s+1 and profile points i..i+1 on a side (+1 or −1).
+ * `null` drops the quad (a hole). Default: everything in group `main`.
+ */
+export type LoftClassifier = (stationIndex: number, pointIndex: number, side: 1 | -1) => string | null;
 
 export interface StationLoftOptions {
   readonly stations: readonly LoftStation[];
-  readonly capStart: boolean;
-  readonly capEnd: boolean;
   /** World meters per texture tile along U (the loft axis). */
   readonly uScaleMeters: number;
+  readonly sides?: LoftSides;
+  readonly classify?: LoftClassifier;
 }
 
 function profileArcLengths(points: readonly ProfilePoint[]): number[] {
@@ -38,28 +53,95 @@ function profileArcLengths(points: readonly ProfilePoint[]): number[] {
   return lengths;
 }
 
-function buildHalf(builder: MutableMeshBuilder, options: StationLoftOptions, side: 1 | -1): void {
+/**
+ * Sub-curve of a profile between two arc-length positions (meters from the first point). Used to inset
+ * movable panels by a shut-line gap so they never touch the body edges.
+ */
+export function trimProfile(points: readonly ProfilePoint[], fromArc: number, toArc: number): ProfilePoint[] {
+  const arc = profileArcLengths(points);
+  const at = (distance: number): ProfilePoint => {
+    for (let i = 1; i < points.length; i += 1) {
+      const end = arc[i] ?? 0;
+      if (distance <= end || i === points.length - 1) {
+        const start = arc[i - 1] ?? 0;
+        const t = end - start > 1e-9 ? Math.min(1, Math.max(0, (distance - start) / (end - start))) : 0;
+        const a = points[i - 1] ?? [0, 0];
+        const b = points[i] ?? [0, 0];
+        return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      }
+    }
+    return points[points.length - 1] ?? [0, 0];
+  };
+  const inner = points.filter((_, i) => (arc[i] ?? 0) > fromArc + 1e-6 && (arc[i] ?? 0) < toArc - 1e-6);
+  return [at(fromArc), ...inner, at(toArc)];
+}
+
+export function profileArcLength(points: readonly ProfilePoint[], uptoIndex = points.length - 1): number {
+  return profileArcLengths(points)[uptoIndex] ?? 0;
+}
+
+/** Resamples every profile to `count` points by arc length, so lofts can mix profiles of different sizes. */
+export function resampleProfile(points: readonly ProfilePoint[], count: number): ProfilePoint[] {
+  const total = profileArcLength(points);
+  return Array.from({ length: count }, (_, k) => trimProfile(points, 0, (total * k) / (count - 1)).at(-1) ?? [0, 0]);
+}
+
+function buildHalf(
+  builders: Map<string, MutableMeshBuilder>,
+  options: StationLoftOptions,
+  side: 1 | -1,
+): void {
   const stations = options.stations;
   const first = stations[0];
   if (!first) return;
   const pointCount = first.points.length;
-  const base = builder.positions.length / 3;
-  for (const station of stations) {
-    if (station.points.length !== pointCount) {
-      throw new RangeError('Every loft station must have the same number of profile points.');
+  const vertexIndex = new Map<string, number[]>();
+  const builderFor = (group: string): { builder: MutableMeshBuilder; indices: number[] } => {
+    let builder = builders.get(group);
+    if (!builder) {
+      builder = createMeshBuilder();
+      builders.set(group, builder);
     }
+    let indices = vertexIndex.get(group);
+    if (!indices) {
+      indices = new Array<number>(3 * stations.length * pointCount).fill(-1);
+      vertexIndex.set(group, indices);
+    }
+    return { builder, indices };
+  };
+  const arcs = stations.map((station) => {
+    if (station.points.length !== pointCount) throw new RangeError('Every loft station must have the same number of profile points.');
     const arc = profileArcLengths(station.points);
     const total = Math.max(1e-9, arc[arc.length - 1] ?? 1);
-    station.points.forEach((point, index) => {
-      pushVertex(builder, point[0] * side, point[1], station.z, 0, 0, 0, station.z / options.uScaleMeters, (arc[index] ?? 0) / total);
-    });
-  }
+    const start = station.vStart ?? 0;
+    const perMeter = station.vPerMeter ?? 1 / total;
+    return arc.map((length) => start + length * perMeter);
+  });
+  // Wall segments (two stations at the same z) get their own vertices: the crease stays sharp and the
+  // neighbors' smooth normals are not averaged across 90°.
+  const vertex = (group: string, s: number, i: number, slot: 0 | 1 | 2): number => {
+    const { builder, indices } = builderFor(group);
+    const key = (slot * stations.length + s) * pointCount + i;
+    const existing = indices[key] ?? -1;
+    if (existing >= 0) return existing;
+    const station = stations[s] as LoftStation;
+    const point = station.points[i] ?? [0, 0];
+    const created = pushVertex(builder, point[0] * side, point[1], station.z, 0, 0, 0, station.z / options.uScaleMeters, arcs[s]?.[i] ?? 0);
+    indices[key] = created;
+    return created;
+  };
   for (let s = 0; s < stations.length - 1; s += 1) {
     for (let i = 0; i < pointCount - 1; i += 1) {
-      const a = base + s * pointCount + i;
-      const b = a + 1;
-      const c = a + pointCount + 1;
-      const d = a + pointCount;
+      const group = options.classify ? options.classify(s, i, side) : 'main';
+      if (group === null) continue;
+      const wall = Math.abs((stations[s + 1]?.z ?? 0) - (stations[s]?.z ?? 0)) < 1e-6;
+      const near: 0 | 1 = wall ? 1 : 0;
+      const far: 0 | 2 = wall ? 2 : 0;
+      const a = vertex(group, s, i, near);
+      const b = vertex(group, s, i + 1, near);
+      const c = vertex(group, s + 1, i + 1, far);
+      const d = vertex(group, s + 1, i, far);
+      const { builder } = builderFor(group);
       // +X half: profile tangent × station tangent points outward; the mirrored half reverses winding.
       if (side === 1) pushQuad(builder, a, b, c, d);
       else pushQuad(builder, a, d, c, b);
@@ -67,44 +149,21 @@ function buildHalf(builder: MutableMeshBuilder, options: StationLoftOptions, sid
   }
 }
 
-function buildCap(builder: MutableMeshBuilder, station: LoftStation, facing: 1 | -1, uScaleMeters: number): void {
-  const half = station.points;
-  const loop: ProfilePoint[] = [...half, ...half.slice(1, -1).reverse().map((p): ProfilePoint => [-p[0], p[1]])];
-  let cx = 0;
-  let cy = 0;
-  for (const point of loop) {
-    cx += point[0];
-    cy += point[1];
+/** Builds the loft and returns one mesh per classifier group (groups without faces are omitted). */
+export function buildStationLoftGroups(options: StationLoftOptions): Map<string, MeshData> {
+  const builders = new Map<string, MutableMeshBuilder>();
+  const sides = options.sides ?? 'both';
+  if (sides !== 'negative') buildHalf(builders, options, 1);
+  if (sides !== 'positive') buildHalf(builders, options, -1);
+  const meshes = new Map<string, MeshData>();
+  for (const [group, builder] of builders) {
+    if (builder.indices.length === 0) continue;
+    recomputeSmoothNormals(builder);
+    meshes.set(group, finalizeMesh(builder));
   }
-  cx /= loop.length;
-  cy /= loop.length;
-  const center = pushVertex(builder, cx, cy, station.z, 0, 0, facing, cx / uScaleMeters, cy / uScaleMeters);
-  const ring = loop.map((point) =>
-    pushVertex(builder, point[0], point[1], station.z, 0, 0, facing, point[0] / uScaleMeters, point[1] / uScaleMeters),
-  );
-  for (let k = 0; k < ring.length; k += 1) {
-    const current = ring[k] ?? center;
-    const next = ring[(k + 1) % ring.length] ?? center;
-    if (facing === 1) pushTriangle(builder, center, current, next);
-    else pushTriangle(builder, center, next, current);
-  }
+  return meshes;
 }
 
 export function buildStationLoftMesh(options: StationLoftOptions): MeshData {
-  const surface = createMeshBuilder();
-  buildHalf(surface, options, 1);
-  buildHalf(surface, options, -1);
-  recomputeSmoothNormals(surface);
-  const caps = createMeshBuilder();
-  const first = options.stations[0];
-  const last = options.stations[options.stations.length - 1];
-  if (options.capStart && first) buildCap(caps, first, -1, options.uScaleMeters);
-  if (options.capEnd && last) buildCap(caps, last, 1, options.uScaleMeters);
-  // Caps keep flat normals so the fascia does not smear into the sides.
-  const offset = surface.positions.length / 3;
-  surface.positions.push(...caps.positions);
-  surface.normals.push(...caps.normals);
-  surface.uvs.push(...caps.uvs);
-  surface.indices.push(...caps.indices.map((index) => index + offset));
-  return finalizeMesh(surface);
+  return buildStationLoftGroups({ ...options, classify: () => 'main' }).get('main') ?? finalizeMesh(createMeshBuilder());
 }

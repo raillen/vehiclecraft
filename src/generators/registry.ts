@@ -10,6 +10,7 @@ import {
   CAR_MODULES,
   CAR_PARAMETER_SCHEMA,
   createDefaultCarRecipe,
+  normalizeCarParameters,
   validateCarSemantics,
 } from '../model/families/ground/car';
 import { generateCarAsset } from './ground/car/generate';
@@ -30,6 +31,8 @@ export interface FamilyDescriptor {
   readonly createDefaultRecipe: (lod?: AssetLod, seed?: string) => AssetRecipe;
   readonly validateRecipe: (rawRecipe: unknown) => ValidationResult;
   readonly validateSemantics: (parameters: ParameterRecord) => readonly Diagnostic[];
+  /** Deterministic couplings applied by editing commands before validation (ADR-11). */
+  readonly normalizeParameters: (parameters: ParameterRecord) => ParameterRecord;
   readonly randomize: (recipe: AssetRecipe, request: RandomizeRequest) => RandomizeOutcome;
   readonly generate: (recipe: AssetRecipe, extraDiagnostics?: readonly Diagnostic[]) => AssetResult;
 }
@@ -42,15 +45,16 @@ export interface GeneratorRegistry {
 const CAR_FAMILY: FamilyDescriptor = {
   id: CAR_FAMILY_ID,
   version: CAR_GENERATOR_VERSION,
-  label: 'Carro (hatch)',
+  label: 'Carro',
   schema: CAR_PARAMETER_SCHEMA,
   modules: CAR_MODULES,
   createDefaultRecipe: createDefaultCarRecipe,
   validateRecipe: (raw) =>
     validateRecipeEnvelope(raw, RECIPE_SCHEMA_VERSION, CAR_FAMILY_ID, CAR_GENERATOR_VERSION, CAR_PARAMETER_SCHEMA, validateCarSemantics),
   validateSemantics: validateCarSemantics,
+  normalizeParameters: normalizeCarParameters,
   randomize: (recipe, request) =>
-    randomizeRecipeParameters(recipe, CAR_PARAMETER_SCHEMA, validateCarSemantics, () => undefined, {
+    randomizeRecipeParameters(recipe, CAR_PARAMETER_SCHEMA, validateCarSemantics, normalizeCarParameters, {
       seed: request.seed,
       lockedParameters: recipe.lockedParameters,
       ...(request.group !== undefined ? { group: request.group } : {}),

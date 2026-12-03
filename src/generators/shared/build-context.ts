@@ -4,10 +4,14 @@
 import { deriveSubSeedInt } from '../../core/random/prng';
 import {
   getMaterialPresetDescriptor,
+  getPaintFinish,
   getStyleDescriptor,
+  type PaintFinishId,
+  type WrapPatternId,
   type ArtisticStyleDescriptor,
   type AssetLod,
   type AssetRecipe,
+  type LightChannel,
   type MaterialPresetId,
   type NamedPivot,
   type ParameterRecord,
@@ -24,7 +28,8 @@ export interface BuildContext {
   readonly style: ArtisticStyleDescriptor;
   readonly parameters: ParameterRecord;
   readonly palette: VehiclePalette;
-  readonly paintFinish: string;
+  readonly paintFinish: PaintFinishId;
+  readonly wrapPattern: WrapPatternId;
   readonly wear: number;
   readonly dirt: number;
   readonly rust: number;
@@ -38,7 +43,8 @@ export function createBuildContext(recipe: AssetRecipe): BuildContext {
     style: getStyleDescriptor(recipe.style),
     parameters,
     palette: resolvePalette(parameters),
-    paintFinish: readString(parameters, 'base.paintFinish'),
+    paintFinish: readString(parameters, 'base.paintFinish') as PaintFinishId,
+    wrapPattern: readString(parameters, 'base.wrapPattern') as WrapPatternId,
     wear: readNumber(parameters, 'base.wear'),
     dirt: readNumber(parameters, 'base.dirt'),
     rust: readNumber(parameters, 'base.rust'),
@@ -92,26 +98,51 @@ export function createMaterial(context: BuildContext, request: MaterialRequest):
     opacity: request.opacity ?? 1,
     emissiveColor: request.emissiveColor ?? '#000000',
     emissiveIntensity: request.emissiveIntensity ?? 0,
+    paint: null,
   };
 }
 
-/** Paint material honoring the universal finish (gloss / metallic / matte). */
-export function createPaintMaterial(context: BuildContext, color: string, textureSeed: number, textureScaleMeters = 1): PartMaterialSpec {
-  const metallic = context.paintFinish === 'metallic';
+export interface PaintRequest {
+  readonly color: string;
+  readonly textureSeed: number;
+  readonly textureScaleMeters?: number;
+  /** Small parts (mirrors, door handles) skip the wrap graphic so stripes do not land on them. */
+  readonly applyWrap?: boolean;
+  /** Body zone of the part; defaults to `detail`. */
+  readonly zone?: 'lower' | 'upper' | 'detail';
+}
+
+/** Paint honoring the universal finish (base.paintFinish) and wrap graphic (base.wrapPattern). */
+export function createPaintMaterial(context: BuildContext, request: PaintRequest): PartMaterialSpec {
+  const finish = getPaintFinish(context.paintFinish);
   const base = createMaterial(context, {
-    preset: metallic ? 'paint-metallic' : 'paint-solid',
-    textureSeed,
-    color,
-    variant: context.paintFinish,
-    textureScaleMeters,
+    preset: finish.metalness > 0.3 ? 'paint-metallic' : 'paint-solid',
+    textureSeed: request.textureSeed,
+    color: request.color,
+    variant: finish.id,
+    textureScaleMeters: request.textureScaleMeters ?? 2,
   });
-  if (context.paintFinish !== 'matte') return base;
-  return { ...base, roughness: Math.min(1, 0.72 + context.style.roughnessBias), clearcoat: 0 };
+  return {
+    ...base,
+    roughness: Math.min(1, Math.max(0, finish.roughness + context.style.roughnessBias)),
+    metalness: finish.metalness,
+    clearcoat: finish.clearcoat,
+    paint: {
+      finish: finish.id,
+      wrap: request.applyWrap === false ? 'none' : context.wrapPattern,
+      secondaryColor: context.palette.secondary,
+      clearcoatRoughness: finish.clearcoatRoughness,
+      iridescence: finish.iridescence,
+      flake: finish.flake,
+      zone: request.zone ?? 'detail',
+    },
+  };
 }
 
 export interface ModuleBuildOutput {
   readonly parts: readonly AddPartInput[];
   readonly pivots: readonly NamedPivot[];
+  readonly lightChannels: readonly LightChannel[];
   /** Socket ids the module placed geometry on; the family turns its offers into SocketRecords. */
   readonly occupiedSocketIds: readonly string[];
   readonly groundContacts: readonly VectorTuple[];

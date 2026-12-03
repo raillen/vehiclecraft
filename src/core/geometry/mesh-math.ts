@@ -352,3 +352,47 @@ export function mirrorMeshX(mesh: MeshData): MeshData {
   }
   return { positions, normals, uvs: new Float32Array(mesh.uvs), indices };
 }
+
+/**
+ * Copy pushed along its own normals by `distance` with reversed winding: the inner face of a panel.
+ * Triangles that fold over after the offset (tight curvature, collapsed edges) are dropped: shells are cosmetic.
+ */
+export function buildInnerShell(mesh: MeshData, distance: number): MeshData {
+  const positions = new Float32Array(mesh.positions.length);
+  const normals = new Float32Array(mesh.normals.length);
+  for (let i = 0; i < positions.length; i += 1) {
+    positions[i] = (mesh.positions[i] ?? 0) - (mesh.normals[i] ?? 0) * distance;
+    normals[i] = -(mesh.normals[i] ?? 0);
+  }
+  const kept: number[] = [];
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    const a = mesh.indices[i] ?? 0;
+    const b = mesh.indices[i + 2] ?? 0;
+    const c = mesh.indices[i + 1] ?? 0;
+    const p = (v: number, axis: number): number => positions[v * 3 + axis] ?? 0;
+    const abx = p(b, 0) - p(a, 0);
+    const aby = p(b, 1) - p(a, 1);
+    const abz = p(b, 2) - p(a, 2);
+    const acx = p(c, 0) - p(a, 0);
+    const acy = p(c, 1) - p(a, 1);
+    const acz = p(c, 2) - p(a, 2);
+    const fx = aby * acz - abz * acy;
+    const fy = abz * acx - abx * acz;
+    const fz = abx * acy - aby * acx;
+    let dot = 0;
+    for (const v of [a, b, c]) dot += fx * (normals[v * 3] ?? 0) + fy * (normals[v * 3 + 1] ?? 0) + fz * (normals[v * 3 + 2] ?? 0);
+    if (dot > 1e-10) kept.push(a, b, c);
+  }
+  return { positions, normals, uvs: new Float32Array(mesh.uvs), indices: Uint32Array.from(kept) };
+}
+
+/** Expresses a world-space mesh relative to a node origin (for parts whose node sits on a hinge). */
+export function relativeToOrigin(mesh: MeshData, origin: VectorTuple): MeshData {
+  return translateMesh(mesh, -origin[0], -origin[1], -origin[2]);
+}
+
+/** Center of the vertex bounding box. */
+export function meshCenter(mesh: MeshData): VectorTuple {
+  const bounds = computeMeshBounds(mesh);
+  return [(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, (bounds.min[2] + bounds.max[2]) / 2];
+}
