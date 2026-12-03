@@ -30,7 +30,7 @@ function createViewportOrFallback(host: HTMLElement): ViewportController {
     const message = createEl('div', 'flex h-full items-center justify-center p-6 text-center text-sm text-slate-500 dark:text-slate-300', 'O navegador não liberou WebGL, então a prévia 3D está desligada. Edição, validação e exportação GLB continuam funcionando.');
     message.setAttribute('role', 'status');
     host.append(message);
-    return { setAsset: () => undefined, applySettings: () => undefined, setVisible: () => undefined, zoomIn: () => undefined, zoomOut: () => undefined, reframe: () => undefined, setCameraPreset: () => undefined, dispose: () => message.remove() };
+    return { setAsset: () => undefined, setPose: () => undefined, applySettings: () => undefined, setVisible: () => undefined, zoomIn: () => undefined, zoomOut: () => undefined, reframe: () => undefined, setCameraPreset: () => undefined, dispose: () => message.remove() };
   }
 }
 
@@ -502,6 +502,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       syncLayout();
     }
     viewport?.applySettings(snapshot.viewport);
+    viewport?.setPose(snapshot.pose);
     const asset = snapshot.asset;
     triMetric.value.textContent = asset.metrics.triangleCount.toLocaleString('pt-BR');
     partsMetric.value.textContent = String(asset.metrics.partCount);

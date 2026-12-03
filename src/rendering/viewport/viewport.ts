@@ -3,13 +3,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import type { AssetResult } from '../../model/assets/contract';
+import type { AssetResult, NamedPivot } from '../../model/assets/contract';
+import { isLightOn, REST_POSE, type VehiclePose } from '../../model/pose';
 import { CAMERA_PRESETS, DEFAULT_VIEWPORT_SETTINGS, VIEWPORT_BACKGROUNDS, type CameraPresetId, type ViewportSettings } from '../../model/settings';
-import { buildPartsGroup, disposeGroupGeometry } from '../adapters/mesh-adapter';
+import { buildPartsGroup, disposeGroupGeometry, type PartsGroup } from '../adapters/mesh-adapter';
 import { createMaterialFactory } from '../materials/material-factory';
 
 export interface ViewportController {
   setAsset(asset: AssetResult, reframe: boolean): void;
+  /** Moves panels and wheels toward the pose and switches light emitters (ADR-09). */
+  setPose(pose: VehiclePose): void;
   applySettings(settings: ViewportSettings): void;
   setVisible(visible: boolean): void;
   zoomIn(): void;
@@ -68,6 +71,17 @@ function buildOverlays(asset: AssetResult, settings: ViewportSettings): THREE.Gr
     }
   }
   return group;
+}
+
+/** Seconds a panel takes to travel its whole range; wheels spin at roughly 25 km/h on a 0.6 m tire. */
+const PANEL_TRAVEL_SECONDS = 0.9;
+const WHEEL_DEGREES_PER_SECOND = 720;
+const BLINK_PERIOD_MS = 800;
+
+function applyPivot(node: THREE.Object3D, pivot: NamedPivot, value: number, rest: THREE.Vector3): void {
+  const axis = new THREE.Vector3(...pivot.axis).normalize();
+  if (pivot.kind === 'rotation') node.quaternion.setFromAxisAngle(axis, THREE.MathUtils.degToRad(value));
+  else node.position.copy(rest).addScaledVector(axis, value);
 }
 
 function disposeOverlays(group: THREE.Group): void {
@@ -129,7 +143,12 @@ export function createViewport(container: HTMLElement): ViewportController {
   controls.target.set(0, 0.7, 0);
 
   const materials = createMaterialFactory();
-  let current: THREE.Group | null = null;
+  let current: PartsGroup | null = null;
+  let pose: VehiclePose = REST_POSE;
+  const pivotValues = new Map<string, number>();
+  const restPositions = new Map<string, THREE.Vector3>();
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let lastFrame = performance.now();
   let overlays: THREE.Group | null = null;
   let lastAsset: AssetResult | null = null;
   let settings = DEFAULT_VIEWPORT_SETTINGS;
@@ -137,15 +156,55 @@ export function createViewport(container: HTMLElement): ViewportController {
   let frameRequest = 0;
   let disposed = false;
 
+  /** Advances pivots toward the pose and blinks indicators; returns true while anything still moves. */
+  const animatePose = (seconds: number, now: number): boolean => {
+    if (!current || !lastAsset) return false;
+    let active = false;
+    for (const pivot of lastAsset.metadata.pivots) {
+      const node = current.pivots.get(pivot.id);
+      if (!node) continue;
+      const from = pivotValues.get(pivot.id) ?? 0;
+      let value = from;
+      if (pivot.role === 'wheel-spin') {
+        if (pose.wheelsSpinning) value = (from + seconds * WHEEL_DEGREES_PER_SECOND) % 360;
+        active ||= pose.wheelsSpinning;
+      } else {
+        const target = pose.pivots[pivot.id] ?? 0;
+        const step = reducedMotion.matches ? Infinity : ((pivot.limits[1] - pivot.limits[0]) * seconds) / PANEL_TRAVEL_SECONDS;
+        value = Math.abs(target - from) <= step ? target : from + Math.sign(target - from) * step;
+        active ||= value !== target;
+      }
+      pivotValues.set(pivot.id, value);
+      applyPivot(node, pivot, value, restPositions.get(pivot.id) ?? node.position);
+    }
+    const blinkOn = now % BLINK_PERIOD_MS < BLINK_PERIOD_MS / 2;
+    for (const channel of lastAsset.metadata.lightChannels) {
+      const on = isLightOn(pose, channel);
+      active ||= on && channel.blinks;
+      for (const partId of channel.partIds) {
+        const mesh = current.parts.get(partId);
+        if (mesh) mesh.visible = on && (!channel.blinks || blinkOn);
+      }
+    }
+    return active;
+  };
+
   const render = (): void => {
     frameRequest = 0;
     if (disposed) return;
+    const now = performance.now();
+    const seconds = Math.min(0.05, (now - lastFrame) / 1000);
+    lastFrame = now;
+    const posing = animatePose(seconds, now);
     const moving = controls.update();
     renderer.render(scene, camera);
-    if (moving || settings.autoRotate) requestRender();
+    if (moving || posing || settings.autoRotate) requestRender();
   };
   const requestRender = (): void => {
-    if (frameRequest === 0 && !disposed) frameRequest = requestAnimationFrame(render);
+    if (frameRequest === 0 && !disposed) {
+      if (lastFrame < performance.now() - 100) lastFrame = performance.now();
+      frameRequest = requestAnimationFrame(render);
+    }
   };
   controls.addEventListener('change', requestRender);
 
@@ -198,7 +257,7 @@ export function createViewport(container: HTMLElement): ViewportController {
   };
 
   const applyWireframe = (): void => {
-    current?.traverse((object) => {
+    current?.root.traverse((object) => {
       if (object instanceof THREE.Mesh) (object.material as THREE.MeshPhysicalMaterial).wireframe = settings.showWireframe;
     });
   };
@@ -229,20 +288,31 @@ export function createViewport(container: HTMLElement): ViewportController {
   applyBackground();
   return {
     setAsset(asset, shouldReframe) {
-      const next = buildPartsGroup(asset.parts, asset.recipe.style, materials);
+      const next = buildPartsGroup(asset.parts, asset.recipe.style, materials, asset.metadata.pivots);
       if (current) {
-        scene.remove(current);
-        disposeGroupGeometry(current);
+        scene.remove(current.root);
+        disposeGroupGeometry(current.root);
       }
       current = next;
-      scene.add(next);
+      scene.add(next.root);
       lastAsset = asset;
+      // A regenerated car keeps the pose it had: pivots that survive start where they were, new ones at target.
+      restPositions.clear();
+      for (const [id, node] of next.pivots) restPositions.set(id, node.position.clone());
+      for (const id of [...pivotValues.keys()]) if (!next.pivots.has(id)) pivotValues.delete(id);
+      for (const pivot of asset.metadata.pivots) if (!pivotValues.has(pivot.id)) pivotValues.set(pivot.id, pose.pivots[pivot.id] ?? 0);
+      animatePose(0, performance.now());
       const { min, max } = asset.metadata.bounds;
       contactShadow.scale.set((max[0] - min[0]) * 1.5, (max[2] - min[2]) * 1.35, 1);
       contactShadow.position.set((min[0] + max[0]) / 2, 0.0015, (min[2] + max[2]) / 2);
       applyWireframe();
       rebuildOverlays();
       if (shouldReframe) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72]);
+      requestRender();
+    },
+    setPose(next) {
+      if (next === pose) return;
+      pose = next;
       requestRender();
     },
     applySettings(next) {
@@ -272,7 +342,7 @@ export function createViewport(container: HTMLElement): ViewportController {
       cancelAnimationFrame(frameRequest);
       observer.disconnect();
       controls.dispose();
-      if (current) disposeGroupGeometry(current);
+      if (current) disposeGroupGeometry(current.root);
       if (overlays) disposeOverlays(overlays);
       materials.dispose();
       shadowTexture.dispose();

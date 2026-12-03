@@ -3,7 +3,7 @@
 // PART are card grids with thumbnails (never dropdowns) and sections follow the schema owner layer groups.
 // The panel is a pure client of the command registry.
 import {
-  Check, ChevronDown, ChevronRight, Copy, Layers, Lock, LockOpen, Palette, RotateCcw, Ruler, Shuffle, SlidersHorizontal, TriangleAlert, Wrench, X,
+  Check, ChevronDown, ChevronRight, Copy, Layers, Lock, LockOpen, Palette, Play, RotateCcw, Ruler, Shuffle, SlidersHorizontal, TriangleAlert, Wrench, X,
   type IconNode,
 } from 'lucide';
 import type { SessionSnapshot, StudioAgent } from '../agent/commands';
@@ -24,16 +24,17 @@ interface FamilyDescription {
   readonly presets: readonly VehiclePreset[];
 }
 
-export type InspectorTabId = 'models' | 'geometry' | 'structure' | 'appearance';
+export type InspectorTabId = 'models' | 'geometry' | 'structure' | 'appearance' | 'animation';
 
 const TABS: readonly { id: InspectorTabId; label: string; icon: IconNode }[] = [
   { id: 'models', label: 'Modelos', icon: Layers },
   { id: 'geometry', label: 'Geometria', icon: Ruler },
   { id: 'structure', label: 'Estrutura', icon: Wrench },
   { id: 'appearance', label: 'Aparência', icon: Palette },
+  { id: 'animation', label: 'Animação', icon: Play },
 ];
 
-const TAB_GROUPS: Readonly<Record<Exclude<InspectorTabId, 'models'>, readonly ParameterGroupId[]>> = {
+const TAB_GROUPS: Readonly<Record<Exclude<InspectorTabId, 'models' | 'animation'>, readonly ParameterGroupId[]>> = {
   geometry: ['dimensions', 'body'],
   structure: ['wheels', 'lights', 'glazing', 'powertrain', 'details'],
   appearance: ['materials', 'wear', 'universal', 'export'],
@@ -65,6 +66,24 @@ const LOD_OPTIONS = [
 
 const ROW_BUTTON = 'p-1 rounded-md transition-colors cursor-pointer text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800';
 const LOCKED_BUTTON = 'p-1 rounded-md transition-colors cursor-pointer text-[#0f6858] dark:text-teal-300 bg-[#e6f4f0] dark:bg-teal-950/60';
+
+interface PoseView {
+  readonly pose: SessionSnapshot['pose'];
+  readonly pivots: readonly { id: string; label: string; role: string; limits: readonly [number, number]; value: number }[];
+  readonly lights: readonly { id: string; label: string; blinks: boolean; on: boolean }[];
+}
+
+/** Accessible on/off switch shared by boolean parameters and pose controls. */
+function createSwitch(label: string, checked: boolean, onToggle: () => void): HTMLButtonElement {
+  const toggle = createEl('button', `relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${checked ? 'bg-[#0f6858] dark:bg-teal-500' : 'bg-slate-200 dark:bg-slate-700'}`);
+  toggle.type = 'button';
+  toggle.setAttribute('role', 'switch');
+  toggle.setAttribute('aria-checked', String(checked));
+  toggle.setAttribute('aria-label', label);
+  toggle.appendChild(createEl('span', `inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${checked ? 'translate-x-4.5' : 'translate-x-1'}`));
+  toggle.addEventListener('click', onToggle);
+  return toggle;
+}
 
 function pathKey(path: string): string {
   return path.replace(/^parameters\./, '');
@@ -112,7 +131,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
   }
   header.append(headerLeft, headerActions);
 
-  const tabBar = createEl('div', 'grid grid-cols-4 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#151a24] px-2 shrink-0');
+  const tabBar = createEl('div', 'grid grid-cols-5 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#151a24] px-2 shrink-0');
   tabBar.setAttribute('role', 'tablist');
   tabBar.setAttribute('aria-label', 'Seções de personalização');
   const content = createEl('div', 'flex-1 overflow-y-auto studio-scroll px-4 py-4 space-y-4 bg-white dark:bg-[#151a24]');
@@ -194,7 +213,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     switch (definition.type) {
       case 'part': {
         const grid = createPartCardGrid(
-          { label: definition.label, choices: definition.choices as readonly PartChoice[], onSelect: (next) => registry.dispatch('part.select', { key: definition.key, value: next }) },
+          { label: definition.label, choices: definition.choices as readonly (PartChoice & { readonly available?: boolean })[], onSelect: (next) => registry.dispatch('part.select', { key: definition.key, value: next }) },
           `${inputId}-label`,
         );
         grid.setSelected(String(value));
@@ -237,14 +256,8 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       case 'bool': {
         const checked = value === true;
         const line = createEl('div', 'flex items-center justify-between gap-2');
-        const toggle = createEl('button', `relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${checked ? 'bg-[#0f6858] dark:bg-teal-500' : 'bg-slate-200 dark:bg-slate-700'}`);
+        const toggle = createSwitch(definition.label, checked, () => patch(definition.key, !checked));
         toggle.id = inputId;
-        toggle.type = 'button';
-        toggle.setAttribute('role', 'switch');
-        toggle.setAttribute('aria-checked', String(checked));
-        toggle.setAttribute('aria-label', definition.label);
-        toggle.appendChild(createEl('span', `inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${checked ? 'translate-x-4.5' : 'translate-x-1'}`));
-        toggle.addEventListener('click', () => patch(definition.key, !checked));
         line.append(createEl('span', 'text-[11px] text-slate-500 dark:text-slate-400', definition.description), toggle);
         row.appendChild(line);
         break;
@@ -357,6 +370,76 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       content.appendChild(section);
     }
     return rendered;
+  };
+
+  // ---- animation tab (session pose, never the recipe; ADR-09) ---------------------------------------------
+  const renderAnimation = (): void => {
+    const view = registry.dispatch<PoseView>('pose.get').data;
+    if (!view) return;
+    const setPose = (pose: Record<string, unknown>): void => void registry.dispatch('pose.set', { pose });
+    const section = (title: string, action?: HTMLElement): HTMLElement => {
+      const card = createEl('section', 'rounded-xl border overflow-hidden bg-white dark:bg-[#191f2b] border-slate-200/90 dark:border-slate-700/80');
+      const head = createEl('div', 'flex items-center justify-between gap-2 px-3.5 py-2.5 border-b bg-slate-50/80 dark:bg-[#1d2432] border-slate-200/70 dark:border-slate-700/70');
+      head.appendChild(createEl('h3', 'text-xs font-semibold text-slate-800 dark:text-slate-100', title));
+      if (action) head.appendChild(action);
+      const body = createEl('div', 'px-3.5 py-1');
+      card.append(head, body);
+      content.appendChild(card);
+      return body;
+    };
+    const line = (label: string, control: HTMLElement): HTMLElement => {
+      const row = createEl('div', 'flex items-center justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800/80 last:border-b-0');
+      row.append(createEl('span', 'text-xs font-medium text-slate-700 dark:text-slate-200 truncate', label), control);
+      return row;
+    };
+    const textButton = (label: string, onClick: () => void): HTMLButtonElement => {
+      const button = createEl('button', 'px-2 py-1 rounded-md text-[11px] font-semibold text-[#0f6858] dark:text-teal-300 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors cursor-pointer', label);
+      button.type = 'button';
+      button.addEventListener('click', onClick);
+      return button;
+    };
+
+    const openings = view.pivots.filter((pivot) => pivot.role !== 'wheel-steer');
+    if (openings.length > 0) {
+      const allOpen = openings.every((pivot) => pivot.value === pivot.limits[1]);
+      const body = section('Aberturas', textButton(allOpen ? 'Fechar tudo' : 'Abrir tudo', () => setPose({ pivots: Object.fromEntries(openings.map((pivot) => [pivot.id, allOpen ? 0 : pivot.limits[1]])) })));
+      for (const pivot of openings) {
+        const open = pivot.value !== 0;
+        body.appendChild(line(pivot.label, createSwitch(`Abrir ${pivot.label}`, open, () => setPose({ pivots: { [pivot.id]: open ? 0 : pivot.limits[1] } }))));
+      }
+    }
+
+    const wheels = section('Rodas');
+    const steer = view.pivots.filter((pivot) => pivot.role === 'wheel-steer');
+    const first = steer[0];
+    if (first) {
+      const range = createEl('input', 'w-36 cursor-pointer');
+      range.type = 'range';
+      range.min = String(first.limits[0]);
+      range.max = String(first.limits[1]);
+      range.step = '1';
+      range.value = String(first.value);
+      range.setAttribute('aria-label', 'Esterço das rodas dianteiras em graus');
+      range.setAttribute('aria-valuetext', `${first.value} graus`);
+      range.addEventListener('change', () => setPose({ pivots: Object.fromEntries(steer.map((pivot) => [pivot.id, Number(range.value)])) }));
+      wheels.appendChild(line(`Esterço (${first.value}°)`, range));
+    }
+    wheels.appendChild(line('Girar rodas', createSwitch('Girar rodas', view.pose.wheelsSpinning, () => setPose({ wheelsSpinning: !view.pose.wheelsSpinning }))));
+
+    const lights = section('Luzes');
+    const left = view.lights.find((channel) => channel.id === 'indicator-left');
+    const right = view.lights.find((channel) => channel.id === 'indicator-right');
+    if (left && right) {
+      const hazard = left.on && right.on;
+      lights.appendChild(line('Pisca-alerta', createSwitch('Pisca-alerta', hazard, () => setPose({ lights: { 'indicator-left': !hazard, 'indicator-right': !hazard } }))));
+    }
+    for (const channel of view.lights) {
+      lights.appendChild(line(channel.label, createSwitch(channel.label, channel.on, () => setPose({ lights: { [channel.id]: !channel.on } }))));
+    }
+
+    const footer = createEl('div', 'flex justify-end');
+    footer.appendChild(textButton('Restaurar pose', () => void registry.dispatch('pose.reset')));
+    content.appendChild(footer);
   };
 
   // ---- models tab -------------------------------------------------------------------------------------------
@@ -571,7 +654,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     tabBar.replaceChildren();
     for (const tab of TABS) {
       const selected = tab.id === activeTab;
-      const button = createEl('button', `relative flex items-center justify-center gap-1.5 px-1 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${selected ? 'border-[#0f6858] dark:border-teal-400 text-[#0f6858] dark:text-teal-300 bg-[#e9f5f2]/65 dark:bg-teal-950/30 rounded-t-lg' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`);
+      const button = createEl('button', `relative flex flex-col items-center justify-center gap-1 px-0.5 py-2 text-[11px] font-semibold min-w-0 border-b-2 transition-colors cursor-pointer ${selected ? 'border-[#0f6858] dark:border-teal-400 text-[#0f6858] dark:text-teal-300 bg-[#e9f5f2]/65 dark:bg-teal-950/30 rounded-t-lg' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`);
       button.type = 'button';
       button.setAttribute('role', 'tab');
       button.setAttribute('aria-selected', String(selected));
@@ -586,6 +669,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     if (description) {
       renderBanner();
       if (activeTab === 'models') renderModels(description, snapshot);
+      else if (activeTab === 'animation') renderAnimation();
       else {
         renderSections(TAB_GROUPS[activeTab], description, snapshot);
         if (activeTab === 'appearance') renderTechnical(snapshot);

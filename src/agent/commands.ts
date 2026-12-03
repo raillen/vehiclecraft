@@ -12,12 +12,14 @@ import {
   type AssetRecipe,
   type AssetResult,
   type Diagnostic,
+  type ParameterRecord,
   type ParameterValue,
 } from '../model/assets/contract';
-import { isParameterVisible, PARAMETER_GROUPS, type ParameterDefinition, type ParameterGroupId } from '../model/assets/parameter-schema';
+import { isChoiceAvailable, isParameterVisible, PARAMETER_GROUPS, type ParameterDefinition, type ParameterGroupId } from '../model/assets/parameter-schema';
 import { isPlainObject } from '../model/assets/validation';
 import { VEHICLE_CATALOG } from '../model/catalog';
 import { CAR_FAMILY_ID } from '../model/families/ground/car';
+import { applyPosePatch, prunePose, REST_POSE, type VehiclePose } from '../model/pose';
 import { findPreset, listPresetsForFamily } from '../model/presets';
 import { DEFAULT_VIEWPORT_SETTINGS, mergeViewportSettings, type ViewportSettings } from '../model/settings';
 
@@ -31,6 +33,8 @@ export interface SessionSnapshot {
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly viewport: ViewportSettings;
+  /** Session pose (open panels, lights, wheel spin); never part of the recipe (ADR-09). */
+  readonly pose: VehiclePose;
 }
 
 export type SessionListener = (snapshot: SessionSnapshot) => void;
@@ -71,10 +75,23 @@ function inputError(path: string, message: string, hint: string): Diagnostic {
   return { code: 'COMMAND_INVALID_INPUT', severity: 'error', path, message, hint };
 }
 
+/** Choices as plain data: the `availableWhen` rule becomes `available` for the given parameters (ADR-11). */
+function describeChoices(definition: ParameterDefinition, parameters: ParameterRecord | null): readonly Record<string, unknown>[] | undefined {
+  if (definition.type !== 'enum' && definition.type !== 'part') return undefined;
+  return definition.choices.map((choice) => {
+    const { availableWhen: _rule, ...data } = choice;
+    return { ...data, available: parameters ? isChoiceAvailable(choice, parameters) : true };
+  });
+}
+
 function describeParameter(definition: ParameterDefinition, recipe: AssetRecipe | null): Record<string, unknown> {
-  const { visibleWhen: _visibleWhen, ...serializable } = definition;
+  // Function-valued rules stay in the model; agents and the UI receive their evaluated results.
+  const { visibleWhen: _visibleWhen, ...rest } = definition;
+  const { randomRangeWhen: _range, randomWeightsWhen: _weights, ...serializable } = rest as typeof rest & { randomRangeWhen?: unknown; randomWeightsWhen?: unknown };
+  const choices = describeChoices(definition, recipe?.parameters ?? null);
   return {
     ...serializable,
+    ...(choices ? { choices } : {}),
     visible: recipe ? isParameterVisible(definition, recipe.parameters) : true,
     locked: recipe ? recipe.lockedParameters.includes(definition.key) : false,
   };
@@ -95,12 +112,13 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
   let diagnostics: readonly Diagnostic[] = asset.diagnostics;
   let revision = 1;
   let viewport: ViewportSettings = DEFAULT_VIEWPORT_SETTINGS;
+  let pose: VehiclePose = REST_POSE;
   let seedCounter = 1;
   const undoStack: AssetRecipe[] = [];
   const redoStack: AssetRecipe[] = [];
   const listeners = new Set<SessionListener>();
 
-  const getSnapshot = (): SessionSnapshot => ({ revision, recipe, asset, diagnostics, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0, viewport });
+  const getSnapshot = (): SessionSnapshot => ({ revision, recipe, asset, diagnostics, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0, viewport, pose });
   const emit = (): void => {
     const snapshot = getSnapshot();
     for (const listener of listeners) listener(snapshot);
@@ -120,10 +138,14 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
         hint: 'Use catalog.list para ver as famílias com implemented = true.',
       }];
     }
-    const validation = family.validateRecipe(candidate);
+    // Couplings (door parity, kammback availability) are applied before validation, for every editing path.
+    const rawParameters = candidate['parameters'];
+    const coupled = isPlainObject(rawParameters) ? { ...candidate, parameters: family.normalizeParameters(rawParameters as ParameterRecord) } : candidate;
+    const validation = family.validateRecipe(coupled);
     if (!validation.normalizedRecipe) return validation.diagnostics;
     const generated = family.generate(validation.normalizedRecipe, validation.diagnostics);
     if (generated.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) return generated.diagnostics;
+    pose = prunePose(pose, generated.metadata);
     if (recordUndo) {
       undoStack.push(recipe);
       if (undoStack.length > MAX_HISTORY) undoStack.shift();
@@ -261,7 +283,7 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
         label: definition.label,
         previewTags: definition.previewTags,
         previewView: definition.previewView,
-        choices: definition.choices.map((choice) => ({ ...choice, selected: choice.value === selected })),
+        choices: (describeChoices(definition, recipe.parameters) ?? []).map((choice) => ({ ...choice, selected: choice['value'] === selected })),
       });
     },
   });
@@ -533,6 +555,49 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
       viewport = merged;
       emit();
       return ok('session.setViewport', { viewport });
+    },
+  });
+
+  const poseView = (): Record<string, unknown> => ({
+    pose,
+    pivots: asset.metadata.pivots
+      .filter((pivot) => pivot.role !== 'wheel-spin')
+      .map(({ id, label, role, kind, limits }) => ({ id, label, role, kind, limits, value: pose.pivots[id] ?? 0 })),
+    lights: asset.metadata.lightChannels.map(({ id, label, blinks, defaultOn }) => ({ id, label, blinks, on: pose.lights[id] ?? defaultOn })),
+    animations: asset.metadata.animations.map(({ name, label, loop }) => ({ name, label, loop })),
+  });
+
+  registry.register({
+    name: 'pose.get',
+    summary: 'Pose atual (aberturas, esterço, luzes, giro das rodas) com os pivôs, canais de luz e clipes disponíveis.',
+    inputSchema: { description: 'Sem entrada.', fields: [] },
+    execute: () => ok('pose.get', poseView()),
+  });
+
+  registry.register({
+    name: 'pose.set',
+    summary: 'Altera parte da pose: graus/metros por pivô, luzes acesas e giro das rodas. Não muda a receita nem o histórico.',
+    inputSchema: {
+      description: 'Objeto parcial em "pose".',
+      fields: [{ name: 'pose', type: 'object', required: true, description: 'Ex.: { pivots: { "door.front.left": 60 }, lights: { "low-beam": true }, wheelsSpinning: true }.' }],
+    },
+    execute: (raw) => {
+      const result = applyPosePatch(pose, input(raw)['pose'], asset.metadata);
+      if (result.errors.length > 0) return fail('pose.set', result.errors);
+      pose = result.pose;
+      emit();
+      return ok('pose.set', poseView());
+    },
+  });
+
+  registry.register({
+    name: 'pose.reset',
+    summary: 'Fecha tudo, centraliza a direção, volta as luzes ao padrão e para as rodas.',
+    inputSchema: { description: 'Sem entrada.', fields: [] },
+    execute: () => {
+      pose = REST_POSE;
+      emit();
+      return ok('pose.reset', poseView());
     },
   });
 

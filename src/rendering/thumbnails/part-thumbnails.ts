@@ -72,7 +72,7 @@ export function createThumbnailRenderer(width = 112, height = 84): ThumbnailRend
       renderer.setSize(outWidth, outHeight, false);
       camera.aspect = outWidth / outHeight;
       camera.updateProjectionMatrix();
-      const group = buildPartsGroup(selectViewParts(request.parts, request.view), request.style, materials);
+      const group = buildPartsGroup(selectViewParts(request.parts, request.view), request.style, materials).root;
       scene.add(group);
       const box = new THREE.Box3().setFromObject(group);
       const center = box.getCenter(new THREE.Vector3());
