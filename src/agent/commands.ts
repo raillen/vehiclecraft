@@ -1,0 +1,558 @@
+// Typed headless command registry (docs/ARCHITECTURE.md §Comandos). The UI and any future MCP/HTTP bridge
+// are thin clients of these commands; every command has a success and an error test (tests/commands.test.ts).
+import { createCommandRegistry, type CommandRegistry, type CommandResult } from '../core/agent-api';
+import { generateNextDeterministicSeed } from '../core/random/prng';
+import { exportAssetToGlb } from '../export/glb';
+import { parseRecipeJsonText, serializeRecipeToJson } from '../export/serialize';
+import { createGeneratorRegistry, type FamilyDescriptor, type GeneratorRegistry } from '../generators/registry';
+import {
+  ARTISTIC_STYLES,
+  type AssetLod,
+  type AssetPart,
+  type AssetRecipe,
+  type AssetResult,
+  type Diagnostic,
+  type ParameterValue,
+} from '../model/assets/contract';
+import { isParameterVisible, PARAMETER_GROUPS, type ParameterDefinition, type ParameterGroupId } from '../model/assets/parameter-schema';
+import { isPlainObject } from '../model/assets/validation';
+import { VEHICLE_CATALOG } from '../model/catalog';
+import { CAR_FAMILY_ID } from '../model/families/ground/car';
+import { findPreset, listPresetsForFamily } from '../model/presets';
+
+const MAX_HISTORY = 60;
+
+export interface SessionSnapshot {
+  readonly revision: number;
+  readonly recipe: AssetRecipe;
+  readonly asset: AssetResult;
+  readonly diagnostics: readonly Diagnostic[];
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+}
+
+export type SessionListener = (snapshot: SessionSnapshot) => void;
+
+export interface StudioAgent {
+  readonly registry: CommandRegistry;
+  readonly generators: GeneratorRegistry;
+  getSnapshot(): SessionSnapshot;
+  subscribe(listener: SessionListener): () => void;
+  /** Observes every command result, including rejections that leave the session unchanged. */
+  onCommandResult(listener: (result: CommandResult) => void): () => void;
+}
+
+export interface ExportPayload {
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly bytes: Uint8Array | null;
+  readonly text: string | null;
+}
+
+export interface PartPreview {
+  readonly key: string;
+  readonly value: string;
+  readonly cacheKey: string;
+  readonly view: string;
+  readonly parts: readonly AssetPart[];
+}
+
+function ok<T>(command: string, data: T, diagnostics: readonly Diagnostic[] = []): CommandResult<T> {
+  return { ok: true, command, data, diagnostics };
+}
+
+function fail<T>(command: string, diagnostics: readonly Diagnostic[]): CommandResult<T> {
+  return { ok: false, command, data: null, diagnostics };
+}
+
+function inputError(path: string, message: string, hint: string): Diagnostic {
+  return { code: 'COMMAND_INVALID_INPUT', severity: 'error', path, message, hint };
+}
+
+function describeParameter(definition: ParameterDefinition, recipe: AssetRecipe | null): Record<string, unknown> {
+  const { visibleWhen: _visibleWhen, ...serializable } = definition;
+  return {
+    ...serializable,
+    visible: recipe ? isParameterVisible(definition, recipe.parameters) : true,
+    locked: recipe ? recipe.lockedParameters.includes(definition.key) : false,
+  };
+}
+
+function stableHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+export function createStudioAgent(generators: GeneratorRegistry = createGeneratorRegistry(), initialFamilyId = CAR_FAMILY_ID): StudioAgent {
+  const initialFamily = generators.getFamily(initialFamilyId);
+  if (!initialFamily) throw new Error(`Family "${initialFamilyId}" is not registered.`);
+
+  let recipe = initialFamily.createDefaultRecipe(0);
+  let asset = initialFamily.generate(recipe);
+  let diagnostics: readonly Diagnostic[] = asset.diagnostics;
+  let revision = 1;
+  let seedCounter = 1;
+  const undoStack: AssetRecipe[] = [];
+  const redoStack: AssetRecipe[] = [];
+  const listeners = new Set<SessionListener>();
+
+  const getSnapshot = (): SessionSnapshot => ({ revision, recipe, asset, diagnostics, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 });
+  const emit = (): void => {
+    const snapshot = getSnapshot();
+    for (const listener of listeners) listener(snapshot);
+  };
+
+  const familyOf = (generatorId: unknown): FamilyDescriptor | undefined =>
+    typeof generatorId === 'string' ? generators.getFamily(generatorId) : undefined;
+
+  /** Transactional commit: validate → generate → swap. Errors never replace the last valid asset. */
+  const commit = (candidate: unknown, recordUndo: boolean): readonly Diagnostic[] | null => {
+    if (!isPlainObject(candidate)) return [inputError('$', 'A receita enviada não é um objeto.', 'Envie uma receita completa com família, semente e parâmetros.')];
+    const family = familyOf(candidate['generatorId']);
+    if (!family) {
+      return [{
+        code: 'FAMILY_NOT_FOUND', severity: 'error', path: 'generatorId',
+        message: `A família "${String(candidate['generatorId'])}" ainda não está implementada.`,
+        hint: 'Use catalog.list para ver as famílias com implemented = true.',
+      }];
+    }
+    const validation = family.validateRecipe(candidate);
+    if (!validation.normalizedRecipe) return validation.diagnostics;
+    const generated = family.generate(validation.normalizedRecipe, validation.diagnostics);
+    if (generated.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) return generated.diagnostics;
+    if (recordUndo) {
+      undoStack.push(recipe);
+      if (undoStack.length > MAX_HISTORY) undoStack.shift();
+      redoStack.length = 0;
+    }
+    recipe = generated.recipe;
+    asset = generated;
+    diagnostics = generated.diagnostics;
+    revision += 1;
+    emit();
+    return null;
+  };
+
+  const commitResult = (command: string, candidate: unknown): CommandResult<SessionSnapshot> => {
+    const errors = commit(candidate, true);
+    return errors ? fail(command, errors) : ok(command, getSnapshot(), diagnostics);
+  };
+
+  const activeFamily = (): FamilyDescriptor => {
+    const family = generators.getFamily(recipe.generatorId);
+    if (!family) throw new Error(`Active family "${recipe.generatorId}" vanished from the registry.`);
+    return family;
+  };
+
+  const findDefinition = (key: unknown): ParameterDefinition | undefined =>
+    typeof key === 'string' ? activeFamily().schema.find((definition) => definition.key === key) : undefined;
+
+  const registry = createCommandRegistry();
+  const input = (raw: unknown): Record<string, unknown> => (isPlainObject(raw) ? raw : {});
+
+  registry.register({
+    name: 'catalog.list',
+    summary: 'Lista todas as famílias catalogadas, com prioridade e se já estão implementadas.',
+    inputSchema: { description: 'Sem entrada.', fields: [] },
+    execute: () => ok('catalog.list', { families: VEHICLE_CATALOG, styles: ARTISTIC_STYLES }),
+  });
+
+  registry.register({
+    name: 'family.describe',
+    summary: 'Descreve o schema composto (base + módulos + família) de uma família implementada.',
+    inputSchema: { description: 'Família.', fields: [{ name: 'familyId', type: 'string', required: true, description: 'Ex.: ground.car.' }] },
+    execute: (raw) => {
+      const family = familyOf(input(raw)['familyId']);
+      if (!family) return fail('family.describe', [inputError('familyId', 'Família desconhecida ou não implementada.', 'Use catalog.list para ver os IDs.')]);
+      const active = family.id === recipe.generatorId ? recipe : null;
+      return ok('family.describe', {
+        id: family.id,
+        version: family.version,
+        label: family.label,
+        modules: family.modules.map(({ id, version, namespace, label }) => ({ id, version, namespace, label })),
+        groups: PARAMETER_GROUPS,
+        parameters: family.schema.map((definition) => describeParameter(definition, active)),
+        presets: listPresetsForFamily(family.id),
+      });
+    },
+  });
+
+  registry.register({
+    name: 'recipe.create',
+    summary: 'Cria e ativa a receita padrão de uma família.',
+    inputSchema: {
+      description: 'Família, semente e LOD opcionais.',
+      fields: [
+        { name: 'familyId', type: 'string', required: true, description: 'Ex.: ground.car.' },
+        { name: 'seed', type: 'string', required: false, description: 'Semente inicial.' },
+        { name: 'lod', type: 'number', required: false, description: '0, 1 ou 2.' },
+      ],
+    },
+    execute: (raw) => {
+      const args = input(raw);
+      const family = familyOf(args['familyId']);
+      if (!family) return fail('recipe.create', [inputError('familyId', 'Família desconhecida ou não implementada.', 'Use catalog.list para ver os IDs.')]);
+      const lod = args['lod'] === undefined ? 0 : args['lod'];
+      if (lod !== 0 && lod !== 1 && lod !== 2) return fail('recipe.create', [inputError('lod', 'O LOD precisa ser 0, 1 ou 2.', 'Use 0 (alto), 1 (médio) ou 2 (baixo).')]);
+      const seed = typeof args['seed'] === 'string' ? args['seed'] : undefined;
+      return commitResult('recipe.create', family.createDefaultRecipe(lod as AssetLod, seed));
+    },
+  });
+
+  registry.register({
+    name: 'recipe.validate',
+    summary: 'Valida uma receita sem gerar nem ativar.',
+    inputSchema: { description: 'Receita candidata.', fields: [{ name: 'recipe', type: 'object', required: true, description: 'AssetRecipe.' }] },
+    execute: (raw) => {
+      const candidate = input(raw)['recipe'];
+      const family = isPlainObject(candidate) ? familyOf(candidate['generatorId']) : undefined;
+      if (!family) return fail('recipe.validate', [inputError('recipe.generatorId', 'A receita não indica uma família implementada.', 'Preencha generatorId, ex.: "ground.car".')]);
+      const validation = family.validateRecipe(candidate);
+      return validation.isValid ? ok('recipe.validate', { valid: true }, validation.diagnostics) : fail('recipe.validate', validation.diagnostics);
+    },
+  });
+
+  registry.register({
+    name: 'recipe.patch',
+    summary: 'Altera semente, estilo, LOD, travas ou parâmetros da receita ativa (transacional, com undo).',
+    inputSchema: {
+      description: 'Campos parciais.',
+      fields: [
+        { name: 'seed', type: 'string', required: false, description: 'Nova semente.' },
+        { name: 'style', type: 'string', required: false, description: 'ID de estilo implementado.' },
+        { name: 'lod', type: 'number', required: false, description: '0, 1 ou 2.' },
+        { name: 'lockedParameters', type: 'array', required: false, description: 'Chaves travadas para randomização.' },
+        { name: 'parameters', type: 'object', required: false, description: 'Valores parciais por chave com namespace.' },
+      ],
+    },
+    execute: (raw) => {
+      const args = input(raw);
+      const patch = args['parameters'];
+      if (patch !== undefined && !isPlainObject(patch)) {
+        return fail('recipe.patch', [inputError('parameters', '"parameters" precisa ser um objeto chave → valor.', 'Ex.: { "car.lengthMeters": 3.9 }.')]);
+      }
+      return commitResult('recipe.patch', {
+        ...recipe,
+        ...(args['seed'] !== undefined ? { seed: args['seed'] } : {}),
+        ...(args['style'] !== undefined ? { style: args['style'] } : {}),
+        ...(args['lod'] !== undefined ? { lod: args['lod'] } : {}),
+        ...(args['lockedParameters'] !== undefined ? { lockedParameters: args['lockedParameters'] } : {}),
+        parameters: { ...recipe.parameters, ...(patch ?? {}) },
+      });
+    },
+  });
+
+  registry.register({
+    name: 'part.listChoices',
+    summary: 'Lista os cards de uma escolha de parte (valor, rótulo, descrição, ícone e se está selecionado).',
+    inputSchema: { description: 'Chave do parâmetro de parte.', fields: [{ name: 'key', type: 'string', required: true, description: 'Ex.: wheels.rimStyle.' }] },
+    execute: (raw) => {
+      const definition = findDefinition(input(raw)['key']);
+      if (!definition || definition.type !== 'part') {
+        return fail('part.listChoices', [inputError('key', 'A chave informada não é uma escolha de parte desta família.', 'Use family.describe e filtre type = "part".')]);
+      }
+      const selected = recipe.parameters[definition.key];
+      return ok('part.listChoices', {
+        key: definition.key,
+        label: definition.label,
+        previewTags: definition.previewTags,
+        previewView: definition.previewView,
+        choices: definition.choices.map((choice) => ({ ...choice, selected: choice.value === selected })),
+      });
+    },
+  });
+
+  registry.register({
+    name: 'part.select',
+    summary: 'Seleciona um card de parte (mesmo efeito do clique na UI).',
+    inputSchema: {
+      description: 'Chave e valor.',
+      fields: [
+        { name: 'key', type: 'string', required: true, description: 'Chave do parâmetro de parte.' },
+        { name: 'value', type: 'string', required: true, description: 'Valor de um dos cards.' },
+      ],
+    },
+    execute: (raw) => {
+      const args = input(raw);
+      const definition = findDefinition(args['key']);
+      if (!definition || definition.type !== 'part') {
+        return fail('part.select', [inputError('key', 'A chave informada não é uma escolha de parte desta família.', 'Use family.describe e filtre type = "part".')]);
+      }
+      if (!definition.choices.some((choice) => choice.value === args['value'])) {
+        return fail('part.select', [{
+          code: 'PART_CHOICE_UNKNOWN', severity: 'error', path: `parameters.${definition.key}`,
+          message: `"${String(args['value'])}" não é um card de "${definition.label}".`,
+          hint: `Escolha um de: ${definition.choices.map((choice) => choice.value).join(', ')}.`,
+        }]);
+      }
+      return commitResult('part.select', { ...recipe, parameters: { ...recipe.parameters, [definition.key]: args['value'] as ParameterValue } });
+    },
+  });
+
+  /** Thumbnail cache key: generator version + style + card value + the parameters of the owner layer and base. */
+  const previewCacheKey = (definition: ParameterDefinition, value: string): string => {
+    const family = activeFamily();
+    const ownerPrefix = `${definition.key.split('.')[0] ?? ''}.`;
+    const relevant = Object.entries(recipe.parameters).filter(([key]) => key.startsWith(ownerPrefix) || key.startsWith('base.'));
+    return stableHash(JSON.stringify([family.id, family.version, recipe.style, definition.key, value, relevant]));
+  };
+
+  registry.register({
+    name: 'part.previewKey',
+    summary: 'Chave de cache da miniatura de um card, sem gerar geometria.',
+    inputSchema: {
+      description: 'Chave e valor do card.',
+      fields: [
+        { name: 'key', type: 'string', required: true, description: 'Chave do parâmetro de parte.' },
+        { name: 'value', type: 'string', required: true, description: 'Valor do card.' },
+      ],
+    },
+    execute: (raw) => {
+      const args = input(raw);
+      const definition = findDefinition(args['key']);
+      if (!definition || definition.type !== 'part' || !definition.choices.some((choice) => choice.value === args['value'])) {
+        return fail('part.previewKey', [inputError('key', 'Chave ou valor de card inválido.', 'Use part.listChoices para obter os valores.')]);
+      }
+      return ok('part.previewKey', { cacheKey: previewCacheKey(definition, args['value'] as string) });
+    },
+  });
+
+  registry.register({
+    name: 'part.preview',
+    summary: 'Gera (sem ativar) as peças de um card para miniatura: receita atual com key = value, LOD 1.',
+    inputSchema: {
+      description: 'Chave e valor do card.',
+      fields: [
+        { name: 'key', type: 'string', required: true, description: 'Chave do parâmetro de parte.' },
+        { name: 'value', type: 'string', required: true, description: 'Valor do card.' },
+      ],
+    },
+    execute: (raw) => {
+      const args = input(raw);
+      const definition = findDefinition(args['key']);
+      if (!definition || definition.type !== 'part' || !definition.choices.some((choice) => choice.value === args['value'])) {
+        return fail('part.preview', [inputError('key', 'Chave ou valor de card inválido.', 'Use part.listChoices para obter os valores.')]);
+      }
+      const family = activeFamily();
+      const candidate = { ...recipe, lod: 1, parameters: { ...recipe.parameters, [definition.key]: args['value'] as string } };
+      const validation = family.validateRecipe(candidate);
+      if (!validation.normalizedRecipe) return fail('part.preview', validation.diagnostics);
+      const preview = family.generate(validation.normalizedRecipe);
+      const parts = preview.parts.filter((part) => part.tags.some((tag) => definition.previewTags.includes(tag)));
+      const cacheKey = previewCacheKey(definition, args['value'] as string);
+      return ok<PartPreview>('part.preview', { key: definition.key, value: args['value'] as string, cacheKey, view: definition.previewView, parts });
+    },
+  });
+
+  registry.register({
+    name: 'recipe.randomize',
+    summary: 'Sorteia parâmetros respeitando travas; opcionalmente só um grupo ou só uma camada (owner).',
+    inputSchema: {
+      description: 'Opções de randomização.',
+      fields: [
+        { name: 'seed', type: 'string', required: false, description: 'Semente explícita; se omitida, deriva a próxima.' },
+        { name: 'group', type: 'string', required: false, description: 'Grupo de parâmetros.' },
+        { name: 'owner', type: 'string', required: false, description: 'Camada: base, wheel-set, lights, glazing, powertrain ou a família.' },
+      ],
+    },
+    execute: (raw) => {
+      const args = input(raw);
+      const group = args['group'];
+      if (group !== undefined && !PARAMETER_GROUPS.some((meta) => meta.id === group)) {
+        return fail('recipe.randomize', [inputError('group', `Grupo "${String(group)}" não existe.`, 'Use um id de family.describe → groups.')]);
+      }
+      const owner = args['owner'];
+      if (owner !== undefined && !activeFamily().schema.some((definition) => definition.owner === owner)) {
+        return fail('recipe.randomize', [inputError('owner', `Camada "${String(owner)}" não existe nesta família.`, 'Use base, um módulo de family.describe → modules ou o id da família.')]);
+      }
+      const seed = typeof args['seed'] === 'string' ? args['seed'] : generateNextDeterministicSeed(recipe.seed, seedCounter++);
+      const outcome = activeFamily().randomize(recipe, {
+        seed,
+        ...(group !== undefined ? { group: group as ParameterGroupId } : {}),
+        ...(typeof owner === 'string' ? { owner } : {}),
+      });
+      if (!outcome.ok) return fail('recipe.randomize', outcome.diagnostics);
+      return commitResult('recipe.randomize', { ...recipe, seed, parameters: outcome.parameters });
+    },
+  });
+
+  registry.register({
+    name: 'recipe.import',
+    summary: 'Importa uma receita JSON (até 1 MiB) e a ativa.',
+    inputSchema: { description: 'Texto JSON.', fields: [{ name: 'json', type: 'string', required: true, description: 'Receita exportada.' }] },
+    execute: (raw) => {
+      const text = input(raw)['json'];
+      if (typeof text !== 'string') return fail('recipe.import', [inputError('json', 'Envie o conteúdo do arquivo como texto.', 'Leia o arquivo .json e passe a string em "json".')]);
+      const parsed = parseRecipeJsonText(text);
+      return parsed.ok ? commitResult('recipe.import', parsed.value) : fail('recipe.import', parsed.diagnostics);
+    },
+  });
+
+  registry.register({
+    name: 'preset.list',
+    summary: 'Lista presets oficiais de uma família.',
+    inputSchema: { description: 'Família opcional.', fields: [{ name: 'familyId', type: 'string', required: false, description: 'Padrão: família ativa.' }] },
+    execute: (raw) => {
+      const familyId = input(raw)['familyId'] ?? recipe.generatorId;
+      if (typeof familyId !== 'string' || !familyOf(familyId)) {
+        return fail('preset.list', [inputError('familyId', 'Família desconhecida ou não implementada.', 'Use catalog.list para ver os IDs.')]);
+      }
+      return ok('preset.list', { presets: listPresetsForFamily(familyId) });
+    },
+  });
+
+  registry.register({
+    name: 'preset.apply',
+    summary: 'Aplica um preset oficial (receita padrão + valores do preset).',
+    inputSchema: { description: 'Preset.', fields: [{ name: 'presetId', type: 'string', required: true, description: 'Ex.: car.hot-hatch.' }] },
+    execute: (raw) => {
+      const preset = typeof input(raw)['presetId'] === 'string' ? findPreset(input(raw)['presetId'] as string) : undefined;
+      const family = preset ? familyOf(preset.familyId) : undefined;
+      if (!preset || !family) return fail('preset.apply', [inputError('presetId', 'Preset desconhecido.', 'Use preset.list para ver os IDs.')]);
+      const base = family.createDefaultRecipe(recipe.lod, preset.seed);
+      return commitResult('preset.apply', { ...base, style: preset.style, presetId: preset.id, parameters: { ...base.parameters, ...preset.parameters } });
+    },
+  });
+
+  registry.register({
+    name: 'asset.inspect',
+    summary: 'Métricas, dimensões, bounds, eixos e diagnósticos do asset ativo.',
+    inputSchema: { description: 'Sem entrada.', fields: [] },
+    execute: () =>
+      ok('asset.inspect', {
+        metrics: asset.metrics,
+        dimensions: asset.metadata.dimensions,
+        bounds: asset.metadata.bounds,
+        axes: asset.metadata.axes,
+        pivotMode: asset.metadata.pivotMode,
+        modules: asset.metadata.modules,
+        triangleBudget: asset.metadata.triangleBudget,
+        diagnostics,
+      }),
+  });
+
+  registry.register({
+    name: 'asset.getParts',
+    summary: 'Resumo das peças (id, dono, tags, material, bounds, triângulos), com filtro opcional por tag.',
+    inputSchema: { description: 'Filtro.', fields: [{ name: 'tag', type: 'string', required: false, description: 'Ex.: wheel.' }] },
+    execute: (raw) => {
+      const tag = input(raw)['tag'];
+      if (tag !== undefined && typeof tag !== 'string') return fail('asset.getParts', [inputError('tag', 'A tag precisa ser texto.', 'Ex.: "wheel".')]);
+      const parts = asset.parts.filter((part) => tag === undefined || part.tags.includes(tag));
+      return ok('asset.getParts', {
+        parts: parts.map((part) => ({
+          partId: part.partId, label: part.label, ownerModule: part.ownerModule, tags: part.tags, materialSlot: part.materialSlot,
+          preset: part.material.preset, origin: part.transform.position, bounds: part.bounds, triangles: part.mesh.indices.length / 3,
+        })),
+      });
+    },
+  });
+
+  registry.register({
+    name: 'asset.getPivots',
+    summary: 'Pivôs nomeados de partes móveis, com filtro opcional por papel (role).',
+    inputSchema: { description: 'Filtro.', fields: [{ name: 'role', type: 'string', required: false, description: 'Ex.: wheel-spin.' }] },
+    execute: (raw) => {
+      const role = input(raw)['role'];
+      if (role !== undefined && typeof role !== 'string') return fail('asset.getPivots', [inputError('role', 'O papel precisa ser texto.', 'Ex.: "wheel-steer".')]);
+      return ok('asset.getPivots', { pivots: asset.metadata.pivots.filter((pivot) => role === undefined || pivot.role === role) });
+    },
+  });
+
+  registry.register({
+    name: 'asset.getSockets',
+    summary: 'Sockets oferecidos pela família aos módulos, com ocupação.',
+    inputSchema: { description: 'Filtro.', fields: [{ name: 'kind', type: 'string', required: false, description: 'axle, lamp, aperture, exhaust ou charge-port.' }] },
+    execute: (raw) => {
+      const kind = input(raw)['kind'];
+      if (kind !== undefined && typeof kind !== 'string') return fail('asset.getSockets', [inputError('kind', 'O tipo precisa ser texto.', 'Ex.: "lamp".')]);
+      return ok('asset.getSockets', { sockets: asset.metadata.sockets.filter((socket) => kind === undefined || socket.kind === kind) });
+    },
+  });
+
+  registry.register({
+    name: 'asset.export',
+    summary: 'Exporta o asset ativo em GLB (com texturas assadas) ou a receita em JSON.',
+    inputSchema: {
+      description: 'Formato e nome.',
+      fields: [
+        { name: 'format', type: 'string', required: true, description: 'glb ou json.' },
+        { name: 'baseName', type: 'string', required: false, description: 'Nome do arquivo sem extensão.' },
+      ],
+    },
+    execute: (raw) => {
+      const args = input(raw);
+      const baseName =
+        typeof args['baseName'] === 'string' && /^[\w.-]{1,64}$/.test(args['baseName']) ? args['baseName'] : `${recipe.generatorId}-${recipe.seed}`.replace(/[^\w.-]/g, '_');
+      if (args['format'] === 'glb') {
+        return ok<ExportPayload>('asset.export', { filename: `${baseName}.glb`, mimeType: 'model/gltf-binary', bytes: exportAssetToGlb(asset), text: null });
+      }
+      if (args['format'] === 'json') {
+        return ok<ExportPayload>('asset.export', { filename: `${baseName}.json`, mimeType: 'application/json', bytes: null, text: serializeRecipeToJson(recipe) });
+      }
+      return fail('asset.export', [inputError('format', `Formato "${String(args['format'])}" não suportado.`, 'Use "glb" ou "json".')]);
+    },
+  });
+
+  registry.register({
+    name: 'session.getState',
+    summary: 'Receita ativa, revisão e disponibilidade de undo/redo.',
+    inputSchema: { description: 'Sem entrada.', fields: [] },
+    execute: () => ok('session.getState', { revision, recipe, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 }),
+  });
+
+  const travel = (command: string, from: AssetRecipe[], to: AssetRecipe[]): CommandResult<SessionSnapshot> => {
+    const target = from.pop();
+    if (!target) {
+      return fail(command, [{
+        code: 'HISTORY_EMPTY', severity: 'error', path: 'history',
+        message: command === 'session.undo' ? 'Não há alteração para desfazer.' : 'Não há alteração para refazer.',
+        hint: 'Faça uma alteração antes de usar o histórico.',
+      }]);
+    }
+    to.push(recipe);
+    const errors = commit(target, false);
+    return errors ? fail(command, errors) : ok(command, getSnapshot());
+  };
+
+  registry.register({
+    name: 'session.undo',
+    summary: 'Desfaz a última alteração de receita.',
+    inputSchema: { description: 'Sem entrada.', fields: [] },
+    execute: () => travel('session.undo', undoStack, redoStack),
+  });
+
+  registry.register({
+    name: 'session.redo',
+    summary: 'Refaz a última alteração desfeita.',
+    inputSchema: { description: 'Sem entrada.', fields: [] },
+    execute: () => travel('session.redo', redoStack, undoStack),
+  });
+
+  const commandListeners = new Set<(result: CommandResult) => void>();
+  const observedRegistry: CommandRegistry = {
+    register: (definition) => registry.register(definition),
+    list: () => registry.list(),
+    has: (name) => registry.has(name),
+    dispatch<TOutput = unknown>(name: string, payload?: unknown): CommandResult<TOutput> {
+      const result = registry.dispatch<TOutput>(name, payload);
+      for (const listener of commandListeners) listener(result);
+      return result;
+    },
+  };
+
+  return {
+    registry: observedRegistry,
+    generators,
+    getSnapshot,
+    onCommandResult(listener) {
+      commandListeners.add(listener);
+      return () => commandListeners.delete(listener);
+    },
+    subscribe(listener: SessionListener): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}

@@ -1,0 +1,114 @@
+// Every registered command has at least one success and one error case (AGENTS.md §API para LLMs).
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { createStudioAgent, type ExportPayload, type PartPreview } from '../src/agent/commands';
+
+type Case = { readonly input?: unknown; readonly prepare?: (agent: ReturnType<typeof createStudioAgent>) => void };
+
+const SUCCESS: Readonly<Record<string, Case>> = {
+  'catalog.list': {},
+  'family.describe': { input: { familyId: 'ground.car' } },
+  'recipe.create': { input: { familyId: 'ground.car', seed: 'x', lod: 1 } },
+  'recipe.validate': { prepare: () => undefined, input: 'CURRENT_RECIPE' },
+  'recipe.patch': { input: { parameters: { 'car.lengthMeters': 3.9 } } },
+  'part.listChoices': { input: { key: 'wheels.rimStyle' } },
+  'part.select': { input: { key: 'wheels.rimStyle', value: 'five-spoke' } },
+  'part.previewKey': { input: { key: 'lights.headlampShape', value: 'round' } },
+  'part.preview': { input: { key: 'lights.headlampShape', value: 'round' } },
+  'recipe.randomize': { input: { seed: 'cmd', owner: 'lights' } },
+  'recipe.import': { input: 'EXPORTED_JSON' },
+  'preset.list': { input: { familyId: 'ground.car' } },
+  'preset.apply': { input: { presetId: 'car.eletrico-urbano' } },
+  'asset.inspect': {},
+  'asset.getParts': { input: { tag: 'wheel' } },
+  'asset.getPivots': { input: { role: 'wheel-steer' } },
+  'asset.getSockets': { input: { kind: 'lamp' } },
+  'asset.export': { input: { format: 'glb' } },
+  'session.getState': {},
+  'session.undo': { prepare: (agent) => void agent.registry.dispatch('recipe.patch', { seed: 'undo-me' }) },
+  'session.redo': {
+    prepare: (agent) => {
+      agent.registry.dispatch('recipe.patch', { seed: 'redo-me' });
+      agent.registry.dispatch('session.undo');
+    },
+  },
+};
+
+const FAILURE: Readonly<Record<string, unknown>> = {
+  'family.describe': { familyId: 'air.plane' },
+  'recipe.create': { familyId: 'ground.car', lod: 7 },
+  'recipe.validate': { recipe: { generatorId: 'ground.car', parameters: { 'car.lengthMeters': 99 } } },
+  'recipe.patch': { parameters: { 'car.lengthMeters': 99 } },
+  'part.listChoices': { key: 'car.lengthMeters' },
+  'part.select': { key: 'wheels.rimStyle', value: 'square' },
+  'part.previewKey': { key: 'wheels.rimStyle', value: 'square' },
+  'part.preview': { key: 'base.palette', value: 'racing' },
+  'recipe.randomize': { owner: 'rotor-set' },
+  'recipe.import': { json: '{ not json' },
+  'preset.list': { familyId: 'space.starship' },
+  'preset.apply': { presetId: 'car.nope' },
+  'asset.getParts': { tag: 42 },
+  'asset.getPivots': { role: 7 },
+  'asset.getSockets': { kind: false },
+  'asset.export': { format: 'fbx' },
+  'session.undo': undefined,
+  'session.redo': undefined,
+};
+
+/** Commands without input cannot fail by input; their error path is the registry's unknown-command guard. */
+const NO_INPUT = new Set(['catalog.list', 'asset.inspect', 'session.getState']);
+
+describe('command registry', () => {
+  const names = createStudioAgent().registry.list().map((command) => command.name);
+
+  it('covers every registered command in the success and failure tables', () => {
+    for (const name of names) {
+      assert.ok(name in SUCCESS, `missing success case for ${name}`);
+      assert.ok(name in FAILURE || NO_INPUT.has(name), `missing failure case for ${name}`);
+    }
+  });
+
+  for (const name of names) {
+    it(`${name}: succeeds with valid input`, () => {
+      const agent = createStudioAgent();
+      const spec = SUCCESS[name] ?? {};
+      spec.prepare?.(agent);
+      let input = spec.input;
+      if (input === 'CURRENT_RECIPE') input = { recipe: agent.getSnapshot().recipe };
+      if (input === 'EXPORTED_JSON') input = { json: agent.registry.dispatch<ExportPayload>('asset.export', { format: 'json' }).data?.text };
+      const result = agent.registry.dispatch(name, input);
+      assert.equal(result.ok, true, `${name}: ${JSON.stringify(result.diagnostics)}`);
+      assert.notEqual(result.data, null);
+    });
+
+    it(`${name}: fails with a didactic diagnostic and keeps the last valid asset`, () => {
+      const agent = createStudioAgent();
+      const before = agent.getSnapshot();
+      const result = NO_INPUT.has(name) ? agent.registry.dispatch(`${name}.missing`) : agent.registry.dispatch(name, FAILURE[name]);
+      assert.equal(result.ok, false);
+      assert.ok(result.diagnostics.length > 0 && result.diagnostics.every((d) => d.message.length > 0));
+      assert.equal(agent.getSnapshot().revision, before.revision);
+      assert.equal(agent.getSnapshot().asset, before.asset);
+    });
+  }
+
+  it('part.select is the same as recipe.patch on that key and is undoable', () => {
+    const agent = createStudioAgent();
+    agent.registry.dispatch('part.select', { key: 'lights.headlampShape', value: 'twin-round' });
+    assert.equal(agent.getSnapshot().recipe.parameters['lights.headlampShape'], 'twin-round');
+    agent.registry.dispatch('session.undo');
+    assert.equal(agent.getSnapshot().recipe.parameters['lights.headlampShape'], 'rectangular');
+  });
+
+  it('part.preview returns only the parts tagged for the card and a key equal to part.previewKey', () => {
+    const agent = createStudioAgent();
+    const preview = agent.registry.dispatch<PartPreview>('part.preview', { key: 'wheels.rimStyle', value: 'mesh' });
+    const key = agent.registry.dispatch<{ cacheKey: string }>('part.previewKey', { key: 'wheels.rimStyle', value: 'mesh' });
+    assert.ok(preview.data && preview.data.parts.length === 8 && preview.data.parts.every((part) => part.tags.includes('wheel')));
+    assert.equal(preview.data.cacheKey, key.data?.cacheKey);
+    const otherLamp = agent.registry.dispatch<{ cacheKey: string }>('part.previewKey', { key: 'wheels.rimStyle', value: 'mesh' });
+    agent.registry.dispatch('part.select', { key: 'lights.headlampShape', value: 'round' });
+    const afterLights = agent.registry.dispatch<{ cacheKey: string }>('part.previewKey', { key: 'wheels.rimStyle', value: 'mesh' });
+    assert.equal(afterLights.data?.cacheKey, otherLamp.data?.cacheKey, 'a lights change must not invalidate wheel thumbnails');
+  });
+});

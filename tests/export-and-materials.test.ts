@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { inflateSync } from 'node:zlib';
+import { describe, it } from 'node:test';
+import { createStudioAgent, type ExportPayload } from '../src/agent/commands';
+import { crc32, encodePngRgba } from '../src/core/encoding/png';
+import { bakeTexture, type TextureBakeInput } from '../src/core/materials/texture-recipes';
+import { exportAssetToGlb, parseGlb } from '../src/export/glb';
+import type { AssetRecipe } from '../src/model/assets/contract';
+import { car, generateValid, hashParts, PRESETS, presetRecipe } from './helpers';
+
+describe('GLB export round-trip', () => {
+  it('writes a valid GLB whose counts, metadata and recipe regenerate the same geometry', () => {
+    for (const preset of PRESETS.slice(0, 3)) {
+      const asset = generateValid(presetRecipe(preset, 1));
+      const summary = parseGlb(exportAssetToGlb(asset));
+      assert.equal(summary.meshCount, asset.parts.length);
+      assert.equal(summary.nodeCount, asset.parts.length + 1);
+      assert.equal(summary.triangleCount, asset.metrics.triangleCount);
+      assert.ok(summary.imageCount > 0 && summary.materialCount > 0);
+      const root = (summary.json['nodes'] as { extras?: { vehiclecraft?: { recipe: AssetRecipe; pivots: unknown[] } } }[])[0];
+      const embedded = root?.extras?.vehiclecraft;
+      assert.ok(embedded);
+      assert.equal(embedded.pivots.length, asset.metadata.pivots.length);
+      const regenerated = generateValid(embedded.recipe);
+      assert.equal(hashParts(regenerated.parts), hashParts(asset.parts));
+    }
+  });
+
+  it('puts every part node at its pivot-ready origin (translation = part transform)', () => {
+    const asset = generateValid(car.createDefaultRecipe(2));
+    const nodes = parseGlb(exportAssetToGlb(asset)).json['nodes'] as { name: string; translation?: number[] }[];
+    const tire = nodes.find((node) => node.name === 'wheel.front.left.tire');
+    const pivot = asset.metadata.pivots.find((candidate) => candidate.id === 'wheel.front.left.spin');
+    assert.ok(tire?.translation && pivot);
+    tire.translation.forEach((value, axis) => assert.ok(Math.abs(value - (pivot.origin[axis] ?? 0)) < 1e-6));
+  });
+
+  it('rejects corrupted GLB bytes', () => {
+    const bytes = exportAssetToGlb(generateValid(car.createDefaultRecipe(2)));
+    const corrupted = bytes.slice();
+    corrupted[0] = 0;
+    assert.throws(() => parseGlb(corrupted), /assinatura/);
+    assert.throws(() => parseGlb(bytes.slice(0, bytes.length - 8)), /comprimento/);
+  });
+
+  it('round-trips the JSON recipe through export and import commands', () => {
+    const agent = createStudioAgent();
+    agent.registry.dispatch('preset.apply', { presetId: 'car.hot-hatch' });
+    const exported = agent.registry.dispatch<ExportPayload>('asset.export', { format: 'json' });
+    assert.ok(exported.data?.text);
+    const before = agent.getSnapshot().recipe;
+    agent.registry.dispatch('recipe.create', { familyId: 'ground.car' });
+    assert.ok(agent.registry.dispatch('recipe.import', { json: exported.data.text }).ok);
+    assert.deepEqual(agent.getSnapshot().recipe, before);
+  });
+});
+
+describe('PNG encoder', () => {
+  it('produces a standard PNG that zlib inflates back to the original pixels', () => {
+    const rgba = new Uint8ClampedArray(3 * 2 * 4).map((_, i) => (i * 37) % 256);
+    const png = encodePngRgba(3, 2, rgba);
+    assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const view = new DataView(png.buffer);
+    const idatLength = view.getUint32(33);
+    assert.equal(String.fromCharCode(...png.subarray(37, 41)), 'IDAT');
+    assert.equal(view.getUint32(41 + idatLength), crc32(png, 37, 41 + idatLength));
+    const raw = inflateSync(png.subarray(41, 41 + idatLength));
+    assert.deepEqual([...raw.subarray(1, 13)], [...rgba.subarray(0, 12)]);
+  });
+});
+
+describe('procedural textures (ADR-02)', () => {
+  const input: TextureBakeInput = {
+    recipe: 'paint', variant: 'metallic', baseColor: '#b3261e', wear: 0.6, dirt: 0.5, rust: 0.6, seed: 1234,
+    resolution: 64, quantizeRgb555: false, saturation: 1,
+  };
+
+  it('is deterministic for the same input and changes with the seed', () => {
+    assert.deepEqual(bakeTexture(input).data, bakeTexture(input).data);
+    assert.notDeepEqual(bakeTexture(input).data, bakeTexture({ ...input, seed: 99 }).data);
+  });
+
+  it('bakes every recipe without NaN or transparency', () => {
+    for (const recipe of ['paint', 'rubber-tread', 'turned-metal', 'plastic-grain', 'glass', 'lamp-lens', 'honeycomb-grille', 'flat'] as const) {
+      const image = bakeTexture({ ...input, recipe, resolution: 16 });
+      for (let i = 3; i < image.data.length; i += 4) assert.equal(image.data[i], 255);
+    }
+  });
+
+  it('quantizes retro-ps1 textures to RGB555 levels', () => {
+    const image = bakeTexture({ ...input, quantizeRgb555: true });
+    for (let i = 0; i < image.data.length; i += 4) {
+      const red = image.data[i] ?? 0;
+      assert.equal(red, ((red >> 3) << 3) | (red >> 5), `channel ${red} is not an RGB555 level`);
+    }
+  });
+
+  it('dirt darkens the bottom (v = 0) more than the top', () => {
+    const clean = bakeTexture({ ...input, wear: 0, rust: 0, dirt: 0 });
+    const dirty = bakeTexture({ ...input, wear: 0, rust: 0, dirt: 1 });
+    const rowLuma = (data: Uint8ClampedArray, row: number): number => {
+      let sum = 0;
+      for (let x = 0; x < 64; x += 1) sum += data[(row * 64 + x) * 4 + 1] ?? 0;
+      return sum;
+    };
+    assert.ok(rowLuma(dirty.data, 1) - rowLuma(clean.data, 1) > rowLuma(dirty.data, 62) - rowLuma(clean.data, 62));
+  });
+});
