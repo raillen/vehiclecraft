@@ -2,6 +2,23 @@
 
 Histórico factual. Formato: data, o que mudou, evidência.
 
+## 0.3.0 — 04/12/2026
+
+### Adicionado
+
+- **Botão Play/Pause de animação no viewport inferior:** botão na barra inferior esquerda (`shell.ts`) que anima continuamente a abertura/fechamento suave das portas sincronizado com o giro contínuo dos pneus/rodas.
+- **Preset "Carro base" e filtros de modelos estilo PropCraft:** `car.base` como primeiro preset neutro; botões de filtro por categoria (`Todos`, `Base e Urbanos`, `Esportivos e Tuning`, `Clássicos e Pioneiros`, `Utilitários e SUVs`, `Especiais e Pista`) e contador `"X de Y"` na aba `Modelos`.
+- **Conversíveis, Fórmula 1 e Pioneiro Clássico (1900):** parâmetro `car.roofType` (`hardtop`, `convertible-open`, `convertible-soft`, `targa`, `open-cockpit`) com restrições coerentes por carroceria; frentes `aero-formula` e `vintage-brass`; detalhes estruturais dedicados (capota recolhida + santantônio duplo cromado, arco targa, asa dianteira multi-elemento + airbox + barbatana dorsal + braços de suspensão double-wishbone + asa traseira F1, tampa de radiador em latão + estribos de carruagem).
+- **Customização profunda inspirada em Need for Speed e Juiced 2:** estilos de capô (`car.hoodStyle`: original, power-dome, duplo scoop, ventilado tuner, fibra de carbono), saias laterais (`car.sideSkirtStyle`: sem saia, lâmina esportiva, tuner ventilada, fundo plano aero), frisos laterais (`car.moldingStyle`: padrão da época, liso, filete cromado, borracha preta, lâmina esportiva), linhas de caráter (`sculpted`, `channel`), grades (`twin-kidney`, `vintage-vertical`), para-choques (`tuner-splitter`, `vintage-bar`) e aerofólios (`ducktail`, `gt-wing`, `formula-wing`).
+- **Mais rodas, pneus, faróis escamoteáveis (RX-7) e escapamentos com corte/recesso no para-choque:** aros `split-spoke`, `deep-dish`, `aero-turbofan` e `wire-classic`; pneu `semi-slick`; farol escamoteável `popup` restrito a frentes compatíveis; escapes `quad-sport` e `jdm-angled` com ponteira chanfrada e **recessos/nichos escuros embutidos com moldura 3D** na saia do para-choque traseiro.
+- **Configuração de 6 lugares (`3+3`) coerente:** opção `bench` (`Inteiriço (6 lugares)`) restrita a carrocerias compatíveis (Sedã, Perua, SUV e Picape), unificando a fileira dianteira em um banco corrido contínuo de 3 lugares com 3 encostos de cabeça.
+- **Reorganização das abas e seções:** abas renomeadas para `Modelos`, `Carroceria`, `Equipamentos`, `Pintura` e `Animação` com títulos de seção automotivos claros.
+
+### Corrigido
+
+- **Vedação completa dos vãos no cofre do motor e no porta-malas:** adicionadas extensões externas de assoalho (`buildOutboardFloorPair`) à frente e atrás das caixas de roda, paredes laterais das caixas de roda estendidas até o nível do piso (`floorY - 0.004`) e anteparas superiores completas no cofre e porta-malas, eliminando os buracos brancos ao abrir o capô ou o porta-malas.
+- **Encostos de cabeça duplicados nos bancos dianteiros:** corrigido o gerador `seating` para produzir 1 encosto centralizado por banco individual (`bucket`/`sport`) e 3 encostos distribuídos quando a fileira dianteira é banco inteiriço (`bench`).
+
 ## 0.2.0 — 03/12/2026
 
 ### Adicionado

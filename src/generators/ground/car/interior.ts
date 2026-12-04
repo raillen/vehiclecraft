@@ -17,7 +17,7 @@ import {
 } from '../../shared/panel';
 import { normalizePolygon } from '../../shared/polygon';
 import { buildPathSweepMesh, type SweepFrame } from '../../shared/sweep';
-import { cabinTopAt, greenhouseSideX, halfWidthAt, lowerTopAt, ROOF_CROWN } from './sections';
+import { cabinTopAt, greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, ROOF_CROWN } from './sections';
 
 export interface InteriorMeshes {
   readonly carpet: MeshData;
@@ -173,25 +173,56 @@ function sampleApronZ(zMin: number, zMax: number, axleZ: number, archR: number, 
   for (let k = 0; k <= baseSteps; k += 1) {
     raw.push(zMin + ((zMax - zMin) * k) / baseSteps);
   }
-  const archOffsets = detailed ? [-1, -0.78, -0.45, 0, 0.45, 0.78, 1] : baseSteps >= 2 ? [-1, -0.5, 0, 0.5, 1] : [-1, 0, 1];
+  const archOffsets = detailed
+    ? [-1.01, -0.995, -0.78, -0.45, 0, 0.45, 0.78, 0.995, 1.01]
+    : baseSteps >= 2
+      ? [-1.01, -0.995, -0.45, 0.45, 0.995, 1.01]
+      : [-1.01, -0.995, 0, 0.995, 1.01];
   for (const f of archOffsets) {
     const z = axleZ + f * archR;
-    if (z > zMin + 0.008 && z < zMax - 0.008) raw.push(z);
+    if (z > zMin + 0.003 && z < zMax - 0.003) raw.push(z);
   }
   raw.sort((a, b) => a - b);
   const out: number[] = [];
   for (const z of raw) {
     const prev = out[out.length - 1];
-    if (prev === undefined || z - prev > 0.008) out.push(z);
+    if (prev === undefined || z - prev > 0.002) out.push(z);
   }
   return out;
+}
+
+/**
+ * Full-width left & right outboard floor panels bridging from the center floor pan (`innerX`)
+ * out to the contoured outer fender wall (`outerXAt(z)`) across any Z span outside the wheel arch.
+ */
+function buildOutboardFloorPair(
+  zStart: number,
+  zEnd: number,
+  floorYVal: number,
+  thickness: number,
+  innerX: number,
+  outerXAt: (z: number) => number,
+): MeshData[] {
+  if (zEnd - zStart < 0.015) return [];
+  const zMid = (zStart + zEnd) * 0.5;
+  const maxOuterX = Math.max(outerXAt(zStart), outerXAt(zMid), outerXAt(zEnd));
+  const xIn = Math.max(0.14, innerX - 0.014);
+  const xOut = Math.max(xIn + 0.02, maxOuterX + 0.006);
+  const w = xOut - xIn;
+  const xCenter = xIn + w * 0.5;
+  const len = zEnd - zStart + 0.012;
+  return [
+    buildBoxMesh([xCenter, floorYVal, zMid], [w, thickness, len]),
+    buildBoxMesh([-xCenter, floorYVal, zMid], [w, thickness, len]),
+  ];
 }
 
 /**
  * Hollow automotive inner wheel-house enclosure:
  * 1) Inboard vertical arch bulkhead strictly INBOARD of the tire's inner sidewall (NEVER touches tire/rim);
  * 2) Curved over-arch ceiling shell at `r = archRadius` wrapping strictly OUTSIDE the tire radius
- *    from the inboard bulkhead out to the outer fender apron.
+ *    from the inboard bulkhead out to the outer fender apron, with vertical end drops down to `floorY`
+ *    at `|z - axleZ| >= archRadius` so the wheel-house tub seals tightly to the bay floor.
  */
 function buildWheelHouseTub(
   side: 1 | -1,
@@ -225,9 +256,9 @@ function buildWheelHouseTub(
     const steps = Math.max(6, segments);
     const raw: OutlinePoint[] = [];
     for (let k = 0; k <= steps; k += 1) {
-      const a = (k / steps) * Math.PI;
-      const z = Math.max(zMin, Math.min(zMax, axleZ + Math.cos(a) * archRadius));
-      const y = Math.max(floorY + 0.015, Math.min(maxTopY, hubY + Math.sin(a) * archRadius));
+      const z = zRight - ((zRight - zLeft) * k) / steps;
+      const dz = z - axleZ;
+      const y = Math.max(floorY + 0.015, Math.min(maxTopY, hubY + Math.sqrt(Math.max(0, archRadius * archRadius - dz * dz))));
       raw.push([-z, y]);
     }
     raw.push([-zLeft, floorY], [-zRight, floorY]);
@@ -245,19 +276,26 @@ function buildWheelHouseTub(
     }
   }
 
-  // 2) Hollow over-arch ceiling shell (r = archRadius, strictly OUTSIDE tire + arch clearance!)
-  if (segments > 2) {
-    const archSteps = Math.max(3, segments);
+  // 2) Hollow over-arch ceiling shell (every vertex lies strictly at r >= archRadius OUTSIDE the tire!)
+  const archSteps = Math.max(3, segments);
   const b = createMeshBuilder();
   const pts: { z: number; y: number; outX: number; ny: number; nz: number }[] = [];
+  const outXRight = Math.max(inboardWallX + 0.01, outerFenderXAt(zRight) + 0.006);
+  if (zRight >= axleZ + archRadius - 0.012) {
+    pts.push({ z: zRight, y: floorY - 0.004, outX: outXRight, ny: 0, nz: 1 });
+  }
   for (let k = 0; k <= archSteps; k += 1) {
-    const a = (k / archSteps) * Math.PI; // 0 (+Z front of arch) -> PI (-Z rear of arch)
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    const z = Math.max(zMin, Math.min(zMax, axleZ + ca * archRadius));
-    const y = Math.max(floorY, Math.min(maxTopY, hubY + sa * archRadius));
-    const outX = Math.max(inboardWallX + 0.01, outerFenderXAt(z));
-    pts.push({ z, y, outX, ny: sa, nz: ca });
+    const z = zRight - ((zRight - zLeft) * k) / archSteps;
+    const dz = z - axleZ;
+    const dy = Math.sqrt(Math.max(0, archRadius * archRadius - dz * dz));
+    const y = Math.max(floorY + 0.015, hubY + dy);
+    const outX = Math.max(inboardWallX + 0.01, outerFenderXAt(z) + 0.006);
+    const invR = 1 / Math.max(1e-4, Math.hypot(dz, dy));
+    pts.push({ z, y, outX, ny: dy * invR, nz: dz * invR });
+  }
+  const outXLeft = Math.max(inboardWallX + 0.01, outerFenderXAt(zLeft) + 0.006);
+  if (zLeft <= axleZ - archRadius + 0.012) {
+    pts.push({ z: zLeft, y: floorY - 0.004, outX: outXLeft, ny: 0, nz: -1 });
   }
   for (let k = 0; k < pts.length - 1; k += 1) {
     const p0 = pts[k]!;
@@ -303,9 +341,8 @@ function buildWheelHouseTub(
     emit(pa, pb, pc);
     emit(pa, pc, pd);
   }
-    const roofShell = finalizeMesh(b);
-    if (roofShell.indices.length > 0) pieces.push(roofShell);
-  }
+  const roofShell = finalizeMesh(b);
+  if (roofShell.indices.length > 0) pieces.push(roofShell);
 
   return pieces.length > 0 ? mergeMeshes(pieces) : null;
 }
@@ -433,15 +470,17 @@ export function buildDoorCard(layout: CarLayout, door: DoorSpan, detailed: boole
   };
 }
 
-export function buildInterior(layout: CarLayout, tumblehome: number, segments: number, lod: 0 | 1 | 2): InteriorMeshes {
+export function buildInterior(layout: CarLayout, tumblehome: number, segments: number, lod: 0 | 1 | 2, roofType = 'hardtop'): InteriorMeshes {
   const detailed = lod === 0;
   const medium = lod <= 1;
+  const isOpenCockpit = roofType === 'open-cockpit';
+  const isOpenConvertible = roofType === 'convertible-open';
   const floorY = layout.yFloor + 0.1;
   const inner = layout.halfWidth - 0.08;
   const cabinRear = layout.bed ? layout.zCabinRearBase + 0.03 : layout.zTail + 0.038;
   const dashHalf = greenhouseSideX(layout, tumblehome, layout.yBelt) - 0.035;
   const dashBaseZ = layout.zCowl - 0.03;
-  const driverX = dashHalf * 0.5;
+  const driverX = isOpenCockpit && layout.noseShape === 'aero-formula' ? 0 : dashHalf * 0.5;
   const isModern = layout.era === 'modern';
   const isClassic80s = layout.era === 'eighties';
   const accentPieces: MeshData[] = [];
@@ -449,17 +488,21 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
 
   // ---- Contoured carpet floor pan (notched cleanly around front & rear wheel arches!) + front floor mats ----
   const wheelTubFloorHalf = Math.max(0.22, layout.halfTrack - layout.wheel.tireWidth * 0.5 - 0.034);
-  const archFloorClear = layout.archRadius + 0.02;
+  const archFloorClear = layout.archRadius + 0.018;
   const wideZRear = Math.max(cabinRear, layout.zRearAxle + archFloorClear);
   const wideZFront = Math.min(layout.zCowl - 0.01, layout.zFrontAxle - archFloorClear);
+  const rearPocketZEnd = Math.min(layout.zCowl - 0.01, layout.zRearAxle - archFloorClear);
   const carpetPieces: MeshData[] = [
     // Continuous full-length center/trunk floor strictly between left & right inner wheel-house bulkheads
     buildBoxMesh([0, floorY, (cabinRear + layout.zCowl) / 2], [wheelTubFloorHalf * 2, 0.022, Math.max(0.2, layout.zCowl - cabinRear - 0.01)]),
+    // Outboard trunk/cargo floor pockets behind the rear wheel arch (seals rear trunk floor corners 100%)
+    ...buildOutboardFloorPair(cabinRear, rearPocketZEnd, floorY, 0.022, wheelTubFloorHalf, (z) => halfWidthAt(layout, z, 0) - 0.036),
   ];
-  if (wideZFront - wideZRear > 0.15) {
+  if (wideZFront - wideZRear > 0.05) {
     // Full-width cabin footwell floor strictly between front & rear wheel arches
     carpetPieces.push(
       buildBoxMesh([0, floorY, (wideZRear + wideZFront) / 2], [inner * 2, 0.022, wideZFront - wideZRear]),
+      ...buildOutboardFloorPair(wideZRear, wideZFront, floorY, 0.022, wheelTubFloorHalf, (z) => halfWidthAt(layout, z, 0) - 0.036),
     );
   }
   if (detailed) {
@@ -797,13 +840,13 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
 
   // ---- Cabin structural trim: firewall, interior A/B/C pillars, overhead console, rearview mirror, visors, sport pedals ----
   const trimPieces: MeshData[] = [
-    buildBoxMesh([0, (floorY + layout.yBelt) / 2, layout.zCowl - 0.03], [inner * 2, layout.yBelt - floorY, 0.022]),
+    buildBoxMesh([0, (floorY + layout.yBelt) / 2, layout.zCowl - 0.03], [wheelTubFloorHalf * 2, layout.yBelt - floorY, 0.022]),
   ];
   if (layout.bed) {
-    trimPieces.push(buildBoxMesh([0, (floorY + layout.yBelt) / 2, layout.zCabinRearBase + 0.02], [inner * 2, layout.yBelt - floorY, 0.024]));
+    trimPieces.push(buildBoxMesh([0, (floorY + layout.yBelt) / 2, layout.zCabinRearBase + 0.02], [wheelTubFloorHalf * 2, layout.yBelt - floorY, 0.024]));
   }
   // Interior A-pillar sculpted trim garnishes running along left/right windshield edges
-  if (medium) {
+  if (medium && !isOpenCockpit) {
     const aLowY = layout.yBelt + 0.02;
     const aHighY = cabinTopAt(layout, layout.zRoofFront) - ROOF_CROWN - 0.03;
     for (const side of [1, -1] as const) {
@@ -819,9 +862,11 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
   const mirrorZ = layout.zRoofFront - 0.085;
   const roofFrontY = cabinTopAt(layout, mirrorZ);
   const mirrorY = roofFrontY - ROOF_CROWN - 0.115;
-  if (medium) {
-    const domeFrame = createSurfaceFrame([0, roofFrontY - ROOF_CROWN - 0.024, mirrorZ - 0.055], [0, -1, 0], [0, 0, 1]);
-    trimPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(0.145, 0.105, 0.025, detailed ? 2 : 1), frame: domeFrame, depth: 0.022 }));
+  if (medium && !isOpenCockpit) {
+    if (!isOpenConvertible) {
+      const domeFrame = createSurfaceFrame([0, roofFrontY - ROOF_CROWN - 0.024, mirrorZ - 0.055], [0, -1, 0], [0, 0, 1]);
+      trimPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(0.145, 0.105, 0.025, detailed ? 2 : 1), frame: domeFrame, depth: 0.022 }));
+    }
     const mirrorFrame = createSurfaceFrame([0, mirrorY, mirrorZ], [0, 0, -1], [0, 1, 0]);
     trimPieces.push(
       buildExtrudedOutlineMesh({ outline: roundedRectOutline(0.205, 0.052, 0.016, detailed ? 2 : 1), frame: mirrorFrame, depth: 0.02, includeBack: true }),
@@ -832,7 +877,7 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
 
   // Contoured sun visors tucked neatly at the windshield header
   const visorHalf = Math.min(0.36, greenhouseSideX(layout, tumblehome, layout.yRoof) - layout.roofCornerRadius - 0.06);
-  if (detailed && visorHalf > 0.18) {
+  if (detailed && !isOpenCockpit && visorHalf > 0.18) {
     const visorProfile = roundedRectOutline(visorHalf * 0.78, 0.115, 0.022, 2);
     const visorBase = rotateMeshEulerXYZ(
       buildExtrudedOutlineMesh({ outline: visorProfile, frame: createSurfaceFrame([0, 0, 0], [0, -1, 0], [0, 0, 1]), depth: 0.016, includeBack: true }),
@@ -884,7 +929,6 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
   const bayMidZ = (bayZRear + bayZFront) / 2;
   const bayFrontHalf = Math.max(0.22, halfWidthAt(layout, bayZFront, 0) - 0.042);
   const bayMidHalf = Math.max(0.22, halfWidthAt(layout, bayMidZ, 0) - 0.042);
-  const bayRearHalf = Math.max(0.22, halfWidthAt(layout, bayZRear, 0) - 0.042);
   const hoodOpenHalf = Math.max(0.2, layout.halfWidth - layout.greenhouseInset - 0.028);
   const bayFrontTopY = Math.max(bayBottom + 0.1, lowerTopAt(layout, bayZFront) - 0.028);
   const bayRearTopY = Math.max(bayBottom + 0.14, lowerTopAt(layout, bayZRear) - 0.026);
@@ -901,13 +945,32 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
   const wheelTubInboardX = Math.max(0.24, layout.halfTrack - layout.wheel.tireWidth * 0.5 - 0.032);
   const tubSegs = lod === 0 ? 10 : lod === 1 ? 3 : 2;
 
+  const frontBulkHalf = Math.abs(bayZFront - layout.zFrontAxle) < archClearR ? wheelTubInboardX : bayFrontHalf;
+  const bayRearHalf = Math.max(0.22, halfWidthAt(layout, bayZRear, 0) - 0.04);
+  const rearArchTopY = archClearY(layout.zFrontAxle, bayBottom)(bayZRear);
+  const frontArchTopY = archClearY(layout.zFrontAxle, bayBottom)(bayZFront);
+  const bayRearFloorZEnd = Math.min(bayZFront, layout.zFrontAxle - archClearR);
+  const bayFrontFloorZStart = Math.max(bayZRear, layout.zFrontAxle + archClearR);
   const bays: MeshData[] = [
-    // Engine bay bottom pan, front radiator core bulkhead, and rear firewall bulkhead (zero see-through!)
+    // Engine bay bottom pan, front radiator core bulkhead, and rear firewall bulkhead (strictly clear of front tires!)
     buildBoxMesh([0, bayBottom - 0.01, bayMidZ], [wheelTubInboardX * 2, 0.02, bayLen]),
-    buildBoxMesh([0, (bayBottom + bayFrontTopY) / 2, bayZFront], [bayFrontHalf * 2, Math.max(0.08, bayFrontTopY - bayBottom), 0.028]),
-    buildBoxMesh([0, (bayBottom + bayRearTopY) / 2, bayZRear], [bayRearHalf * 2, Math.max(0.08, bayRearTopY - bayBottom), 0.026]),
-    // Upper radiator core support slam panel bridging from the hood front edge forward under the nose roll
-    buildBoxMesh([0, bayFrontTopY - 0.012, (Math.min(bayZFront, layout.zHoodEnd) + bayZFront) / 2], [bayFrontHalf * 2, 0.024, Math.max(0.05, bayZFront - layout.zHoodEnd + 0.06)]),
+    ...buildOutboardFloorPair(bayZRear, bayRearFloorZEnd, bayBottom - 0.01, 0.02, wheelTubInboardX, (z) => halfWidthAt(layout, z, 0) - 0.036),
+    ...buildOutboardFloorPair(bayFrontFloorZStart, bayZFront, bayBottom - 0.01, 0.02, wheelTubInboardX, (z) => halfWidthAt(layout, z, 0) - 0.036),
+    buildBoxMesh([0, (bayBottom + frontArchTopY) / 2, bayZFront], [frontBulkHalf * 2, Math.max(0.08, frontArchTopY - bayBottom), 0.028]),
+    ...(bayFrontTopY - frontArchTopY > 0.015
+      ? [buildBoxMesh([0, (frontArchTopY + bayFrontTopY) * 0.5, bayZFront], [bayFrontHalf * 2, bayFrontTopY - frontArchTopY, 0.028])]
+      : []),
+    buildBoxMesh([0, (bayBottom + rearArchTopY) / 2, bayZRear], [wheelTubInboardX * 2, Math.max(0.08, rearArchTopY - bayBottom), 0.026]),
+    // Upper full-width rear firewall cowl beam above the front wheel-arch clearance curve (seals upper-rear engine bay corners 100%)
+    ...(bayRearTopY - rearArchTopY > 0.015
+      ? [buildBoxMesh([0, (rearArchTopY + bayRearTopY) * 0.5, bayZRear], [bayRearHalf * 2, bayRearTopY - rearArchTopY, 0.026])]
+      : []),
+    ...(medium
+      ? [
+          // Upper radiator core support slam panel bridging from the hood front edge forward under the nose roll
+          buildBoxMesh([0, bayFrontTopY - 0.012, (Math.min(bayZFront, layout.zHoodEnd) + bayZFront) / 2], [frontBulkHalf * 2, 0.024, Math.max(0.05, bayZFront - layout.zHoodEnd + 0.06)]),
+        ]
+      : []),
   ];
   for (const side of [1, -1] as const) {
     // Contoured inner fender apron + top shoulder ledge arching strictly OVER the front wheel cutout!
@@ -933,8 +996,8 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
       lowerTopAt(layout, layout.zFrontAxle) - 0.032,
       wheelTubInboardX,
       (z) => halfWidthAt(layout, z, 0) - 0.036,
-      bayZRear + 0.008,
-      bayZFront - 0.008,
+      bayZRear,
+      bayZFront,
       tubSegs,
     );
     if (frontTub) bays.push(frontTub);
@@ -966,14 +1029,12 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
     const cargoZRear = layout.zTail + 0.034;
     const cargoZFront = Math.max(cargoZRear + 0.24, Math.min(layout.zDoorsRear + 0.04, layout.zCowl - 0.4));
     const cargoZs = sampleApronZ(cargoZRear, cargoZFront, layout.zRearAxle, archClearR, apronSteps, detailed);
-    const tailHalf = halfWidthAt(layout, layout.zTail, 0);
-    const lampMaxWidth = Math.min(0.28, tailHalf * 0.34);
-    const portalHalf = Math.max(0.24, tailHalf - lampMaxWidth - 0.032);
+    const portalHalf = rearPortalHalfWidth(layout);
     const rearBumperTop = layout.yFloor + 0.055 + 0.18;
     const sillTopY = rearBumperTop + 0.018;
     const rearWallHalf = Math.max(portalHalf + 0.04, halfWidthAt(layout, cargoZRear, 0) - 0.038);
     const rearWallTopY = Math.max(floorY + 0.12, lowerTopAt(layout, cargoZRear) - 0.026);
-    const cargoShelfInnerX = Math.max(portalHalf, greenhouseSideX(layout, tumblehome, layout.yBelt) - 0.012);
+    const cargoShelfInnerX = Math.max(0.18, portalHalf - 0.012);
 
     // Lower rear load-floor threshold sill wall behind the rear bumper (full width, zero see-through)
     const sillH = Math.max(0.06, sillTopY - floorY);
@@ -1008,8 +1069,8 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
         layout.yBelt - 0.032,
         wheelTubInboardX,
         (z) => halfWidthAt(layout, z, 0) - 0.038,
-        cargoZRear + 0.008,
-        cargoZFront - 0.008,
+        cargoZRear,
+        cargoZFront,
         tubSegs,
       );
       if (rearTub) carpetPieces.push(rearTub);
@@ -1017,9 +1078,14 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
 
     // Sedan trunk forward cabin bulkhead behind the rear seats so sedan trunks form a sealed compartment
     if (layout.rearOpening === 'trunk') {
-      const bulkHalf = Math.max(0.24, halfWidthAt(layout, layout.zCabinRearBase, 0) - 0.042);
-      const bulkH = Math.max(0.14, layout.yBelt - 0.015 - floorY);
-      trimPieces.push(buildBoxMesh([0, floorY + bulkH * 0.5, layout.zCabinRearBase], [bulkHalf * 2, bulkH, 0.026]));
+      const fullHalf = Math.max(0.24, halfWidthAt(layout, layout.zCabinRearBase, 0) - 0.042);
+      const bulkArchY = archClearY(layout.zRearAxle, floorY)(layout.zCabinRearBase);
+      const bulkTopY = Math.max(floorY + 0.14, layout.yBelt - 0.015);
+      const lowBulkHalf = Math.abs(layout.zCabinRearBase - layout.zRearAxle) < archClearR ? wheelTubInboardX : fullHalf;
+      trimPieces.push(buildBoxMesh([0, (floorY + bulkArchY) * 0.5, layout.zCabinRearBase], [lowBulkHalf * 2, Math.max(0.06, bulkArchY - floorY), 0.026]));
+      if (bulkTopY - bulkArchY > 0.015) {
+        trimPieces.push(buildBoxMesh([0, (bulkArchY + bulkTopY) * 0.5, layout.zCabinRearBase], [fullHalf * 2, bulkTopY - bulkArchY, 0.026]));
+      }
     }
   }
 

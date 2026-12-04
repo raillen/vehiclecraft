@@ -160,3 +160,46 @@ describe('ground.car body styles, panels and lights (ADR-09, ADR-11)', () => {
     }
   }
 });
+
+describe('ground.car v0.3.0 customization, roof types, 6-seat bench and special models', () => {
+  it('includes car.base as the first preset and categorizes all presets for filtering', () => {
+    assert.equal(PRESETS[0]?.id, 'car.base');
+    for (const preset of PRESETS) {
+      assert.ok(preset.category, `${preset.id} must have a category`);
+    }
+  });
+
+  it('builds Convertible, Formula 1, 1900 Pioneer and RX-7 Pop-Up Tuner presets with their dedicated 3D details', () => {
+    const roadster = generateValid(presetRecipe(PRESETS.find((p) => p.id === 'car.conversivel-roadster')!, 1));
+    assert.ok(roadster.parts.some((p) => p.partId === 'body.special-bright'), 'roadster roll hoops');
+    assert.equal(roadster.parts.some((p) => p.partId === 'glazing.window.rear'), false, 'open convertible omits rear window');
+
+    const formula = generateValid(presetRecipe(PRESETS.find((p) => p.id === 'car.formula-1')!, 1));
+    assert.ok(formula.parts.some((p) => p.partId === 'body.special-paint'), 'F1 front wing and airbox');
+    assert.equal(formula.metadata.sockets.filter((s) => s.kind === 'seat').length, 1, 'F1 monoposto has 1 central driver seat socket');
+
+    const pioneer = generateValid(presetRecipe(PRESETS.find((p) => p.id === 'car.pioneiro-1900')!, 1));
+    assert.ok(pioneer.parts.some((p) => p.partId === 'body.special-bright'), '1900 pioneer brass radiator cap and running board trim');
+
+    const rx7 = generateValid(presetRecipe(PRESETS.find((p) => p.id === 'car.tuner-rx7')!, 1));
+    assert.ok(rx7.parts.some((p) => p.partId === 'hood.custom-primary'), 'RX-7 custom vented hood attached to hood pivot');
+    assert.ok(rx7.parts.some((p) => p.partId === 'body.side-skirts'), 'RX-7 tuner side skirts');
+    const hoodPivot = rx7.metadata.pivots.find((p) => p.id === 'hood');
+    assert.ok(hoodPivot?.partIds.includes('hood.custom-primary'), 'hood details move with hood hinge');
+  });
+
+  it('enforces 6-seat (3+3) front bench constraints and merges the front row into a single bench on eligible models', () => {
+    // On wagon/sedan/suv/pickup, frontStyle = bench merges the front row into 1 continuous 3-place bench (3 front headrests + 3 rear headrests = 6 headrests)
+    // vs bucket (1 headrest per front seat + 3 rear headrests = 5 headrests). Each headrest at LOD1 has 2 chrome rods of 14 triangles (28 tris per headrest).
+    const wagonBench = generateValid(recipeWith({ 'car.bodyStyle': 'wagon', 'car.doorCount': '5', 'seating.frontStyle': 'bench' }, { lod: 1 }));
+    const wagonBucket = generateValid(recipeWith({ 'car.bodyStyle': 'wagon', 'car.doorCount': '5', 'seating.frontStyle': 'bucket' }, { lod: 1 }));
+    const benchHardware = wagonBench.parts.find((p) => p.partId === 'seating.hardware')!;
+    const bucketHardware = wagonBucket.parts.find((p) => p.partId === 'seating.hardware')!;
+    assert.ok(benchHardware.mesh.indices.length > bucketHardware.mesh.indices.length, '6-seat (3+3) bench has 6 headrests (12 rods) vs 5 headrests (10 rods) for bucket');
+
+    // On hatch, normalizeCarParameters coerces bench -> bucket
+    const normalizedHatch = car.normalizeParameters({ ...car.createDefaultRecipe(1).parameters, 'car.bodyStyle': 'hatch', 'seating.frontStyle': 'bench' });
+    assert.equal(normalizedHatch['seating.frontStyle'], 'bucket');
+  });
+});
+

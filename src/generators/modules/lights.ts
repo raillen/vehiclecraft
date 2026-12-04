@@ -96,6 +96,12 @@ function lampOutlines(shape: string, socket: LampSocket, segments: number, outer
       const w = Math.min(maxW * 0.46, 0.14);
       return [roundedRectOutline(w, maxH * 0.95, w * 0.25, corner)];
     }
+    case 'popup': {
+      // Raised retractable pop-up headlamp pod (RX-7 / 80s-90s JDM wedge sports car): sits elevated above the front hood surface
+      const w = maxW * 0.86;
+      const h = Math.min(maxH * 0.9, w * 0.56);
+      return [offsetOutline(roundedRectOutline(w, h, h * 0.16, corner), 0, maxH * 1.38)];
+    }
     default:
       throw new Error(`Unknown lamp shape "${shape}".`);
   }
@@ -130,6 +136,7 @@ function buildHeadlampShrouds(
   frame: SurfaceFrame,
   outerSign: number,
   segments: number,
+  faceOffset = 0,
 ): MeshData[] {
   const meshes: MeshData[] = [];
   const twin = outlines.length === 2;
@@ -144,7 +151,7 @@ function buildHeadlampShrouds(
       const cu = centers[idx] ?? box.cu;
       const d = idx === 0 ? projector * 1.18 : projector * 0.96;
       const shroud = offsetOutline(ellipseOutline(d, d, ringSteps), cu, box.cv);
-      meshes.push(buildExtrudedOutlineMesh({ outline: shroud, frame, depth: 0.011, backOffset: 0.012 }));
+      meshes.push(buildExtrudedOutlineMesh({ outline: shroud, frame, depth: 0.011, backOffset: faceOffset + 0.012 }));
     }
   }
   return meshes;
@@ -249,19 +256,40 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     const outerSign = outerSignOf(socket);
     const outlines = lampOutlines(shapeFor[socket.role], socket, segments, outerSign);
     const indicator: LightChannelId = socket.side === 'right' ? 'indicator-right' : 'indicator-left';
+    const isPopup = socket.role === 'headlamp' && shapeFor.headlamp === 'popup';
+    // Pop-up pods sit set back on top of the hood behind the nose tip (front face at -0.045 m, housing back to -0.185 m)
+    const faceOffset = isPopup ? -0.055 : 0;
     for (const outline of outlines) {
       // Stepped outer housing bezel + deep dark smoked inner optical mask + clear outer glass cover
-      push(bezels, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 1, 0.011), frame, depth: 0.016 }));
+      push(
+        bezels,
+        socket.role,
+        buildExtrudedOutlineMesh({
+          outline: scaleOutline(outline, 1, 0.011),
+          frame,
+          depth: isPopup ? 0.14 : 0.016,
+          backOffset: isPopup ? -0.185 : 0,
+        }),
+      );
+      if (isPopup) {
+        const box = boundsOf(outline);
+        // Sculpted angled upper pop-up hood lid cover overhanging the front lens + lower fascia position/turn-signal slot bar
+        const lidOutline = offsetOutline(roundedRectOutline(box.w * 1.06, box.h * 0.22, 0.008, 1), box.cu, box.cv + box.h * 0.48);
+        push(bezels, socket.role, buildExtrudedOutlineMesh({ outline: lidOutline, frame, depth: 0.152, backOffset: -0.19 }));
+        const slotBar = roundedRectOutline(socket.maxWidth * 0.88, Math.min(0.038, socket.maxHeight * 0.34), 0.008, 1);
+        push(bezels, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(slotBar, 1, 0.006), frame, depth: 0.014 }));
+        push(lenses, socket.role, buildExtrudedOutlineMesh({ outline: slotBar, frame, depth: 0.008, backOffset: 0.016 }));
+      }
       if (socket.role === 'headlamp') {
         // Dark smoked gunmetal inner housing behind bright chrome projector shrouds for 3D jewel depth
-        push(masks, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.94), frame, depth: 0.004, backOffset: 0.012 }));
+        push(masks, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.94), frame, depth: 0.004, backOffset: faceOffset + 0.012 }));
       } else {
-        push(reflectors, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.93), frame, depth: 0.004, backOffset: 0.013 }));
+        push(reflectors, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.93), frame, depth: 0.004, backOffset: faceOffset + 0.013 }));
       }
-      push(lenses, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.99), frame, depth: 0.009, backOffset: 0.025 }));
+      push(lenses, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.99), frame, depth: 0.009, backOffset: faceOffset + 0.025 }));
     }
     if (socket.role === 'headlamp' && context.lod < 2) {
-      for (const shroud of buildHeadlampShrouds(outlines, frame, outerSign, segments)) {
+      for (const shroud of buildHeadlampShrouds(outlines, frame, outerSign, segments, faceOffset)) {
         push(reflectors, socket.role, shroud);
       }
     }
@@ -272,7 +300,7 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
           ? taillampEmitters(outlines, indicator, outerSign)
           : outlines.map((outline): EmitterPiece => ({ channel: 'fog', outline: scaleOutline(outline, 0.72) }));
     for (const piece of pieces) {
-      push(emitters, piece.channel, buildExtrudedOutlineMesh({ outline: piece.outline, frame, depth: 0.004, backOffset: piece.proud ? 0.021 : 0.018 }));
+      push(emitters, piece.channel, buildExtrudedOutlineMesh({ outline: piece.outline, frame, depth: 0.004, backOffset: faceOffset + (piece.proud ? 0.021 : 0.018) }));
     }
     occupied.push(socket.id);
   }

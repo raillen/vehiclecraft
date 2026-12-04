@@ -35,16 +35,19 @@ import {
   buildDoorMolding,
   buildExteriorAccents,
   buildGrille,
+  buildHoodDetails,
   buildMirror,
   buildPlates,
   buildRoofCap,
   buildRoofRails,
+  buildSideSkirts,
+  buildSpecialBodyDetails,
   buildSpoiler,
   buildWheelLiners,
   computeFascia,
 } from './details';
 import { buildDoorCard, buildInterior } from './interior';
-import { greenhouseSideX, halfWidthAt, lowerTopAt } from './sections';
+import { greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth } from './sections';
 
 /** Triangle budgets per LOD (docs/vehicles/families/ground.car.md §8). */
 export const CAR_TRIANGLE_BUDGET: Readonly<Record<AssetLod, number>> = { 0: 36000, 1: 18000, 2: 9000 };
@@ -72,7 +75,7 @@ interface CarSockets {
   readonly seats: readonly SeatSocket[];
 }
 
-function offerSockets(layout: CarLayout, tumblehome: number): CarSockets {
+function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop'): CarSockets {
   const fascia = computeFascia(layout);
   const tailHalf = halfWidthAt(layout, layout.zTail, 0);
   const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + BUMPER_HEIGHT;
@@ -94,12 +97,15 @@ function offerSockets(layout: CarLayout, tumblehome: number): CarSockets {
         maxWidth: wall - 0.025, maxHeight: Math.max(0.08, layout.bed.yRail - layout.bed.yFloor - 0.08),
       });
     } else {
-      const maxWidth = Math.min(0.28, tailHalf * 0.34);
+      const portalHalf = rearPortalHalfWidth(layout);
+      const colSpan = Math.max(0.12, tailHalf - portalHalf);
+      const maxWidth = Math.min(rearTaillampMaxWidth(layout), colSpan - 0.012);
+      const centerX = portalHalf + colSpan * 0.52;
       const tailTop = lowerTopAt(layout, layout.zTail);
       const maxHeight = Math.max(0.085, Math.min(0.145, tailTop - bumperTop - 0.055));
       lamps.push({
         id: `lamp.tail.${side}`, role: 'taillamp', side,
-        position: [sign * (tailHalf - maxWidth * 0.52 - 0.01), tailTop - maxHeight * 0.55 - 0.026, layout.zTail + 0.004],
+        position: [sign * centerX, tailTop - maxHeight * 0.55 - 0.026, layout.zTail + 0.004],
         normal: [sign * 0.07, 0.01, -0.997],
         up: [0, 1, 0],
         maxWidth, maxHeight,
@@ -122,18 +128,22 @@ function offerSockets(layout: CarLayout, tumblehome: number): CarSockets {
   const bayTop = Math.max(bayFloor + 0.16, Math.min(lowerTopAt(layout, bayFrontZ) - 0.1, layout.yHoodFront - 0.06, layout.yBelt - 0.18));
   const bayMid = (layout.zCowl + 0.02 + bayFrontZ) / 2;
 
-  // Seats: front row ahead of the B pillar; rear bench only when there is cabin behind it.
+  // Seats: monoposto single central seat for F1 open-cockpit; front row ahead of B pillar + rear bench otherwise.
   const floorY = layout.yFloor + 0.11;
   const seatWidth = Math.min(0.52, (layout.halfWidth - 0.14) * 0.88);
   const seatHeight = layout.yRoof - floorY - 0.07;
   const frontZ = layout.zBPillar + 0.34;
-  const seats: SeatSocket[] = [-1, 1].map((sign) => ({
-    id: `seat.front.${sign === 1 ? 'left' : 'right'}`, row: 'front', origin: [sign * (seatWidth / 2 + 0.085), floorY, frontZ] as VectorTuple,
-    forward: [0, 0, 1], width: seatWidth, depth: 0.52, maxHeight: seatHeight,
-  }));
+  const isMonoposto = roofType === 'open-cockpit' && layout.noseShape === 'aero-formula';
+  const seats: SeatSocket[] = isMonoposto
+    ? [{ id: 'seat.front.center', row: 'front', origin: [0, floorY, frontZ], forward: [0, 0, 1], width: seatWidth, depth: 0.52, maxHeight: seatHeight }]
+    : [-1, 1].map((sign) => ({
+        id: `seat.front.${sign === 1 ? 'left' : 'right'}`, row: 'front', origin: [sign * (seatWidth / 2 + 0.085), floorY, frontZ] as VectorTuple,
+        forward: [0, 0, 1], width: seatWidth, depth: 0.52, maxHeight: seatHeight,
+      }));
   const rearZ = layout.zBPillar - 0.42;
   const cabinRear = layout.rearOpening === 'hatch' ? layout.zTail + 0.25 : layout.zCabinRearBase;
-  if (rearZ - 0.3 > cabinRear && !(layout.bed && layout.sideDoorCount === 2)) {
+  const isRoadsterTonneau = roofType === 'convertible-open' && layout.sideDoorCount === 2;
+  if (!isMonoposto && !isRoadsterTonneau && rearZ - 0.3 > cabinRear && !(layout.bed && layout.sideDoorCount === 2)) {
     seats.push({ id: 'seat.rear', row: 'rear', origin: [0, floorY, rearZ], forward: [0, 0, 1], width: (greenhouseSideX(layout, tumblehome, layout.yBelt) - 0.11) * 2, depth: 0.5, maxHeight: seatHeight - 0.03 });
   }
 
@@ -166,8 +176,8 @@ function socketRecords(kind: SocketKind, consumer: string, offers: readonly { id
 }
 
 function bumperMaterial(context: BuildContext, style: string, seed: number) {
-  if (style === 'body-color') return createPaintMaterial(context, { color: context.palette.primary, textureSeed: seed, zone: 'lower' });
-  if (style === 'chrome') return createMaterial(context, { preset: 'chrome', textureSeed: seed });
+  if (style === 'body-color' || style === 'tuner-splitter') return createPaintMaterial(context, { color: context.palette.primary, textureSeed: seed, zone: 'lower' });
+  if (style === 'chrome' || style === 'vintage-bar') return createMaterial(context, { preset: 'chrome', textureSeed: seed });
   return createMaterial(context, { preset: 'plastic-trim', textureSeed: seed, color: context.palette.trim });
 }
 
@@ -183,6 +193,11 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   const tumblehome = readNumber(p, 'car.tumblehomeRatio');
   const flare = readNumber(p, 'car.archFlareMeters');
   const twoTone = readBoolean(p, 'car.twoToneRoof');
+  const roofType = readString(p, 'car.roofType') || 'hardtop';
+  const hoodStyle = readString(p, 'car.hoodStyle') || 'stock';
+  const sideSkirtStyle = readString(p, 'car.sideSkirtStyle') || 'none';
+  const moldingStyle = readString(p, 'car.moldingStyle') || 'era-default';
+  const bumperStyle = readString(p, 'car.bumperStyle') || 'body-color';
   const seed = (component: string): number => deriveComponentSeed(context, OWNER, CAR_GENERATOR_VERSION, component);
   const paintSeed = seed('paint');
   const trim = createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('trim'), color: context.palette.trim });
@@ -193,18 +208,24 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   const add = (part: AddPartInput): void => assembly.addPart(part);
 
   // ---- Body, movable panels, aperture seals and hollow window apertures ----
+  const upperBodyMaterial =
+    roofType === 'convertible-soft'
+      ? createMaterial(context, { preset: 'seat-fabric', textureSeed: seed('soft-top'), color: '#1b1d22', agingScale: 0.25 })
+      : createPaintMaterial(context, { color: context.palette.primary, textureSeed: paintSeed, zone: 'upper' });
+
   const body = buildCarBody(
     layout, tumblehome, flare, resolveBodyResolution(context),
     {
       lower: createPaintMaterial(context, { color: context.palette.primary, textureSeed: paintSeed, zone: 'lower' }),
-      upper: createPaintMaterial(context, { color: context.palette.primary, textureSeed: paintSeed, zone: 'upper' }),
-      inner: createMaterial(context, { preset: 'interior-plastic', textureSeed: seed('inner'), color: '#2b2d31', agingScale: 0.2 }),
+      upper: upperBodyMaterial,
+      inner: createMaterial(context, { preset: 'interior-plastic', textureSeed: seed('inner'), color: '#16181d', agingScale: 0.15 }),
       jamb: createMaterial(context, { preset: 'interior-dark', textureSeed: seed('jamb'), agingScale: 0 }),
       pillarTrim: glossBlack,
       brightTrim: brightChrome,
     },
     readString(p, 'car.sunroof'),
     layout.yRoof + (twoTone ? 0.006 : 0.002),
+    roofType,
   );
   body.parts.forEach(add);
   for (const { pivot, groups } of body.pivots) assembly.addPivot(pivot, groups);
@@ -213,10 +234,10 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
     return { ...part, mesh: relativeToOrigin(part.mesh, origin), position: origin, attachGroup: group };
   };
 
-  // ---- Bumpers, recessed lower intakes, brightwork accents, rear reflectors & 3D grille ----
-  const bumpers = buildBumpers(layout, resolveSegments(context, 6, 2), context.lod);
-  add({ partId: 'body.bumpers', label: 'Para-choques', ownerModule: OWNER, tags: ['bumper'], materialSlot: 'bumper', material: bumperMaterial(context, readString(p, 'car.bumperStyle'), seed('bumper')), mesh: bumpers.shells });
-  add({ partId: 'body.bumper-intakes', label: 'Entradas de ar e difusor', ownerModule: OWNER, tags: ['bumper'], materialSlot: 'trim', material: trim, mesh: bumpers.intakes });
+  // ---- Bumpers, recessed lower intakes & exhaust cutout bays, brightwork accents, rear reflectors & 3D grille ----
+  const bumpers = buildBumpers(layout, resolveSegments(context, 6, 2), context.lod, bumperStyle);
+  add({ partId: 'body.bumpers', label: 'Para-choques', ownerModule: OWNER, tags: ['bumper'], materialSlot: 'bumper', material: bumperMaterial(context, bumperStyle, seed('bumper')), mesh: bumpers.shells });
+  add({ partId: 'body.bumper-intakes', label: 'Entradas de ar, difusor e recortes de escape', ownerModule: OWNER, tags: ['bumper'], materialSlot: 'trim', material: trim, mesh: bumpers.intakes });
   if (bumpers.accents && context.lod < 2) {
     add({ partId: 'body.bumper-accents', label: 'Frisos do para-choque', ownerModule: OWNER, tags: ['bumper', 'trim'], materialSlot: 'bright-trim', material: brightChrome, mesh: bumpers.accents });
   }
@@ -230,7 +251,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
 
   const grilleStyle = readString(p, 'car.grilleStyle');
   const grille = buildGrille(layout, computeFascia(layout), grilleStyle, context.lod);
-  const grilleFrameMat = layout.era === 'eighties' || layout.era === 'two-thousands' ? brightChrome : glossBlack;
+  const grilleFrameMat = grilleStyle === 'vintage-vertical' || layout.era === 'eighties' || layout.era === 'two-thousands' ? brightChrome : glossBlack;
   add({ partId: 'grille.frame', label: 'Moldura da grade', ownerModule: OWNER, tags: ['grille'], materialSlot: 'grille-frame', material: grilleFrameMat, mesh: grille.frame });
   add({
     partId: 'grille.insert', label: 'Grade', ownerModule: OWNER, tags: ['grille'], materialSlot: 'grille',
@@ -245,7 +266,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   if (grille.bar) {
     add({
       partId: 'grille.bars', label: 'Frisos da grade', ownerModule: OWNER, tags: ['grille'], materialSlot: 'grille-bars',
-      material: grilleStyle === 'bar' || grilleStyle === 'mesh' || grilleStyle === 'closed' ? brightChrome : glossBlack,
+      material: grilleStyle === 'bar' || grilleStyle === 'mesh' || grilleStyle === 'closed' || grilleStyle === 'vintage-vertical' ? brightChrome : glossBlack,
       mesh: grille.bar,
     });
   }
@@ -257,11 +278,11 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   });
   const cladding = buildCladding(layout, flare, readString(p, 'car.cladding'), resolveSegments(context, 14, 3));
   if (cladding) add({ partId: 'body.cladding', label: 'Proteções laterais', ownerModule: OWNER, tags: ['cladding'], materialSlot: 'trim', material: trim, mesh: cladding });
-  if (context.lod < 2) {
-    add({ partId: 'body.accents', label: 'Limpadores e antena', ownerModule: OWNER, tags: ['trim'], materialSlot: 'trim', material: glossBlack, mesh: buildExteriorAccents(layout, tumblehome) });
+  if (context.lod < 2 && roofType !== 'open-cockpit') {
+    add({ partId: 'body.accents', label: 'Limpadores e antena', ownerModule: OWNER, tags: ['trim'], materialSlot: 'trim', material: glossBlack, mesh: buildExteriorAccents(layout, tumblehome, roofType) });
   }
 
-  // ---- Doors: sculpted handles, era side moldings (frisos), multi-material door cards, and mirrors ----
+  // ---- Doors: sculpted handles, side moldings (frisos), multi-material door cards, and mirrors ----
   const handleStyle = readString(p, 'car.handleStyle');
   const mirrorsOn = readBoolean(p, 'car.mirrors');
   const detailPaint = createPaintMaterial(context, { color: context.palette.primary, textureSeed: paintSeed, zone: 'detail', applyWrap: false });
@@ -275,10 +296,12 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
     add(attachTo(door.id, { partId: `${door.id}.handle`, label: 'Maçaneta', ownerModule: OWNER, tags: ['door', 'handle'], materialSlot: 'handle', material: handleMat, mesh: handle.handle }));
     add(attachTo(door.id, { partId: `${door.id}.handle-recess`, label: 'Concha da maçaneta', ownerModule: OWNER, tags: ['door'], materialSlot: 'trim', material: trim, mesh: handle.recess }));
 
-    // Era-driven sculpted side body molding (friso lateral) moving cleanly with each door
     if (context.lod < 2) {
-      const molding = buildDoorMolding(layout, door, flare);
-      add(attachTo(door.id, { partId: `${door.id}.molding`, label: 'Friso lateral', ownerModule: OWNER, tags: ['door', 'trim'], materialSlot: 'trim', material: layout.era === 'nineties' ? detailPaint : trim, mesh: molding.trim }));
+      const molding = buildDoorMolding(layout, door, flare, moldingStyle);
+      if (molding.trim) {
+        const moldingMat = moldingStyle === 'era-default' && layout.era === 'nineties' ? detailPaint : trim;
+        add(attachTo(door.id, { partId: `${door.id}.molding`, label: 'Friso lateral', ownerModule: OWNER, tags: ['door', 'trim'], materialSlot: 'trim', material: moldingMat, mesh: molding.trim }));
+      }
       if (molding.bright && context.lod === 0) {
         add(attachTo(door.id, { partId: `${door.id}.molding-bright`, label: 'Detalhe cromado do friso', ownerModule: OWNER, tags: ['door', 'trim'], materialSlot: 'bright-trim', material: brightChrome, mesh: molding.bright }));
       }
@@ -303,14 +326,51 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
     }
   }
 
-  // ---- Roof extras, spoiler, plates ----
-  if (twoTone) {
+  // ---- Custom Hood details (attached to 'hood' pivot group), Side Skirts, Convertible/F1/Vintage details, Roof extras, Spoiler, Plates ----
+  const hoodDetails = buildHoodDetails(layout, hoodStyle);
+  const hoodPrimaryMat =
+    hoodStyle === 'carbon-tuner'
+      ? createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('carbon-hood'), color: '#15171b', agingScale: 0.1 })
+      : detailPaint;
+  if (hoodDetails.primary) {
+    const part = { partId: 'hood.custom-primary', label: 'Tomada e relevo do capô', ownerModule: OWNER, tags: ['hood', 'body'], materialSlot: 'paint', material: hoodPrimaryMat, mesh: hoodDetails.primary };
+    add(body.groupOrigins.has('hood') ? attachTo('hood', part) : part);
+  }
+  if (hoodDetails.dark) {
+    const part = { partId: 'hood.custom-dark', label: 'Grelha e extrator do capô', ownerModule: OWNER, tags: ['hood', 'trim'], materialSlot: 'trim', material: glossBlack, mesh: hoodDetails.dark };
+    add(body.groupOrigins.has('hood') ? attachTo('hood', part) : part);
+  }
+
+  const skirts = buildSideSkirts(layout, flare, sideSkirtStyle);
+  if (skirts.primary) {
+    add({ partId: 'body.side-skirts', label: 'Saias laterais', ownerModule: OWNER, tags: ['body'], materialSlot: 'paint', material: detailPaint, mesh: skirts.primary });
+  }
+  if (skirts.dark) {
+    add({ partId: 'body.side-skirts-lip', label: 'Lâmina e duto das saias', ownerModule: OWNER, tags: ['body', 'trim'], materialSlot: 'trim', material: glossBlack, mesh: skirts.dark });
+  }
+
+  const special = buildSpecialBodyDetails(layout, tumblehome, roofType, layout.noseShape);
+  if (special.paint) {
+    add({ partId: 'body.special-paint', label: 'Carenagem especial', ownerModule: OWNER, tags: ['body'], materialSlot: 'paint', material: detailPaint, mesh: special.paint });
+  }
+  if (special.trim) {
+    add({ partId: 'body.special-trim', label: 'Cobertura e elementos aero', ownerModule: OWNER, tags: ['body', 'trim'], materialSlot: 'trim', material: glossBlack, mesh: special.trim });
+  }
+  if (special.bright) {
+    add({ partId: 'body.special-bright', label: 'Arco santantônio e metais', ownerModule: OWNER, tags: ['body', 'trim'], materialSlot: 'bright-trim', material: brightChrome, mesh: special.bright });
+  }
+
+  if (twoTone && roofType === 'hardtop') {
     add({ partId: 'body.roof-cap', label: 'Teto', ownerModule: OWNER, tags: ['body', 'roof'], materialSlot: 'paint-secondary', material: createPaintMaterial(context, { color: context.palette.secondary, textureSeed: paintSeed, zone: 'detail', applyWrap: false }), mesh: buildRoofCap(layout, tumblehome) });
   }
-  if (readBoolean(p, 'car.roofRails')) add({ partId: 'body.roof-rails', label: 'Rack de teto', ownerModule: OWNER, tags: ['roof-rails'], materialSlot: 'trim', material: layout.era === 'modern' ? brushedAluminum : trim, mesh: buildRoofRails(layout, tumblehome, context.lod) });
-  const spoiler = buildSpoiler(layout, tumblehome, readString(p, 'car.spoiler'));
+  if (readBoolean(p, 'car.roofRails') && roofType === 'hardtop') {
+    add({ partId: 'body.roof-rails', label: 'Rack de teto', ownerModule: OWNER, tags: ['roof-rails'], materialSlot: 'trim', material: layout.era === 'modern' ? brushedAluminum : trim, mesh: buildRoofRails(layout, tumblehome, context.lod) });
+  }
+  const spoilerStyle = readString(p, 'car.spoiler');
+  const spoiler = buildSpoiler(layout, tumblehome, spoilerStyle, roofType);
   if (spoiler) {
-    const part = { partId: 'body.spoiler', label: 'Aerofólio', ownerModule: OWNER, tags: ['spoiler'], materialSlot: 'paint', material: detailPaint, mesh: spoiler.mesh };
+    const spoilerMat = spoilerStyle === 'gt-wing' ? glossBlack : detailPaint;
+    const part = { partId: 'body.spoiler', label: 'Aerofólio', ownerModule: OWNER, tags: ['spoiler'], materialSlot: 'paint', material: spoilerMat, mesh: spoiler.mesh };
     add(spoiler.attach && body.groupOrigins.has(spoiler.attach) ? attachTo(spoiler.attach, part) : part);
   }
   if (readBoolean(p, 'car.licensePlates')) {
@@ -336,7 +396,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   }
 
   // ---- Interior (multi-material: carpet, soft dashboard, cabin trim, brushed aluminum accents, screens, leather wheel) ----
-  const interior = buildInterior(layout, tumblehome, resolveSegments(context, 22, 8), context.lod);
+  const interior = buildInterior(layout, tumblehome, resolveSegments(context, 22, 8), context.lod, roofType);
   add({ partId: 'interior.carpet', label: 'Carpete', ownerModule: OWNER, tags: ['interior'], materialSlot: 'carpet', material: createMaterial(context, { preset: 'seat-fabric', textureSeed: seed('carpet'), color: '#1a1c20', agingScale: 0.4 }), mesh: interior.carpet });
   add({ partId: 'interior.trim', label: 'Acabamento interno', ownerModule: OWNER, tags: ['interior'], materialSlot: 'interior', material: cabinPlastic, mesh: interior.trim });
   add({ partId: 'interior.dashboard', label: 'Painel e console', ownerModule: OWNER, tags: ['interior', 'dashboard'], materialSlot: 'dashboard', material: createMaterial(context, { preset: 'seat-leather', textureSeed: seed('dash'), color: '#1d2026', variant: 'vinyl', textureScaleMeters: 0.32, agingScale: 0.12 }), mesh: interior.dashboard });
@@ -359,7 +419,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   add({ partId: 'interior.bays', label: 'Cofre e porta-malas', ownerModule: OWNER, tags: ['interior', 'bay'], materialSlot: 'jamb', material: createMaterial(context, { preset: 'interior-dark', textureSeed: seed('bay'), agingScale: 0.6 }), mesh: interior.bays });
 
   // ---- Modules ----
-  const sockets = offerSockets(layout, tumblehome);
+  const sockets = offerSockets(layout, tumblehome, roofType);
   const wheels = buildWheelSet(context, sockets.axles);
   const lights = buildLights(context, sockets.lamps);
   const glazing = buildGlazing(context, body.apertures);

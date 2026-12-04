@@ -59,12 +59,16 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 | `car.tumblehomeRatio` | Afinamento da cabine | float | 0–0,25 fração |
 | `car.rearShape` | Traseira | part | `upright`, `sloped`, `kammback`¹ |
 | `car.deckLengthMeters` | Tampa do porta-malas | float | 0,3–0,95 m |
-| `car.noseShape` | Frente | part | `rounded`, `wedge`, `boxy` |
-| `car.characterLine` | Linha de caráter | part | `smooth`, `crease` |
-| `car.grilleStyle` | Grade | part | `slot`, `mesh`, `closed`, `bar` |
-| `car.bumperStyle` | Para-choques | part | `body-color`, `black-plastic`, `chrome` |
-| `car.cladding` | Proteções laterais | part | `none`, `rocker`, `full` |
-| `car.spoiler` | Aerofólio | part | `none`, `roof-lip`, `wing` |
+| `car.roofType` | Tipo de teto / capota | part | `hardtop`, `convertible-open`¹, `convertible-soft`¹, `targa`¹, `open-cockpit`¹ |
+| `car.noseShape` | Frente | part | `rounded`, `wedge`, `boxy`, `aero-formula`¹, `vintage-brass`¹ |
+| `car.hoodStyle` | Capô | part | `stock`, `power-dome`, `twin-scoop`, `vented-tuner`, `carbon-tuner` |
+| `car.characterLine` | Linha de caráter | part | `smooth`, `crease`, `sculpted`, `channel` |
+| `car.grilleStyle` | Grade | part | `slot`, `mesh`, `closed`, `bar`, `twin-kidney`, `vintage-vertical` |
+| `car.bumperStyle` | Para-choques | part | `body-color`, `black-plastic`, `chrome`, `tuner-splitter`, `vintage-bar` |
+| `car.sideSkirtStyle` | Saias laterais | part | `none`, `sport-blade`, `tuner-vented`, `wide-aero` |
+| `car.cladding` | Proteções de caixa de roda | part | `none`, `rocker`, `full` |
+| `car.moldingStyle` | Frisos laterais | part | `era-default`, `none`, `chrome-spear`, `black-rub`, `sport-blade` |
+| `car.spoiler` | Aerofólio | part | `none`, `roof-lip`, `ducktail`, `wing`, `gt-wing`, `formula-wing` |
 | `car.sunroof` | Teto solar | part | `none`, `sliding`, `panoramic` |
 | `car.archFlareMeters` | Alargador de para-lama | float | 0–0,05 m |
 | `car.twoToneRoof` | Teto em dois tons | bool | sim/não |
@@ -77,9 +81,9 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 ### 4.2 Herdados
 
 - Base universal: 12 chaves `base.*`, incluindo **acabamento da pintura** (brilhante, metálica, perolizada, acetinada, fosca, cromo, camaleão) e **envelopamento** (liso, faixas, faixa lateral, duas cores, degradê, fibra de carbono, camuflado) — [Fundação §1](../FOUNDATION.md), [materiais](../../materials/README.md).
-- `wheel-set` v2 (aro, raios, ISO do pneu, banda, acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v2 (formatos, DRL, neblina), `glazing` v2, `powertrain` v2, `seating` v1.
+- `wheel-set` v2 (9 estilos de aro incluindo raios duplos, borda profunda, turbofan aero e raiados clássicos; ISO do pneu; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v2 (6 formatos de farol incluindo escamoteável `popup` estilo RX-7; DRL; neblina), `glazing` v2, `powertrain` v2 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque), `seating` v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
 
-Total: 68 parâmetros (30 próprios + 38 herdados), medidos por `family.describe`.
+Total: 72 parâmetros (34 próprios + 38 herdados), medidos por `family.describe`.
 
 ### 4.3 Sorteio coerente (ADR-10)
 
@@ -105,24 +109,9 @@ Total: 68 parâmetros (30 próprios + 38 herdados), medidos por `family.describe
 
 ## 5. Presets
 
-Medido em 03/12/2026 (`family.generate`, Node):
-
-| Preset | Estilo | Carroceria | Portas | LOD0 / LOD1 / LOD2 (tris) |
-| --- | --- | --- | --- | --- |
-| Popular clássico (`car.popular-classico`) | realistic-pbr | hatch | 3 | 19645 / 10437 / 5359 |
-| Compacto moderno (`car.compacto-moderno`) | realistic-pbr | hatch | 5 | 20107 / 10605 / 5745 |
-| Hot hatch (`car.hot-hatch`) | realistic-pbr | hatch | 3 | 21099 / 11271 / 6075 |
-| Elétrico urbano (`car.eletrico-urbano`) | stylized-hq | hatch | 5 | 17017 / 9321 / 5531 |
-| Aventureiro rural (`car.aventureiro`) | realistic-pbr | hatch | 5 | 22169 / 11783 / 6301 |
-| Sedã familiar (`car.sedan-familiar`) | realistic-pbr | sedan | 4 | 20238 / 10706 / 5830 |
-| Cupê clássico (`car.cupe-classico`) | realistic-pbr | sedan | 2 | 20500 / 10740 / 5460 |
-| Perua (`car.perua`) | realistic-pbr | wagon | 5 | 20723 / 11033 / 5931 |
-| SUV urbano (`car.suv-urbano`) | realistic-pbr | suv | 5 | 21365 / 11523 / 6375 |
-| Picape cabine dupla (`car.picape-cabine-dupla`) | realistic-pbr | pickup | 4 | 21444 / 11228 / 6058 |
-| Picape de trabalho (`car.picape-trabalho`) | realistic-pbr | pickup | 2 | 19796 / 10230 / 5208 |
-| Esportivo envelopado (`car.envelopado`) | realistic-pbr | hatch | 3 | 21049 / 11445 / 6393 |
-| Hatch retrô PS1 (`car.retro-ps1`) | retro-ps1 | hatch | 3 | 7671 / 5569 / 4705 |
-| Popular abandonado (`car.abandonado`) | realistic-pbr | hatch | 3 | 19745 / 10121 / 5137 |
+18 presets oficiais em `src/model/presets.ts`, categorizados em `base`, `urbano`, `esportivo`, `classico`, `utilitario` e `especial`:
+- `car.base` (Carro base)
+- `car.popular-classico`, `car.compacto-moderno`, `car.hot-hatch`, `car.tuner-rx7` (Tuner Pop-Up RX-7), `car.conversivel-roadster` (Roadster conversível), `car.eletrico-urbano`, `car.aventureiro`, `car.sedan-familiar`, `car.cupe-classico`, `car.perua` (Perua 6 lugares), `car.suv-urbano`, `car.picape-cabine-dupla`, `car.picape-trabalho`, `car.envelopado`, `car.formula-1` (Fórmula 1 Monoposto), `car.pioneiro-1900` (Pioneiro clássico 1900), `car.retro-ps1`, `car.abandonado`.
 
 ## 6. Pivôs, canais de luz e sockets
 
@@ -147,23 +136,37 @@ Pintura em três zonas (`lower`, `upper`, `detail`) com o acabamento e o envelop
 
 ## 8. LODs e orçamento
 
-| LOD | Orçamento (`CAR_TRIANGLE_BUDGET`) | Medido (máx. dos 14 presets) |
-| --- | --- | --- |
-| 0 | 36 000 | 22 169 |
-| 1 | 18 000 | 11 783 |
-| 2 | 9 000 | 6 393 |
+| LOD | Orçamento (`CAR_TRIANGLE_BUDGET`) |
+| --- | --- |
+| 0 | 36 000 |
+| 1 | 18 000 |
+| 2 | 9 000 |
 
 ## 9. Critérios de aceite
 
-- [x] 14 presets × 3 LODs sem diagnóstico de erro e dentro do orçamento.
+- [x] Todos os presets × 3 LODs sem diagnóstico de erro e dentro do orçamento.
 - [x] 200 receitas totalmente aleatórias × 3 LODs e 40 com comprimento travado sem erro de geometria.
 - [x] 5 carrocerias × 2 contagens de porta: pivôs de porta com vidro, capô, abertura traseira certa, clipes e canais de luz.
 - [x] Hierarquia de pivôs no GLB: posição mundial de cada peça = transform da peça; pneu sob o pivô de giro, que fica sob o de esterço.
 - [x] Pose (`pose.set`) não altera receita nem histórico e descarta pivôs que deixam de existir.
-- [x] Verificação visual WebGL (Chrome + SwiftShader): 3 carrocerias fechadas e abertas, 6 acabamentos, interior pelo para-brisa.
+- [x] Verificação visual WebGL (Chrome + SwiftShader): carrocerias fechadas e abertas sem vãos no cofre ou no porta-malas, conversível, F1, RX-7 pop-up e pioneiro 1900.
 - [ ] Janelas laterais fixas (quarter) ainda ficam sobre pintura, sem furo.
 - [ ] Revisão estética do mantenedor.
 
 ## 10. Testes
 
 `tests/car.test.ts`, `tests/determinism.test.ts`, `tests/schema-and-validation.test.ts`, `tests/export-and-materials.test.ts`, `tests/commands.test.ts` (inclui pose e acoplamentos).
+
+## 11. Planejamento Futuro: Edição de Interiores e Editor de Vinil em Camadas
+
+### 11.1 Edição Profunda de Interiores (`cockpit` v1 & `seating` v2)
+- **Subdivisão de componentes internos:** separação de `interior.dashboard` em cluster de instrumentos por época, multimídia central, difusores de ar com aletas, console central com alavanca de câmbio (`manual-shifter`, `automatic-selector`, `classic-column`), freio de mão, pedaleira, retrovisor interno e forros de porta com puxadores e grades de alto-falante.
+- **Parâmetros planejados:** estilo do volante (`stock`, `sport-flat`, `vintage-wood`, `formula-yoke`), acabamento de apliques internos (`aluminum`, `carbon`, `piano-black`, `walnut`), gaiola de proteção (`roll-cage`) e câmera dedicada de cockpit.
+
+### 11.2 Editor de Vinil e Decalques SVG/PNG em Camadas (Referência: Need for Speed & Forza Horizon 4/5)
+- **Modelo de dados determinístico:** lista ordenada de camadas de vinil na receita (`vinylLayers`), cada uma com:
+  - `source`: primitiva procedural (`stripe`, `number-plate`, `flame`, `tribal`, `sponsor-badge`, `shape`) ou ativo vetorial/raster (`svg`, `png` serializado por hash/dataURI validado na borda).
+  - `zone`: superfície de projeção (`top`, `left`, `right`, `front`, `rear`, `hood`, `roof`).
+  - `transform`: posição `(u, v)`, escala `(sx, sy)`, rotação `(angleDeg)`, espelhamento automático para o lado oposto (`mirrorToOppositeSide: boolean`).
+  - `appearance`: cor tint, opacidade, modo de mesclagem e override opcional de `roughness`/`metalness` (permitindo adesivos foscos sobre pintura brilhante ou vinil cromado sobre pintura fosca).
+- **Pipeline de renderização e exportação (ADR-02):** composição das camadas na CPU diretamente sobre o atlas de textura da carroceria (`512×512` ou `1024×1024`) antes do bake PNG, garantindo fidelidade idêntica entre o viewport Three.js e o arquivo `.glb` exportado.

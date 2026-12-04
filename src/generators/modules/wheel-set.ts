@@ -186,7 +186,9 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
     case 'steel-plain':
       pieces.push(dish(0.044));
       // Stamped perimeter vent ribs around the steelie face
-      pieces.push(...buildSpokes(faceX - 0.006, dims, 8, 0.5, 0.82, r * 0.14, r * 0.18, 0, 0.012));
+      if (context.lod === 0) {
+        pieces.push(...buildSpokes(faceX - 0.006, dims, 8, 0.5, 0.82, r * 0.14, r * 0.18, 0, 0.012));
+      }
       break;
     case 'steel-hubcap':
       // Sculpted OEM wheel cover: recessed dish + outer bezel ring + 7 radial sculptural spokes + domed center cap
@@ -211,6 +213,27 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
       pieces.push(...buildSpokes(faceX, dims, 5, 0.27, 0.91, r * 0.22, r * 0.32, 0, spokeDepth));
       pieces.push(...buildSpokes(faceX + 0.005, dims, 5, 0.28, 0.89, r * 0.1, r * 0.14, 0, 0.012));
       break;
+    case 'split-spoke':
+      // Twin-blade 5x2 split-spoke performance wheel
+      pieces.push(...buildSpokes(faceX, dims, 5, 0.27, 0.91, r * 0.085, r * 0.11, r * 0.12, spokeDepth, -0.09));
+      pieces.push(...buildSpokes(faceX, dims, 5, 0.27, 0.91, r * 0.085, r * 0.11, -r * 0.12, spokeDepth, 0.09));
+      break;
+    case 'deep-dish': {
+      // Deep stepped tuner barrel lip + recessed 6-spoke JDM star face (NFS / Juiced style)
+      const recessedX = faceX - 0.024;
+      pieces.push(
+        buildLatheMesh({
+          profile: [
+            [lipX + 0.01, r * 0.92],
+            [recessedX + 0.006, r * 0.86],
+            [recessedX - 0.006, r * 0.8],
+          ],
+          segments,
+        }),
+      );
+      pieces.push(...buildSpokes(recessedX, dims, 6, 0.26, 0.83, r * 0.18, r * 0.24, 0, spokeDepth));
+      break;
+    }
     case 'multi-spoke': {
       const count = readNumber(context.parameters, 'wheels.spokeCount');
       // Sleek tapered turbine/multi-spoke alloy blades
@@ -218,10 +241,38 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
       break;
     }
     case 'mesh': {
-      const count = readNumber(context.parameters, 'wheels.spokeCount');
+      const baseCount = readNumber(context.parameters, 'wheels.spokeCount');
+      const count = context.lod === 2 ? Math.min(6, baseCount) : baseCount;
       // Cross-laced Y-spoke motorsport mesh
       pieces.push(...buildSpokes(faceX, dims, count, 0.28, 0.91, r * 0.075, r * 0.085, r * 0.2, spokeDepth));
       pieces.push(...buildSpokes(faceX - 0.003, dims, count, 0.28, 0.91, r * 0.075, r * 0.085, -r * 0.2, spokeDepth));
+      break;
+    }
+    case 'aero-turbofan':
+      // Rally / Group-C aerodynamic turbofan disc with perimeter cooling vanes
+      pieces.push(
+        buildLatheMesh({
+          profile: [
+            [faceX + 0.004, r * 0.88],
+            [faceX + 0.016, r * 0.72],
+            [faceX + 0.014, r * 0.34],
+            [faceX - 0.004, r * 0.26],
+            [faceX + 0.012, r * 0.14],
+            [faceX + 0.014, 0],
+          ],
+          segments,
+        }),
+      );
+      pieces.push(...buildSpokes(faceX + 0.018, dims, 12, 0.64, 0.9, r * 0.055, r * 0.075, r * 0.05, 0.01));
+      break;
+    case 'wire-classic': {
+      const baseCount = Math.max(8, readNumber(context.parameters, 'wheels.spokeCount'));
+      const count = context.lod === 0 ? baseCount * 2 : context.lod === 1 ? baseCount : 8;
+      // Multi-laced classic wire wheel + knock-off spinner hub for vintage and pioneer cars
+      pieces.push(...buildSpokes(faceX, dims, count, 0.22, 0.91, r * 0.036, r * 0.036, r * 0.16, spokeDepth * 0.65));
+      if (context.lod < 2) {
+        pieces.push(...buildSpokes(faceX - 0.012, dims, count, 0.22, 0.91, r * 0.036, r * 0.036, -r * 0.16, spokeDepth * 0.65));
+      }
       break;
     }
     default:

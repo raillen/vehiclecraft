@@ -29,9 +29,9 @@ const SEATING_SCHEMA: readonly ParameterDefinition[] = [
     description: 'Formato dos bancos da primeira fila.',
     defaultValue: 'bucket',
     choices: [
-      { value: 'bucket', label: 'Concha', description: 'Banco individual com apoio de cabeça.', icon: 'seat-bucket', weight: 3 },
-      { value: 'sport', label: 'Esportivo', description: 'Abas laterais altas e encosto inteiriço.', icon: 'seat-sport' },
-      { value: 'bench', label: 'Inteiriço', description: 'Banco corrido clássico.', icon: 'seat-bench', weight: 0.4 },
+      { value: 'bucket', label: 'Concha', description: 'Banco individual com apoio de cabeça central.', icon: 'seat-bucket', weight: 3 },
+      { value: 'sport', label: 'Esportivo', description: 'Abas laterais altas e apoio de cabeça integrado.', icon: 'seat-sport' },
+      { value: 'bench', label: 'Inteiriço (6 lugares)', description: 'Banco corrido dianteiro de 3 lugares (3+3 = 6 lugares em sedã, perua, SUV e picape).', icon: 'seat-bench', weight: 0.4 },
     ],
     previewTags: ['seat'],
     previewView: 'three-quarter',

@@ -47,7 +47,9 @@ export function computeWheelDimensions(parameters: ParameterRecord): WheelDimens
 }
 
 const isSpokedRim = (parameters: ParameterRecord): boolean =>
-  parameters['wheels.rimStyle'] === 'multi-spoke' || parameters['wheels.rimStyle'] === 'mesh';
+  parameters['wheels.rimStyle'] === 'multi-spoke' ||
+  parameters['wheels.rimStyle'] === 'mesh' ||
+  parameters['wheels.rimStyle'] === 'wire-classic';
 
 const WHEEL_SET_SCHEMA: readonly ParameterDefinition[] = [
   {
@@ -61,8 +63,12 @@ const WHEEL_SET_SCHEMA: readonly ParameterDefinition[] = [
       { value: 'steel-plain', label: 'Aço simples', description: 'Disco estampado com porcas aparentes.', icon: 'rim-steel' },
       { value: 'steel-hubcap', label: 'Calota', description: 'Aro de aço coberto por calota plástica.', icon: 'rim-hubcap' },
       { value: 'five-spoke', label: '5 raios', description: 'Liga leve com cinco raios largos.', icon: 'rim-five' },
+      { value: 'split-spoke', label: 'Raios duplos', description: 'Cinco pares de raios finos esportivos.', icon: 'rim-split' },
+      { value: 'deep-dish', label: 'Borda profunda', description: 'Lábio largo polido e centro recuado estilo tuner (NFS / Juiced).', icon: 'rim-deep' },
       { value: 'multi-spoke', label: 'Multirraios', description: 'Raios finos em número ajustável.', icon: 'rim-multi' },
       { value: 'mesh', label: 'Colmeia', description: 'Raios cruzados formando malha.', icon: 'rim-mesh', weight: 0.6 },
+      { value: 'aero-turbofan', label: 'Turbofan Aero', description: 'Disco aerodinâmico aletado de competição.', icon: 'rim-turbofan', weight: 0.4 },
+      { value: 'wire-classic', label: 'Raios clássicos', description: 'Múltiplos raios finos cruzados para clássicos e pioneiros.', icon: 'rim-wire', weight: 0.3 },
     ],
     previewTags: ['wheel'],
     previewView: 'wheel',
@@ -76,7 +82,7 @@ const WHEEL_SET_SCHEMA: readonly ParameterDefinition[] = [
     type: 'int',
     owner: WHEEL_SET_MODULE_ID,
     label: 'Número de raios',
-    description: 'Quantidade de raios para aros multirraios ou colmeia.',
+    description: 'Quantidade de raios para aros multirraios, colmeia ou clássicos.',
     min: 6,
     max: 12,
     step: 1,
@@ -144,8 +150,9 @@ const WHEEL_SET_SCHEMA: readonly ParameterDefinition[] = [
     defaultValue: 'street',
     choices: [
       { value: 'street', label: 'Rua', description: 'Sulcos circunferenciais e lamelas.', icon: 'tread-street' },
+      { value: 'semi-slick', label: 'Semi-slick', description: 'Sulcos diagonais em V de alta aderência (tuning/trackday).', icon: 'tread-semislick' },
       { value: 'all-terrain', label: 'Uso misto', description: 'Blocos largos para terra.', icon: 'tread-terrain' },
-      { value: 'slick', label: 'Slick', description: 'Banda lisa de pista.', icon: 'tread-slick', weight: 0.3 },
+      { value: 'slick', label: 'Slick', description: 'Banda lisa de pista e Fórmula 1.', icon: 'tread-slick', weight: 0.3 },
     ],
     previewTags: ['tire'],
     previewView: 'wheel',

@@ -18,12 +18,18 @@ export interface CapabilityModuleSchema {
   readonly schema: readonly ParameterDefinition[];
 }
 
-/** A family may only narrow a module parameter: tighter limits, another default, fewer choices. */
+/** A family may only narrow a module parameter: tighter limits, another default, fewer choices, or conditional choice availability. */
+export interface ChoiceAvailabilityOverride {
+  readonly availableWhen?: (parameters: ParameterRecord) => boolean;
+  readonly unavailableHint?: string;
+}
+
 export interface ParameterOverride {
   readonly min?: number;
   readonly max?: number;
   readonly defaultValue?: number | string | boolean;
   readonly allowedChoices?: readonly string[];
+  readonly choiceOverrides?: Readonly<Record<string, ChoiceAvailabilityOverride>>;
   /** Family archetype coherence (ADR-10): never widens limits, only shapes the random draw. */
   readonly randomRangeWhen?: (parameters: ParameterRecord) => NumericRandomRange;
   readonly randomWeightsWhen?: (parameters: ParameterRecord) => Readonly<Record<string, number>>;
@@ -94,10 +100,22 @@ function applyLimitOverride(definition: ParameterDefinition, override: Parameter
   }
   if (isChoiceDefinition(definition)) {
     const allowed = override.allowedChoices;
-    const choices = allowed ? definition.choices.filter((choice) => allowed.includes(choice.value)) : definition.choices;
-    if (allowed && choices.length !== allowed.length) {
+    const baseChoices = allowed ? definition.choices.filter((choice) => allowed.includes(choice.value)) : definition.choices;
+    if (allowed && baseChoices.length !== allowed.length) {
       throw new SchemaCompositionError(`Override of "${definition.key}" lists unknown choices.`);
     }
+    const choiceOverrides = override.choiceOverrides;
+    const choices = choiceOverrides
+      ? baseChoices.map((choice) => {
+          const co = choiceOverrides[choice.value];
+          if (!co) return choice;
+          return {
+            ...choice,
+            ...(co.availableWhen ? { availableWhen: co.availableWhen } : {}),
+            ...(co.unavailableHint ? { unavailableHint: co.unavailableHint } : {}),
+          };
+        })
+      : baseChoices;
     const defaultValue = override.defaultValue ?? definition.defaultValue;
     if (typeof defaultValue !== 'string' || !choices.some((choice) => choice.value === defaultValue)) {
       throw new SchemaCompositionError(`Override default of "${definition.key}" must be an allowed choice.`);

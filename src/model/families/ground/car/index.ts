@@ -38,14 +38,34 @@ const COMPOSED: ComposedSchema = composeVehicleSchema(
     {
       module: LIGHTS_MODULE,
       overrides: {
-        'lights.headlampShape': { randomWeightsWhen: archetypeWeights.headlamp },
+        'lights.headlampShape': {
+          randomWeightsWhen: archetypeWeights.headlamp,
+          choiceOverrides: {
+            popup: {
+              availableWhen: (p) => p['car.noseShape'] === 'wedge' || p['car.noseShape'] === 'rounded',
+              unavailableHint: 'Faróis escamoteáveis (estilo RX-7) exigem frente em Cunha ou Arredondada.',
+            },
+          },
+        },
         'lights.taillampShape': { randomWeightsWhen: archetypeWeights.taillamp },
         'lights.drlStyle': { randomWeightsWhen: archetypeWeights.drl },
       },
     },
     { module: GLAZING_MODULE },
     { module: POWERTRAIN_MODULE },
-    { module: SEATING_MODULE },
+    {
+      module: SEATING_MODULE,
+      overrides: {
+        'seating.frontStyle': {
+          choiceOverrides: {
+            bench: {
+              availableWhen: (p) => p['car.bodyStyle'] !== 'hatch' && p['car.noseShape'] !== 'aero-formula',
+              unavailableHint: 'Banco inteiriço de 6 lugares (3+3) disponível apenas em Sedã, Perua, SUV e Picape.',
+            },
+          },
+        },
+      },
+    },
   ],
   { id: CAR_FAMILY_ID, namespace: 'car', schema: CAR_SCHEMA },
 );
@@ -72,7 +92,8 @@ export function createDefaultCarRecipe(lod: AssetLod = 0, seed: string = DEFAULT
 
 /**
  * Deterministic couplings applied before validation by editing commands (ADR-11): switching between a
- * tailgate body (3/5 doors) and a trunk body (2/4 doors) keeps the number of side doors.
+ * tailgate body (3/5 doors) and a trunk body (2/4 doors) keeps the number of side doors, and enforces
+ * coherent roof, seating (6-seat bench) and pop-up headlamp constraints.
  */
 export function normalizeCarParameters(parameters: ParameterRecord): ParameterRecord {
   const next: Record<string, ParameterValue> = { ...parameters };
@@ -86,6 +107,25 @@ export function normalizeCarParameters(parameters: ParameterRecord): ParameterRe
   }
   const style = next['car.bodyStyle'];
   if (next['car.rearShape'] === 'kammback' && style !== 'hatch' && style !== 'suv') next['car.rearShape'] = 'upright';
+  const roof = next['car.roofType'] ?? 'hardtop';
+  if ((style === 'wagon' || style === 'pickup') && roof !== 'hardtop') {
+    next['car.roofType'] = 'hardtop';
+  }
+  if (style === 'suv' && roof === 'open-cockpit') {
+    next['car.roofType'] = 'convertible-open';
+  }
+  if (next['car.roofType'] && next['car.roofType'] !== 'hardtop') {
+    next['car.sunroof'] = 'none';
+    next['car.roofRails'] = false;
+    next['car.twoToneRoof'] = false;
+  }
+  const nose = next['car.noseShape'];
+  if (next['seating.frontStyle'] === 'bench' && (style === 'hatch' || nose === 'aero-formula')) {
+    next['seating.frontStyle'] = 'bucket';
+  }
+  if (next['lights.headlampShape'] === 'popup' && nose !== 'wedge' && nose !== 'rounded') {
+    next['lights.headlampShape'] = 'rectangular';
+  }
   return next;
 }
 

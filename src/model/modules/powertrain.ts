@@ -86,6 +86,8 @@ const POWERTRAIN_SCHEMA: readonly ParameterDefinition[] = [
       { value: 'single', label: 'Simples', description: 'Uma ponteira no lado direito.', icon: 'exhaust-single', weight: 3 },
       { value: 'dual-side', label: 'Dupla lateral', description: 'Uma ponteira em cada lado.', icon: 'exhaust-dual' },
       { value: 'center-twin', label: 'Dupla central', description: 'Duas ponteiras no centro.', icon: 'exhaust-center' },
+      { value: 'quad-sport', label: 'Quádrupla GT', description: 'Duas ponteiras duplas (4 saídas) estilo superesportivo.', icon: 'exhaust-quad', weight: 0.8 },
+      { value: 'jdm-angled', label: 'Canhão JDM', description: 'Ponteira larga inox chanfrada estilo tuner (NFS / Juiced).', icon: 'exhaust-jdm', weight: 0.7 },
     ],
     previewTags: ['exhaust'],
     previewView: 'rear',

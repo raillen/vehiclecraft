@@ -22,9 +22,11 @@ Estado: **F0 + P0 (`ground.car`: 5 carrocerias, 2–5 portas, animação e pintu
 
 ## P0 — `ground.car`
 
-- [x] 68 parâmetros (30 próprios + 38 herdados), 14 presets, LOD0–2 dentro do orçamento (36k/18k/9k; medido ≤ 22,2k/11,8k/6,4k).
-- [x] Hatch, sedã/cupê, perua, SUV e picape; 2, 3, 4 e 5 portas com paridade pela tampa traseira (ADR-11).
-- [x] Portas, capô, porta-malas/tampa/caçamba e teto solar como painéis com pivô; interior e bancos visíveis (ADR-09, ADR-11).
+- [x] 72 parâmetros (34 próprios + 38 herdados), 18 presets (incluindo `Carro base`, `Roadster conversível`, `Tuner Pop-Up (RX-7)`, `Perua (6 lugares)`, `Fórmula 1 (Monoposto)` e `Pioneiro clássico (1900)`), LOD0–2 dentro do orçamento (36k/18k/9k).
+- [x] Hatch, sedã/cupê, perua, SUV e picape; 2, 3, 4 e 5 portas com paridade pela tampa traseira (ADR-11); opções de teto (`car.roofType`: rígido, conversível aberto, capota de lona, targa e cockpit aberto).
+- [x] Customização estilo Need for Speed / Juiced 2: capôs (`car.hoodStyle`), saias laterais (`car.sideSkirtStyle`), frisos laterais (`car.moldingStyle`), linhas de caráter esculpidas/canal, grades duplo rim e latão vintage, para-choques tuner com splitter e recessos embutidos para os escapamentos, aerofólios ducktail, GT-wing e asa F1, faróis escamoteáveis (`popup` estilo RX-7), aros raios duplos, borda profunda, turbofan aero e raiados clássicos, escapes quádruplos GT e canhão JDM, e banco dianteiro inteiriço de 6 lugares (`3+3`).
+- [x] Portas, capô, porta-malas/tampa/caçamba e teto solar como painéis com pivô; interior e bancos visíveis e assoalho/caixas de roda 100% vedados sem vãos (ADR-09, ADR-11).
+- [x] Botão Play/Pause na barra inferior do viewport para animação demonstrativa (portas abrindo/fechando e pneus/rodas girando) + filtros de modelos prontos estilo PropCraft.
 - [x] 7 canais de luz (+ neblina) e 14 clipes padrão; aba "Animação" e comandos `pose.*`.
 - [x] 7 acabamentos de pintura e 7 envelopamentos; mapas de cor, normal e metallicRoughness no viewport e no GLB.
 - [x] Sorteio coerente por carroceria e época (ADR-10): 200 receitas × 3 LODs sem erro de geometria.
@@ -34,12 +36,25 @@ Estado: **F0 + P0 (`ground.car`: 5 carrocerias, 2–5 portas, animação e pintu
 - [ ] Janelas laterais fixas (quarter) com furo exato (hoje sobre a pintura; ADR-11).
 - [ ] Estilo de viewport PS1 completo (snapping de vértice e UV afim); hoje só texturas 64 px RGB555 e sombreamento facetado.
 
+## Planejamento Futuro — Edição Profunda de Interiores (`seating` v2 + `cockpit` v1)
+
+- [ ] **Geometria interna de alta definição:** modelagem subdividida para painel frontal (cluster de instrumentos analógico/digital por época, difusores de ar com aletas, porta-luvas, console central com freio de mão, coifa de câmbio e porta-copos), forros de porta esculpidos (apoio de braço, puxador interno, grade de alto-falante e comandos de vidro) e pedaleira (acelerador, freio e embreagem).
+- [ ] **Customização de cabine:** parâmetros dedicados para formato de volante (`3-spokes-sport`, `flat-bottom`, `vintage-wood`, `formula-yoke`), acabamento do painel (`soft-touch`, `carbon-trim`, `brushed-aluminum`, `wood-veneer`), cor de costura, iluminação ambiente interna (LED nos pés e frisos) e gaiola de proteção (`roll-cage` para variantes tuner/pista).
+- [ ] **Câmera interna ("Visão do Motorista"):** preset de câmera dedicado dentro da cabine com FOV ajustado para edição direta de volante, cluster e bancos.
+
+## Planejamento Futuro — Editor de Vinil e Decalques em Camadas SVG/PNG (Referência: Need for Speed & Forza Horizon 4/5)
+
+- [ ] **Pilha de camadas de vinil determinística (`base.vinylLayers`):** suporte a múltiplas camadas ordenáveis (mover para cima/baixo, agrupar, duplicar, espelhar esquerda↔direita, bloquear, opacidade, blend mode e máscara de acabamento própria: fosco sobre pintura metálica, cromo sobre fosco, etc.).
+- [ ] **Importação e biblioteca de vetores/bitmaps (SVG e PNG):** upload local sanitizado de SVGs/PNGs e biblioteca integrada de formas geométricas, listras de corrida, flames, tribais, números de competição, emblemas e decalques de patrocinadores fictícios inspirados em *Need for Speed (Underground 2 / Most Wanted / Heat)* e *Forza Horizon 4/5*.
+- [ ] **Projeção planar por zona e gizmo interativo no viewport 3D:** mapeamento UV por zona de projeção (`top/hood-roof-deck`, `left-side`, `right-side`, `front-bumper`, `rear-bumper`) com controles interativos de translação `(u, v)`, escala `(sx, sy)`, rotação `(θ)` e recorte sem distorção nas bordas de caixa de roda.
+- [ ] **Bake headless no atlas do GLB (ADR-02):** rasterização determinística na CPU compondo todas as camadas de vinil nos mapas `baseColor`, `normal` e `metallicRoughness` para exportação GLB 100% autocontida.
+
 ## P1
 
-- [x] `ground.car` estilos de carroceria: sedã, perua, SUV, picape (`car.bodyStyle`); esportivo segue como preset de hatch/sedã.
+- [x] `ground.car` estilos de carroceria: sedã, perua, SUV, picape (`car.bodyStyle`) e variantes conversível/targa/monoposto F1/pioneiro 1900 (`car.roofType`, `car.noseShape`).
 - [ ] `ground.motorcycle`, `ground.bicycle` (motor de sweep para quadro tubular; `wheel-set` v2 com aro raiado e roda central).
 - [ ] `water.boat` (módulo `hull`).
-- [x] Módulo `seating` (v1, carro) e interior visível (substitui o fundo escuro dos vidros). Layouts de moto, ônibus e barco: pendentes.
+- [x] Módulo `seating` (v1, carro, incluindo banco dianteiro inteiriço de 6 lugares `3+3` e monoposto central) e interior visível. Layouts de moto, ônibus e barco: pendentes.
 
 ## P2
 

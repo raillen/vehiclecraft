@@ -114,7 +114,7 @@ export function focusTargetForParameter(asset: AssetResult, key: string): Camera
       fallbackFront(asset);
     return makeTarget(box, [0.46, 0.14, 0.87], 1.12);
   }
-  if (key === 'car.hoodLengthMeters' || key === 'car.noseSlope') {
+  if (key === 'car.hoodLengthMeters' || key === 'car.noseSlope' || key === 'car.hoodStyle' || key === 'car.noseShape') {
     const box =
       boundsForParts(asset, (part) => part.partId.includes('hood') || part.partId.includes('grille') || part.partId.includes('headlamp'), 0.68) ??
       fallbackFront(asset);
@@ -157,13 +157,13 @@ export function focusTargetForParameter(asset: AssetResult, key: string): Camera
     return makeTarget(box, [0.62, 0.22, -0.75], 1.18);
   }
 
-  if (key.startsWith('wheels.') || key === 'car.archFlareMeters' || key === 'car.cladding') {
+  if (key.startsWith('wheels.') || key === 'car.archFlareMeters' || key === 'car.cladding' || key === 'car.sideSkirtStyle') {
     const wheelParts = partIdsForPivot(asset, 'wheel.front.left.spin');
     const box =
-      boundsForParts(asset, (part) => part.partId.includes('wheel.front.left') || wheelParts.has(part.partId), 0.38) ??
+      boundsForParts(asset, (part) => part.partId.includes('wheel.front.left') || part.partId.includes('side-skirts') || wheelParts.has(part.partId), 0.38) ??
       fallbackSide(asset);
-    const dir: VectorTuple = key === 'car.cladding' ? [0.88, 0.16, 0.44] : [0.84, 0.14, 0.52];
-    return makeTarget(box, dir, key === 'car.cladding' ? 1.48 : 1.24);
+    const dir: VectorTuple = key === 'car.cladding' || key === 'car.sideSkirtStyle' ? [0.88, 0.16, 0.44] : [0.84, 0.14, 0.52];
+    return makeTarget(box, dir, key === 'car.cladding' || key === 'car.sideSkirtStyle' ? 1.48 : 1.24);
   }
 
   if (key === 'car.mirrors' || key === 'car.mirrorStyle') {
@@ -173,16 +173,16 @@ export function focusTargetForParameter(asset: AssetResult, key: string): Camera
     return makeTarget(box, [0.66, 0.22, 0.72], 1.35);
   }
 
-  if (key === 'car.handleStyle' || key === 'car.characterLine' || key === 'car.doorCount') {
+  if (key === 'car.handleStyle' || key === 'car.characterLine' || key === 'car.moldingStyle' || key === 'car.doorCount') {
     const box =
       boundsForParts(asset, (part) => part.partId.includes('door.front.left'), 0.62) ??
       fallbackSide(asset);
     return makeTarget(box, [0.92, 0.18, 0.35], 1.18);
   }
 
-  if (key === 'car.sunroof' || key === 'car.roofRails' || key === 'car.cabinHeightRatio' || key === 'car.windshieldRake') {
+  if (key === 'car.roofType' || key === 'car.sunroof' || key === 'car.roofRails' || key === 'car.cabinHeightRatio' || key === 'car.windshieldRake') {
     const box =
-      boundsForParts(asset, (part) => part.partId.includes('sunroof') || part.partId.includes('roof') || part.partId.includes('windshield'), 0.72) ??
+      boundsForParts(asset, (part) => part.partId.includes('sunroof') || part.partId.includes('roof') || part.partId.includes('windshield') || part.partId.includes('special'), 0.72) ??
       fullVehicleRegion(asset);
     return makeTarget(box, [0.58, 0.64, 0.5], 1.16);
   }

@@ -186,7 +186,7 @@ function buildSeat(socket: SeatSocket, style: string, lod: 0 | 1 | 2, rodSegment
       buildHeadrest(socket, x, width * 0.48, backU1 + 0.016, backTop, headH, rodSegments, lod, out);
     }
   } else {
-    // Rear bench: subtle sculpted fold-down center armrest pad + outboard headrests
+    // Bench seat (front 3-place bench or rear 3-place bench): subtle sculpted center dividers + headrests
     if (detailed && width > 0.9) {
       const armProfile: OutlinePoint[] = [
         [backU0 - 0.018, cushionTop + 0.04],
@@ -194,13 +194,19 @@ function buildSeat(socket: SeatSocket, style: string, lod: 0 | 1 | 2, rodSegment
         [backU1 + 0.018, backTop * 0.68],
         [backU1 - 0.03, backTop * 0.68],
       ];
-      out.upholstery.push(prism(socket, x, Math.min(0.24, width * 0.2), armProfile));
+      out.upholstery.push(prism(socket, x, Math.min(0.22, width * 0.18), armProfile));
     }
     if (lod < 2 && headH > 0.09) {
-      const hrW = Math.min(0.24, width * 0.22);
-      const hrX = width * 0.31;
-      buildHeadrest(socket, x + hrX, hrW, backU1 + 0.015, backTop - 0.02, headH * 0.86, rodSegments, lod, out);
-      buildHeadrest(socket, x - hrX, hrW, backU1 + 0.015, backTop - 0.02, headH * 0.86, rodSegments, lod, out);
+      if (width > 0.9) {
+        const hrW = Math.min(0.21, width * 0.18);
+        const hrX = width * 0.32;
+        buildHeadrest(socket, x + hrX, hrW, backU1 + 0.015, backTop - 0.02, headH * 0.86, rodSegments, lod, out);
+        buildHeadrest(socket, x - hrX, hrW, backU1 + 0.015, backTop - 0.02, headH * 0.86, rodSegments, lod, out);
+        // 3rd center headrest for 3-abreast bench (front bench in 6-seat 3+3 mode or rear 3-seat bench)
+        buildHeadrest(socket, x, hrW * 0.88, backU1 + 0.015, backTop - 0.022, headH * 0.74, rodSegments, lod, out);
+      } else {
+        buildHeadrest(socket, x, width * 0.46, backU1 + 0.015, backTop - 0.02, headH * 0.86, rodSegments, lod, out);
+      }
     }
   }
 }
@@ -212,9 +218,34 @@ export function buildSeating(context: BuildContext, sockets: readonly SeatSocket
   const seed = deriveComponentSeed(context, SEATING_MODULE_ID, SEATING_MODULE_VERSION, 'upholstery');
   const rodSegments = resolveSegments(context, 10, 6);
   const meshes: SeatMeshes = { upholstery: [], frame: [], hardware: [] };
-  for (const socket of sockets) {
-    buildSeat(socket, socket.row === 'front' ? style : 'bench', context.lod, rodSegments, meshes);
+  const frontSockets = sockets.filter((s) => s.row === 'front');
+  const rearSockets = sockets.filter((s) => s.row === 'rear');
+
+  if (style === 'bench' && frontSockets.length > 1) {
+    // Merge front left & right sockets into a single continuous 3-passenger front bench (3+3 = 6 seats total)
+    const first = frontSockets[0]!;
+    const minX = Math.min(...frontSockets.map((s) => s.origin[0] - s.width * 0.5));
+    const maxX = Math.max(...frontSockets.map((s) => s.origin[0] + s.width * 0.5));
+    const mergedFrontBench: SeatSocket = {
+      id: first.id,
+      row: 'front',
+      origin: [(minX + maxX) * 0.5, first.origin[1], first.origin[2]],
+      forward: first.forward,
+      width: maxX - minX,
+      depth: first.depth,
+      maxHeight: first.maxHeight,
+    };
+    buildSeat(mergedFrontBench, 'bench', context.lod, rodSegments, meshes);
+  } else {
+    for (const socket of frontSockets) {
+      buildSeat(socket, style, context.lod, rodSegments, meshes);
+    }
   }
+
+  for (const socket of rearSockets) {
+    buildSeat(socket, 'bench', context.lod, rodSegments, meshes);
+  }
+
   if (meshes.upholstery.length === 0) {
     return { parts: [], pivots: [], lightChannels: [], occupiedSocketIds: [], groundContacts: [] };
   }

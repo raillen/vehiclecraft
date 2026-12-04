@@ -27,10 +27,21 @@ export type InspectorTabId = 'models' | 'geometry' | 'structure' | 'appearance' 
 
 const TABS: readonly { id: InspectorTabId; label: string; icon: IconNode }[] = [
   { id: 'models', label: 'Modelos', icon: Layers },
-  { id: 'geometry', label: 'Geometria', icon: Ruler },
-  { id: 'structure', label: 'Estrutura', icon: Wrench },
-  { id: 'appearance', label: 'Aparência', icon: Palette },
+  { id: 'geometry', label: 'Carroceria', icon: Ruler },
+  { id: 'structure', label: 'Equipamentos', icon: Wrench },
+  { id: 'appearance', label: 'Pintura', icon: Palette },
   { id: 'animation', label: 'Animação', icon: Play },
+];
+
+type PresetFilterId = 'all' | 'base-urbano' | 'esportivo' | 'classico' | 'utilitario' | 'especial';
+
+const PRESET_FILTERS: readonly { id: PresetFilterId; label: string; match: (cat: string | undefined) => boolean }[] = [
+  { id: 'all', label: 'Todos', match: () => true },
+  { id: 'base-urbano', label: 'Base e Urbanos', match: (cat) => cat === 'base' || cat === 'urbano' || cat === undefined },
+  { id: 'esportivo', label: 'Esportivos e Tuning', match: (cat) => cat === 'esportivo' },
+  { id: 'classico', label: 'Clássicos e Pioneiros', match: (cat) => cat === 'classico' },
+  { id: 'utilitario', label: 'Utilitários e SUVs', match: (cat) => cat === 'utilitario' },
+  { id: 'especial', label: 'Especiais e Pista', match: (cat) => cat === 'especial' },
 ];
 
 const TAB_GROUPS: Readonly<Record<Exclude<InspectorTabId, 'models' | 'animation'>, readonly ParameterGroupId[]>> = {
@@ -113,6 +124,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
   root.setAttribute('aria-label', 'Personalização do veículo');
 
   let activeTab: InspectorTabId = 'models';
+  let activePresetFilter: PresetFilterId = 'all';
   let snapshot: SessionSnapshot | null = null;
   let errors: readonly Diagnostic[] = [];
   let seedOpen = false;
@@ -680,9 +692,27 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
 
     const presetSection = createEl('section', 'space-y-2.5');
     const presetHead = createEl('div', 'flex items-center justify-between');
-    presetHead.append(createEl('h3', 'text-xs font-semibold text-slate-700 dark:text-slate-300', 'Modelos prontos'), createEl('span', 'text-[11px] text-slate-400 dark:text-slate-500 tabular-nums', `${description.presets.length} variações`));
+    const countLabel = createEl('span', 'text-[11px] text-slate-400 dark:text-slate-500 tabular-nums', `${description.presets.length} de ${description.presets.length}`);
+    presetHead.append(createEl('h3', 'text-xs font-semibold text-slate-700 dark:text-slate-300', 'Modelos prontos'), countLabel);
+
+    const filterRow = createEl('div', 'flex flex-wrap gap-1.5');
+    filterRow.setAttribute('role', 'group');
+    filterRow.setAttribute('aria-label', 'Filtrar modelos prontos');
+    const filterButtons = new Map<PresetFilterId, HTMLButtonElement>();
+    for (const filter of PRESET_FILTERS) {
+      const btn = createEl('button', '', filter.label);
+      btn.type = 'button';
+      btn.dataset['presetFilter'] = filter.id;
+      btn.addEventListener('click', () => {
+        activePresetFilter = filter.id;
+        syncPresetFilter();
+      });
+      filterRow.appendChild(btn);
+      filterButtons.set(filter.id, btn);
+    }
+
     const grid = createEl('div', 'grid grid-cols-[repeat(auto-fill,minmax(152px,1fr))] gap-2.5');
-    const presetCards: { id: string; card: HTMLButtonElement; stage: HTMLElement; check: HTMLElement; title: HTMLElement; desc: HTMLElement }[] = [];
+    const presetCards: { id: string; category: string | undefined; card: HTMLButtonElement; stage: HTMLElement; check: HTMLElement; title: HTMLElement; desc: HTMLElement }[] = [];
     for (const preset of description.presets) {
       const card = createEl('button', '');
       card.type = 'button';
@@ -708,12 +738,31 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       card.append(stage, meta);
       card.addEventListener('click', () => registry.dispatch('preset.apply', { presetId: preset.id }));
       grid.appendChild(card);
-      presetCards.push({ id: preset.id, card, stage, check, title, desc });
+      presetCards.push({ id: preset.id, category: preset.category, card, stage, check, title, desc });
     }
+
+    const syncPresetFilter = (): void => {
+      const activeSpec = PRESET_FILTERS.find((f) => f.id === activePresetFilter) ?? PRESET_FILTERS[0]!;
+      for (const [id, btn] of filterButtons) {
+        const selected = id === activePresetFilter;
+        btn.className = `px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${selected ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 text-[#0b4f43] dark:text-teal-200 font-semibold' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1a202c] text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'}`;
+        btn.setAttribute('aria-pressed', String(selected));
+      }
+      let visibleCount = 0;
+      for (const item of presetCards) {
+        const shown = activeSpec.match(item.category);
+        item.card.classList.toggle('hidden', !shown);
+        item.card.classList.toggle('flex', shown);
+        if (shown) visibleCount += 1;
+      }
+      countLabel.textContent = `${visibleCount} de ${description.presets.length}`;
+    };
+
     const syncPresets = (snap: SessionSnapshot): void => {
       for (const item of presetCards) {
         const active = snap.recipe.presetId === item.id;
-        item.card.className = `group text-left rounded-xl border overflow-hidden transition-all duration-150 flex flex-col cursor-pointer ${active ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 ring-1 ring-[#0f6858]/20 dark:ring-teal-400/20' : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#1a202c] hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-xs'}`;
+        const hidden = item.card.classList.contains('hidden');
+        item.card.className = `group text-left rounded-xl border overflow-hidden transition-all duration-150 ${hidden ? 'hidden' : 'flex'} flex-col cursor-pointer ${active ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 ring-1 ring-[#0f6858]/20 dark:ring-teal-400/20' : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#1a202c] hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-xs'}`;
         item.card.setAttribute('aria-pressed', String(active));
         item.stage.className = `relative w-full aspect-[4/3] overflow-hidden flex items-center justify-center p-1.5 ${active ? 'bg-[#dfeee9] dark:bg-[#132927]' : 'bg-[#edf2f7] dark:bg-[#141923] group-hover:bg-[#e7eef5] dark:group-hover:bg-[#181f2c]'}`;
         item.check.classList.toggle('hidden', !active);
@@ -721,10 +770,11 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
         item.title.className = `text-[12.5px] font-semibold leading-snug line-clamp-1 ${active ? 'text-[#0b4f43] dark:text-teal-200' : 'text-slate-800 dark:text-slate-100'}`;
         item.desc.className = `text-[11px] leading-snug mt-0.5 line-clamp-2 ${active ? 'text-[#2b685d] dark:text-teal-300/80' : 'text-slate-500 dark:text-slate-400'}`;
       }
+      syncPresetFilter();
     };
     syncPresets(current);
     liveUpdaters.push((snap) => syncPresets(snap));
-    presetSection.append(presetHead, grid);
+    presetSection.append(presetHead, filterRow, grid);
     content.appendChild(presetSection);
 
     // Seed + LOD card

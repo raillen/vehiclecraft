@@ -362,7 +362,7 @@ export function createViewport(container: HTMLElement): ViewportController {
       cameraGoal = null;
       return false;
     }
-    const dt = isSoftwareGl ? Math.max(seconds, 0.075) : seconds;
+    const dt = isSoftwareGl ? Math.max(seconds, 0.16) : seconds;
     camera.position.set(
       THREE.MathUtils.damp(camera.position.x, cameraGoal.position.x, CAMERA_DAMP_LAMBDA, dt),
       THREE.MathUtils.damp(camera.position.y, cameraGoal.position.y, CAMERA_DAMP_LAMBDA, dt),
@@ -375,7 +375,7 @@ export function createViewport(container: HTMLElement): ViewportController {
     );
     const posError = camera.position.distanceTo(cameraGoal.position);
     const targetError = controls.target.distanceTo(cameraGoal.target);
-    if (posError < 0.006 && targetError < 0.004) {
+    if (posError < 0.008 && targetError < 0.006) {
       camera.position.copy(cameraGoal.position);
       controls.target.copy(cameraGoal.target);
       cameraGoal = null;
@@ -388,17 +388,18 @@ export function createViewport(container: HTMLElement): ViewportController {
   const animatePose = (seconds: number, now: number): boolean => {
     if (!current || !lastAsset) return false;
     let active = false;
+    const poseDt = isSoftwareGl ? Math.max(seconds, 0.22) : seconds;
     for (const pivot of lastAsset.metadata.pivots) {
       const node = current.pivots.get(pivot.id);
       if (!node) continue;
       const from = pivotValues.get(pivot.id) ?? 0;
       let value = from;
       if (pivot.role === 'wheel-spin') {
-        if (pose.wheelsSpinning) value = (from + seconds * WHEEL_DEGREES_PER_SECOND) % 360;
+        if (pose.wheelsSpinning) value = (from + poseDt * WHEEL_DEGREES_PER_SECOND) % 360;
         active ||= pose.wheelsSpinning;
       } else {
         const target = pose.pivots[pivot.id] ?? 0;
-        const step = reducedMotion.matches ? Infinity : ((pivot.limits[1] - pivot.limits[0]) * seconds) / PANEL_TRAVEL_SECONDS;
+        const step = reducedMotion.matches ? Infinity : ((pivot.limits[1] - pivot.limits[0]) * poseDt) / PANEL_TRAVEL_SECONDS;
         value = Math.abs(target - from) <= step ? target : from + Math.sign(target - from) * step;
         active ||= value !== target;
       }
@@ -429,9 +430,11 @@ export function createViewport(container: HTMLElement): ViewportController {
     }
   };
 
+  let inRender = false;
   const render = (): void => {
     frameRequest = 0;
     if (disposed) return;
+    inRender = true;
     const now = performance.now();
     const seconds = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
@@ -439,11 +442,13 @@ export function createViewport(container: HTMLElement): ViewportController {
     const posing = animatePose(seconds, now);
     const moving = controls.update();
     renderer.render(scene, camera);
+    inRender = false;
     if (gliding || moving || posing || settings.autoRotate) {
       scheduleNext(isSoftwareGl ? 60 : 0);
     }
   };
   const requestRender = (): void => {
+    if (inRender) return;
     if (frameRequest === 0 && softPaceTimer === 0 && !disposed) {
       if (lastFrame < performance.now() - 100) lastFrame = performance.now();
       frameRequest = requestAnimationFrame(render);

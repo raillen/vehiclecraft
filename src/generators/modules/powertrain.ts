@@ -21,17 +21,46 @@ const LAYOUT_SLOTS: Readonly<Record<string, readonly ExhaustSocket['slot'][]>> =
   single: ['right'],
   'dual-side': ['left', 'right'],
   'center-twin': ['center'],
+  'quad-sport': ['left', 'right'],
+  'jdm-angled': ['right'],
 };
 
-function buildTip(socket: ExhaustSocket, diameter: number, lateralOffset: number, segments: number): MeshData {
-  const outer = diameter / 2;
-  const inner = outer * 0.82;
-  const length = 0.09;
-  // Along +x = outflow: outer skin, outlet lip, inner bore walked back toward the vehicle.
-  const tube = buildLatheMesh({ profile: [[0, outer], [length, outer], [length, inner], [length * 0.2, inner]], segments });
-  const yaw = Math.atan2(-socket.direction[2], socket.direction[0]);
-  const oriented = rotateMeshEulerXYZ(tube, 0, yaw, 0);
-  return translateMesh(oriented, socket.position[0] + lateralOffset, socket.position[1], socket.position[2] - length * 0.5 * Math.sign(socket.direction[2]));
+function buildTip(
+  socket: ExhaustSocket,
+  diameter: number,
+  lateralOffset: number,
+  segments: number,
+  style: 'standard' | 'jdm' = 'standard',
+): MeshData {
+  const outer = (diameter / 2) * (style === 'jdm' ? 1.28 : 1);
+  const barrelR = outer * (style === 'jdm' ? 1.32 : 1.06);
+  const inner = outer * 0.8;
+  const length = style === 'jdm' ? 0.145 : 0.115;
+  // Along +x = outflow: recessed muffler barrel, tapered neck, rolled outer tip lip, and deep inner bore.
+  const tube = buildLatheMesh({
+    profile: [
+      [-0.04, barrelR * 0.65],
+      [0, barrelR],
+      [length * 0.42, barrelR],
+      [length * 0.48, outer],
+      [length * 0.96, outer],
+      [length, outer * 0.93],
+      [length * 0.98, inner],
+      [length * 0.12, inner],
+      [length * 0.12, 0.002],
+    ],
+    segments,
+  });
+  const baseYaw = Math.atan2(-socket.direction[2], socket.direction[0]);
+  const yaw = style === 'jdm' ? baseYaw - 0.14 : baseYaw;
+  const pitch = style === 'jdm' ? 0.06 : 0;
+  const oriented = rotateMeshEulerXYZ(tube, 0, yaw, pitch);
+  return translateMesh(
+    oriented,
+    socket.position[0] + lateralOffset,
+    socket.position[1],
+    socket.position[2] - length * 0.42 * Math.sign(socket.direction[2]),
+  );
 }
 
 export interface PowertrainSockets {
@@ -87,7 +116,15 @@ export function buildPowertrain(context: BuildContext, sockets: PowertrainSocket
       const socket = exhaustSockets.find((candidate) => candidate.slot === slot);
       if (!socket) continue;
       if (slot === 'center') {
-        tips.push(buildTip(socket, diameter, -diameter * 0.7, segments), buildTip(socket, diameter, diameter * 0.7, segments));
+        tips.push(buildTip(socket, diameter, -diameter * 0.68, segments), buildTip(socket, diameter, diameter * 0.68, segments));
+      } else if (layout === 'quad-sport') {
+        const quadD = Math.min(diameter, 0.068);
+        tips.push(
+          buildTip(socket, quadD, -quadD * 0.62, segments),
+          buildTip(socket, quadD, quadD * 0.62, segments),
+        );
+      } else if (layout === 'jdm-angled') {
+        tips.push(buildTip(socket, diameter, 0, segments, 'jdm'));
       } else {
         tips.push(buildTip(socket, diameter, 0, segments));
       }

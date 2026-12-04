@@ -2,7 +2,7 @@
 // style, theme), camera toolbar bottom-left, action dock bottom-right (Aleatório + Arquivo), single
 // "Personalização" panel on the right. Every action is a registry command.
 import {
-  Box, ChevronDown, CircleHelp, Download, Eye, EyeOff, FileCode, Focus, FolderOpen, Grid3x3, Layers, Moon, Redo2, RotateCw, Shuffle, SlidersHorizontal,
+  Box, ChevronDown, CircleHelp, Download, Eye, EyeOff, FileCode, Focus, FolderOpen, Grid3x3, Layers, Moon, Pause, Play, Redo2, RotateCw, Shuffle, SlidersHorizontal,
   Sparkles, Sun, Triangle, Undo2, Upload, X, ZoomIn, ZoomOut,
 } from 'lucide';
 import type { ExportPayload, PartPreview, SessionSnapshot, StudioAgent } from '../agent/commands';
@@ -224,6 +224,69 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   toolbarButton('Aproximar zoom', ZoomIn, () => viewport?.zoomIn());
   toolbarButton('Afastar zoom', ZoomOut, () => viewport?.zoomOut());
   toolbarButton('Enquadrar modelo (F)', Focus, () => viewport?.reframe());
+
+  // Showcase Play/Pause button: smoothly animates doors opening/closing and spins the tires/wheels.
+  let showcasePlaying = false;
+  let showcaseRaf = 0;
+  let showcaseStartTime = 0;
+  const playShowcaseButton = createEl('button', ICON_BUTTON);
+  playShowcaseButton.type = 'button';
+  playShowcaseButton.dataset['action'] = 'showcase-play';
+  const syncShowcaseButton = (): void => {
+    const label = showcasePlaying ? 'Pausar animação (portas e rodas)' : 'Reproduzir animação (portas abrindo e rodas girando)';
+    playShowcaseButton.title = label;
+    playShowcaseButton.setAttribute('aria-label', label);
+    playShowcaseButton.setAttribute('aria-pressed', String(showcasePlaying));
+    for (const token of ['bg-[#e6f4f0]', 'dark:bg-teal-950/70', 'text-[#0f6858]', 'dark:text-teal-300']) {
+      playShowcaseButton.classList.toggle(token, showcasePlaying);
+    }
+    playShowcaseButton.replaceChildren(createIcon(showcasePlaying ? Pause : Play, 15));
+  };
+  const stepShowcase = (now: number): void => {
+    if (!showcasePlaying) return;
+    const elapsedSec = (now - showcaseStartTime) / 1000;
+    // Smooth sinusoidal door opening/closing wave (0 -> 1 -> 0 over a 3.6s cycle)
+    const phase = 0.5 - 0.5 * Math.cos((elapsedSec * Math.PI * 2) / 3.6);
+    const snap = agent.getSnapshot();
+    const doorPivots = snap.asset.metadata.pivots.filter((p) => p.role === 'door-hinge');
+    const pivotPatch: Record<string, number> = {};
+    for (const pivot of doorPivots) {
+      pivotPatch[pivot.id] = Math.round(pivot.limits[1] * phase * 10) / 10;
+    }
+    registry.dispatch('pose.set', {
+      pose: {
+        wheelsSpinning: true,
+        pivots: pivotPatch,
+      },
+    });
+    showcaseRaf = window.requestAnimationFrame(stepShowcase);
+  };
+  const toggleShowcase = (): void => {
+    showcasePlaying = !showcasePlaying;
+    syncShowcaseButton();
+    if (showcasePlaying) {
+      showcaseStartTime = performance.now();
+      const snap = agent.getSnapshot();
+      const doorPivots = snap.asset.metadata.pivots.filter((p) => p.role === 'door-hinge');
+      const openHalf: Record<string, number> = {};
+      for (const pivot of doorPivots) openHalf[pivot.id] = pivot.limits[1];
+      registry.dispatch('pose.set', { pose: { wheelsSpinning: true, pivots: openHalf } });
+      showcaseRaf = window.requestAnimationFrame(stepShowcase);
+      showToast('Animação iniciada: portas e rodas');
+    } else {
+      window.cancelAnimationFrame(showcaseRaf);
+      const snap = agent.getSnapshot();
+      const doorPivots = snap.asset.metadata.pivots.filter((p) => p.role === 'door-hinge');
+      const closedPivots: Record<string, number> = {};
+      for (const pivot of doorPivots) closedPivots[pivot.id] = 0;
+      registry.dispatch('pose.set', { pose: { wheelsSpinning: false, pivots: closedPivots } });
+      showToast('Animação pausada');
+    }
+  };
+  syncShowcaseButton();
+  playShowcaseButton.addEventListener('click', toggleShowcase);
+  bottomLeft.appendChild(playShowcaseButton);
+
   const autoRotateButton = toolbarButton('Rotação automática', RotateCw, () => setViewport({ autoRotate: !agent.getSnapshot().viewport.autoRotate }));
   const gridButton = toolbarButton('Alternar grade do piso', Grid3x3, () => setViewport({ showGrid: !agent.getSnapshot().viewport.showGrid }));
   const wireButton = toolbarButton('Alternar wireframe', Layers, () => setViewport({ showWireframe: !agent.getSnapshot().viewport.showWireframe }));
@@ -460,40 +523,47 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     const renderer = thumbnails;
     if (!renderer) return;
     const current = agent.getSnapshot();
-    const tasks: (() => void)[] = [];
+    const tasks: { delay: number; run: () => void }[] = [];
     // Prioritize visible part cards on the active tab first.
     for (const card of inspector.listPartCards()) {
-      tasks.push(() => {
-        const key = registry.dispatch<{ cacheKey: string }>('part.previewKey', card).data?.cacheKey;
-        if (!key || renderer.getCached(key)) return;
-        const preview = registry.dispatch<PartPreview>('part.preview', card);
-        if (!preview.ok || !preview.data || preview.data.parts.length === 0) return;
-        inspector.setPartThumbnail(card.key, card.value, renderer.render({ cacheKey: preview.data.cacheKey, view: preview.data.view, style: current.recipe.style, parts: preview.data.parts }));
+      tasks.push({
+        delay: 48,
+        run: () => {
+          const key = registry.dispatch<{ cacheKey: string }>('part.previewKey', card).data?.cacheKey;
+          if (!key || renderer.getCached(key)) return;
+          const preview = registry.dispatch<PartPreview>('part.preview', card);
+          if (!preview.ok || !preview.data || preview.data.parts.length === 0) return;
+          inspector.setPartThumbnail(card.key, card.value, renderer.render({ cacheKey: preview.data.cacheKey, view: preview.data.view, style: current.recipe.style, parts: preview.data.parts }));
+        },
       });
     }
     // Only render preset thumbnails when preset stages are actually present in the DOM (Models tab).
     if (inspector.element.querySelector('[data-thumb-key]')) {
       for (const preset of registry.dispatch<{ presets: readonly { id: string }[] }>('preset.list').data?.presets ?? []) {
         if (presetsRendered.has(preset.id)) continue;
-        tasks.push(() => {
-          const result = registry.dispatch<{ cacheKey: string; style: typeof current.recipe.style; parts: readonly AssetPart[] }>('preset.preview', { presetId: preset.id });
-          if (!result.ok || !result.data) return;
-          presetsRendered.add(preset.id);
-          const cached = renderer.getCached(result.data.cacheKey);
-          const url = cached ?? renderer.render({ cacheKey: result.data.cacheKey, view: 'three-quarter', style: result.data.style, parts: result.data.parts, width: 240, height: 180 });
-          inspector.setPresetThumbnail(preset.id, url);
+        tasks.push({
+          delay: 160,
+          run: () => {
+            if (!inspector.element.querySelector('[data-thumb-key]')) return;
+            const result = registry.dispatch<{ cacheKey: string; style: typeof current.recipe.style; parts: readonly AssetPart[] }>('preset.preview', { presetId: preset.id });
+            if (!result.ok || !result.data) return;
+            presetsRendered.add(preset.id);
+            const cached = renderer.getCached(result.data.cacheKey);
+            const url = cached ?? renderer.render({ cacheKey: result.data.cacheKey, view: 'three-quarter', style: result.data.style, parts: result.data.parts, width: 200, height: 150 });
+            inspector.setPresetThumbnail(preset.id, url);
+          },
         });
       }
     }
     if (tasks.length === 0) return;
     const step = (): void => {
-      const task = tasks.shift();
-      if (!task) return;
-      task();
-      if (tasks.length > 0) queueTimer = window.setTimeout(step, 42);
+      const next = tasks.shift();
+      if (!next) return;
+      next.run();
+      if (tasks.length > 0) queueTimer = window.setTimeout(step, tasks[0]?.delay ?? 60);
     };
     // Defer start so the 3D viewport frame and smooth camera glide render first without contention.
-    queueTimer = window.setTimeout(step, 240);
+    queueTimer = window.setTimeout(step, 320);
   };
 
   let errors: readonly Diagnostic[] = [];
@@ -576,6 +646,8 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   window.addEventListener('keydown', onKeyDown);
 
   return () => {
+    showcasePlaying = false;
+    window.cancelAnimationFrame(showcaseRaf);
     window.clearTimeout(toastTimer);
     window.clearTimeout(queueTimer);
     document.removeEventListener('click', onDocumentClick);

@@ -6,7 +6,7 @@ import { computeWheelDimensions, type WheelDimensions } from '../../../modules/w
 import type { CarBodyStyle, CarEra } from './archetypes';
 import { hasRearHatch } from './schema';
 
-export type NoseShape = 'rounded' | 'wedge' | 'boxy';
+export type NoseShape = 'rounded' | 'wedge' | 'boxy' | 'aero-formula' | 'vintage-brass';
 export type RearShape = 'upright' | 'sloped' | 'kammback';
 export type RearOpening = 'hatch' | 'trunk' | 'tailgate';
 
@@ -68,14 +68,38 @@ export interface CarLayout {
   /** z of the rear edge of the last side door. */
   readonly zDoorsRear: number;
   readonly bed: BedLayout | null;
-  /** Outward offset of the character crease (0 = smooth side). */
+  /** Outward offset of the character crease (0 = smooth side, < 0 = recessed channel). */
   readonly creaseDepth: number;
 }
 
-const NOSE_CORNER_RADIUS: Readonly<Record<NoseShape, number>> = { rounded: 0.165, wedge: 0.14, boxy: 0.055 };
-const HOOD_DROP: Readonly<Record<NoseShape, number>> = { rounded: 0.185, wedge: 0.235, boxy: 0.055 };
-const NOSE_ROLL: Readonly<Record<NoseShape, number>> = { rounded: 0.132, wedge: 0.09, boxy: 0.04 };
-const CHIN_ROLL: Readonly<Record<NoseShape, number>> = { rounded: 0.105, wedge: 0.085, boxy: 0.04 };
+const NOSE_CORNER_RADIUS: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.165,
+  wedge: 0.14,
+  boxy: 0.055,
+  'aero-formula': 0.19,
+  'vintage-brass': 0.04,
+};
+const HOOD_DROP: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.185,
+  wedge: 0.235,
+  boxy: 0.055,
+  'aero-formula': 0.21,
+  'vintage-brass': 0.02,
+};
+const NOSE_ROLL: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.132,
+  wedge: 0.09,
+  boxy: 0.04,
+  'aero-formula': 0.11,
+  'vintage-brass': 0.025,
+};
+const CHIN_ROLL: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.105,
+  wedge: 0.085,
+  boxy: 0.04,
+  'aero-formula': 0.06,
+  'vintage-brass': 0.03,
+};
 
 const ERA_CORNER_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.56, nineties: 1.0, 'two-thousands': 0.86, modern: 0.74 };
 const ERA_ROLL_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.62, nineties: 1.0, 'two-thousands': 0.88, modern: 0.76 };
@@ -152,8 +176,18 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   const noseRoll = NOSE_ROLL[noseShape] * rollScale;
   const baseTailRoll = bodyStyle === 'pickup' ? 0.03 : noseShape === 'boxy' && rearShape === 'upright' ? 0.06 : 0.095;
   const baseTailCorner = bodyStyle === 'pickup' ? 0.06 : noseShape === 'boxy' && rearShape === 'upright' ? 0.085 : 0.135;
-  const baseCrease = readString(parameters, 'car.characterLine') === 'crease' ? 0.01 : 0;
-  const eraCrease = era === 'modern' ? Math.max(baseCrease, 0.008) + 0.004 : era === 'eighties' ? Math.max(baseCrease, 0.005) : era === 'two-thousands' ? Math.max(baseCrease, 0.004) : baseCrease;
+  const charLine = readString(parameters, 'car.characterLine');
+  const baseCrease = charLine === 'sculpted' ? 0.016 : charLine === 'channel' ? -0.011 : charLine === 'crease' ? 0.01 : 0;
+  const eraCrease =
+    charLine === 'channel'
+      ? baseCrease
+      : era === 'modern'
+        ? Math.max(baseCrease, 0.008) + 0.004
+        : era === 'eighties'
+          ? Math.max(baseCrease, 0.005)
+          : era === 'two-thousands'
+            ? Math.max(baseCrease, 0.004)
+            : baseCrease;
 
   return {
     bodyStyle,
@@ -202,7 +236,12 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
 export function computeHoodHeightAt(layout: CarLayout, z: number): number {
   if (z <= layout.zCowl) return layout.yBelt;
   const t = Math.min(1, (z - layout.zCowl) / Math.max(1e-6, layout.zNose - layout.zCowl));
-  const eased = layout.noseShape === 'wedge' ? Math.pow(t, 1.15) : layout.noseShape === 'boxy' ? t * t * t : Math.pow(t, 1.42);
+  const eased =
+    layout.noseShape === 'wedge' || layout.noseShape === 'aero-formula'
+      ? Math.pow(t, 1.15)
+      : layout.noseShape === 'boxy' || layout.noseShape === 'vintage-brass'
+        ? t * t * t
+        : Math.pow(t, 1.42);
   return layout.yBelt - (layout.yBelt - layout.yHoodFront) * eased;
 }
 

@@ -26,7 +26,14 @@ export function lowerIndices(arcSegments: number): LowerIndices {
 export function halfWidthAt(layout: CarLayout, z: number, flare: number): number {
   let width = layout.halfWidth;
   // Automotive plan-view taper: nose narrows gracefully forward, tail tapers subtly without undercutting greenhouse.
-  const noseTaperFactor = layout.noseShape === 'wedge' ? 0.052 : layout.noseShape === 'boxy' ? 0.012 : 0.034;
+  const noseTaperFactor =
+    layout.noseShape === 'aero-formula'
+      ? 0.24
+      : layout.noseShape === 'wedge'
+        ? 0.052
+        : layout.noseShape === 'boxy' || layout.noseShape === 'vintage-brass'
+          ? 0.012
+          : 0.034;
   if (z > layout.zCowl) {
     const t = Math.min(1, (z - layout.zCowl) / Math.max(0.2, layout.zNose - layout.zCowl));
     width -= layout.halfWidth * noseTaperFactor * t * t;
@@ -90,6 +97,20 @@ function ascending(values: readonly number[], low: number, high: number, gap: nu
   return result;
 }
 
+/** Outer taillamp socket max width on the rear fascia (leaves a wide central trunk/liftgate portal). */
+export function rearTaillampMaxWidth(layout: CarLayout): number {
+  const tailHalf = halfWidthAt(layout, layout.zTail, 0);
+  return Math.min(0.20, tailHalf * 0.25);
+}
+
+/** Half-width of the central rear trunk / hatchback liftgate portal between the fixed outer taillamps. */
+export function rearPortalHalfWidth(layout: CarLayout): number {
+  const tailHalf = halfWidthAt(layout, layout.zTail, 0);
+  const greenhouseBaseX = layout.halfWidth - layout.greenhouseInset;
+  const raw = tailHalf - rearTaillampMaxWidth(layout) - 0.022;
+  return Math.max(0.26, Math.min(greenhouseBaseX - 0.02, raw));
+}
+
 export interface SectionOptions {
   readonly sideBottom: number;
   readonly flare: number;
@@ -120,10 +141,12 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   const refSideTop = Math.max(sillTop + 0.02, lowerTopAt(layout, z) - crown - shoulderR);
   const barrel = Math.min(1, Math.max(0, (refSideTop - sillTop - 0.08) / 0.18));
   const tuckScale = layout.era === 'eighties' ? 0.65 : layout.era === 'modern' ? 1.15 : 1.0;
-  const sillHw = Math.max(0.18, hw - 0.024 * barrel * tuckScale);
-  const lowerDoorHw = Math.max(0.18, hw - 0.014 * barrel * tuckScale);
+  const isChannel = layout.creaseDepth < 0;
+  const sillHw = Math.max(0.18, hw - (isChannel ? 0.032 : 0.024) * barrel * tuckScale);
+  const lowerDoorHw = Math.max(0.18, hw - (isChannel ? 0.024 : 0.014) * barrel * tuckScale);
   const creaseOutX = hw;
-  const midInX = hw - (layout.creaseDepth > 0 ? layout.creaseDepth : 0.003) * barrel;
+  const effectiveCrease = isChannel ? 0.018 : layout.creaseDepth > 0 ? layout.creaseDepth : 0.003;
+  const midInX = Math.max(0.18, hw - effectiveCrease * barrel);
   const shoulderHw = Math.max(0.18, midInX - 0.002 * barrel);
 
   const wellX = Math.min(layout.halfTrack - layout.wheel.tireWidth / 2 - 0.035, sillHw - sillR - 0.01);
@@ -142,12 +165,17 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
     top = [[inner, yTop], [inner, wallBottom], [midX, options.bedTubTop !== null ? wallBottom : bed.yFloor], [0, bed.yFloor]];
   } else {
     // Keep baseX strictly monotone inward from shoulderEndX while landing on exact greenhouseSideX(yBelt) along cabin.
+    // On the rear deck (z <= zCowl), place T2 (index greenhouseBase + 1) at rearPortalHalfWidth so the trunk/hatch deck
+    // and fixed outer rear fender top split at the exact same X coordinate as the vertical rear portal between taillamps.
     const greenhouseBaseX = layout.halfWidth - layout.greenhouseInset;
     const baseX = Math.max(0.05, Math.min(greenhouseBaseX, shoulderEndX - 0.002));
+    const portalHalf = rearPortalHalfWidth(layout);
+    const p1X = z <= layout.zCowl ? Math.min(baseX - 0.012, Math.max(0.14, portalHalf)) : baseX * 0.68;
+    const p2X = p1X * 0.5;
     top = [
       [baseX, yTop - crown * 0.72],
-      [baseX * 0.68, yTop - crown * 0.3],
-      [baseX * 0.34, yTop - crown * 0.07],
+      [p1X, yTop - crown * 0.3],
+      [p2X, yTop - crown * 0.07],
       [0, yTop],
     ];
   }
@@ -259,8 +287,20 @@ export function cabinSideTopY(layout: CarLayout, yTop: number): number {
   return yCantTop - radius;
 }
 
-/** Greenhouse section: [belt point, side top (arc start), …roof corner arc…, roof crown mid, center]. */
-export function cabinSection(layout: CarLayout, tumblehome: number, yTop: number, arcSegments: number): ProfilePoint[] {
+/**
+ * Greenhouse section: [belt point, side top (arc start), …roof corner arc…, roof crown mid / inner glass edge, center].
+ * When `rearPortalHalf` and `rearBlend > 0` are provided (on the hatchback rear slope), the inner C-pillar cant-rail seam
+ * (`index = arcSegments + 1`) lands at `rearPortalHalf` at the beltline (matching the lower rear portal width with zero step)
+ * and `index = arcSegments + 2` forms a 5.6 cm wide painted liftgate side pillar framing the rear glass.
+ */
+export function cabinSection(
+  layout: CarLayout,
+  tumblehome: number,
+  yTop: number,
+  arcSegments: number,
+  rearPortalHalf?: number,
+  rearBlend = 0,
+): ProfilePoint[] {
   const fullHeight = Math.max(0.08, layout.yRoof - layout.yBelt);
   const heightSpan = Math.max(0, yTop - layout.yBelt);
   const t = Math.min(1, heightSpan / fullHeight);
@@ -268,11 +308,41 @@ export function cabinSection(layout: CarLayout, tumblehome: number, yTop: number
   const yCantTop = yTop - crown;
   const radius = Math.min(layout.roofCornerRadius * t, Math.max(0, (yCantTop - layout.yBelt) * 0.48));
   const sideTopY = yCantTop - radius;
-  const cornerX = Math.max(0.04, greenhouseSideX(layout, tumblehome, sideTopY) - radius);
+  const sideTopX = greenhouseSideX(layout, tumblehome, sideTopY);
+  const stdCornerX = Math.max(0.04, sideTopX - radius);
+
+  if (rearPortalHalf === undefined || rearBlend <= 1e-5) {
+    return [
+      [greenhouseSideX(layout, tumblehome, layout.yBelt), layout.yBelt],
+      ...arcPoints(stdCornerX, sideTopY, radius, 0, Math.PI / 2, arcSegments),
+      [stdCornerX * 0.5, yTop - crown * 0.25],
+      [0, yTop],
+    ];
+  }
+
+  const vertical = layout.yBelt + layout.rearVerticalFraction * (layout.yRoof - layout.yBelt);
+  const yCorner = layout.yRoof - roofArchDrop(layout);
+  const tSlope = Math.max(0, Math.min(1, (yTop - vertical) / Math.max(1e-5, yCorner - vertical)));
+  const roofCantTop = yCorner - ROOF_CROWN;
+  const roofRadius = Math.min(layout.roofCornerRadius, Math.max(0, (roofCantTop - layout.yBelt) * 0.48));
+  const roofCornerX = Math.max(0.04, greenhouseSideX(layout, tumblehome, roofCantTop - roofRadius) - roofRadius);
+  const baseOuterX = Math.min(greenhouseSideX(layout, tumblehome, layout.yBelt), rearPortalHalf);
+  const rearOuterX = Math.min(stdCornerX, baseOuterX + (roofCornerX - baseOuterX) * tSlope);
+  const xOuter = stdCornerX + (rearOuterX - stdCornerX) * rearBlend;
+  const xSpan = Math.max(0, sideTopX - xOuter);
+  const cantArc: ProfilePoint[] = Array.from({ length: arcSegments + 1 }, (_, k): ProfilePoint => {
+    const a = (k / arcSegments) * (Math.PI / 2);
+    return [xOuter + xSpan * Math.cos(a), sideTopY + radius * Math.sin(a)];
+  });
+  const pillarWidth = Math.min(0.056, xOuter * 0.22);
+  const rearWinX = Math.max(0.12, xOuter - pillarWidth);
+  const xMid = stdCornerX * 0.5 + (rearWinX - stdCornerX * 0.5) * rearBlend;
+  const uMid = xMid / Math.max(1e-4, xOuter);
+  const yMid = yTop - crown * (0.25 * (1 - rearBlend) + uMid * 0.85 * rearBlend);
   return [
     [greenhouseSideX(layout, tumblehome, layout.yBelt), layout.yBelt],
-    ...arcPoints(cornerX, sideTopY, radius, 0, Math.PI / 2, arcSegments),
-    [cornerX * 0.5, yTop - crown * 0.25],
+    ...cantArc,
+    [xMid, yMid],
     [0, yTop],
   ];
 }

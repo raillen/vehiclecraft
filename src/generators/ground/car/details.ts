@@ -173,7 +173,12 @@ export interface BumperMeshes {
   readonly reflectors: MeshData | null;
 }
 
-export function buildBumpers(layout: CarLayout, cornerSteps: number, lod: 0 | 1 | 2 = 0): BumperMeshes {
+export function buildBumpers(
+  layout: CarLayout,
+  cornerSteps: number,
+  lod: 0 | 1 | 2 = 0,
+  bumperStyle = 'body-color',
+): BumperMeshes {
   const frontFrames = bumperFrames(layout, 1, cornerSteps);
   const rearFrames = bumperFrames(layout, -1, cornerSteps);
   const front = buildPathSweepMesh({ frames: frontFrames, profile: bumperProfile(layout, 1), capEnds: true });
@@ -197,7 +202,6 @@ export function buildBumpers(layout: CarLayout, cornerSteps: number, lod: 0 | 1 
       ? roundedRectOutline(damW, damH * 0.78, 0.012, cornerArc)
       : roundedRectOutline(damW, damH, Math.min(0.02, damH * 0.28), cornerArc);
   const damFrame = createSurfaceFrame([0, lowerY, frontZ - 0.006], [0, 0, 1], [0, 1, 0]);
-  // Dark recessed backing + chamfered surround frame
   intakePieces.push(buildExtrudedOutlineMesh({ outline: damOutline, frame: damFrame, depth: 0.004 }));
   if (lod < 2) {
     intakePieces.push(
@@ -209,7 +213,6 @@ export function buildBumpers(layout: CarLayout, cornerSteps: number, lod: 0 | 1 
       ),
     );
   }
-  // Sculpted angled horizontal intake slats inside the lower air dam
   const slatCount = lod === 2 ? 1 : layout.era === 'eighties' ? 2 : 3;
   const slatProfile: OutlinePoint[] = [[-0.007, -0.003], [0.008, -0.001], [0.007, 0.004], [-0.008, 0.002]];
   for (let i = 0; i < slatCount; i += 1) {
@@ -221,11 +224,56 @@ export function buildBumpers(layout: CarLayout, cornerSteps: number, lod: 0 | 1 
 
   // Contoured front lower chin spoiler / aero splitter sweeping across the nose
   if (lod < 2) {
-    const chinProfile: readonly (readonly [number, number])[] =
-      layout.era === 'modern'
+    const isTuner = bumperStyle === 'tuner-splitter';
+    const chinProfile: readonly (readonly [number, number])[] = isTuner
+      ? [[-0.018, -0.014], [0.052, -0.014], [0.056, -0.002], [0.028, 0.014], [-0.018, 0.014]]
+      : layout.era === 'modern'
         ? [[-0.016, -0.006], [0.026, -0.008], [0.028, 0.004], [0.016, 0.014], [-0.016, 0.014]]
         : [[-0.016, -0.004], [0.014, -0.006], [0.016, 0.006], [-0.016, 0.01]];
     intakePieces.push(buildPathSweepMesh({ frames: frontFrames, profile: chinProfile, capEnds: true }));
+    if (isTuner) {
+      // Twin metallic splitter tie-rod support struts + corner aero dive-plane canards (Need for Speed / Juiced 2 style)
+      for (const side of [1, -1] as const) {
+        const rodX = side * Math.min(damW * 0.34, 0.32);
+        const rod = rotateMeshEulerXYZ(buildVerticalLatheMesh([[0, 0.004], [0.068, 0.004], [0.072, 0.001]], 6), 0.35, 0, 0);
+        accentPieces.push(translateMesh(rod, rodX, yBase - 0.006, frontZ + 0.024));
+        const canardZ = frontZ - layout.noseCornerRadius * 0.45;
+        const canardX = side * (halfWidthAt(layout, canardZ, 0) + 0.008);
+        const canardFrame = createSurfaceFrame([canardX, yBase + 0.052, canardZ], [0, 1, 0], [0, 0, 1]);
+        intakePieces.push(
+          buildExtrudedOutlineMesh({
+            outline: [[-0.028, -0.06], [0.028, -0.03], [0.024, 0.05], [-0.028, 0.06]],
+            frame: canardFrame,
+            depth: 0.008,
+            includeBack: true,
+          }),
+        );
+      }
+    }
+  }
+
+  if (bumperStyle === 'vintage-bar' && lod < 2) {
+    // Classic offset tubular chrome bumper bars front & rear with mounting brackets
+    const barProfile = ellipseOutline(0.018, 0.024, 8);
+    const fBar = buildPathSweepMesh({
+      frames: frontFrames.map((f) => ({
+        point: [f.point[0] * 0.96, yBase + 0.095, f.point[2] + f.outward[2] * 0.032],
+        outward: f.outward,
+        up: f.up,
+      })),
+      profile: barProfile,
+      capEnds: true,
+    });
+    const rBar = buildPathSweepMesh({
+      frames: rearFrames.map((f) => ({
+        point: [f.point[0] * 0.96, yBase + 0.095, f.point[2] + f.outward[2] * 0.032],
+        outward: f.outward,
+        up: f.up,
+      })),
+      profile: barProfile,
+      capEnds: true,
+    });
+    accentPieces.push(fBar, rBar);
   }
 
   // ---- Corner fog-lamp air-curtain housings + era-specific brightwork ----
@@ -254,14 +302,12 @@ export function buildBumpers(layout: CarLayout, cornerSteps: number, lod: 0 | 1 
 
   // ---- Era-specific bumper detailing (80s overriders + chrome blade; 90s rub-strip; modern bright chin spear) ----
   if (layout.era === 'eighties') {
-    // Classic bright chrome impact trim molding sweeping both front and rear bumpers + vertical black rubber overriders
     const chromeStrip: readonly (readonly [number, number])[] = [[0.018, 0.132], [0.027, 0.134], [0.027, 0.152], [0.018, 0.154]];
     accentPieces.push(buildPathSweepMesh({ frames: frontFrames, profile: chromeStrip, capEnds: true }));
     accentPieces.push(buildPathSweepMesh({ frames: rearFrames, profile: chromeStrip, capEnds: true }));
     const rubStrip: readonly (readonly [number, number])[] = [[0.018, 0.072], [0.026, 0.074], [0.026, 0.118], [0.018, 0.12]];
     intakePieces.push(buildPathSweepMesh({ frames: frontFrames, profile: rubStrip, capEnds: true }));
     intakePieces.push(buildPathSweepMesh({ frames: rearFrames, profile: rubStrip, capEnds: true }));
-    // Twin vertical rubber bumper overriders flanking front & rear license plates
     for (const side of [1, -1] as const) {
       const ovOutline: OutlinePoint[] = [[-0.018, -0.056], [0.024, -0.048], [0.022, 0.048], [-0.018, 0.058]];
       const fOv = createSurfaceFrame([side * 0.285 - 0.02, yBase + 0.095, frontZ + 0.004], [1, 0, 0], [0, 1, 0]);
@@ -270,45 +316,91 @@ export function buildBumpers(layout: CarLayout, cornerSteps: number, lod: 0 | 1 
       intakePieces.push(buildExtrudedOutlineMesh({ outline: ovOutline, frame: rOv, depth: 0.04, includeBack: true }));
     }
   } else if (layout.era === 'nineties') {
-    // Integrated recessed black rubber bumper rub-strip along the bumper midline
     const rubStrip: readonly (readonly [number, number])[] = [[0.012, 0.088], [0.02, 0.091], [0.02, 0.116], [0.012, 0.119]];
     intakePieces.push(buildPathSweepMesh({ frames: frontFrames, profile: rubStrip, capEnds: true }));
     intakePieces.push(buildPathSweepMesh({ frames: rearFrames, profile: rubStrip, capEnds: true }));
   } else if (layout.era === 'modern') {
-    // Crisp satin-chrome lower intake lip spear + rear diffuser upper accent bar
     const spearFrame = createSurfaceFrame([0, lowerY - damH * 0.52, frontZ + 0.004], [0, 0, 1], [0, 1, 0]);
     accentPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(damW * 0.96, 0.01, 0.004, 1), frame: spearFrame, depth: 0.009 }));
   }
 
-  // ---- Rear sculpted aerodynamic diffuser valance + tapered fins + corner retroreflector strips ----
+  // ---- Rear sculpted aerodynamic diffuser valance + recessed exhaust cutout pockets + corner retroreflector strips ----
   const tailHalf = halfWidthAt(layout, layout.zTail, 0);
-  const diffW = tailHalf * (layout.era === 'modern' ? 1.54 : 1.4);
-  const diffH = layout.era === 'modern' ? 0.076 : 0.062;
-  const diffY = yBase + 0.044;
-  const diffOutline: OutlinePoint[] = roundedRectOutline(diffW, diffH, Math.min(0.018, diffH * 0.28), cornerArc);
+  // Keep central diffuser valance strictly inside ±tailHalf * 0.42 so left & right exhaust cutout bays (±tailHalf * 0.55) flank it cleanly!
+  const diffW = tailHalf * 0.84;
+  const diffH = bumperStyle === 'tuner-splitter' ? 0.084 : layout.era === 'modern' ? 0.074 : 0.062;
+  const diffY = yBase + 0.042;
+  const diffOutline: OutlinePoint[] = roundedRectOutline(diffW, diffH, Math.min(0.016, diffH * 0.26), cornerArc);
   const rearFrame = createSurfaceFrame([0, diffY, rearZ + 0.005], [0, 0, -1], [0, 1, 0]);
-  intakePieces.push(buildExtrudedOutlineMesh({ outline: diffOutline, frame: rearFrame, depth: 0.006 }));
+  intakePieces.push(buildExtrudedOutlineMesh({ outline: diffOutline, frame: rearFrame, depth: 0.008 }));
   if (lod < 2) {
     intakePieces.push(
-      buildHollowFrameSweep(diffOutline, [0, diffY, rearZ + 0.004], [0, 0, -1], [[0, 0], [0.008, 0.002], [0.008, 0.011], [0, 0.009]]),
+      buildHollowFrameSweep(diffOutline, [0, diffY, rearZ + 0.004], [0, 0, -1], [[0, 0], [0.008, 0.002], [0.008, 0.012], [0, 0.01]]),
     );
   }
-  // Sculpted tapered aerodynamic diffuser fins
-  const finCount = lod === 2 ? 2 : layout.era === 'modern' ? 6 : 4;
-  const finOutline: OutlinePoint[] = [[-0.008, -diffH * 0.46], [0.016, -diffH * 0.42], [0.008, diffH * 0.42], [-0.008, diffH * 0.46]];
-  for (let i = 0; i < finCount; i += 1) {
-    const frac = ((i + 0.5) / finCount - 0.5) * 0.74;
+
+  // Recessed dark exhaust cutout bays with 3D chamfered arch surrounds & heat-shield trim lips at left/right (±tailHalf * 0.55)
+  const exhaustCutW = 0.215;
+  const exhaustCutH = 0.078;
+  const exhaustCutY = layout.yFloor + 0.052;
+  const exhaustCutOutline: OutlinePoint[] = [
+    [-exhaustCutW * 0.5, -exhaustCutH * 0.46],
+    [exhaustCutW * 0.5, -exhaustCutH * 0.46],
+    [exhaustCutW * 0.46, exhaustCutH * 0.18],
+    [exhaustCutW * 0.34, exhaustCutH * 0.48],
+    [-exhaustCutW * 0.34, exhaustCutH * 0.48],
+    [-exhaustCutW * 0.46, exhaustCutH * 0.18],
+  ];
+  for (const side of [1, -1] as const) {
+    const cutX = side * tailHalf * 0.55;
+    // Deep dark recessed pocket tunnel extending forward into the lower bumper skirt
+    const pocketFrame = createSurfaceFrame([cutX, exhaustCutY, layout.zTail - 0.003], [0, 0, -1], [0, 1, 0]);
+    intakePieces.push(
+      buildExtrudedOutlineMesh({
+        outline: exhaustCutOutline,
+        frame: pocketFrame,
+        depth: BUMPER_PROUD + 0.014,
+        backOffset: -0.008,
+        includeBack: true,
+      }),
+    );
+    if (lod === 0) {
+      // 3D chamfered cutout surround bezel + metallic upper heat-shield arch
+      intakePieces.push(
+        buildHollowFrameSweep(
+          exhaustCutOutline,
+          [cutX, exhaustCutY, rearZ + 0.002],
+          [0, 0, -1],
+          [[-0.006, -0.004], [0.009, 0.001], [0.009, 0.012], [0, 0.015], [-0.006, 0.01]],
+        ),
+      );
+      const shieldFrame = createSurfaceFrame([cutX, exhaustCutY + exhaustCutH * 0.48, rearZ - 0.001], [0, 0, -1], [0, 1, 0]);
+      accentPieces.push(
+        buildExtrudedOutlineMesh({
+          outline: roundedRectOutline(exhaustCutW * 0.72, 0.008, 0.003, 1),
+          frame: shieldFrame,
+          depth: 0.01,
+        }),
+      );
+    }
+  }
+
+  // Sculpted tapered aerodynamic diffuser fins (placed flanking the central exhaust zone)
+  const finFracs = lod === 2 ? [-0.28, 0.28] : [-0.36, -0.2, 0.2, 0.36];
+  const finDepth = bumperStyle === 'tuner-splitter' ? 0.022 : 0.012;
+  const finOutline: OutlinePoint[] = [[-0.01, -diffH * 0.48], [finDepth, -diffH * 0.42], [finDepth * 0.65, diffH * 0.42], [-0.01, diffH * 0.46]];
+  for (const frac of finFracs) {
     const fx = diffW * frac;
     const finFrame = createSurfaceFrame([fx - 0.005, diffY - 0.002, rearZ - 0.002], [1, 0, 0], [0, 1, 0]);
     intakePieces.push(buildExtrudedOutlineMesh({ outline: finOutline, frame: finFrame, depth: 0.01, includeBack: true }));
   }
-  if (layout.era === 'modern' || layout.era === 'two-thousands') {
+  if (layout.era === 'modern' || layout.era === 'two-thousands' || bumperStyle === 'tuner-splitter') {
     const rearBarFrame = createSurfaceFrame([0, diffY + diffH * 0.54, rearZ - 0.002], [0, 0, -1], [0, 1, 0]);
-    accentPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(diffW * 0.94, 0.011, 0.004, 1), frame: rearBarFrame, depth: 0.008 }));
+    accentPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(diffW * 0.96, 0.011, 0.004, 1), frame: rearBarFrame, depth: 0.008 }));
   }
 
   // Rear bumper recessed red retroreflector strips at outer corners
-  const refX = Math.max(diffW * 0.38, tailHalf - 0.17);
+  const refX = Math.max(tailHalf * 0.52, tailHalf - 0.17);
   for (const side of [1, -1] as const) {
     const refFrame = createSurfaceFrame([side * refX, yBase + 0.118, rearZ - 0.001], normalize([side * 0.1, 0, -0.995]), [0, 1, 0]);
     reflectorPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(0.115, 0.02, 0.007, 2), frame: refFrame, depth: 0.006 }));
@@ -339,7 +431,6 @@ function grilleOutline(layout: CarLayout, width: number, height: number, inset =
   if (layout.era === 'nineties') {
     return roundedRectOutline(hw * 2, hh * 1.92, Math.min(0.024, hh * 0.42), 2);
   }
-  // 2000s / modern sculpted 6-point hexagonal cascading grille
   const topW = hw;
   const botW = hw * (layout.era === 'modern' ? 0.82 : 0.88);
   const midY = hh * (layout.era === 'modern' ? 0.22 : 0.12);
@@ -355,35 +446,71 @@ function grilleOutline(layout: CarLayout, width: number, height: number, inset =
 
 export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: string, lod: 0 | 1 | 2 = 0): GrilleMeshes {
   const widthScale = layout.era === 'modern' ? 2.12 : layout.era === 'eighties' ? 2.02 : 2.04;
-  const width = fascia.grilleHalfWidth * widthScale;
-  const height = Math.max(0.08, fascia.lampMaxHeight * (layout.era === 'modern' ? 1.02 : 0.92));
-  const cy = fascia.lampCenterY - (layout.era === 'modern' ? 0.008 : 0);
+  const width = fascia.grilleHalfWidth * (style === 'vintage-vertical' ? 1.35 : widthScale);
+  const height = Math.max(
+    0.08,
+    fascia.lampMaxHeight * (style === 'vintage-vertical' ? 1.28 : layout.era === 'modern' ? 1.02 : 0.92),
+  );
+  const cy = fascia.lampCenterY - (style === 'vintage-vertical' ? 0.016 : layout.era === 'modern' ? 0.008 : 0);
   const center: VectorTuple = [0, cy, layout.zNose];
   const frame = createSurfaceFrame(center, [0, 0, 1], [0, 1, 0]);
-  const inner = grilleOutline(layout, width, height, 0.012);
-
-  // Genuine hollow 3D chamfered surround frame (creates visible recessed cavity depth!)
   const surroundProfile: readonly (readonly [number, number])[] =
     layout.era === 'modern'
       ? [[-0.006, 0], [0.016, 0.003], [0.018, 0.016], [0.01, 0.024], [-0.004, 0.022], [-0.008, 0.008]]
       : [[-0.005, 0], [0.013, 0.002], [0.014, 0.014], [0.008, 0.02], [-0.005, 0.018]];
-  const frameMesh =
-    lod < 2
-      ? buildHollowFrameSweep(inner, center, [0, 0, 1], surroundProfile)
-      : buildExtrudedOutlineMesh({ outline: grilleOutline(layout, width, height, 0), frame, depth: 0.014 });
 
-  // Recessed backing plane (deep inside the hollow frame, or flush sculpted shield for EV 'closed')
-  const insert = buildExtrudedOutlineMesh({
-    outline: inner,
-    frame,
-    depth: style === 'closed' ? 0.016 : 0.005,
-    backOffset: style === 'closed' ? 0.004 : 0.002,
-  });
+  let frameMesh: MeshData;
+  let insert: MeshData;
+  const barPieces: MeshData[] = [];
+
+  if (style === 'twin-kidney') {
+    // Twin sculpted sporty kidney grilles flanking a central nose divider
+    const kidneyW = Math.max(0.12, width * 0.43);
+    const kidneyH = height * 1.04;
+    const kidneyGap = Math.max(0.028, width * 0.045);
+    const kidneyFrames: MeshData[] = [];
+    const kidneyInserts: MeshData[] = [];
+    for (const side of [1, -1] as const) {
+      const kx = side * (kidneyW * 0.5 + kidneyGap);
+      const kCenter: VectorTuple = [kx, cy, layout.zNose];
+      const kOutline = roundedRectOutline(kidneyW, kidneyH, Math.min(0.026, kidneyH * 0.32), lod === 2 ? 1 : 2);
+      const kFrame = createSurfaceFrame(kCenter, [0, 0, 1], [0, 1, 0]);
+      kidneyFrames.push(
+        lod < 2
+          ? buildHollowFrameSweep(kOutline, kCenter, [0, 0, 1], surroundProfile)
+          : buildExtrudedOutlineMesh({ outline: kOutline, frame: kFrame, depth: 0.014 }),
+      );
+      kidneyInserts.push(buildExtrudedOutlineMesh({ outline: kOutline, frame: kFrame, depth: 0.005, backOffset: 0.002 }));
+      const vSlats = lod === 2 ? 3 : 5;
+      for (let i = 0; i < vSlats; i += 1) {
+        const frac = ((i + 1) / (vSlats + 1) - 0.5) * 0.78;
+        barPieces.push(buildBoxMesh([kx + frac * kidneyW, cy, layout.zNose + 0.012], [0.007, kidneyH * 0.84, 0.014]));
+      }
+    }
+    frameMesh = mergeMeshes(kidneyFrames);
+    insert = mergeMeshes(kidneyInserts);
+  } else {
+    const inner =
+      style === 'vintage-vertical'
+        ? roundedRectOutline(Math.max(0.12, width - 0.02), Math.max(0.1, height - 0.02), 0.022, 2)
+        : grilleOutline(layout, width, height, 0.012);
+    frameMesh =
+      lod < 2
+        ? buildHollowFrameSweep(inner, center, [0, 0, 1], surroundProfile)
+        : buildExtrudedOutlineMesh({ outline: grilleOutline(layout, width, height, 0), frame, depth: 0.014 });
+    insert = buildExtrudedOutlineMesh({
+      outline: inner,
+      frame,
+      depth: style === 'closed' ? 0.016 : 0.005,
+      backOffset: style === 'closed' ? 0.004 : 0.002,
+    });
+  }
 
   // Layered automotive emblem medallion (outer beveled ring + crisp center bar)
   const badgeR = Math.min(0.036, height * 0.34);
-  const emblemCenter: VectorTuple = [0, cy + height * 0.04, layout.zNose + 0.021];
-  const emblemBarFrame = createSurfaceFrame([0, cy + height * 0.04, layout.zNose + 0.022], [0, 0, 1], [0, 1, 0]);
+  const emblemY = style === 'twin-kidney' ? cy + height * 0.58 : cy + height * 0.04;
+  const emblemCenter: VectorTuple = [0, emblemY, layout.zNose + 0.021];
+  const emblemBarFrame = createSurfaceFrame([0, emblemY, layout.zNose + 0.022], [0, 0, 1], [0, 1, 0]);
   const emblemCore = buildExtrudedOutlineMesh({ outline: roundedRectOutline(badgeR * 1.55, badgeR * 0.36, 0.003, 1), frame: emblemBarFrame, depth: 0.006 });
   const emblem =
     lod === 0
@@ -401,10 +528,7 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
           emblemCore,
         ]);
 
-  // Style-specific 3D louver slats, wing bars, or EV fascia groove
-  const barPieces: MeshData[] = [];
   if (style === 'slot') {
-    // 4 sculpted angled 3D radiator louver slats with beveled aerodynamic leading edges + vertical support ribs
     const slatCount = layout.era === 'eighties' ? 5 : 4;
     const slatSection: OutlinePoint[] = [[-0.009, -0.0035], [0.011, -0.0015], [0.01, 0.0035], [-0.009, 0.0025]];
     for (let i = 0; i < slatCount; i += 1) {
@@ -413,12 +537,16 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
       const sf = createSurfaceFrame([-slatW / 2, cy + t * height, layout.zNose + 0.014], [1, 0, 0], [0, 1, 0]);
       barPieces.push(buildExtrudedOutlineMesh({ outline: slatSection, frame: sf, depth: slatW, includeBack: true }));
     }
-    // Subtle vertical structural ribs behind the louvers
     for (const frac of [-0.28, 0.28]) {
       barPieces.push(buildBoxMesh([width * frac, cy, layout.zNose + 0.01], [0.008, height * 0.86, 0.012]));
     }
+  } else if (style === 'vintage-vertical') {
+    const vCount = lod === 2 ? 5 : 9;
+    for (let i = 0; i < vCount; i += 1) {
+      const frac = ((i + 1) / (vCount + 1) - 0.5) * 0.84;
+      barPieces.push(buildBoxMesh([width * frac, cy, layout.zNose + 0.013], [0.007, height * 0.88, 0.014]));
+    }
   } else if (style === 'bar') {
-    // Twin sculpted chrome wing bars tapering slightly at outer tips + upper hood-edge accent spear
     const wingW = width + fascia.lampMaxWidth * 0.45;
     const wingProfile: OutlinePoint[] = [[-0.006, -0.009], [0.012, -0.006], [0.014, 0.005], [-0.006, 0.009]];
     const wf = createSurfaceFrame([-wingW / 2, cy + height * 0.04, layout.zNose + 0.016], [1, 0, 0], [0, 1, 0]);
@@ -427,7 +555,6 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
     const lwf = createSurfaceFrame([-lowerWingW / 2, cy - height * 0.24, layout.zNose + 0.014], [1, 0, 0], [0, 1, 0]);
     barPieces.push(buildExtrudedOutlineMesh({ outline: [[-0.004, -0.004], [0.009, -0.002], [0.009, 0.003], [-0.004, 0.004]], frame: lwf, depth: lowerWingW, includeBack: true }));
   } else if (style === 'mesh') {
-    // Sleek twin chrome/satin "wing" spears extending from the central emblem across the honeycomb
     const wingSpan = width * 0.44;
     for (const side of [1, -1] as const) {
       const wf = createSurfaceFrame([side * (badgeR + wingSpan * 0.48), cy + height * 0.04, layout.zNose + 0.014], [0, 0, 1], [0, 1, 0]);
@@ -438,7 +565,6 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
       barPieces.push(buildExtrudedOutlineMesh({ outline: wingOutline, frame: wf, depth: 0.009 }));
     }
   } else if (style === 'closed') {
-    // EV sculpted aero nose: subtle upper bright accent bar + recessed geometric lower crease trim
     const barF = createSurfaceFrame([0, cy + height * 0.36, layout.zNose + 0.018], [0, 0, 1], [0, 1, 0]);
     barPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(width * 0.92, 0.01, 0.004, 1), frame: barF, depth: 0.006 }));
   }
@@ -452,22 +578,32 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
 }
 
 /**
- * Era-driven side door moldings (frisos laterais) mounted directly on each door so they swing open cleanly with the door!
+ * Era-driven or user-selected side door moldings (frisos laterais) mounted directly on each door so they swing open cleanly with the door!
  */
 export function buildDoorMolding(
   layout: CarLayout,
   door: DoorSpan,
   flare: number,
-): { readonly trim: MeshData; readonly bright: MeshData | null } {
+  moldingStyle = 'era-default',
+): { readonly trim: MeshData | null; readonly bright: MeshData | null } {
+  if (moldingStyle === 'none') return { trim: null, bright: null };
   const z0 = door.zRear + 0.025;
   const z1 = door.zFront - 0.025;
   const steps = 4;
+  const effectiveMode =
+    moldingStyle === 'black-rub'
+      ? 'eighties'
+      : moldingStyle === 'sport-blade'
+        ? 'modern'
+        : moldingStyle === 'chrome-spear'
+          ? 'chrome-spear'
+          : layout.era;
   const yMolding =
-    layout.era === 'eighties'
+    effectiveMode === 'eighties'
       ? layout.yFloor + 0.255
-      : layout.era === 'nineties'
+      : effectiveMode === 'nineties'
         ? layout.yFloor + 0.235
-        : layout.era === 'two-thousands'
+        : effectiveMode === 'two-thousands' || effectiveMode === 'chrome-spear'
           ? layout.yFloor + 0.21
           : layout.yFloor + 0.175;
 
@@ -479,22 +615,36 @@ export function buildDoorMolding(
     frames.push({ point: [door.side * xSurface, yMolding, z], outward: [door.side, 0, 0], up: [0, 1, 0] });
   }
 
-  if (layout.era === 'eighties') {
-    // Bold classic black rub-strip with recessed chrome inlay strip
+  if (effectiveMode === 'chrome-spear') {
+    const trim = buildPathSweepMesh({
+      frames,
+      profile: [[-0.004, -0.011], [0.008, -0.009], [0.008, 0.009], [-0.004, 0.011]],
+      capEnds: true,
+    });
+    const bright = buildPathSweepMesh({
+      frames,
+      profile: [[0.006, -0.008], [0.015, -0.006], [0.015, 0.006], [0.006, 0.008]],
+      capEnds: true,
+    });
+    return { trim, bright };
+  }
+  if (effectiveMode === 'eighties') {
     const trim = buildPathSweepMesh({
       frames,
       profile: [[-0.004, -0.022], [0.013, -0.019], [0.014, 0.019], [-0.004, 0.022]],
       capEnds: true,
     });
-    const bright = buildPathSweepMesh({
-      frames,
-      profile: [[0.01, -0.005], [0.016, -0.004], [0.016, 0.004], [0.01, 0.005]],
-      capEnds: true,
-    });
+    const bright =
+      moldingStyle === 'black-rub'
+        ? null
+        : buildPathSweepMesh({
+            frames,
+            profile: [[0.01, -0.005], [0.016, -0.004], [0.016, 0.004], [0.01, 0.005]],
+            capEnds: true,
+          });
     return { trim, bright };
   }
-  if (layout.era === 'modern') {
-    // Sculpted lower rocker aero accent blade + crisp bright chrome spear along top edge
+  if (effectiveMode === 'modern') {
     const trim = buildPathSweepMesh({
       frames,
       profile: [[-0.004, -0.016], [0.011, -0.012], [0.014, 0.006], [0.004, 0.014], [-0.004, 0.014]],
@@ -507,7 +657,6 @@ export function buildDoorMolding(
     });
     return { trim, bright };
   }
-  // 90s / 2000s contoured beveled body-side molding (with subtle bright highlight on 2000s)
   const trim = buildPathSweepMesh({
     frames,
     profile: [[-0.004, -0.015], [0.009, -0.011], [0.011, 0.002], [0.008, 0.012], [-0.004, 0.015]],
@@ -741,7 +890,7 @@ export function buildRoofRails(layout: CarLayout, tumblehome: number, lod: 0 | 1
 }
 
 /** Multi-piece parked windshield wipers + era-driven antenna (80s whip mast, 90s/00s bee-sting, modern shark-fin). */
-export function buildExteriorAccents(layout: CarLayout, tumblehome: number): MeshData {
+export function buildExteriorAccents(layout: CarLayout, tumblehome: number, roofType = 'hardtop'): MeshData {
   const pieces: MeshData[] = [];
   const cowlY = layout.yBelt + 0.015;
   const cowlZ = layout.zCowl - 0.018;
@@ -758,8 +907,9 @@ export function buildExteriorAccents(layout: CarLayout, tumblehome: number): Mes
       translateMesh(blade, offset + bladeLen * 0.44, cowlY + 0.012, cowlZ - 0.014),
     );
   }
-  // Era-driven antenna
+  // Era-driven antenna (roof antennas only on hardtop roofs so convertibles never have a floating antenna)
   const roofSpan = layout.zRoofFront - layout.zRoofRear;
+  const hasHardRoof = roofType === 'hardtop';
   if (layout.era === 'eighties') {
     // Classic slender upright whip mast mounted on the front cowl right fender corner
     const mastX = -(layout.halfWidth - layout.greenhouseInset - 0.04);
@@ -770,7 +920,7 @@ export function buildExteriorAccents(layout: CarLayout, tumblehome: number): Mes
       8,
     );
     pieces.push(translateMesh(rotateMeshEulerXYZ(mast, -0.18, 0, 0), mastX, mastY - 0.004, mastZ));
-  } else if (roofSpan > 0.4 && (layout.era === 'nineties' || layout.era === 'two-thousands')) {
+  } else if (hasHardRoof && roofSpan > 0.4 && (layout.era === 'nineties' || layout.era === 'two-thousands')) {
     // Raked 42° rear bee-sting roof antenna with teardrop pod base
     const antZ = layout.zRoofRear + Math.min(0.2, roofSpan * 0.18);
     const antY = cabinTopAt(layout, antZ) - 0.002;
@@ -778,7 +928,7 @@ export function buildExteriorAccents(layout: CarLayout, tumblehome: number): Mes
     pieces.push(buildExtrudedOutlineMesh({ outline: [[-0.036, 0], [0.036, 0], [0.022, 0.018], [-0.028, 0.014]], frame: baseFrame, depth: 0.028, includeBack: true }));
     const whip = buildVerticalLatheMesh([[0, 0.005], [0.24, 0.003], [0.244, 0.001]], 6);
     pieces.push(translateMesh(rotateMeshEulerXYZ(whip, -0.72, 0, 0), 0, antY + 0.012, antZ - 0.01));
-  } else if (roofSpan > 0.4) {
+  } else if (hasHardRoof && roofSpan > 0.4) {
     // Modern sculpted aerodynamic shark-fin antenna
     const finZ = layout.zRoofRear + Math.min(0.22, roofSpan * 0.2);
     const finY = cabinTopAt(layout, finZ) - 0.002;
@@ -805,36 +955,504 @@ export interface SpoilerBuild {
   readonly attach: 'hatch' | 'trunk' | null;
 }
 
-export function buildSpoiler(layout: CarLayout, tumblehome: number, style: string): SpoilerBuild | null {
+export function buildSpoiler(layout: CarLayout, tumblehome: number, style: string, roofType = 'hardtop'): SpoilerBuild | null {
   if (style === 'none' || layout.rearOpening === 'tailgate') return null;
+  const openRoof = roofType === 'convertible-open' || roofType === 'open-cockpit';
   const roofRearY = cabinTopAt(layout, layout.zRoofRear);
   const roofHalf = greenhouseSideX(layout, tumblehome, roofRearY) - 0.03;
-  // Airfoil cross-section in (u = backwards, v = up), strictly counter-clockwise (CCW)
+  // Airfoil cross-section in (u = backwards, v = up), strictly counter-clockwise (CCW) and convex
   const airfoil: OutlinePoint[] = [[-0.08, -0.01], [0.09, 0.002], [0.095, 0.026], [-0.09, 0.004]];
-  if (layout.rearOpening === 'trunk') {
-    const deckHalf = halfWidthAt(layout, layout.zTail + layout.tailRoll, 0) - 0.1;
+  const gtAirfoil: OutlinePoint[] = [[-0.12, -0.014], [0.12, 0.004], [0.13, 0.038], [0.11, 0.052], [-0.11, 0.006]];
+
+  if (style === 'formula-wing') {
+    // High-downforce Formula 1 multi-element rear wing with upper DRS flap, central twin pylons & tall slotted endplates
+    const wingHalf = Math.min(layout.halfWidth * 0.94, halfWidthAt(layout, layout.zTail, 0) * 1.02);
+    const baseZ = layout.zTail + 0.06;
+    const baseY = layout.yBelt + 0.24;
+    const mainFrame = createSurfaceFrame([-wingHalf, baseY, baseZ], [1, 0, 0], [0, 1, 0]);
+    const mainPlane = buildExtrudedOutlineMesh({
+      outline: [[-0.14, -0.016], [0.12, 0.0], [0.125, 0.026], [-0.13, 0.008]],
+      frame: mainFrame,
+      depth: wingHalf * 2,
+      includeBack: true,
+    });
+    const drsFrame = createSurfaceFrame([-wingHalf * 0.97, baseY + 0.072, baseZ - 0.055], [1, 0, 0], [0, 1, 0]);
+    const drsFlap = buildExtrudedOutlineMesh({
+      outline: [[-0.075, -0.012], [0.085, 0.022], [0.082, 0.056], [-0.07, 0.008]],
+      frame: drsFrame,
+      depth: wingHalf * 1.94,
+      includeBack: true,
+    });
+    const endplateFrame = createSurfaceFrame([wingHalf - 0.008, baseY - 0.06, baseZ - 0.01], [1, 0, 0], [0, 1, 0]);
+    const endplate = buildExtrudedOutlineMesh({
+      outline: [[-0.16, -0.19], [0.16, -0.15], [0.18, 0.16], [-0.17, 0.15]],
+      frame: endplateFrame,
+      depth: 0.016,
+      includeBack: true,
+    });
+    const pylon = rotateMeshEulerXYZ(buildBoxMesh([0, 0, 0], [0.018, 0.28, 0.11]), -0.22, 0, 0);
+    const leftPylon = translateMesh(pylon, 0.075, layout.yBelt + 0.11, baseZ + 0.04);
+    return {
+      mesh: mergeMeshes([mainPlane, drsFlap, endplate, mirrorMeshX(endplate), leftPylon, mirrorMeshX(leftPylon)]),
+      attach: layout.rearOpening === 'trunk' ? 'trunk' : null,
+    };
+  }
+
+  if (layout.rearOpening === 'trunk' || openRoof) {
+    const deckHalf = halfWidthAt(layout, layout.zTail + layout.tailRoll, 0) - 0.09;
     const z = layout.zTail + layout.tailRoll + 0.06;
+    const attachTarget: 'hatch' | 'trunk' | null = layout.rearOpening === 'trunk' ? 'trunk' : layout.rearOpening === 'hatch' ? 'hatch' : null;
     if (style === 'roof-lip') {
       const lipFrame = createSurfaceFrame([-deckHalf, layout.yBelt + 0.006, z], [1, 0, 0], [0, 1, 0]);
-      return { mesh: buildExtrudedOutlineMesh({ outline: [[-0.05, -0.008], [0.065, 0.005], [0.06, 0.036], [-0.05, 0]], frame: lipFrame, depth: deckHalf * 2, includeBack: true }), attach: 'trunk' };
+      return {
+        mesh: buildExtrudedOutlineMesh({ outline: [[-0.05, -0.008], [0.065, 0.005], [0.06, 0.036], [-0.05, 0]], frame: lipFrame, depth: deckHalf * 2, includeBack: true }),
+        attach: attachTarget,
+      };
     }
-    const wingFrame = createSurfaceFrame([-deckHalf * 0.94, layout.yBelt + 0.125, z + 0.02], [1, 0, 0], [0, 1, 0]);
-    const wing = buildExtrudedOutlineMesh({ outline: airfoil, frame: wingFrame, depth: deckHalf * 1.88, includeBack: true });
-    const endplate = buildBoxMesh([deckHalf * 0.94, layout.yBelt + 0.128, z + 0.02], [0.012, 0.065, 0.2]);
-    const stand = rotateMeshEulerXYZ(buildBoxMesh([0, 0, 0], [0.018, 0.125, 0.065]), -0.18, 0, 0);
-    const leftStand = translateMesh(stand, deckHalf * 0.56, layout.yBelt + 0.062, z + 0.02);
-    return { mesh: mergeMeshes([wing, endplate, mirrorMeshX(endplate), leftStand, mirrorMeshX(leftStand)]), attach: 'trunk' };
+    if (style === 'ducktail') {
+      const duckFrame = createSurfaceFrame([-deckHalf * 0.98, layout.yBelt + 0.004, z - 0.01], [1, 0, 0], [0, 1, 0]);
+      const duckOutline: OutlinePoint[] = [[-0.085, -0.01], [0.07, -0.004], [0.115, 0.068], [0.088, 0.082], [-0.085, 0.002]];
+      return {
+        mesh: buildExtrudedOutlineMesh({ outline: duckOutline, frame: duckFrame, depth: deckHalf * 1.96, includeBack: true }),
+        attach: attachTarget,
+      };
+    }
+    const isGt = style === 'gt-wing';
+    const wingY = layout.yBelt + (isGt ? 0.21 : 0.125);
+    const wingSpanHalf = deckHalf * (isGt ? 1.04 : 0.94);
+    const wingFrame = createSurfaceFrame([-wingSpanHalf, wingY, z + (isGt ? 0.0 : 0.02)], [1, 0, 0], [0, 1, 0]);
+    const wing = buildExtrudedOutlineMesh({ outline: isGt ? gtAirfoil : airfoil, frame: wingFrame, depth: wingSpanHalf * 2, includeBack: true });
+    const epFrame = createSurfaceFrame([wingSpanHalf - 0.006, wingY, z + (isGt ? 0.0 : 0.02)], [1, 0, 0], [0, 1, 0]);
+    const endplate = buildExtrudedOutlineMesh({
+      outline: isGt
+        ? [[-0.14, -0.055], [0.13, -0.035], [0.15, 0.068], [-0.13, 0.058]]
+        : [[-0.1, -0.032], [0.1, -0.032], [0.1, 0.034], [-0.1, 0.034]],
+      frame: epFrame,
+      depth: 0.012,
+      includeBack: true,
+    });
+    const standH = isGt ? 0.215 : 0.125;
+    const stand = rotateMeshEulerXYZ(buildBoxMesh([0, 0, 0], [0.016, standH, isGt ? 0.095 : 0.065]), isGt ? -0.26 : -0.18, 0, 0);
+    const leftStand = translateMesh(stand, deckHalf * (isGt ? 0.44 : 0.56), layout.yBelt + standH * 0.48, z + 0.02);
+    return {
+      mesh: mergeMeshes([wing, endplate, mirrorMeshX(endplate), leftStand, mirrorMeshX(leftStand)]),
+      attach: attachTarget,
+    };
   }
+
   if (style === 'roof-lip') {
     const lipFrame = createSurfaceFrame([-roofHalf * 0.96, roofRearY - ROOF_CROWN * 0.5, layout.zRoofRear - 0.03], [1, 0, 0], [0, 1, 0]);
     const lip = buildExtrudedOutlineMesh({ outline: [[-0.06, -0.014], [0.088, -0.012], [0.095, 0.016], [-0.06, 0.004]], frame: lipFrame, depth: roofHalf * 1.92, includeBack: true });
     return { mesh: lip, attach: 'hatch' };
   }
-  const z = layout.zRoofRear + 0.04;
-  const wingFrame = createSurfaceFrame([-roofHalf * 0.94, roofRearY + 0.072, z], [1, 0, 0], [0, 1, 0]);
-  const wing = buildExtrudedOutlineMesh({ outline: airfoil, frame: wingFrame, depth: roofHalf * 1.88, includeBack: true });
-  const endplate = buildBoxMesh([roofHalf * 0.94, roofRearY + 0.075, z], [0.012, 0.062, 0.2]);
-  const stand = rotateMeshEulerXYZ(buildBoxMesh([0, 0, 0], [0.018, 0.082, 0.065]), -0.22, 0, 0);
-  const leftStand = translateMesh(stand, roofHalf * 0.52, roofRearY + 0.034, z);
+  if (style === 'ducktail') {
+    const duckFrame = createSurfaceFrame([-roofHalf * 0.96, roofRearY - ROOF_CROWN * 0.4, layout.zRoofRear - 0.035], [1, 0, 0], [0, 1, 0]);
+    const duck = buildExtrudedOutlineMesh({
+      outline: [[-0.08, -0.016], [0.08, -0.012], [0.125, 0.058], [0.098, 0.072], [-0.06, 0.008]],
+      frame: duckFrame,
+      depth: roofHalf * 1.92,
+      includeBack: true,
+    });
+    return { mesh: duck, attach: 'hatch' };
+  }
+  const isGt = style === 'gt-wing';
+  const z = layout.zRoofRear + (isGt ? 0.02 : 0.04);
+  const wingY = roofRearY + (isGt ? 0.145 : 0.072);
+  const wingSpanHalf = roofHalf * (isGt ? 1.04 : 0.94);
+  const wingFrame = createSurfaceFrame([-wingSpanHalf, wingY, z], [1, 0, 0], [0, 1, 0]);
+  const wing = buildExtrudedOutlineMesh({ outline: isGt ? gtAirfoil : airfoil, frame: wingFrame, depth: wingSpanHalf * 2, includeBack: true });
+  const endplate = buildBoxMesh([wingSpanHalf, wingY + 0.003, z], [0.012, isGt ? 0.095 : 0.062, isGt ? 0.25 : 0.2]);
+  const standH = isGt ? 0.155 : 0.082;
+  const stand = rotateMeshEulerXYZ(buildBoxMesh([0, 0, 0], [0.018, standH, isGt ? 0.088 : 0.065]), -0.24, 0, 0);
+  const leftStand = translateMesh(stand, roofHalf * (isGt ? 0.46 : 0.52), roofRearY + standH * 0.44, z);
   return { mesh: mergeMeshes([wing, endplate, mirrorMeshX(endplate), leftStand, mirrorMeshX(leftStand)]), attach: null };
 }
+
+/**
+ * Custom hood details (Need for Speed / Juiced 2 style): V8 power dome, twin ram-air scoops, or tuner heat-extractor vents.
+ * Built in world coordinates on the hood contour so `generate.ts` attaches them directly to the `'hood'` pivot group.
+ */
+export function buildHoodDetails(
+  layout: CarLayout,
+  hoodStyle: string,
+): { readonly primary: MeshData | null; readonly dark: MeshData | null } {
+  if (hoodStyle === 'stock') return { primary: null, dark: null };
+  const hoodSpan = layout.zHoodEnd - layout.zCowl;
+  if (hoodSpan < 0.28) return { primary: null, dark: null };
+
+  const zRear = layout.zCowl + hoodSpan * 0.12;
+  const zFront = layout.zCowl + hoodSpan * 0.78;
+  const zMid = (zRear + zFront) * 0.5;
+  const yRear = lowerTopAt(layout, zRear);
+  const yMid = lowerTopAt(layout, zMid);
+  const yFront = lowerTopAt(layout, zFront);
+  const hoodW = Math.max(0.32, halfWidthAt(layout, zMid, 0) - layout.greenhouseInset - 0.06);
+
+  if (hoodStyle === 'power-dome') {
+    const domeW = Math.min(0.46, hoodW * 0.64);
+    const stations: LoftStation[] = [
+      { z: zRear, points: [[domeW * 0.92, yRear - 0.008], [domeW * 0.72, yRear + 0.012], [0, yRear + 0.018]] },
+      { z: zMid, points: [[domeW, yMid - 0.008], [domeW * 0.78, yMid + 0.036], [0, yMid + 0.046]] },
+      { z: zFront, points: [[domeW * 0.84, yFront - 0.008], [domeW * 0.66, yFront + 0.028], [0, yFront + 0.034]] },
+      { z: zFront + 0.045, points: [[domeW * 0.72, yFront - 0.012], [domeW * 0.45, yFront - 0.002], [0, yFront + 0.002]] },
+    ];
+    const dome = buildStationLoftMesh({ stations, uScaleMeters: 1.5 });
+    const intakeFrame = createSurfaceFrame([0, yFront + 0.016, zFront + 0.005], [0, 0.18, 0.98], [0, 1, 0]);
+    const intake = buildExtrudedOutlineMesh({
+      outline: roundedRectOutline(domeW * 1.18, 0.026, 0.007, 1),
+      frame: intakeFrame,
+      depth: 0.018,
+      includeBack: true,
+    });
+    return { primary: dome, dark: intake };
+  }
+
+  if (hoodStyle === 'twin-scoop') {
+    const scoopX = Math.min(0.22, hoodW * 0.34);
+    const scoopW = Math.min(0.16, hoodW * 0.24);
+    const scoopLen = Math.min(0.48, hoodSpan * 0.56);
+    const sZ0 = zMid - scoopLen * 0.45;
+    const sZ1 = zMid + scoopLen * 0.55;
+    const primaryPieces: MeshData[] = [];
+    const darkPieces: MeshData[] = [];
+    for (const side of [1, -1] as const) {
+      const cx = side * scoopX;
+      const frames: SweepFrame[] = [
+        { point: [cx, lowerTopAt(layout, sZ0) - 0.008, sZ0], outward: [1, 0, 0], up: [0, 1, 0] },
+        { point: [cx, lowerTopAt(layout, (sZ0 + sZ1) * 0.5) + 0.016, (sZ0 + sZ1) * 0.5], outward: [1, 0, 0], up: [0, 1, 0] },
+        { point: [cx, lowerTopAt(layout, sZ1) + 0.022, sZ1], outward: [1, 0, 0], up: [0, 1, 0] },
+      ];
+      primaryPieces.push(
+        buildPathSweepMesh({
+          frames,
+          profile: [[-scoopW * 0.5, -0.012], [scoopW * 0.5, -0.012], [scoopW * 0.42, 0.018], [-scoopW * 0.42, 0.018]],
+          capEnds: true,
+        }),
+      );
+      const mouthFrame = createSurfaceFrame([cx, lowerTopAt(layout, sZ1) + 0.018, sZ1 + 0.003], [0, 0.16, 0.98], [0, 1, 0]);
+      darkPieces.push(
+        buildExtrudedOutlineMesh({
+          outline: roundedRectOutline(scoopW * 0.78, 0.022, 0.005, 1),
+          frame: mouthFrame,
+          depth: 0.012,
+          includeBack: true,
+        }),
+      );
+    }
+    return { primary: mergeMeshes(primaryPieces), dark: mergeMeshes(darkPieces) };
+  }
+
+  // 'vented-tuner' and 'carbon-tuner': angled left & right recessed heat-extractor louver vents
+  const ventPieces: MeshData[] = [];
+  const trimPieces: MeshData[] = [];
+  const ventX = Math.min(0.27, hoodW * 0.44);
+  const ventW = Math.min(0.15, hoodW * 0.24);
+  const ventL = Math.min(0.42, hoodSpan * 0.48);
+  const slopeVec = normalize([0, yRear - yFront, zRear - zFront]);
+  const hoodNormal: VectorTuple = normalize([0, -slopeVec[2], slopeVec[1]]);
+  for (const side of [1, -1] as const) {
+    const cx = side * ventX;
+    const baseFrame = createSurfaceFrame([cx, yMid - 0.001, zMid], hoodNormal, [side * 0.16, slopeVec[1], slopeVec[2]]);
+    const ventOutline = roundedRectOutline(ventW, ventL, 0.016, 1);
+    trimPieces.push(buildExtrudedOutlineMesh({ outline: ventOutline, frame: baseFrame, depth: 0.007, includeBack: true }));
+    for (let k = 0; k < 4; k += 1) {
+      const frac = ((k + 0.5) / 4 - 0.5) * 0.74;
+      const lz = zMid + frac * ventL;
+      const ly = lowerTopAt(layout, lz) + 0.005;
+      const louverFrame = createSurfaceFrame([cx - ventW * 0.42, ly, lz], [1, 0, 0], [0, 1, 0]);
+      ventPieces.push(
+        buildExtrudedOutlineMesh({
+          outline: [[-0.014, -0.004], [0.014, 0.002], [0.012, 0.009], [-0.016, 0.002]],
+          frame: louverFrame,
+          depth: ventW * 0.84,
+          includeBack: true,
+        }),
+      );
+    }
+  }
+  return {
+    primary: ventPieces.length > 0 ? mergeMeshes(ventPieces) : null,
+    dark: trimPieces.length > 0 ? mergeMeshes(trimPieces) : null,
+  };
+}
+
+/**
+ * Custom aerodynamic side skirts under the door rockers (sport blade, tuner with rear brake cooling duct, or F1 flat-floor bargeboards).
+ */
+export function buildSideSkirts(
+  layout: CarLayout,
+  flare: number,
+  style: string,
+): { readonly primary: MeshData | null; readonly dark: MeshData | null } {
+  if (style === 'none') return { primary: null, dark: null };
+  const from = layout.zRearAxle + layout.archRadius + 0.008;
+  const to = layout.zFrontAxle - layout.archRadius - 0.008;
+  if (to - from < 0.25) return { primary: null, dark: null };
+
+  const primaryPieces: MeshData[] = [];
+  const darkPieces: MeshData[] = [];
+  const ySill = layout.yFloor + 0.036;
+
+  for (const side of [1, -1] as const) {
+    const frames: SweepFrame[] = [];
+    for (let k = 0; k <= 6; k += 1) {
+      const z = from + ((to - from) * k) / 6;
+      const x = halfWidthAt(layout, z, flare) - 0.016;
+      frames.push({ point: [side * x, ySill, z], outward: [side, 0, 0], up: [0, 1, 0] });
+    }
+
+    if (style === 'wide-aero') {
+      // Wide ground-effect flat floor plank + front & rear vertical bargeboard end-plates (Formula 1 / time-attack)
+      darkPieces.push(
+        buildPathSweepMesh({
+          frames,
+          profile: [[-0.08, -0.024], [0.072, -0.024], [0.074, -0.008], [-0.08, -0.004]],
+          capEnds: true,
+        }),
+      );
+      for (const bz of [from + 0.08, to - 0.08]) {
+        const bx = side * (halfWidthAt(layout, bz, flare) + 0.048);
+        const bFrame = createSurfaceFrame([bx, ySill + 0.048, bz], [side, 0, 0], [0, 1, 0]);
+        darkPieces.push(
+          buildExtrudedOutlineMesh({
+            outline: [[-0.11, -0.068], [0.11, -0.068], [0.07, 0.075], [-0.09, 0.055]],
+            frame: bFrame,
+            depth: 0.01,
+            includeBack: true,
+          }),
+        );
+      }
+      continue;
+    }
+
+    const isTuner = style === 'tuner-vented';
+    primaryPieces.push(
+      buildPathSweepMesh({
+        frames,
+        profile: isTuner
+          ? [[-0.018, -0.024], [0.036, -0.022], [0.038, 0.024], [0.014, 0.058], [-0.016, 0.058]]
+          : [[-0.016, -0.016], [0.024, -0.014], [0.026, 0.028], [0.006, 0.048], [-0.016, 0.048]],
+        capEnds: true,
+      }),
+    );
+    // Lower dark aero splitter lip along the bottom edge of the side skirt
+    darkPieces.push(
+      buildPathSweepMesh({
+        frames,
+        profile: [[-0.01, -0.028], [isTuner ? 0.048 : 0.034, -0.028], [isTuner ? 0.048 : 0.034, -0.016], [-0.01, -0.016]],
+        capEnds: true,
+      }),
+    );
+
+    if (isTuner) {
+      // Recessed dark rear brake-cooling intake scoop ahead of the rear wheel arch
+      const scoopZ = from + 0.16;
+      const scoopX = side * (halfWidthAt(layout, scoopZ, flare) + 0.014);
+      const scoopFrame = createSurfaceFrame([scoopX, ySill + 0.012, scoopZ], normalize([side * 0.92, 0, 0.38]), [0, 1, 0]);
+      darkPieces.push(
+        buildExtrudedOutlineMesh({
+          outline: [[-0.09, -0.026], [0.09, -0.022], [0.07, 0.028], [-0.08, 0.022]],
+          frame: scoopFrame,
+          depth: 0.016,
+          includeBack: true,
+        }),
+      );
+    }
+  }
+
+  return {
+    primary: primaryPieces.length > 0 ? mergeMeshes(primaryPieces) : null,
+    dark: darkPieces.length > 0 ? mergeMeshes(darkPieces) : null,
+  };
+}
+
+/**
+ * Structural details for convertible roofs, targa bars, Formula 1 monoposto front wing / airbox, and 1900 pioneer horseless carriage.
+ */
+export function buildSpecialBodyDetails(
+  layout: CarLayout,
+  tumblehome: number,
+  roofType: string,
+  noseShape: string,
+): { readonly trim: MeshData | null; readonly bright: MeshData | null; readonly paint: MeshData | null } {
+  const trimPieces: MeshData[] = [];
+  const brightPieces: MeshData[] = [];
+  const paintPieces: MeshData[] = [];
+
+  const beltHalf = greenhouseSideX(layout, tumblehome, layout.yBelt) - 0.02;
+
+  if (roofType === 'convertible-open') {
+    // Contoured rear tonneau cover deck behind the front seats + twin chrome roll-over protection hoops (santantônio)
+    const tonneauZ0 = Math.max(layout.zCabinRearBase + 0.01, layout.zBPillar - 0.56);
+    const tonneauZ1 = layout.zBPillar + 0.02;
+    if (tonneauZ1 > tonneauZ0 + 0.08) {
+      const tLen = tonneauZ1 - tonneauZ0;
+      const tMidZ = (tonneauZ0 + tonneauZ1) * 0.5;
+      trimPieces.push(buildBoxMesh([0, layout.yBelt + 0.012, tMidZ], [beltHalf * 1.94, 0.032, tLen]));
+      // Twin sculpted speedster cowling humps behind the front headrests
+      for (const side of [1, -1] as const) {
+        const humpX = side * Math.min(0.34, beltHalf * 0.52);
+        const humpFrame = createSurfaceFrame([humpX - 0.13, layout.yBelt + 0.024, tMidZ], [1, 0, 0], [0, 1, 0]);
+        paintPieces.push(
+          buildExtrudedOutlineMesh({
+            outline: [[-tLen * 0.46, 0], [tLen * 0.44, 0], [tLen * 0.36, 0.055], [-tLen * 0.15, 0.042]],
+            frame: humpFrame,
+            depth: 0.26,
+            includeBack: true,
+          }),
+        );
+      }
+    }
+    // Twin tubular chrome roll-over hoops behind front seats
+    const hoopZ = layout.zBPillar + 0.06;
+    const hoopY0 = layout.yBelt + 0.01;
+    const hoopTopY = Math.min(layout.yRoof - 0.06, layout.yBelt + 0.22);
+    for (const side of [1, -1] as const) {
+      const cx = side * Math.min(0.34, beltHalf * 0.52);
+      const hw = 0.13;
+      const hoopFrames: SweepFrame[] = [
+        { point: [cx - hw, hoopY0, hoopZ], outward: [0, 0, 1], up: [0, 1, 0] },
+        { point: [cx - hw * 0.86, hoopTopY - 0.03, hoopZ - 0.015], outward: [0, 0, 1], up: [0, 1, 0] },
+        { point: [cx, hoopTopY, hoopZ - 0.02], outward: [0, 0, 1], up: [0, 1, 0] },
+        { point: [cx + hw * 0.86, hoopTopY - 0.03, hoopZ - 0.015], outward: [0, 0, 1], up: [0, 1, 0] },
+        { point: [cx + hw, hoopY0, hoopZ], outward: [0, 0, 1], up: [0, 1, 0] },
+      ];
+      brightPieces.push(buildPathSweepMesh({ frames: hoopFrames, profile: ellipseOutline(0.016, 0.016, 8), capEnds: true }));
+      trimPieces.push(buildBoxMesh([cx, (hoopY0 + hoopTopY) * 0.5 - 0.01, hoopZ - 0.015], [hw * 1.15, (hoopTopY - hoopY0) * 0.55, 0.024]));
+    }
+  } else if (roofType === 'targa') {
+    // Structural brushed metallic Targa B/C-pillar roll-over arch behind the front seats
+    const barZ = Math.max(layout.zRoofRear + 0.06, layout.zBPillar - 0.06);
+    const topY = cabinTopAt(layout, barZ) + 0.008;
+    const topHalf = greenhouseSideX(layout, tumblehome, topY) - layout.roofCornerRadius;
+    const archFrames: SweepFrame[] = [
+      { point: [beltHalf, layout.yBelt, barZ], outward: [0, 0, 1], up: [1, 0, 0] },
+      { point: [topHalf + 0.03, topY - 0.03, barZ], outward: [0, 0, 1], up: [0.5, 0.86, 0] },
+      { point: [0, topY + 0.006, barZ], outward: [0, 0, 1], up: [0, 1, 0] },
+      { point: [-(topHalf + 0.03), topY - 0.03, barZ], outward: [0, 0, 1], up: [-0.5, 0.86, 0] },
+      { point: [-beltHalf, layout.yBelt, barZ], outward: [0, 0, 1], up: [-1, 0, 0] },
+    ];
+    brightPieces.push(buildPathSweepMesh({ frames: archFrames, profile: roundedRectOutline(0.14, 0.022, 0.006, 1), capEnds: true }));
+  } else if (roofType === 'open-cockpit' && noseShape === 'aero-formula') {
+    // Single-seater Formula 1 rear engine airbox cowling & dorsal shark-fin spine behind cockpit
+    const cowlingZ0 = layout.zCabinRearBase;
+    const cowlingZ1 = layout.zBPillar + 0.08;
+    if (cowlingZ1 > cowlingZ0 + 0.06) {
+      const cLen = cowlingZ1 - cowlingZ0;
+      const cMidZ = (cowlingZ0 + cowlingZ1) * 0.5;
+      // Full-width cockpit rear deck cover
+      trimPieces.push(buildBoxMesh([0, layout.yBelt + 0.01, cMidZ], [beltHalf * 1.92, 0.028, cLen]));
+      if (noseShape === 'aero-formula') {
+        // Formula 1 overhead engine airbox intake scoop + dorsal shark-fin spine
+        const airboxTopY = Math.min(layout.yRoof + 0.04, layout.yBelt + 0.34);
+        const airboxFrame = createSurfaceFrame([-0.14, layout.yBelt + 0.02, cMidZ], [1, 0, 0], [0, 1, 0]);
+        paintPieces.push(
+          buildExtrudedOutlineMesh({
+            outline: [
+              [-cLen * 0.48, 0],
+              [cLen * 0.48, 0],
+              [cLen * 0.44, airboxTopY - layout.yBelt],
+              [-cLen * 0.46, (airboxTopY - layout.yBelt) * 0.45],
+            ],
+            frame: airboxFrame,
+            depth: 0.28,
+            includeBack: true,
+          }),
+        );
+        // Dorsal aerodynamic engine-cover shark fin
+        const finFrame = createSurfaceFrame([-0.01, layout.yBelt + 0.04, cMidZ - 0.04], [1, 0, 0], [0, 1, 0]);
+        paintPieces.push(
+          buildExtrudedOutlineMesh({
+            outline: [
+              [-cLen * 0.56, 0],
+              [cLen * 0.32, 0],
+              [cLen * 0.32, airboxTopY - layout.yBelt - 0.01],
+              [-cLen * 0.54, (airboxTopY - layout.yBelt) * 0.72],
+            ],
+            frame: finFrame,
+            depth: 0.02,
+            includeBack: true,
+          }),
+        );
+        // Dark airbox intake mouth above driver helmet
+        const intakeFrame = createSurfaceFrame([0, airboxTopY - 0.07, cowlingZ1 + 0.005], [0, 0, 1], [0, 1, 0]);
+        trimPieces.push(
+          buildExtrudedOutlineMesh({
+            outline: roundedRectOutline(0.18, 0.12, 0.04, 2),
+            frame: intakeFrame,
+            depth: 0.018,
+            includeBack: true,
+          }),
+        );
+      }
+    }
+  }
+
+  if (noseShape === 'aero-formula') {
+    // Multi-element Formula 1 front wing spanning across the nosecone ahead of the front wheels + aero wishbone arms
+    const fwHalf = layout.halfWidth * 0.96;
+    const fwZ = layout.zNose - 0.04;
+    const fwY = layout.yFloor + 0.035;
+    const fwMainFrame = createSurfaceFrame([-fwHalf, fwY, fwZ], [1, 0, 0], [0, 1, 0]);
+    paintPieces.push(
+      buildExtrudedOutlineMesh({
+        outline: [[-0.14, -0.012], [0.11, -0.008], [0.115, 0.018], [-0.13, 0.026]],
+        frame: fwMainFrame,
+        depth: fwHalf * 2,
+        includeBack: true,
+      }),
+    );
+    const fwFlapFrame = createSurfaceFrame([-fwHalf * 0.96, fwY + 0.036, fwZ - 0.06], [1, 0, 0], [0, 1, 0]);
+    trimPieces.push(
+      buildExtrudedOutlineMesh({
+        outline: [[-0.09, -0.008], [0.08, 0.004], [0.082, 0.024], [-0.085, 0.032]],
+        frame: fwFlapFrame,
+        depth: fwHalf * 1.92,
+        includeBack: true,
+      }),
+    );
+    for (const side of [1, -1] as const) {
+      const epX = side * fwHalf - 0.007;
+      const epFrame = createSurfaceFrame([epX, fwY + 0.035, fwZ - 0.02], [1, 0, 0], [0, 1, 0]);
+      paintPieces.push(
+        buildExtrudedOutlineMesh({
+          outline: [[-0.18, -0.042], [0.15, -0.042], [0.13, 0.095], [-0.17, 0.075]],
+          frame: epFrame,
+          depth: 0.014,
+          includeBack: true,
+        }),
+      );
+      // Exposed F1 double-wishbone aero suspension struts connecting nose/chassis to front & rear hubs
+      for (const axleZ of [layout.zFrontAxle, layout.zRearAxle]) {
+        const hubY = layout.wheel.tireRadius;
+        for (const dy of [-0.05, 0.055]) {
+          trimPieces.push(buildBoxMesh([side * (layout.halfWidth * 0.56), hubY + dy, axleZ + 0.04], [layout.halfWidth * 0.48, 0.014, 0.026]));
+          trimPieces.push(buildBoxMesh([side * (layout.halfWidth * 0.56), hubY + dy, axleZ - 0.04], [layout.halfWidth * 0.48, 0.014, 0.026]));
+        }
+      }
+    }
+  } else if (noseShape === 'vintage-brass') {
+    // 1900 Pioneer Horseless Carriage: brass/chrome radiator filler cap + carriage step running-boards + brass headlamp cowls
+    const capY = lowerTopAt(layout, layout.zNose - 0.06);
+    const cap = buildVerticalLatheMesh([[0, 0.026], [0.035, 0.022], [0.042, 0.034], [0.058, 0.034], [0.064, 0.012], [0.068, 0.001]], 10);
+    brightPieces.push(translateMesh(cap, 0, capY - 0.004, layout.zNose - 0.06));
+    const stepFrom = layout.zRearAxle + layout.archRadius + 0.04;
+    const stepTo = layout.zFrontAxle - layout.archRadius - 0.04;
+    if (stepTo > stepFrom + 0.2) {
+      const stepLen = stepTo - stepFrom;
+      const stepMidZ = (stepFrom + stepTo) * 0.5;
+      for (const side of [1, -1] as const) {
+        const sx = side * (layout.halfWidth + 0.035);
+        trimPieces.push(buildBoxMesh([sx, layout.yFloor + 0.015, stepMidZ], [0.11, 0.018, stepLen]));
+        brightPieces.push(buildBoxMesh([side * (layout.halfWidth + 0.088), layout.yFloor + 0.018, stepMidZ], [0.008, 0.022, stepLen]));
+      }
+    }
+  }
+
+  return {
+    trim: trimPieces.length > 0 ? mergeMeshes(trimPieces) : null,
+    bright: brightPieces.length > 0 ? mergeMeshes(brightPieces) : null,
+    paint: paintPieces.length > 0 ? mergeMeshes(paintPieces) : null,
+  };
+}
+

@@ -37,6 +37,7 @@ const LIGHTS_SCHEMA: readonly ParameterDefinition[] = [
       { value: 'swept', label: 'Alongado', description: 'Trapézio inclinado para trás.', icon: 'lamp-swept' },
       { value: 'slim-led', label: 'LED fino', description: 'Faixa estreita com DRL integrada.', icon: 'lamp-slim' },
       { value: 'twin-round', label: 'Duplo redondo', description: 'Dois faróis circulares por lado.', icon: 'lamp-twin' },
+      { value: 'popup', label: 'Escamoteável (RX-7)', description: 'Farol retrátil que abre para cima sobre o bico em cunha.', icon: 'lamp-popup', weight: 0.7 },
     ],
     previewTags: ['headlamp'],
     previewView: 'front',

@@ -45,6 +45,8 @@ export type PartIconId =
   | 'body-rounded'
   | 'body-wedge'
   | 'body-boxy'
+  | 'body-formula'
+  | 'body-vintage'
   | 'rear-upright'
   | 'rear-sloped'
   | 'rear-kamm'
@@ -55,14 +57,20 @@ export type PartIconId =
   | 'rim-five'
   | 'rim-multi'
   | 'rim-mesh'
+  | 'rim-split'
+  | 'rim-deep'
+  | 'rim-turbofan'
+  | 'rim-wire'
   | 'tread-street'
   | 'tread-terrain'
+  | 'tread-semislick'
   | 'tread-slick'
   | 'lamp-round'
   | 'lamp-rect'
   | 'lamp-swept'
   | 'lamp-slim'
   | 'lamp-twin'
+  | 'lamp-popup'
   | 'tail-vertical'
   | 'tail-bar'
   | 'tail-round'
@@ -71,12 +79,19 @@ export type PartIconId =
   | 'grille-mesh'
   | 'grille-closed'
   | 'grille-bar'
+  | 'grille-kidney'
+  | 'grille-vintage'
   | 'bumper-body'
   | 'bumper-black'
   | 'bumper-chrome'
+  | 'bumper-tuner'
+  | 'bumper-vintage'
   | 'spoiler-none'
   | 'spoiler-lip'
   | 'spoiler-wing'
+  | 'spoiler-ducktail'
+  | 'spoiler-gt'
+  | 'spoiler-formula'
   | 'frame-rubber'
   | 'frame-chrome'
   | 'frame-body'
@@ -87,12 +102,19 @@ export type PartIconId =
   | 'exhaust-single'
   | 'exhaust-dual'
   | 'exhaust-center'
+  | 'exhaust-quad'
+  | 'exhaust-jdm'
   | 'palette'
   | 'style-hatch'
   | 'style-sedan'
   | 'style-wagon'
   | 'style-suv'
   | 'style-pickup'
+  | 'roof-hardtop'
+  | 'roof-convertible'
+  | 'roof-soft'
+  | 'roof-targa'
+  | 'roof-cockpit'
   | 'doors-2'
   | 'doors-4'
   | 'era-80s'
@@ -116,9 +138,23 @@ export type PartIconId =
   | 'sunroof-none'
   | 'sunroof-sliding'
   | 'sunroof-panoramic'
+  | 'hood-stock'
+  | 'hood-dome'
+  | 'hood-scoop'
+  | 'hood-vented'
+  | 'hood-carbon'
+  | 'skirt-none'
+  | 'skirt-sport'
+  | 'skirt-tuner'
+  | 'skirt-aero'
   | 'cladding-none'
   | 'cladding-rocker'
   | 'cladding-full'
+  | 'molding-era'
+  | 'molding-none'
+  | 'molding-chrome'
+  | 'molding-black'
+  | 'molding-sport'
   | 'mirror-classic'
   | 'mirror-aero'
   | 'handle-pull'
@@ -128,6 +164,8 @@ export type PartIconId =
   | 'drl-ring'
   | 'line-smooth'
   | 'line-crease'
+  | 'line-sculpted'
+  | 'line-channel'
   | 'seat-bucket'
   | 'seat-bench'
   | 'seat-sport'
@@ -211,17 +249,17 @@ export interface ParameterGroupMeta {
 }
 
 export const PARAMETER_GROUPS: readonly ParameterGroupMeta[] = [
-  { id: 'universal', label: 'Universal' },
-  { id: 'dimensions', label: 'Dimensões' },
-  { id: 'body', label: 'Carroceria' },
-  { id: 'wheels', label: 'Rodas' },
-  { id: 'lights', label: 'Iluminação' },
-  { id: 'glazing', label: 'Vidros' },
-  { id: 'powertrain', label: 'Trem de força' },
-  { id: 'details', label: 'Detalhes' },
-  { id: 'materials', label: 'Materiais e paleta' },
-  { id: 'wear', label: 'Desgaste' },
-  { id: 'export', label: 'Pivô e eixos' },
+  { id: 'universal', label: 'Escala Universal' },
+  { id: 'dimensions', label: 'Dimensões e Proporções' },
+  { id: 'body', label: 'Carroceria e Aerodinâmica' },
+  { id: 'wheels', label: 'Rodas, Aros e Pneus' },
+  { id: 'lights', label: 'Faróis e Iluminação' },
+  { id: 'glazing', label: 'Vidros e Molduras' },
+  { id: 'powertrain', label: 'Motorização e Escapamentos' },
+  { id: 'details', label: 'Cabine, Assentos e Acabamentos' },
+  { id: 'materials', label: 'Pintura e Adesivos' },
+  { id: 'wear', label: 'Envelhecimento e Clima' },
+  { id: 'export', label: 'Pivô e Eixos' },
 ] as const;
 
 export function namespaceOf(key: string): string {
