@@ -10,7 +10,7 @@ Lanchas de esporte e cabinadas. Casco deep-V, para-brisa curvo (glazing v2).
 
 ## 2. Referências reais
 
-Pesquisa feita em 03/12/2026 (medidas com fonte, técnica, escolas, parâmetros propostos): [docs/research/families/water.speedboat.md](../../research/families/water.speedboat.md). Ainda é pesquisa, não especificação: a ficha só sai de "esqueleto" quando as seções 3–10 forem preenchidas.
+A levantar: 2–4 veículos reais com medidas e fonte citada; normas aplicáveis.
 
 ## 3. Anatomia (rascunho)
 

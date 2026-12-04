@@ -10,7 +10,7 @@ Carroça, charrete, carro de boi. O animal não é gerado (é personagem); a fam
 
 ## 2. Referências reais
 
-Pesquisa feita em 03/12/2026 (medidas com fonte, técnica, escolas, parâmetros propostos): [docs/research/families/ground.animal-cart.md](../../research/families/ground.animal-cart.md). Ainda é pesquisa, não especificação: a ficha só sai de "esqueleto" quando as seções 3–10 forem preenchidas.
+A levantar: 2–4 veículos reais com medidas e fonte citada; normas aplicáveis.
 
 ## 3. Anatomia (rascunho)
 

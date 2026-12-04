@@ -452,17 +452,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     if (!renderer) return;
     const current = agent.getSnapshot();
     const tasks: (() => void)[] = [];
-    for (const preset of registry.dispatch<{ presets: readonly { id: string }[] }>('preset.list').data?.presets ?? []) {
-      if (presetsRendered.has(preset.id)) continue;
-      tasks.push(() => {
-        const result = registry.dispatch<{ cacheKey: string; style: typeof current.recipe.style; parts: readonly AssetPart[] }>('preset.preview', { presetId: preset.id });
-        if (!result.ok || !result.data) return;
-        presetsRendered.add(preset.id);
-        const cached = renderer.getCached(result.data.cacheKey);
-        const url = cached ?? renderer.render({ cacheKey: result.data.cacheKey, view: 'three-quarter', style: result.data.style, parts: result.data.parts, width: 304, height: 228 });
-        inspector.setPresetThumbnail(preset.id, url);
-      });
-    }
+    // Prioritize visible part cards on the active tab first.
     for (const card of inspector.listPartCards()) {
       tasks.push(() => {
         const key = registry.dispatch<{ cacheKey: string }>('part.previewKey', card).data?.cacheKey;
@@ -472,13 +462,29 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
         inspector.setPartThumbnail(card.key, card.value, renderer.render({ cacheKey: preview.data.cacheKey, view: preview.data.view, style: current.recipe.style, parts: preview.data.parts }));
       });
     }
+    // Only render preset thumbnails when preset stages are actually present in the DOM (Models tab).
+    if (inspector.element.querySelector('[data-thumb-key]')) {
+      for (const preset of registry.dispatch<{ presets: readonly { id: string }[] }>('preset.list').data?.presets ?? []) {
+        if (presetsRendered.has(preset.id)) continue;
+        tasks.push(() => {
+          const result = registry.dispatch<{ cacheKey: string; style: typeof current.recipe.style; parts: readonly AssetPart[] }>('preset.preview', { presetId: preset.id });
+          if (!result.ok || !result.data) return;
+          presetsRendered.add(preset.id);
+          const cached = renderer.getCached(result.data.cacheKey);
+          const url = cached ?? renderer.render({ cacheKey: result.data.cacheKey, view: 'three-quarter', style: result.data.style, parts: result.data.parts, width: 240, height: 180 });
+          inspector.setPresetThumbnail(preset.id, url);
+        });
+      }
+    }
+    if (tasks.length === 0) return;
     const step = (): void => {
       const task = tasks.shift();
       if (!task) return;
       task();
-      queueTimer = window.setTimeout(step, 8);
+      if (tasks.length > 0) queueTimer = window.setTimeout(step, 24);
     };
-    queueTimer = window.setTimeout(step, 40);
+    // Defer start so the initial 3D viewport frame paints first without main-thread contention.
+    queueTimer = window.setTimeout(step, 120);
   };
 
   let errors: readonly Diagnostic[] = [];

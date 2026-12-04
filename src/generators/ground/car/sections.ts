@@ -5,9 +5,10 @@
 import { computeHoodHeightAt, rollAt, type CarLayout } from '../../../model/families/ground/car';
 import type { ProfilePoint } from '../../shared/loft';
 
-export const SILL_RADIUS = 0.04;
-export const SHOULDER_RADIUS = 0.045;
-const HOOD_CROWN = 0.018;
+export const SILL_RADIUS = 0.048;
+export const SHOULDER_RADIUS = 0.028;
+export const ROOF_CROWN = 0.02;
+const HOOD_CROWN = 0.034;
 
 export interface LowerIndices {
   readonly doorBottom: number;
@@ -24,21 +25,32 @@ export function lowerIndices(arcSegments: number): LowerIndices {
 
 export function halfWidthAt(layout: CarLayout, z: number, flare: number): number {
   let width = layout.halfWidth;
+  // Automotive plan-view taper: nose narrows gracefully forward, tail tapers subtly without undercutting greenhouse.
+  const noseTaperFactor = layout.noseShape === 'wedge' ? 0.052 : layout.noseShape === 'boxy' ? 0.012 : 0.034;
+  if (z > layout.zCowl) {
+    const t = Math.min(1, (z - layout.zCowl) / Math.max(0.2, layout.zNose - layout.zCowl));
+    width -= layout.halfWidth * noseTaperFactor * t * t;
+  }
+  const tailTaperFactor = layout.bodyStyle === 'pickup' || layout.noseShape === 'boxy' ? 0.008 : 0.012;
+  if (z < layout.zRearAxle) {
+    const t = Math.min(1, (layout.zRearAxle - z) / Math.max(0.2, layout.zRearAxle - layout.zTail));
+    width -= layout.halfWidth * tailTaperFactor * t * t;
+  }
   const rf = layout.noseCornerRadius;
   const rr = layout.tailCornerRadius;
   if (z > layout.zNose - rf) {
     const d = z - (layout.zNose - rf);
-    width = layout.halfWidth - rf + Math.sqrt(Math.max(0, rf * rf - d * d));
+    width -= rf - Math.sqrt(Math.max(0, rf * rf - d * d));
   } else if (z < layout.zTail + rr) {
     const d = layout.zTail + rr - z;
-    width = layout.halfWidth - rr + Math.sqrt(Math.max(0, rr * rr - d * d));
+    width -= rr - Math.sqrt(Math.max(0, rr * rr - d * d));
   }
   for (const axle of [layout.zFrontAxle, layout.zRearAxle]) {
-    const reach = layout.archRadius * 1.3;
+    const reach = layout.archRadius * 1.32;
     const d = Math.abs(z - axle);
     if (d < reach) width += flare * (0.5 + 0.5 * Math.cos((Math.PI * d) / reach));
   }
-  return width;
+  return Math.max(0.24, width);
 }
 
 /** Height of the lower edge of the side skin inside an arch (the arch curve), or the floor elsewhere. */
@@ -54,7 +66,7 @@ export function lowerTopAt(layout: CarLayout, z: number): number {
 }
 
 export function lowerFloorAt(layout: CarLayout, z: number): number {
-  return layout.yFloor + rollAt(layout.zNose - z, layout.chinRoll) + rollAt(z - layout.zTail, 0.06);
+  return layout.yFloor + rollAt(layout.zNose - z, layout.chinRoll) + rollAt(z - layout.zTail, 0.065);
 }
 
 function arcPoints(cx: number, cy: number, radius: number, from: number, to: number, segments: number): ProfilePoint[] {
@@ -93,17 +105,33 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   const bed = options.bed && layout.bed ? layout.bed : null;
   const yTop = bed ? bed.yRail : lowerTopAt(layout, z);
   const yFloor = lowerFloorAt(layout, z);
-  const yShoulder = yTop - (bed ? 0 : HOOD_CROWN);
-  const wellX = Math.min(layout.halfTrack - layout.wheel.tireWidth / 2 - 0.04, hw - SILL_RADIUS - 0.01);
+  const hoodT = z > layout.zCowl ? Math.min(1, (z - layout.zCowl) / Math.max(0.2, layout.zNose - layout.zCowl)) : 0;
+  const crown = bed ? 0 : HOOD_CROWN * Math.sin(Math.PI * hoodT) * Math.min(1, Math.max(0.2, (yTop - yFloor) / 0.48));
+  const yShoulder = yTop - crown;
   const sideBottom = Math.max(options.sideBottom, yFloor);
-  const sillTop = sideBottom + SILL_RADIUS;
-  const sideTop = Math.max(sillTop + 0.02, yShoulder - SHOULDER_RADIUS);
-  const creaseY = layout.yBelt - 0.17;
-  const [doorBottom, crease, creaseTop] = ascending([layout.yFloor + 0.12, creaseY, creaseY + 0.06], sillTop, sideTop, 0.004) as [number, number, number];
-  const shoulder = arcPoints(hw - SHOULDER_RADIUS, sideTop, SHOULDER_RADIUS, 0, Math.PI / 2, options.arcSegments).map(
+  const availH = Math.max(0.04, yShoulder - sideBottom);
+  const sillR = Math.min(SILL_RADIUS, availH * 0.2);
+  const shoulderR = Math.min(SHOULDER_RADIUS, availH * 0.22);
+  const sillTop = sideBottom + sillR;
+  const sideTop = Math.max(sillTop + 0.02, yShoulder - shoulderR);
+
+  // Smooth automotive rocker tuck-in & body-side barreling (independent of bed.yRail so cab/bed seam shares exact X).
+  const refSideTop = Math.max(sillTop + 0.02, lowerTopAt(layout, z) - crown - shoulderR);
+  const barrel = Math.min(1, Math.max(0, (refSideTop - sillTop - 0.08) / 0.18));
+  const sillHw = Math.max(0.18, hw - 0.024 * barrel);
+  const lowerDoorHw = Math.max(0.18, hw - 0.014 * barrel);
+  const creaseOutX = hw;
+  const midInX = hw - (layout.creaseDepth > 0 ? layout.creaseDepth : 0.003) * barrel;
+  const shoulderHw = Math.max(0.18, midInX - 0.002 * barrel);
+
+  const wellX = Math.min(layout.halfTrack - layout.wheel.tireWidth / 2 - 0.035, sillHw - sillR - 0.01);
+  const creaseY = layout.yBelt - 0.16;
+  const [doorBottom, crease, creaseTop] = ascending([layout.yFloor + 0.13, creaseY, creaseY + 0.065], sillTop, sideTop, 0.004) as [number, number, number];
+  const shoulder = arcPoints(shoulderHw - shoulderR, sideTop, shoulderR, 0, Math.PI / 2, options.arcSegments).map(
     ([x, y]): ProfilePoint => [x, Math.min(y, yShoulder)],
   );
-  const shoulderEndX = hw - SHOULDER_RADIUS;
+  const shoulderEndX = shoulderHw - shoulderR;
+
   let top: ProfilePoint[];
   if (bed) {
     const inner = hw - bed.wall;
@@ -111,17 +139,24 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
     const midX = Math.min(inner * 0.5, wellX - 0.02);
     top = [[inner, yTop], [inner, wallBottom], [midX, options.bedTubTop !== null ? wallBottom : bed.yFloor], [0, bed.yFloor]];
   } else {
-    const baseX = Math.min(layout.halfWidth - layout.greenhouseInset, shoulderEndX - 0.012);
-    top = [[baseX, yTop - HOOD_CROWN * 0.6], [baseX * 0.6, yTop - HOOD_CROWN * 0.22], [baseX * 0.3, yTop - HOOD_CROWN * 0.05], [0, yTop]];
+    // Keep baseX strictly monotone inward from shoulderEndX while landing on exact greenhouseSideX(yBelt) along cabin.
+    const greenhouseBaseX = layout.halfWidth - layout.greenhouseInset;
+    const baseX = Math.max(0.05, Math.min(greenhouseBaseX, shoulderEndX - 0.002));
+    top = [
+      [baseX, yTop - crown * 0.72],
+      [baseX * 0.68, yTop - crown * 0.3],
+      [baseX * 0.34, yTop - crown * 0.07],
+      [0, yTop],
+    ];
   }
   return [
     [0, yFloor],
     [wellX, yFloor],
     [wellX, sideBottom],
-    ...arcPoints(hw - SILL_RADIUS, sillTop, SILL_RADIUS, -Math.PI / 2, 0, options.arcSegments),
-    [hw, doorBottom],
-    [hw + layout.creaseDepth, crease],
-    [hw, creaseTop],
+    ...arcPoints(sillHw - sillR, sillTop, sillR, -Math.PI / 2, 0, options.arcSegments),
+    [lowerDoorHw, doorBottom],
+    [creaseOutX, crease],
+    [midInX, creaseTop],
     ...shoulder,
     ...top,
   ];
@@ -131,34 +166,109 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
 export function greenhouseSideX(layout: CarLayout, tumblehome: number, y: number): number {
   const base = layout.halfWidth - layout.greenhouseInset;
   const roof = base * (1 - tumblehome);
-  return base + ((roof - base) * (y - layout.yBelt)) / (layout.yRoof - layout.yBelt);
+  const t = Math.max(0, Math.min(1, (y - layout.yBelt) / Math.max(1e-6, layout.yRoof - layout.yBelt)));
+  // Keep linear tumblehome so planar window glazing aligns cleanly with zero Z-fighting.
+  return base + (roof - base) * t;
+}
+
+/** Gentle longitudinal roof arch drop at zRoofFront/zRoofRear (peaks at exact layout.yRoof at roof midpoint). */
+export function roofArchDrop(layout: CarLayout): number {
+  const roofHalfSpan = Math.max(0.05, (layout.zRoofFront - layout.zRoofRear) / 2);
+  const baseDrop = layout.noseShape === 'boxy' && layout.rearShape === 'upright' ? 0.004 : 0.022;
+  return Math.min(baseDrop, roofHalfSpan * 0.045, (layout.yRoof - layout.yBelt) * 0.06);
+}
+
+/** C1 quadratic fillet half-widths around zRoofFront and zRoofRear for smooth modern hatchback roof arches. */
+export function roofFilletRadii(layout: CarLayout): { readonly front: number; readonly rear: number } {
+  const roofSpan = Math.max(0.05, layout.zRoofFront - layout.zRoofRear);
+  const wsSpan = Math.max(0.05, layout.zCowl - layout.zRoofFront);
+  const rearSpan = Math.max(0.02, layout.zRoofRear - layout.zCabinRearBase);
+  const target = layout.noseShape === 'boxy' && layout.rearShape === 'upright' ? 0.035 : 0.115;
+  return {
+    front: Math.min(target, roofSpan * 0.22, wsSpan * 0.2),
+    rear: Math.min(target, roofSpan * 0.22, rearSpan * 0.26),
+  };
+}
+
+function unroundedRoofY(layout: CarLayout, z: number): number {
+  const drop = roofArchDrop(layout);
+  const yCorner = layout.yRoof - drop;
+  if (z >= layout.zRoofFront) {
+    const span = Math.max(1e-5, layout.zCowl - layout.zRoofFront);
+    const t = Math.max(0, Math.min(1, (layout.zCowl - z) / span));
+    return layout.yBelt + (yCorner - layout.yBelt) * t;
+  }
+  if (z <= layout.zRoofRear) {
+    const vertical = layout.yBelt + layout.rearVerticalFraction * (layout.yRoof - layout.yBelt);
+    const span = Math.max(1e-5, layout.zRoofRear - layout.zCabinRearBase);
+    const t = Math.max(0, Math.min(1, (z - layout.zCabinRearBase) / span));
+    return vertical + (yCorner - vertical) * t;
+  }
+  const mid = (layout.zRoofFront + layout.zRoofRear) / 2;
+  const half = Math.max(1e-5, (layout.zRoofFront - layout.zRoofRear) / 2);
+  const u = (z - mid) / half;
+  return layout.yRoof - drop * u * u;
+}
+
+/** Exact cabin roof centerline height at z: smooth C1-filleted concave roof arch + straight windshield & hatch planes. */
+export function cabinTopAt(layout: CarLayout, z: number): number {
+  const { front: rF, rear: rR } = roofFilletRadii(layout);
+  const yCorner = layout.yRoof - roofArchDrop(layout);
+  if (rF > 1e-4 && z > layout.zRoofFront - rF && z < layout.zRoofFront + rF) {
+    const t = (z - (layout.zRoofFront - rF)) / (2 * rF);
+    const y0 = unroundedRoofY(layout, layout.zRoofFront - rF);
+    const y2 = unroundedRoofY(layout, layout.zRoofFront + rF);
+    return (1 - t) * (1 - t) * y0 + 2 * t * (1 - t) * yCorner + t * t * y2;
+  }
+  if (rR > 1e-4 && z > layout.zRoofRear - rR && z < layout.zRoofRear + rR) {
+    const t = (z - (layout.zRoofRear - rR)) / (2 * rR);
+    const y0 = unroundedRoofY(layout, layout.zRoofRear - rR);
+    const y2 = unroundedRoofY(layout, layout.zRoofRear + rR);
+    return (1 - t) * (1 - t) * y0 + 2 * t * (1 - t) * yCorner + t * t * y2;
+  }
+  return unroundedRoofY(layout, z);
 }
 
 export function windshieldZAt(layout: CarLayout, y: number): number {
-  return layout.zCowl - (y - layout.yBelt) * Math.tan(layout.windshieldRakeRadians);
+  const yCorner = layout.yRoof - roofArchDrop(layout);
+  const t = (y - layout.yBelt) / Math.max(1e-5, yCorner - layout.yBelt);
+  return layout.zCowl - t * (layout.zCowl - layout.zRoofFront);
 }
 
 export function rearZAt(layout: CarLayout, y: number): number {
   const vertical = layout.yBelt + layout.rearVerticalFraction * (layout.yRoof - layout.yBelt);
   if (y <= vertical) return layout.zCabinRearBase;
-  return layout.zCabinRearBase + (y - vertical) * Math.tan(layout.rearAngleRadians);
+  const yCorner = layout.yRoof - roofArchDrop(layout);
+  const t = (y - vertical) / Math.max(1e-5, yCorner - vertical);
+  return layout.zCabinRearBase + t * (layout.zRoofRear - layout.zCabinRearBase);
 }
 
-export function cabinTopAt(layout: CarLayout, z: number): number {
-  const fromWindshield = layout.yBelt + (layout.zCowl - z) / Math.tan(layout.windshieldRakeRadians);
-  const vertical = layout.yBelt + layout.rearVerticalFraction * (layout.yRoof - layout.yBelt);
-  const fromRear = vertical + (z - layout.zCabinRearBase) / Math.tan(layout.rearAngleRadians);
-  return Math.max(layout.yBelt, Math.min(layout.yRoof, fromWindshield, fromRear));
+/** Exact Y of the bottom of the cant-rail arc (`cabinSection(...)[1][1]`) for a given roof centerline height `yTop`. */
+export function cabinSideTopY(layout: CarLayout, yTop: number): number {
+  const fullHeight = Math.max(0.08, layout.yRoof - layout.yBelt);
+  const heightSpan = Math.max(0, yTop - layout.yBelt);
+  const t = Math.min(1, heightSpan / fullHeight);
+  const crown = Math.min(ROOF_CROWN * t, heightSpan * 0.14);
+  const yCantTop = yTop - crown;
+  // Scale cant-rail radius linearly with heightSpan so cabinSideTopY(z) is strictly concave everywhere (straight on A/C pillars).
+  const radius = Math.min(layout.roofCornerRadius * t, Math.max(0, (yCantTop - layout.yBelt) * 0.48));
+  return yCantTop - radius;
 }
 
-/** Greenhouse section: [belt point, side top (arc start), …roof corner arc…, center]. */
+/** Greenhouse section: [belt point, side top (arc start), …roof corner arc…, roof crown mid, center]. */
 export function cabinSection(layout: CarLayout, tumblehome: number, yTop: number, arcSegments: number): ProfilePoint[] {
-  const radius = Math.min(layout.roofCornerRadius, (yTop - layout.yBelt) * 0.5);
-  const sideTopY = yTop - radius;
-  const cornerX = greenhouseSideX(layout, tumblehome, sideTopY) - radius;
+  const fullHeight = Math.max(0.08, layout.yRoof - layout.yBelt);
+  const heightSpan = Math.max(0, yTop - layout.yBelt);
+  const t = Math.min(1, heightSpan / fullHeight);
+  const crown = Math.min(ROOF_CROWN * t, heightSpan * 0.14);
+  const yCantTop = yTop - crown;
+  const radius = Math.min(layout.roofCornerRadius * t, Math.max(0, (yCantTop - layout.yBelt) * 0.48));
+  const sideTopY = yCantTop - radius;
+  const cornerX = Math.max(0.04, greenhouseSideX(layout, tumblehome, sideTopY) - radius);
   return [
     [greenhouseSideX(layout, tumblehome, layout.yBelt), layout.yBelt],
     ...arcPoints(cornerX, sideTopY, radius, 0, Math.PI / 2, arcSegments),
+    [cornerX * 0.5, yTop - crown * 0.25],
     [0, yTop],
   ];
 }

@@ -1,5 +1,5 @@
-// Generator of ground.car v2. Builds the body (with movable panels), offers typed sockets to the six composed
-// modules and assembles everything with pivots, light channels and the standard animation clips.
+// Generator of ground.car v2. Builds the body (with movable panels and hollow window openings), offers
+// typed sockets to the six composed modules and assembles everything with pivots, light channels and clips.
 import { relativeToOrigin } from '../../../core/geometry/mesh-math';
 import type { AssetLod, AssetRecipe, AssetResult, Diagnostic, SocketKind, SocketRecord, VectorTuple } from '../../../model/assets/contract';
 import { readBoolean, readNumber, readString } from '../../../model/assets/parameter-schema';
@@ -31,6 +31,7 @@ import {
   buildBumpers,
   buildCladding,
   buildDoorHandle,
+  buildExteriorAccents,
   buildGrille,
   buildMirror,
   buildPlates,
@@ -40,7 +41,7 @@ import {
   buildWheelLiners,
   computeFascia,
 } from './details';
-import { buildInterior } from './interior';
+import { buildDoorCard, buildInterior } from './interior';
 import { greenhouseSideX, halfWidthAt, lowerTopAt } from './sections';
 
 /** Triangle budgets per LOD (docs/vehicles/families/ground.car.md §8). */
@@ -50,9 +51,9 @@ const OWNER = CAR_FAMILY_ID;
 
 function resolveBodyResolution(context: BuildContext): BodyResolution {
   return {
-    lengthStations: resolveSegments(context, 44, 10),
+    lengthStations: resolveSegments(context, 42, 10),
     archStations: resolveSegments(context, 14, 4),
-    cornerStations: resolveSegments(context, 6, 2),
+    cornerStations: resolveSegments(context, 8, 2),
     arcSegments: resolveSegments(context, 4, 1),
     cabinStations: resolveSegments(context, 8, 2),
     panelStations: resolveSegments(context, 10, 3),
@@ -73,12 +74,14 @@ function offerSockets(layout: CarLayout, tumblehome: number): CarSockets {
   const fascia = computeFascia(layout);
   const tailHalf = halfWidthAt(layout, layout.zTail, 0);
   const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + BUMPER_HEIGHT;
-  const fogY = layout.yFloor + BUMPER_BOTTOM_OFFSET + BUMPER_HEIGHT * 0.45;
+  const fogY = layout.yFloor + BUMPER_BOTTOM_OFFSET + BUMPER_HEIGHT * 0.34;
   const lamps: LampSocket[] = [];
   for (const [side, sign] of [['left', 1], ['right', -1]] as const) {
     lamps.push({
       id: `lamp.head.${side}`, role: 'headlamp', side,
-      position: [sign * fascia.lampCenterX, fascia.lampCenterY, layout.zNose], normal: [0, 0, 1], up: [0, 1, 0],
+      position: [sign * fascia.lampCenterX, fascia.lampCenterY, layout.zNose - 0.008],
+      normal: [sign * 0.08, 0.02, 0.996],
+      up: [0, 1, 0],
       maxWidth: fascia.lampMaxWidth, maxHeight: fascia.lampMaxHeight,
     });
     if (layout.bed) {
@@ -89,40 +92,47 @@ function offerSockets(layout: CarLayout, tumblehome: number): CarSockets {
         maxWidth: wall - 0.025, maxHeight: Math.max(0.08, layout.bed.yRail - layout.bed.yFloor - 0.08),
       });
     } else {
-      const maxWidth = Math.min(0.32, tailHalf * 0.5);
+      const maxWidth = Math.min(0.38, tailHalf * 0.48);
+      const tailTop = lowerTopAt(layout, layout.zTail);
+      const maxHeight = Math.max(0.085, Math.min(0.145, tailTop - bumperTop - 0.06));
       lamps.push({
         id: `lamp.tail.${side}`, role: 'taillamp', side,
-        position: [sign * (tailHalf - maxWidth / 2 - 0.03), (bumperTop + 0.04 + lowerTopAt(layout, layout.zTail)) / 2, layout.zTail], normal: [0, 0, -1], up: [0, 1, 0],
-        maxWidth, maxHeight: Math.max(0.08, lowerTopAt(layout, layout.zTail) - bumperTop - 0.1),
+        position: [sign * (tailHalf - maxWidth * 0.52 - 0.012), tailTop - maxHeight * 0.55 - 0.028, layout.zTail + 0.004],
+        normal: [sign * 0.07, 0.01, -0.997],
+        up: [0, 1, 0],
+        maxWidth, maxHeight,
       });
     }
     lamps.push({
       id: `lamp.fog.${side}`, role: 'fog', side,
-      position: [sign * (fascia.halfWidth - 0.16), fogY, layout.zNose + BUMPER_PROUD - 0.006], normal: [0, 0, 1], up: [0, 1, 0],
-      maxWidth: 0.09, maxHeight: 0.07,
+      position: [sign * (fascia.halfWidth - 0.14), fogY, layout.zNose + BUMPER_PROUD - 0.006],
+      normal: [sign * 0.12, 0, 0.99],
+      up: [0, 1, 0],
+      maxWidth: 0.088, maxHeight: 0.056,
     });
   }
   const exhaustY = layout.yFloor + 0.05;
-  const exhaustZ = layout.zTail - 0.02;
+  const exhaustZ = layout.zTail - 0.025;
   const portZ = layout.zRearAxle + 0.02;
   const portY = layout.yBelt - 0.13;
   const bayFloor = layout.yFloor + 0.16;
-  const bayTop = lowerTopAt(layout, layout.zCowl) - 0.06;
-  const bayMid = (layout.zCowl + layout.zHoodEnd) / 2;
+  const bayFrontZ = Math.max(layout.zCowl + 0.18, layout.zHoodEnd - 0.08);
+  const bayTop = Math.max(bayFloor + 0.16, Math.min(lowerTopAt(layout, bayFrontZ) - 0.1, layout.yHoodFront - 0.06, layout.yBelt - 0.18));
+  const bayMid = (layout.zCowl + 0.02 + bayFrontZ) / 2;
 
   // Seats: front row ahead of the B pillar; rear bench only when there is cabin behind it.
   const floorY = layout.yFloor + 0.11;
-  const seatWidth = Math.min(0.52, (layout.halfWidth - 0.12) * 0.9);
-  const seatHeight = layout.yRoof - floorY - 0.06;
-  const frontZ = layout.zBPillar + 0.32;
+  const seatWidth = Math.min(0.52, (layout.halfWidth - 0.14) * 0.88);
+  const seatHeight = layout.yRoof - floorY - 0.07;
+  const frontZ = layout.zBPillar + 0.34;
   const seats: SeatSocket[] = [-1, 1].map((sign) => ({
-    id: `seat.front.${sign === 1 ? 'left' : 'right'}`, row: 'front', origin: [sign * (seatWidth / 2 + 0.06), floorY, frontZ] as VectorTuple,
+    id: `seat.front.${sign === 1 ? 'left' : 'right'}`, row: 'front', origin: [sign * (seatWidth / 2 + 0.085), floorY, frontZ] as VectorTuple,
     forward: [0, 0, 1], width: seatWidth, depth: 0.52, maxHeight: seatHeight,
   }));
   const rearZ = layout.zBPillar - 0.42;
   const cabinRear = layout.rearOpening === 'hatch' ? layout.zTail + 0.25 : layout.zCabinRearBase;
   if (rearZ - 0.3 > cabinRear && !(layout.bed && layout.sideDoorCount === 2)) {
-    seats.push({ id: 'seat.rear', row: 'rear', origin: [0, floorY, rearZ], forward: [0, 0, 1], width: (greenhouseSideX(layout, tumblehome, layout.yBelt) - 0.1) * 2, depth: 0.5, maxHeight: seatHeight - 0.03 });
+    seats.push({ id: 'seat.rear', row: 'rear', origin: [0, floorY, rearZ], forward: [0, 0, 1], width: (greenhouseSideX(layout, tumblehome, layout.yBelt) - 0.11) * 2, depth: 0.5, maxHeight: seatHeight - 0.03 });
   }
 
   return {
@@ -174,10 +184,11 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   const seed = (component: string): number => deriveComponentSeed(context, OWNER, CAR_GENERATOR_VERSION, component);
   const paintSeed = seed('paint');
   const trim = createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('trim'), color: context.palette.trim });
+  const glossBlack = createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('pillar-trim'), color: '#111318', agingScale: 0.15 });
   const assembly = createAssemblyBuilder();
   const add = (part: AddPartInput): void => assembly.addPart(part);
 
-  // ---- Body, movable panels and windows ----
+  // ---- Body, movable panels and hollow window apertures ----
   const body = buildCarBody(
     layout, tumblehome, flare, resolveBodyResolution(context),
     {
@@ -185,6 +196,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
       upper: createPaintMaterial(context, { color: context.palette.primary, textureSeed: paintSeed, zone: 'upper' }),
       inner: createMaterial(context, { preset: 'interior-plastic', textureSeed: seed('inner'), color: '#2b2d31', agingScale: 0.2 }),
       jamb: createMaterial(context, { preset: 'interior-dark', textureSeed: seed('jamb'), agingScale: 0 }),
+      pillarTrim: glossBlack,
     },
     readString(p, 'car.sunroof'),
     layout.yRoof + (twoTone ? 0.006 : 0.002),
@@ -199,7 +211,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   // ---- Bumpers, grille, liners, cladding ----
   const bumpers = buildBumpers(layout, resolveSegments(context, 6, 2));
   add({ partId: 'body.bumpers', label: 'Para-choques', ownerModule: OWNER, tags: ['bumper'], materialSlot: 'bumper', material: bumperMaterial(context, readString(p, 'car.bumperStyle'), seed('bumper')), mesh: bumpers.shells });
-  add({ partId: 'body.bumper-intakes', label: 'Entradas de ar', ownerModule: OWNER, tags: ['bumper'], materialSlot: 'trim', material: trim, mesh: bumpers.intakes });
+  add({ partId: 'body.bumper-intakes', label: 'Entradas de ar e difusor', ownerModule: OWNER, tags: ['bumper'], materialSlot: 'trim', material: trim, mesh: bumpers.intakes });
   const grilleStyle = readString(p, 'car.grilleStyle');
   const grille = buildGrille(layout, computeFascia(layout), grilleStyle);
   add({ partId: 'grille.frame', label: 'Moldura da grade', ownerModule: OWNER, tags: ['grille'], materialSlot: 'trim', material: trim, mesh: grille.frame });
@@ -215,8 +227,9 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   });
   if (grille.bar) {
     add({
-      partId: 'grille.bars', label: 'Frisos da grade', ownerModule: OWNER, tags: ['grille'], materialSlot: 'grille-bars',
-      material: grilleStyle === 'bar' ? createMaterial(context, { preset: 'chrome', textureSeed: seed('grille-bar') }) : trim, mesh: grille.bar,
+      partId: 'grille.bars', label: 'Frisos e emblema', ownerModule: OWNER, tags: ['grille'], materialSlot: 'grille-bars',
+      material: grilleStyle === 'bar' || grilleStyle === 'mesh' || grilleStyle === 'closed' ? createMaterial(context, { preset: 'chrome', textureSeed: seed('grille-bar') }) : trim,
+      mesh: grille.bar,
     });
   }
   add({
@@ -225,20 +238,27 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   });
   const cladding = buildCladding(layout, flare, readString(p, 'car.cladding'), resolveSegments(context, 14, 4));
   if (cladding) add({ partId: 'body.cladding', label: 'Proteções laterais', ownerModule: OWNER, tags: ['cladding'], materialSlot: 'trim', material: trim, mesh: cladding });
+  if (context.lod < 2) {
+    add({ partId: 'body.accents', label: 'Limpadores e antena', ownerModule: OWNER, tags: ['trim'], materialSlot: 'trim', material: glossBlack, mesh: buildExteriorAccents(layout, tumblehome) });
+  }
 
-  // ---- Doors: handles and mirrors ride on the doors ----
+  // ---- Doors: handles, inner door cards, and mirrors ride on the doors ----
   const handleStyle = readString(p, 'car.handleStyle');
   const mirrorsOn = readBoolean(p, 'car.mirrors');
   const detailPaint = createPaintMaterial(context, { color: context.palette.primary, textureSeed: paintSeed, zone: 'detail', applyWrap: false });
+  const cabinPlastic = createMaterial(context, { preset: 'interior-plastic', textureSeed: seed('cabin'), color: '#222429', agingScale: 0.2 });
   for (const door of layout.doors) {
     const handle = buildDoorHandle(layout, door, handleStyle);
     add(attachTo(door.id, { partId: `${door.id}.handle`, label: 'Maçaneta', ownerModule: OWNER, tags: ['door', 'handle'], materialSlot: 'handle', material: handleStyle === 'flush' ? trim : detailPaint, mesh: handle.handle }));
     add(attachTo(door.id, { partId: `${door.id}.handle-recess`, label: 'Concha da maçaneta', ownerModule: OWNER, tags: ['door'], materialSlot: 'trim', material: trim, mesh: handle.recess }));
+    if (context.lod < 2) {
+      add(attachTo(door.id, { partId: `${door.id}.card`, label: 'Forro de porta', ownerModule: OWNER, tags: ['door', 'interior'], materialSlot: 'interior', material: cabinPlastic, mesh: buildDoorCard(layout, door) }));
+    }
     if (mirrorsOn && door.row === 'front') {
       const mirror = buildMirror(layout, tumblehome, door, readString(p, 'car.mirrorStyle'));
       add(attachTo(door.id, { partId: `${door.id}.mirror`, label: 'Retrovisor', ownerModule: OWNER, tags: ['mirror'], materialSlot: 'paint', material: detailPaint, mesh: mirror.housing }));
       add(attachTo(door.id, { partId: `${door.id}.mirror-glass`, label: 'Espelho', ownerModule: OWNER, tags: ['mirror'], materialSlot: 'mirror-glass', material: createMaterial(context, { preset: 'chrome', textureSeed: seed('mirror-glass'), agingScale: 0.2 }), mesh: mirror.glass }));
-      add(attachTo(door.id, { partId: `${door.id}.mirror-stalk`, label: 'Haste do retrovisor', ownerModule: OWNER, tags: ['mirror'], materialSlot: 'trim', material: trim, mesh: mirror.stalk }));
+      add(attachTo(door.id, { partId: `${door.id}.mirror-stalk`, label: 'Base do retrovisor', ownerModule: OWNER, tags: ['mirror'], materialSlot: 'trim', material: glossBlack, mesh: mirror.stalk }));
     }
   }
 
@@ -256,7 +276,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
     const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + BUMPER_HEIGHT;
     const rearCenter: VectorTuple = layout.bed
       ? [0, layout.yFloor + BUMPER_BOTTOM_OFFSET + 0.105, layout.zTail - BUMPER_PROUD + 0.002]
-      : [0, bumperTop + 0.105, layout.zTail - 0.001];
+      : [0, bumperTop + 0.095, layout.zTail - 0.002];
     const plates = buildPlates(layout, rearCenter);
     const plateMaterial = createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('plate'), color: '#f1f1ec' });
     const bandMaterial = createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('plate-band'), color: '#1c3f94' });
@@ -271,11 +291,15 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
 
   // ---- Interior ----
   const interior = buildInterior(layout, tumblehome, resolveSegments(context, 24, 8));
-  const cabinPlastic = createMaterial(context, { preset: 'interior-plastic', textureSeed: seed('cabin'), color: '#232528', agingScale: 0.2 });
-  add({ partId: 'interior.carpet', label: 'Carpete', ownerModule: OWNER, tags: ['interior'], materialSlot: 'carpet', material: createMaterial(context, { preset: 'seat-fabric', textureSeed: seed('carpet'), color: '#1c1d20', agingScale: 0.4 }), mesh: interior.carpet });
+  add({ partId: 'interior.carpet', label: 'Carpete', ownerModule: OWNER, tags: ['interior'], materialSlot: 'carpet', material: createMaterial(context, { preset: 'seat-fabric', textureSeed: seed('carpet'), color: '#1a1c20', agingScale: 0.4 }), mesh: interior.carpet });
   add({ partId: 'interior.trim', label: 'Acabamento interno', ownerModule: OWNER, tags: ['interior'], materialSlot: 'interior', material: cabinPlastic, mesh: interior.trim });
-  add({ partId: 'interior.dashboard', label: 'Painel', ownerModule: OWNER, tags: ['interior', 'dashboard'], materialSlot: 'dashboard', material: cabinPlastic, mesh: interior.dashboard });
-  add({ partId: 'interior.steering-wheel', label: 'Volante', ownerModule: OWNER, tags: ['interior', 'steering'], materialSlot: 'steering', material: createMaterial(context, { preset: 'seat-leather', textureSeed: seed('steering'), color: '#141416', variant: 'leather' }), mesh: interior.steeringWheel });
+  add({ partId: 'interior.dashboard', label: 'Painel e console', ownerModule: OWNER, tags: ['interior', 'dashboard'], materialSlot: 'dashboard', material: cabinPlastic, mesh: interior.dashboard });
+  add({
+    partId: 'interior.screens', label: 'Telas do painel', ownerModule: OWNER, tags: ['interior', 'dashboard'], materialSlot: 'dashboard-screen',
+    material: createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('screens'), color: '#101c2c', emissiveColor: '#2a6898', emissiveIntensity: 0.35, agingScale: 0 }),
+    mesh: interior.screens,
+  });
+  add({ partId: 'interior.steering-wheel', label: 'Volante', ownerModule: OWNER, tags: ['interior', 'steering'], materialSlot: 'steering', material: createMaterial(context, { preset: 'seat-leather', textureSeed: seed('steering'), color: '#141518', variant: 'leather' }), mesh: interior.steeringWheel });
   add({ partId: 'interior.bays', label: 'Cofre e porta-malas', ownerModule: OWNER, tags: ['interior', 'bay'], materialSlot: 'jamb', material: createMaterial(context, { preset: 'interior-dark', textureSeed: seed('bay'), agingScale: 0.6 }), mesh: interior.bays });
 
   // ---- Modules ----

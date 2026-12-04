@@ -71,21 +71,21 @@ export interface CarLayout {
   readonly creaseDepth: number;
 }
 
-const NOSE_CORNER_RADIUS: Readonly<Record<NoseShape, number>> = { rounded: 0.3, wedge: 0.2, boxy: 0.1 };
-const HOOD_DROP: Readonly<Record<NoseShape, number>> = { rounded: 0.11, wedge: 0.19, boxy: 0.04 };
-const NOSE_ROLL: Readonly<Record<NoseShape, number>> = { rounded: 0.11, wedge: 0.08, boxy: 0.045 };
-const CHIN_ROLL: Readonly<Record<NoseShape, number>> = { rounded: 0.09, wedge: 0.07, boxy: 0.04 };
+const NOSE_CORNER_RADIUS: Readonly<Record<NoseShape, number>> = { rounded: 0.165, wedge: 0.14, boxy: 0.055 };
+const HOOD_DROP: Readonly<Record<NoseShape, number>> = { rounded: 0.185, wedge: 0.235, boxy: 0.055 };
+const NOSE_ROLL: Readonly<Record<NoseShape, number>> = { rounded: 0.132, wedge: 0.09, boxy: 0.04 };
+const CHIN_ROLL: Readonly<Record<NoseShape, number>> = { rounded: 0.105, wedge: 0.085, boxy: 0.04 };
 
 /** Rear glass angle from vertical (degrees) and kammback vertical fraction per body style × rear shape. */
 const REAR_ANGLES: Readonly<Record<CarBodyStyle, Readonly<Record<RearShape, readonly [number, number]>>>> = {
-  hatch: { upright: [12, 0], sloped: [50, 0], kammback: [38, 0.3] },
-  wagon: { upright: [7, 0], sloped: [24, 0], kammback: [7, 0] },
-  suv: { upright: [10, 0], sloped: [34, 0], kammback: [28, 0.25] },
-  sedan: { upright: [58, 0], sloped: [68, 0], kammback: [58, 0] },
-  pickup: { upright: [4, 0], sloped: [4, 0], kammback: [4, 0] },
+  hatch: { upright: [14, 0], sloped: [46, 0], kammback: [36, 0.28] },
+  wagon: { upright: [9, 0], sloped: [24, 0], kammback: [9, 0] },
+  suv: { upright: [11, 0], sloped: [32, 0], kammback: [26, 0.24] },
+  sedan: { upright: [56, 0], sloped: [66, 0], kammback: [56, 0] },
+  pickup: { upright: [5, 0], sloped: [5, 0], kammback: [5, 0] },
 };
 
-export const ARCH_CLEARANCE_METERS = 0.035;
+export const ARCH_CLEARANCE_METERS = 0.032;
 export const SHUT_LINE_GAP_METERS = 0.005;
 
 export function computeCarLayout(parameters: ParameterRecord): CarLayout {
@@ -117,11 +117,11 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   const archRadius = wheel.tireRadius + ARCH_CLEARANCE_METERS;
   const halfWidth = width / 2;
 
-  // Side doors live between the arches; the rear door ends before the rear arch.
-  const zDoorFront = Math.min(zCowl - 0.04, zFrontAxle - archRadius - 0.04);
-  const rearLimit = zRearAxle + archRadius + 0.04;
+  // Side doors live between the arches; tighter clearance brings the A-pillar seam forward like real hatchbacks.
+  const zDoorFront = Math.min(zCowl - 0.02, zFrontAxle - archRadius - 0.02);
+  const rearLimit = zRearAxle + archRadius + 0.02;
   const frontDoorLength =
-    sideDoorCount === 2 ? Math.min(1.3, Math.max(0.95, 0.42 * wheelbase + 0.12)) : Math.min(1.12, Math.max(0.85, 0.38 * wheelbase + 0.05));
+    sideDoorCount === 2 ? Math.min(1.32, Math.max(0.95, 0.42 * wheelbase + 0.12)) : Math.min(1.06, Math.max(0.82, 0.36 * wheelbase + 0.05));
   const zBPillar = zDoorFront - frontDoorLength;
   const zDoorsRear = sideDoorCount === 4 ? rearLimit : zBPillar;
   const doors: DoorSpan[] = [];
@@ -146,7 +146,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     bodyStyle,
     wheel,
     halfWidth,
-    halfTrack: halfWidth - wheel.tireWidth / 2 - 0.02,
+    halfTrack: halfWidth - wheel.tireWidth / 2 - 0.012,
     archRadius,
     zNose,
     zTail,
@@ -163,11 +163,12 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     yHoodFront: yBelt - HOOD_DROP[noseShape],
     noseRoll,
     chinRoll: CHIN_ROLL[noseShape],
-    tailRoll: bodyStyle === 'pickup' ? 0.03 : 0.07,
+    tailRoll: bodyStyle === 'pickup' ? 0.03 : noseShape === 'boxy' && rearShape === 'upright' ? 0.06 : 0.095,
     noseCornerRadius: NOSE_CORNER_RADIUS[noseShape],
-    tailCornerRadius: bodyStyle === 'pickup' ? 0.08 : 0.15,
-    greenhouseInset: 0.06,
-    roofCornerRadius: 0.08,
+    tailCornerRadius: bodyStyle === 'pickup' ? 0.06 : noseShape === 'boxy' && rearShape === 'upright' ? 0.085 : 0.135,
+    // Beltline shoulder inset (5.4cm) aligns lower-body shoulder shelf identically with greenhouseSideX(yBelt).
+    greenhouseInset: 0.054,
+    roofCornerRadius: 0.092,
     windshieldRakeRadians: rake,
     rearAngleRadians: rearAngle,
     rearVerticalFraction,
@@ -179,7 +180,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     zBPillar,
     zDoorsRear,
     bed,
-    creaseDepth: readString(parameters, 'car.characterLine') === 'crease' ? 0.012 : 0,
+    creaseDepth: readString(parameters, 'car.characterLine') === 'crease' ? 0.009 : 0,
   };
 }
 
@@ -187,7 +188,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
 export function computeHoodHeightAt(layout: CarLayout, z: number): number {
   if (z <= layout.zCowl) return layout.yBelt;
   const t = Math.min(1, (z - layout.zCowl) / Math.max(1e-6, layout.zNose - layout.zCowl));
-  const eased = layout.noseShape === 'wedge' ? t : layout.noseShape === 'boxy' ? t * t * t : t * t;
+  const eased = layout.noseShape === 'wedge' ? Math.pow(t, 1.15) : layout.noseShape === 'boxy' ? t * t * t : Math.pow(t, 1.42);
   return layout.yBelt - (layout.yBelt - layout.yHoodFront) * eased;
 }
 

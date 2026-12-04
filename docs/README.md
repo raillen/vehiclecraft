@@ -17,7 +17,7 @@ Mapa de leitura. Cada fato tem um dono: motivos nos ADRs, contratos na fundaçã
 | [CLEAN_CODE](CLEAN_CODE.md) | Regras verificáveis (CC-01…CC-18) e Definition of Done |
 | [REFERENCE_REUSE](REFERENCE_REUSE.md) | O que foi reaproveitado, adaptado ou deixado de fora dos repositórios de referência |
 | [decisoes/](decisoes/README.md) | ADR-01 a ADR-11 |
-| [research/](research/vehicle-references.md) | Pesquisa de referências (v0.2), [arquétipos de hatch](research/hatchback-archetypes.md) e [pesquisa por família](research/families/README.md) (14 famílias) |
+| [research/](research/vehicle-references.md) | Pesquisa de referências (v0.2) |
 | [vehicles/README](vehicles/README.md) | Catálogo com prioridades e matriz de reuso |
 | [vehicles/FOUNDATION](vehicles/FOUNDATION.md) | Camadas, schema, sub-seeds, sockets, pivôs, bounds, diagnósticos, exportação |
 | [vehicles/modules/](vehicles/modules/README.md) | Fichas de módulos (5 implementados, 5 propostos) |

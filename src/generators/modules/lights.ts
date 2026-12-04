@@ -1,7 +1,7 @@
 // Geometry of capability module `lights` v2 (docs/vehicles/modules/lights.md, ADR-09).
-// Per lamp socket: bezel (body-mounted slab), chrome reflector, emitters split by light function and a
-// translucent lens. Each function (low/high beam, DRL, indicators, tail, brake, reverse, fog) is one part
-// with its node origin at its own center, so scaling it to 0 switches it off in any glTF consumer.
+// Multi-layered 3D lamp housings: recessed outer bezel, dark/chrome inner mask, faceted reflector bowls,
+// cylindrical projector shrouds, functional light emitters split by channel, and clear optical outer lens.
+// Each function is one part with its node origin at its own center, so scaling it to 0 switches it off.
 import { meshCenter, mergeMeshes, relativeToOrigin } from '../../core/geometry/mesh-math';
 import type { LightChannel, LightChannelId, MeshData } from '../../model/assets/contract';
 import { readBoolean, readNumber, readString } from '../../model/assets/parameter-schema';
@@ -20,18 +20,18 @@ import {
 type Rect = { readonly cu: number; readonly cv: number; readonly w: number; readonly h: number };
 
 const CHANNELS: Readonly<Record<LightChannelId, { label: string; color: string; defaultOn: boolean; blinks: boolean }>> = {
-  'low-beam': { label: 'Farol baixo', color: '#fff4dc', defaultOn: true, blinks: false },
-  'high-beam': { label: 'Farol alto', color: '#f4f8ff', defaultOn: false, blinks: false },
-  drl: { label: 'Luz diurna', color: '#f2f7ff', defaultOn: true, blinks: false },
-  'indicator-left': { label: 'Seta esquerda', color: '#ffa31a', defaultOn: false, blinks: true },
-  'indicator-right': { label: 'Seta direita', color: '#ffa31a', defaultOn: false, blinks: true },
-  tail: { label: 'Lanterna', color: '#ff2414', defaultOn: true, blinks: false },
-  brake: { label: 'Freio', color: '#ff1a0a', defaultOn: false, blinks: false },
-  reverse: { label: 'Ré', color: '#f6f7ff', defaultOn: false, blinks: false },
-  fog: { label: 'Neblina', color: '#ffe2a0', defaultOn: false, blinks: false },
+  'low-beam': { label: 'Farol baixo', color: '#fff6e4', defaultOn: true, blinks: false },
+  'high-beam': { label: 'Farol alto', color: '#f2f7ff', defaultOn: false, blinks: false },
+  drl: { label: 'Luz diurna', color: '#f4f9ff', defaultOn: true, blinks: false },
+  'indicator-left': { label: 'Seta esquerda', color: '#ffa214', defaultOn: false, blinks: true },
+  'indicator-right': { label: 'Seta direita', color: '#ffa214', defaultOn: false, blinks: true },
+  tail: { label: 'Lanterna', color: '#ff2214', defaultOn: true, blinks: false },
+  brake: { label: 'Freio', color: '#ff1408', defaultOn: false, blinks: false },
+  reverse: { label: 'Ré', color: '#f6f8ff', defaultOn: false, blinks: false },
+  fog: { label: 'Neblina', color: '#ffe4a6', defaultOn: false, blinks: false },
 };
 
-const LENS_COLOR: Readonly<Record<LampRole, string>> = { headlamp: '#eef3f7', taillamp: '#b81512', fog: '#f3ead0' };
+const LENS_COLOR: Readonly<Record<LampRole, string>> = { headlamp: '#eef5fb', taillamp: '#b01210', fog: '#f5ecd2' };
 
 function offsetOutline(outline: readonly OutlinePoint[], du: number, dv: number): OutlinePoint[] {
   return outline.map(([u, v]): OutlinePoint => [u + du, v + dv]);
@@ -59,30 +59,41 @@ function lampOutlines(shape: string, socket: LampSocket, segments: number, outer
       return [ellipseOutline(d, d, segments)];
     }
     case 'twin-round': {
-      const d = Math.min(maxH * 0.9, maxW / 2.3);
+      const d = Math.min(maxH * 0.9, maxW / 2.25);
       const circle = ellipseOutline(d, d, segments);
-      return [offsetOutline(circle, -d * 0.6, 0), offsetOutline(circle, d * 0.6, 0)];
+      return [offsetOutline(circle, -d * 0.58, 0), offsetOutline(circle, d * 0.58, 0)];
     }
     case 'rectangular':
     case 'wraparound': {
-      const w = maxW * (shape === 'wraparound' ? 1 : 0.9);
-      const h = shape === 'wraparound' ? maxH * 0.9 : Math.min(maxH, w * 0.5);
-      return [roundedRectOutline(w, h, h * 0.2, corner)];
+      const w = maxW * (shape === 'wraparound' ? 1.0 : 0.92);
+      const h = shape === 'wraparound' ? maxH * 0.9 : Math.min(maxH, w * 0.48);
+      return [roundedRectOutline(w, h, h * 0.22, corner)];
     }
     case 'swept': {
-      const w = maxW * 0.95;
-      const h = Math.min(maxH * 0.85, w * 0.38);
-      const rake = h * 0.9 * outerSign;
-      return [[[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2 + (rake > 0 ? 0 : rake), h / 2], [-w / 2 + (rake > 0 ? rake : 0), h / 2]]];
+      // Sculpted modern automotive swept-back angular headlamp silhouette (wider & taller at outer fender corner).
+      const w = maxW * 0.98;
+      const h = Math.min(maxH * 0.88, w * 0.42);
+      const innerH = h * 0.64;
+      const outerH = h;
+      const xIn = -outerSign * (w / 2);
+      const xOut = outerSign * (w / 2);
+      const raw: OutlinePoint[] = [
+        [xIn, -innerH * 0.45],
+        [xOut, -outerH * 0.32],
+        [xOut * 0.94, outerH * 0.52],
+        [xOut * 0.35, outerH * 0.48],
+        [xIn * 0.92, innerH * 0.42],
+      ];
+      return [outerSign > 0 ? raw : raw.reverse()];
     }
     case 'slim-led':
     case 'horizontal-bar': {
-      const w = maxW * 0.95;
-      const h = shape === 'slim-led' ? Math.min(maxH * 0.45, 0.08) : Math.min(maxH * 0.55, 0.13);
-      return [roundedRectOutline(w, h, h * 0.4, corner)];
+      const w = maxW * 0.98;
+      const h = shape === 'slim-led' ? Math.min(maxH * 0.46, 0.082) : Math.min(maxH * 0.54, 0.125);
+      return [roundedRectOutline(w, h, h * 0.38, corner)];
     }
     case 'vertical-strip': {
-      const w = Math.min(maxW * 0.45, 0.14);
+      const w = Math.min(maxW * 0.46, 0.14);
       return [roundedRectOutline(w, maxH * 0.95, w * 0.25, corner)];
     }
     default:
@@ -110,60 +121,98 @@ function outerSignOf(socket: LampSocket): number {
 interface EmitterPiece {
   readonly channel: LightChannelId;
   readonly outline: OutlinePoint[];
+  readonly proud?: boolean;
 }
 
-/** Splits a headlamp into low beam, high beam, DRL and indicator areas inside its outline bounds. */
+/** Builds cylindrical projector shrouds + reflector dividers inside headlamp housing for authentic 3D optics. */
+function buildHeadlampShrouds(
+  outlines: readonly OutlinePoint[][],
+  frame: SurfaceFrame,
+  outerSign: number,
+  segments: number,
+): MeshData[] {
+  const meshes: MeshData[] = [];
+  const twin = outlines.length === 2;
+  const ringSteps = Math.max(8, Math.round(segments * 0.6));
+  for (const outline of outlines) {
+    const box = boundsOf(outline);
+    const projector = Math.min(box.h * 0.64, box.w * (twin ? 0.66 : 0.32));
+    const lowU = twin ? box.cu : box.cu + outerSign * box.w * 0.18;
+    const highU = twin ? box.cu : box.cu - outerSign * box.w * 0.12;
+    const centers = twin ? [lowU] : [lowU, highU];
+    for (let idx = 0; idx < centers.length; idx += 1) {
+      const cu = centers[idx] ?? box.cu;
+      const d = idx === 0 ? projector * 1.18 : projector * 0.96;
+      const shroud = offsetOutline(ellipseOutline(d, d, ringSteps), cu, box.cv);
+      meshes.push(buildExtrudedOutlineMesh({ outline: shroud, frame, depth: 0.011, backOffset: 0.012 }));
+    }
+  }
+  return meshes;
+}
+
+/** Splits a headlamp into low beam, high beam, DRL signature and indicator areas inside its outline bounds. */
 function headlampEmitters(outlines: readonly OutlinePoint[][], drl: string, sideIndicator: LightChannelId, outerSign: number, segments: number): EmitterPiece[] {
   const pieces: EmitterPiece[] = [];
   const twin = outlines.length === 2;
   outlines.forEach((outline, index) => {
     const box = boundsOf(outline);
-    const projector = Math.min(box.h * 0.62, box.w * (twin ? 0.62 : 0.3));
-    const lowU = twin ? box.cu : box.cu + outerSign * box.w * 0.2;
-    const highU = twin ? box.cu : box.cu - outerSign * box.w * 0.08;
+    const projector = Math.min(box.h * 0.56, box.w * (twin ? 0.58 : 0.27));
+    const lowU = twin ? box.cu : box.cu + outerSign * box.w * 0.18;
+    const highU = twin ? box.cu : box.cu - outerSign * box.w * 0.12;
     const channel: LightChannelId = twin ? (index === (outerSign > 0 ? 1 : 0) ? 'low-beam' : 'high-beam') : 'low-beam';
-    pieces.push({ channel, outline: offsetOutline(ellipseOutline(projector, projector, segments), lowU, box.cv) });
-    if (!twin) pieces.push({ channel: 'high-beam', outline: offsetOutline(ellipseOutline(projector * 0.8, projector * 0.8, segments), highU, box.cv) });
+    pieces.push({ channel, outline: offsetOutline(ellipseOutline(projector, projector, segments), lowU, box.cv), proud: true });
+    if (!twin) pieces.push({ channel: 'high-beam', outline: offsetOutline(ellipseOutline(projector * 0.8, projector * 0.8, segments), highU, box.cv), proud: true });
     if (drl === 'strip' && index === 0) {
-      pieces.push({ channel: 'drl', outline: rectOutline({ cu: box.cu, cv: box.cv + box.h * 0.36, w: box.w * 0.82, h: Math.max(0.008, box.h * 0.1) }, 0.004, 1) });
+      // Sleek modern L-shaped upper/lower DRL light guide signature
+      const barH = Math.max(0.009, box.h * 0.11);
+      pieces.push({ channel: 'drl', outline: rectOutline({ cu: box.cu, cv: box.cv - box.h * 0.34, w: box.w * 0.84, h: barH }, 0.004, 1), proud: true });
+      pieces.push({ channel: 'drl', outline: rectOutline({ cu: box.cu + outerSign * box.w * 0.38, cv: box.cv - box.h * 0.04, w: barH * 1.15, h: box.h * 0.54 }, 0.004, 1), proud: true });
     }
     if (drl === 'ring') {
-      const ringR = projector * 0.68;
-      const steps = Math.max(8, segments);
+      const ringR = projector * 0.7;
+      const steps = Math.max(10, segments);
       for (let k = 0; k < steps; k += 1) {
         const a0 = (k / steps) * Math.PI * 2;
         const a1 = ((k + 1) / steps) * Math.PI * 2;
-        const inner = ringR * 0.82;
+        const inner = ringR * 0.8;
         pieces.push({
           channel: 'drl',
-          // Annulus sector, counter-clockwise: out, along the outer arc, in, back along the inner arc.
           outline: [
             [lowU + Math.cos(a0) * inner, box.cv + Math.sin(a0) * inner],
             [lowU + Math.cos(a0) * ringR, box.cv + Math.sin(a0) * ringR],
             [lowU + Math.cos(a1) * ringR, box.cv + Math.sin(a1) * ringR],
             [lowU + Math.cos(a1) * inner, box.cv + Math.sin(a1) * inner],
           ],
+          proud: true,
         });
       }
     }
   });
   const box = boundsOf(outlines[outlines.length - 1] ?? []);
   const indicatorU = box.cu - outerSign * box.w * 0.38;
-  pieces.push({ channel: sideIndicator, outline: rectOutline({ cu: indicatorU, cv: box.cv - box.h * 0.18, w: box.w * 0.14, h: box.h * 0.36 }, 0.004, 1) });
+  pieces.push({ channel: sideIndicator, outline: rectOutline({ cu: indicatorU, cv: box.cv - box.h * 0.16, w: box.w * 0.15, h: box.h * 0.34 }, 0.004, 1) });
   return pieces;
 }
 
-/** Splits a taillamp into tail (whole), brake (upper band), reverse (inner low) and indicator (outer low). */
+/** Multi-element modern taillamp: crisp perimeter tail signature + bright upper brake bar + clear reverse + amber turn. */
 function taillampEmitters(outlines: readonly OutlinePoint[][], sideIndicator: LightChannelId, outerSign: number): EmitterPiece[] {
   const pieces: EmitterPiece[] = [];
-  for (const outline of outlines) pieces.push({ channel: 'tail', outline: scaleOutline(outline, 0.8) });
   const box = boundsOf(outlines.flat());
   const vertical = box.h > box.w * 1.4;
-  pieces.push({ channel: 'brake', outline: rectOutline({ cu: box.cu, cv: box.cv + box.h * (vertical ? 0.22 : 0.12), w: box.w * 0.62, h: box.h * (vertical ? 0.3 : 0.32) }, 0.006, 1) });
-  const lowV = box.cv - box.h * (vertical ? 0.3 : 0.2);
-  const small = { w: box.w * (vertical ? 0.5 : 0.18), h: box.h * (vertical ? 0.16 : 0.3) };
-  pieces.push({ channel: 'reverse', outline: rectOutline({ cu: box.cu - outerSign * box.w * (vertical ? 0 : 0.28), cv: vertical ? lowV - box.h * 0.08 : lowV, ...small }, 0.004, 1) });
-  pieces.push({ channel: sideIndicator, outline: rectOutline({ cu: box.cu + outerSign * box.w * (vertical ? 0 : 0.28), cv: vertical ? lowV + box.h * 0.1 : lowV, ...small }, 0.004, 1) });
+  if (vertical) {
+    for (const outline of outlines) pieces.push({ channel: 'tail', outline: scaleOutline(outline, 0.82) });
+  } else {
+    // Crisp C-signature twin horizontal LED bars for modern taillamp depth
+    const barH = Math.max(0.011, box.h * 0.16);
+    pieces.push({ channel: 'tail', outline: rectOutline({ cu: box.cu, cv: box.cv + box.h * 0.31, w: box.w * 0.86, h: barH }, 0.004, 1) });
+    pieces.push({ channel: 'tail', outline: rectOutline({ cu: box.cu, cv: box.cv - box.h * 0.31, w: box.w * 0.86, h: barH }, 0.004, 1) });
+    pieces.push({ channel: 'tail', outline: rectOutline({ cu: box.cu + outerSign * box.w * 0.39, cv: box.cv, w: barH * 1.1, h: box.h * 0.68 }, 0.004, 1) });
+  }
+  pieces.push({ channel: 'brake', outline: rectOutline({ cu: box.cu, cv: box.cv + box.h * (vertical ? 0.22 : 0.06), w: box.w * 0.58, h: box.h * (vertical ? 0.28 : 0.26) }, 0.006, 1) });
+  const lowV = box.cv - box.h * (vertical ? 0.3 : 0.18);
+  const small = { w: box.w * (vertical ? 0.52 : 0.2), h: box.h * (vertical ? 0.15 : 0.22) };
+  pieces.push({ channel: 'reverse', outline: rectOutline({ cu: box.cu - outerSign * box.w * (vertical ? 0 : 0.24), cv: vertical ? lowV - box.h * 0.08 : lowV, ...small }, 0.004, 1) });
+  pieces.push({ channel: sideIndicator, outline: rectOutline({ cu: box.cu + outerSign * box.w * (vertical ? 0 : 0.22), cv: vertical ? lowV + box.h * 0.1 : lowV, ...small }, 0.004, 1) });
   return pieces;
 }
 
@@ -172,7 +221,7 @@ function socketFrame(socket: LampSocket): SurfaceFrame {
 }
 
 export function buildLights(context: BuildContext, sockets: readonly LampSocket[]): ModuleBuildOutput {
-  const segments = resolveSegments(context, 24, 6);
+  const segments = resolveSegments(context, 24, 8);
   const fogEnabled = readBoolean(context.parameters, 'lights.fogLamps');
   const intensity = readNumber(context.parameters, 'lights.emissiveIntensity');
   const bezelFinish = readString(context.parameters, 'lights.bezelFinish');
@@ -200,18 +249,24 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     const outlines = lampOutlines(shapeFor[socket.role], socket, segments, outerSign);
     const indicator: LightChannelId = socket.side === 'right' ? 'indicator-right' : 'indicator-left';
     for (const outline of outlines) {
-      push(bezels, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 1, 0.012), frame, depth: 0.016 }));
-      push(reflectors, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.94), frame, depth: 0.002, backOffset: 0.016 }));
-      push(lenses, socket.role, buildExtrudedOutlineMesh({ outline, frame, depth: 0.008, backOffset: 0.024 }));
+      // Stepped outer housing bezel + recessed inner bucket
+      push(bezels, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 1, 0.011), frame, depth: 0.016 }));
+      push(reflectors, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.93), frame, depth: 0.004, backOffset: 0.013 }));
+      push(lenses, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.99), frame, depth: 0.009, backOffset: 0.025 }));
     }
-    const pieces =
+    if (socket.role === 'headlamp') {
+      for (const shroud of buildHeadlampShrouds(outlines, frame, outerSign, segments)) {
+        push(reflectors, socket.role, shroud);
+      }
+    }
+    const pieces: readonly EmitterPiece[] =
       socket.role === 'headlamp'
         ? headlampEmitters(outlines, drl, indicator, outerSign, segments)
         : socket.role === 'taillamp'
           ? taillampEmitters(outlines, indicator, outerSign)
-          : outlines.map((outline) => ({ channel: 'fog' as const, outline: scaleOutline(outline, 0.7) }));
+          : outlines.map((outline): EmitterPiece => ({ channel: 'fog', outline: scaleOutline(outline, 0.72) }));
     for (const piece of pieces) {
-      push(emitters, piece.channel, buildExtrudedOutlineMesh({ outline: piece.outline, frame, depth: 0.003, backOffset: 0.019 }));
+      push(emitters, piece.channel, buildExtrudedOutlineMesh({ outline: piece.outline, frame, depth: 0.004, backOffset: piece.proud ? 0.021 : 0.018 }));
     }
     occupied.push(socket.id);
   }
@@ -223,7 +278,7 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
       material:
         bezelFinish === 'chrome'
           ? createMaterial(context, { preset: 'chrome', textureSeed: seed('bezel') })
-          : createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('bezel'), color: '#141518' }),
+          : createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('bezel'), color: '#111317' }),
       mesh: mergeMeshes(meshes),
     });
     parts.push({
@@ -232,7 +287,7 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     });
     parts.push({
       partId: `lights.${role}.lens`, label: `Lente ${role}`, ownerModule: LIGHTS_MODULE_ID, tags: [role, 'lamp'], materialSlot: `lamp-lens-${role}`,
-      material: createMaterial(context, { preset: 'lamp-lens', textureSeed: seed(`lens-${role}`), color: LENS_COLOR[role], opacity: role === 'taillamp' ? 0.62 : 0.35, agingScale: 0.5 }),
+      material: createMaterial(context, { preset: 'lamp-lens', textureSeed: seed(`lens-${role}`), color: LENS_COLOR[role], opacity: role === 'taillamp' ? 0.56 : 0.28, agingScale: 0.4 }),
       mesh: mergeMeshes(lenses.get(role) ?? []),
     });
   }

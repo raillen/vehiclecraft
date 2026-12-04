@@ -9,6 +9,11 @@ export interface MaterialFactory {
   dispose(): void;
 }
 
+export interface MaterialFactoryOptions {
+  /** Caps procedural texture resolution (e.g. 32px for tiny offscreen part/preset thumbnails). */
+  readonly maxResolution?: number;
+}
+
 interface TextureSet {
   readonly map: THREE.DataTexture;
   readonly normalMap: THREE.DataTexture;
@@ -28,12 +33,13 @@ function toTexture(image: TextureImage, color: boolean, nearest: boolean): THREE
 }
 
 /** Same CPU bake and same factor rules as the GLB writer, so the viewport and the file match (ADR-02). */
-export function createMaterialFactory(): MaterialFactory {
+export function createMaterialFactory(options?: MaterialFactoryOptions): MaterialFactory {
   const textures = new Map<string, TextureSet>();
   const materials = new Map<string, THREE.MeshPhysicalMaterial>();
+  const maxResolution = options?.maxResolution;
 
   const texturesFor = (material: PartMaterialSpec, style: ArtisticStyleId, nearest: boolean): TextureSet => {
-    const input = createTextureBakeInput(material, style);
+    const input = createTextureBakeInput(material, style, maxResolution);
     const key = textureCacheKey(input);
     const cached = textures.get(key);
     if (cached) return cached;
@@ -53,6 +59,7 @@ export function createMaterialFactory(): MaterialFactory {
       const cached = materials.get(key);
       if (cached) return cached;
       const nearest = style === 'retro-ps1';
+      const isGlass = material.texture === 'glass';
       const transparent = material.opacity < 0.999;
       const detailed = material.texture !== 'flat';
       const set = texturesFor(material, style, nearest);
@@ -60,18 +67,23 @@ export function createMaterialFactory(): MaterialFactory {
       const created = new THREE.MeshPhysicalMaterial({
         map: set.map,
         ...(detailed ? { normalMap: set.normalMap, roughnessMap: set.metalRoughMap, metalnessMap: set.metalRoughMap } : {}),
-        roughness: detailed ? 1 : material.roughness,
-        metalness: detailed ? 1 : material.metalness,
-        clearcoat: material.clearcoat,
-        clearcoatRoughness: material.paint?.clearcoatRoughness ?? 0.05,
+        roughness: isGlass ? Math.max(0.03, material.roughness) : detailed ? 1 : material.roughness,
+        metalness: isGlass ? 0.05 : detailed ? 1 : material.metalness,
+        clearcoat: isGlass ? 1 : material.clearcoat,
+        clearcoatRoughness: isGlass ? 0.03 : (material.paint?.clearcoatRoughness ?? 0.05),
+        ior: isGlass ? 1.52 : 1.5,
+        reflectivity: isGlass ? 0.92 : 0.55,
+        envMapIntensity: isGlass ? 1.85 : material.clearcoat > 0.4 ? 1.25 : 1.0,
         iridescence,
         iridescenceIOR: 1.6,
-        iridescenceThicknessRange: [250, 650],
+        iridescenceThicknessMinimum: 250,
+        iridescenceThicknessMaximum: 650,
         transparent,
         opacity: material.opacity,
         depthWrite: !transparent,
+        side: isGlass ? THREE.DoubleSide : THREE.FrontSide,
         emissive: new THREE.Color(material.emissiveColor),
-        emissiveIntensity: material.emissiveIntensity * 2,
+        emissiveIntensity: material.emissiveIntensity * 2.2,
         flatShading: nearest,
       });
       materials.set(key, created);

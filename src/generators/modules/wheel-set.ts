@@ -1,5 +1,5 @@
 // Geometry of capability module `wheel-set` (docs/vehicles/modules/wheel-set.md).
-// Each wheel = tire part + rim part, both with node origin at the hub center (= spin/steer pivot origin).
+// Each wheel = tire + rim + ventilated brake disc + caliper, with node origin at the hub center (= spin/steer pivot).
 import { mergeMeshes, mirrorMeshX } from '../../core/geometry/mesh-math';
 import type { MeshData, NamedPivot, VectorTuple } from '../../model/assets/contract';
 import { readBoolean, readNumber, readString } from '../../model/assets/parameter-schema';
@@ -26,29 +26,31 @@ function buildTireMesh(dims: WheelDimensions, segments: number, detailed: boolea
   const s = dims.sidewallHeight;
   const r0 = dims.rimRadius;
   const R = dims.tireRadius;
-  // Clockwise in (x right, r up): left sidewall up, tread toward +x, right sidewall down.
+  // Clockwise in (x right, r up): left sidewall with rim protector bead, curved shoulder, flat tread, right sidewall.
   const profile: LatheProfilePoint[] = detailed
     ? [
-        [-hw * 0.86, r0],
-        [-hw * 0.98, r0 + s * 0.35],
-        [-hw, r0 + s * 0.62],
-        [-hw * 0.95, R - s * 0.12],
-        [-hw * 0.82, R - s * 0.015],
-        [-hw * 0.7, R],
-        [hw * 0.7, R],
-        [hw * 0.82, R - s * 0.015],
-        [hw * 0.95, R - s * 0.12],
-        [hw, r0 + s * 0.62],
-        [hw * 0.98, r0 + s * 0.35],
-        [hw * 0.86, r0],
+        [-hw * 0.84, r0],
+        [-hw * 0.94, r0 + s * 0.14],
+        [-hw * 0.99, r0 + s * 0.42],
+        [-hw, r0 + s * 0.68],
+        [-hw * 0.93, R - s * 0.14],
+        [-hw * 0.8, R - s * 0.02],
+        [-hw * 0.68, R],
+        [hw * 0.68, R],
+        [hw * 0.8, R - s * 0.02],
+        [hw * 0.93, R - s * 0.14],
+        [hw, r0 + s * 0.68],
+        [hw * 0.99, r0 + s * 0.42],
+        [hw * 0.94, r0 + s * 0.14],
+        [hw * 0.84, r0],
       ]
     : [
-        [-hw * 0.86, r0],
-        [-hw, r0 + s * 0.55],
-        [-hw * 0.8, R],
-        [hw * 0.8, R],
-        [hw, r0 + s * 0.55],
-        [hw * 0.86, r0],
+        [-hw * 0.85, r0],
+        [-hw, r0 + s * 0.56],
+        [-hw * 0.78, R],
+        [hw * 0.78, R],
+        [hw, r0 + s * 0.56],
+        [hw * 0.85, r0],
       ];
   return buildLatheMesh({ profile, segments });
 }
@@ -62,14 +64,25 @@ function spokeOutline(innerRadius: number, outerRadius: number, innerWidth: numb
   ];
 }
 
-function buildSpokes(faceX: number, dims: WheelDimensions, count: number, innerWidth: number, outerWidth: number, skew: number, depth: number): MeshData[] {
+function buildSpokes(
+  faceX: number,
+  dims: WheelDimensions,
+  count: number,
+  innerRadiusRatio: number,
+  outerRadiusRatio: number,
+  innerWidth: number,
+  outerWidth: number,
+  skew: number,
+  depth: number,
+  angleOffset = 0,
+): MeshData[] {
   const meshes: MeshData[] = [];
   for (let k = 0; k < count; k += 1) {
-    const angle = (k / count) * Math.PI * 2;
+    const angle = angleOffset + (k / count) * Math.PI * 2;
     const frame = createSurfaceFrame([faceX - depth, 0, 0], [1, 0, 0], [0, Math.cos(angle), Math.sin(angle)]);
     meshes.push(
       buildExtrudedOutlineMesh({
-        outline: spokeOutline(dims.rimRadius * 0.26, dims.rimRadius * 0.92, innerWidth, outerWidth, skew),
+        outline: spokeOutline(dims.rimRadius * innerRadiusRatio, dims.rimRadius * outerRadiusRatio, innerWidth, outerWidth, skew),
         frame,
         depth,
       }),
@@ -79,13 +92,13 @@ function buildSpokes(faceX: number, dims: WheelDimensions, count: number, innerW
 }
 
 function buildLugNuts(faceX: number, dims: WheelDimensions, count: number): MeshData[] {
-  const nutSize = Math.max(0.014, dims.rimRadius * 0.09);
+  const nutSize = Math.max(0.015, dims.rimRadius * 0.095);
   const meshes: MeshData[] = [];
   for (let k = 0; k < count; k += 1) {
     const angle = (k / count) * Math.PI * 2 + Math.PI / count;
-    const radius = dims.rimRadius * 0.17;
+    const radius = dims.rimRadius * 0.19;
     const frame = createSurfaceFrame([faceX, radius * Math.cos(angle), radius * Math.sin(angle)], [1, 0, 0], [0, 1, 0]);
-    meshes.push(buildExtrudedOutlineMesh({ outline: ellipseOutline(nutSize, nutSize, 6), frame, depth: 0.012 }));
+    meshes.push(buildExtrudedOutlineMesh({ outline: ellipseOutline(nutSize, nutSize, 6), frame, depth: 0.014 }));
   }
   return meshes;
 }
@@ -93,22 +106,38 @@ function buildLugNuts(faceX: number, dims: WheelDimensions, count: number): Mesh
 /** Ventilated disc + hat, behind the spokes; spins with the wheel. */
 function buildBrakeDiscMesh(dims: WheelDimensions, faceX: number, segments: number): MeshData {
   const r = dims.rimRadius;
-  const x0 = faceX - 0.05;
+  const x0 = faceX - 0.048;
   const x1 = x0 - 0.024;
-  return buildLatheMesh({ profile: [[x1, r * 0.28], [x1, r * 0.8], [x0, r * 0.8], [x0, r * 0.36], [x0 + 0.03, r * 0.3], [x0 + 0.03, 0]], segments });
+  return buildLatheMesh({
+    profile: [
+      [x1, r * 0.28],
+      [x1, r * 0.82],
+      [x0, r * 0.82],
+      [x0, r * 0.36],
+      [x0 + 0.028, r * 0.31],
+      [x0 + 0.028, 0],
+    ],
+    segments,
+  });
 }
 
-/** Caliper clamped on the upper rear of the disc; steers with the wheel but never spins. */
+/** Sculpted caliper clamped on the upper rear of the disc; steers with the wheel but never spins. */
 function buildCaliperMesh(dims: WheelDimensions, faceX: number): MeshData {
   const r = dims.rimRadius;
-  const x0 = faceX - 0.05 + 0.014;
-  const x1 = x0 - 0.052;
-  // Clockwise rectangle in (x, r); angle range on the rear-upper quadrant (from +Y toward -Z).
+  const x0 = faceX - 0.048 + 0.016;
+  const x1 = x0 - 0.054;
   return buildLatheMesh({
-    profile: [[x1, r * 0.66], [x1, r * 0.9], [x0, r * 0.9], [x0, r * 0.66], [x1, r * 0.66]],
+    profile: [
+      [x1, r * 0.64],
+      [x1, r * 0.91],
+      [x0, r * 0.91],
+      [x0 + 0.005, r * 0.82],
+      [x0, r * 0.64],
+      [x1, r * 0.64],
+    ],
     segments: 6,
-    startAngle: -Math.PI * 0.62,
-    endAngle: -Math.PI * 0.32,
+    startAngle: -Math.PI * 0.64,
+    endAngle: -Math.PI * 0.3,
   });
 }
 
@@ -117,59 +146,82 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
   const style = readString(context.parameters, 'wheels.rimStyle');
   const r = dims.rimRadius;
   const hw = dims.tireWidth / 2;
-  const lipX = hw * 0.5;
-  // Concave rims: spokes, hub and dish sit behind the lip by up to 45 mm.
-  const faceX = lipX - readNumber(context.parameters, 'wheels.rimDepth') * 0.045;
+  const lipX = hw * 0.56;
+  // Concave rims: spokes, hub and dish sit behind the outer stepped lip.
+  const faceX = lipX - readNumber(context.parameters, 'wheels.rimDepth') * 0.048;
   const pieces: MeshData[] = [];
-  // Barrel seen through the spokes: walked toward -x so it faces the axle.
-  pieces.push(buildLatheMesh({ profile: [[faceX, r * 0.98], [-hw * 0.82, r * 0.98]], segments }));
-  // Outer lip facing +x, then the inner barrel wall down to the recessed face.
+
+  // Inner barrel seen through the spokes
+  pieces.push(buildLatheMesh({ profile: [[faceX - 0.01, r * 0.97], [-hw * 0.82, r * 0.97]], segments }));
+  // Stepped machined outer lip & recessed drop-center barrel shoulder
   pieces.push(
-    buildLatheMesh({ profile: [[lipX, r * 1.05], [lipX + 0.01, r * 1.0], [lipX + 0.01, r * 0.93], [lipX, r * 0.9], [faceX, r * 0.86]], segments }),
+    buildLatheMesh({
+      profile: [
+        [lipX, r * 1.045],
+        [lipX + 0.012, r * 1.005],
+        [lipX + 0.012, r * 0.945],
+        [lipX - 0.002, r * 0.91],
+        [faceX + 0.004, r * 0.88],
+        [faceX - 0.012, r * 0.85],
+      ],
+      segments,
+    }),
   );
 
   const dish = (depthAtCenter: number): MeshData =>
     buildLatheMesh({
       profile: [
-        [faceX, r * 0.88],
-        [faceX - 0.02, r * 0.62],
+        [faceX, r * 0.89],
+        [faceX - 0.014, r * 0.72],
+        [faceX - 0.022, r * 0.56],
         [faceX - depthAtCenter, r * 0.36],
-        [faceX - depthAtCenter + 0.012, r * 0.24],
-        [faceX - depthAtCenter + 0.016, 0],
+        [faceX - depthAtCenter + 0.014, r * 0.25],
+        [faceX - depthAtCenter + 0.018, 0],
       ],
       segments,
     });
 
-  const spokeDepth = 0.028;
+  const spokeDepth = 0.026;
   switch (style) {
     case 'steel-plain':
-      pieces.push(dish(0.04));
+      pieces.push(dish(0.044));
+      // Stamped perimeter vent ribs around the steelie face
+      pieces.push(...buildSpokes(faceX - 0.006, dims, 8, 0.5, 0.82, r * 0.14, r * 0.18, 0, 0.012));
       break;
     case 'steel-hubcap':
+      // Sculpted OEM wheel cover: recessed dish + outer bezel ring + 7 radial sculptural spokes + domed center cap
       pieces.push(
         buildLatheMesh({
           profile: [
-            [faceX + 0.006, r * 0.9],
-            [faceX + 0.02, r * 0.7],
-            [faceX + 0.016, r * 0.55],
-            [faceX + 0.028, r * 0.42],
-            [faceX + 0.034, r * 0.12],
-            [faceX + 0.036, 0],
+            [faceX - 0.004, r * 0.92],
+            [faceX + 0.016, r * 0.86],
+            [faceX + 0.006, r * 0.72],
+            [faceX + 0.002, r * 0.38],
+            [faceX + 0.02, r * 0.3],
+            [faceX + 0.026, r * 0.12],
+            [faceX + 0.028, 0],
           ],
           segments,
         }),
       );
+      pieces.push(...buildSpokes(faceX + 0.02, dims, 7, 0.28, 0.86, r * 0.16, r * 0.2, 0, 0.014));
       break;
     case 'five-spoke':
-      pieces.push(...buildSpokes(faceX, dims, 5, r * 0.32, r * 0.42, 0, spokeDepth));
+      // Sculpted sport 5-spoke alloy: beveled primary blades + subtle raised center spine
+      pieces.push(...buildSpokes(faceX, dims, 5, 0.27, 0.91, r * 0.22, r * 0.32, 0, spokeDepth));
+      pieces.push(...buildSpokes(faceX + 0.005, dims, 5, 0.28, 0.89, r * 0.1, r * 0.14, 0, 0.012));
       break;
-    case 'multi-spoke':
-      pieces.push(...buildSpokes(faceX, dims, readNumber(context.parameters, 'wheels.spokeCount'), r * 0.12, r * 0.16, 0, spokeDepth));
+    case 'multi-spoke': {
+      const count = readNumber(context.parameters, 'wheels.spokeCount');
+      // Sleek tapered turbine/multi-spoke alloy blades
+      pieces.push(...buildSpokes(faceX, dims, count, 0.27, 0.91, r * 0.1, r * 0.13, r * 0.06, spokeDepth));
       break;
+    }
     case 'mesh': {
       const count = readNumber(context.parameters, 'wheels.spokeCount');
-      pieces.push(...buildSpokes(faceX, dims, count, r * 0.08, r * 0.08, r * 0.22, spokeDepth));
-      pieces.push(...buildSpokes(faceX - 0.004, dims, count, r * 0.08, r * 0.08, -r * 0.22, spokeDepth));
+      // Cross-laced Y-spoke motorsport mesh
+      pieces.push(...buildSpokes(faceX, dims, count, 0.28, 0.91, r * 0.075, r * 0.085, r * 0.2, spokeDepth));
+      pieces.push(...buildSpokes(faceX - 0.003, dims, count, 0.28, 0.91, r * 0.075, r * 0.085, -r * 0.2, spokeDepth));
       break;
     }
     default:
@@ -177,11 +229,22 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
   }
 
   if (style !== 'steel-plain' && style !== 'steel-hubcap') {
-    // Hub disc behind the spokes plus a center cap.
-    pieces.push(buildLatheMesh({ profile: [[faceX - spokeDepth, r * 0.3], [faceX - 0.004, r * 0.27], [faceX + 0.004, r * 0.1], [faceX + 0.006, 0]], segments }));
+    // Sculpted recessed lug bowl + raised center emblem cap
+    pieces.push(
+      buildLatheMesh({
+        profile: [
+          [faceX - spokeDepth, r * 0.32],
+          [faceX - 0.006, r * 0.29],
+          [faceX - 0.012, r * 0.14],
+          [faceX + 0.006, r * 0.12],
+          [faceX + 0.01, 0],
+        ],
+        segments,
+      }),
+    );
   }
   if (context.lod === 0 && style !== 'steel-hubcap') {
-    const hubFaceX = style === 'steel-plain' ? faceX - 0.04 + 0.014 : faceX + 0.002;
+    const hubFaceX = style === 'steel-plain' ? faceX - 0.044 + 0.014 : faceX - 0.004;
     pieces.push(...buildLugNuts(hubFaceX, dims, readNumber(context.parameters, 'wheels.boltCount')));
   }
   return mergeMeshes(pieces);
@@ -197,7 +260,7 @@ function rimMaterial(context: BuildContext, textureSeed: number) {
 export function buildWheelSet(context: BuildContext, axles: readonly AxleSocket[]): ModuleBuildOutput {
   const dims = computeWheelDimensions(context.parameters);
   const segments = resolveSegments(context, 48, 8);
-  const faceX = dims.tireWidth / 4 - readNumber(context.parameters, 'wheels.rimDepth') * 0.045;
+  const faceX = dims.tireWidth * 0.28 - readNumber(context.parameters, 'wheels.rimDepth') * 0.048;
   const tireLeft = buildTireMesh(dims, segments, context.lod < 2);
   const rimLeft = buildRimMesh(context, dims, segments);
   const brakeLeft = buildBrakeDiscMesh(dims, faceX, resolveSegments(context, 32, 8));

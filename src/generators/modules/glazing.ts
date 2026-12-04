@@ -1,8 +1,7 @@
 // Geometry of capability module `glazing` v2 (docs/vehicles/modules/glazing.md, ADR-08, ADR-09).
 // Convex windows of any corner count. Glass on a movable panel is emitted as its own parts, in the panel's
 // attach group and with the panel hinge as node origin, so it rides with the door, hatch or sunroof.
-// shortcut: no boolean cut in the body; glass sits 2 mm above the panel surface. Families with a modeled
-// interior ask for no dark backing, so the interior shows through the tinted glass.
+// Adds crisp ceramic frit perimeter seals on flush glass and recessed 3D depth on framed styles.
 import { mergeMeshes, relativeToOrigin } from '../../core/geometry/mesh-math';
 import type { MeshData, VectorTuple } from '../../model/assets/contract';
 import { readNumber, readString } from '../../model/assets/parameter-schema';
@@ -68,7 +67,7 @@ export function insetConvexOutline(outline: readonly OutlinePoint[], distance: n
   });
 }
 
-const FRAME_WIDTH: Readonly<Record<string, number>> = { 'rubber-black': 0.022, 'chrome-trim': 0.012, 'body-color': 0.03, flush: 0 };
+const FRAME_WIDTH: Readonly<Record<string, number>> = { 'rubber-black': 0.022, 'chrome-trim': 0.013, 'body-color': 0.028, flush: 0.014 };
 
 interface GroupMeshes {
   readonly origin: VectorTuple;
@@ -79,7 +78,8 @@ interface GroupMeshes {
 
 export function buildGlazing(context: BuildContext, apertures: readonly ApertureSocket[]): ModuleBuildOutput {
   const frameStyle = readString(context.parameters, 'glazing.frameStyle');
-  const frameWidth = FRAME_WIDTH[frameStyle] ?? 0;
+  const isFlush = frameStyle === 'flush';
+  const frameWidth = FRAME_WIDTH[frameStyle] ?? 0.014;
   const seed = (component: string): number => deriveComponentSeed(context, GLAZING_MODULE_ID, GLAZING_MODULE_VERSION, component);
   const groups = new Map<string, GroupMeshes>();
   for (const aperture of apertures) {
@@ -87,16 +87,23 @@ export function buildGlazing(context: BuildContext, apertures: readonly Aperture
     const group = groups.get(key) ?? { origin: aperture.attachOrigin ?? [0, 0, 0], glass: [], backing: [], frames: [] };
     groups.set(key, group);
     const { frame, outline } = apertureFrame(aperture);
-    if (aperture.darkBacking) group.backing.push(buildExtrudedOutlineMesh({ outline, frame, depth: 0, backOffset: 0.0015 }));
-    const pane = safeInset(outline, frameWidth > 0 ? frameWidth * 0.6 : 0.004);
-    group.glass.push(buildExtrudedOutlineMesh({ outline: pane.outline, frame, depth: 0.004, backOffset: 0.002 }));
-    const innerFit = safeInset(outline, frameWidth);
-    if (frameWidth > 0 && innerFit.fitted) {
+    const isCanopy = aperture.role === 'canopy';
+    const baseOffset = isCanopy ? 0.002 : -0.003;
+    if (aperture.darkBacking) group.backing.push(buildExtrudedOutlineMesh({ outline, frame, depth: 0, backOffset: baseOffset }));
+    const pane = safeInset(outline, isFlush ? 0.002 : frameWidth * 0.45);
+    group.glass.push(buildExtrudedOutlineMesh({ outline: pane.outline, frame, depth: 0.004, backOffset: baseOffset }));
+    // Perimeter seal / ceramic frit band: flush glass gets a crisp recessed dark ceramic seal;
+    // rubber/chrome/body-color frames step subtly proud for clean 3D window depth.
+    const trimWidth = aperture.role === 'windshield' || aperture.role === 'rear' ? Math.max(frameWidth, 0.018) : frameWidth;
+    const innerFit = safeInset(outline, trimWidth);
+    if (trimWidth > 0 && innerFit.fitted) {
       const inner = innerFit.outline;
+      const trimDepth = isFlush ? 0.0025 : 0.005;
+      const trimBack = isFlush ? baseOffset + 0.0005 : baseOffset + 0.0005;
       for (let k = 0; k < outline.length; k += 1) {
         const next = (k + 1) % outline.length;
         const quad = [outline[k], outline[next], inner[next], inner[k]].filter((p): p is OutlinePoint => p !== undefined);
-        group.frames.push(buildExtrudedOutlineMesh({ outline: quad, frame, depth: 0.005, backOffset: 0.0015 }));
+        group.frames.push(buildExtrudedOutlineMesh({ outline: quad, frame, depth: trimDepth, backOffset: trimBack }));
       }
     }
   }
@@ -110,7 +117,7 @@ export function buildGlazing(context: BuildContext, apertures: readonly Aperture
       ? createMaterial(context, { preset: 'chrome', textureSeed: seed('frame') })
       : frameStyle === 'body-color'
         ? createPaintMaterial(context, { color: context.palette.primary, textureSeed: seed('frame'), applyWrap: false })
-        : createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('frame'), color: '#141518' });
+        : createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('frame'), color: '#111317' });
   const backingMaterial = createMaterial(context, { preset: 'interior-dark', textureSeed: seed('backing'), agingScale: 0 });
 
   const parts: AddPartInput[] = [];
