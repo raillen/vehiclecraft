@@ -44,16 +44,16 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
   },
   {
     key: 'car.era', type: 'part', owner, label: 'Época de design',
-    description: 'Vocabulário de estilo: muda os pesos do sorteio de faróis, rodas, para-choques e pintura. Não altera nada diretamente.',
+    description: 'Vocabulário de estilo da época: muda vincos, cantos, frisos, para-choques, antena e estilo do painel interno.',
     defaultValue: 'nineties',
     choices: [
-      { value: 'eighties', label: 'Anos 80', description: 'Linhas retas, cromados, faróis retangulares.', icon: 'era-80s' },
-      { value: 'nineties', label: 'Anos 90', description: 'Cantos arredondados, para-choques na cor.', icon: 'era-90s' },
-      { value: 'two-thousands', label: 'Anos 2000', description: 'Faróis alongados, rodas de liga.', icon: 'era-00s' },
-      { value: 'modern', label: 'Atual', description: 'LED fino, vincos marcados, rodas grandes.', icon: 'era-modern' },
+      { value: 'eighties', label: 'Anos 80', description: 'Linhas retas, frisos cromados, para-choques com batentes e painel analógico.', icon: 'era-80s' },
+      { value: 'nineties', label: 'Anos 90', description: 'Cantos arredondados, frisos laterais discretos e painel envolvente.', icon: 'era-90s' },
+      { value: 'two-thousands', label: 'Anos 2000', description: 'Cintura ascendente, colunas escurecidas, grade destacada e painel esportivo.', icon: 'era-00s' },
+      { value: 'modern', label: 'Atual', description: 'Vincos afiados, entradas aerodinâmicas, antena barbatana e cockpit digital.', icon: 'era-modern' },
     ],
     previewTags: ['body'], previewView: 'three-quarter',
-    group: 'body', affects: 'metadata', randomPolicy: 'weighted', subSeedComponent: 'ground.car:era', randomOrder: -29,
+    group: 'body', affects: 'both', randomPolicy: 'weighted', subSeedComponent: 'ground.car:era', randomOrder: -29,
     randomWeightsWhen: archetypeWeights.era,
   },
   {

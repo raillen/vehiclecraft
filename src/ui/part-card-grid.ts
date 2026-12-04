@@ -1,6 +1,6 @@
 // Part choice as a card grid (never a dropdown), styled like PropCraft's "Modelos prontos" cards.
 // WAI-ARIA radio group: roving tabindex, arrows/Home/End move and select, Space/Enter select,
-// visible checked + focus states. Selection always goes through the `part.select` command.
+// visible checked + focus states. Supports zero-flicker in-place selection, disabled-state, and thumbnail updates.
 import { Check } from 'lucide';
 import type { PartChoice } from '../model/assets/parameter-schema';
 import { createEl, createIcon } from './dom';
@@ -17,6 +17,7 @@ export interface PartCardGrid {
   readonly element: HTMLElement;
   readonly values: readonly string[];
   setSelected(value: string): void;
+  setAvailability(choices: readonly (PartChoice & { readonly available?: boolean })[]): void;
   setThumbnail(value: string, dataUrl: string): void;
 }
 
@@ -34,11 +35,27 @@ export function createPartCardGrid(options: PartCardGridOptions, labelId: string
   group.setAttribute('role', 'radiogroup');
   group.setAttribute('aria-labelledby', labelId);
 
-  const cards = new Map<string, { button: HTMLButtonElement; stage: HTMLElement; badge: HTMLElement; name: HTMLElement }>();
+  const cards = new Map<string, { button: HTMLButtonElement; stage: HTMLElement; badge: HTMLElement; name: HTMLElement; img: HTMLImageElement | null }>();
   const values = options.choices.map((choice) => choice.value);
   const disabled = new Set(options.choices.filter((choice) => choice.available === false).map((choice) => choice.value));
+  let selectedValue = '';
+
   const select = (value: string): void => {
     if (!disabled.has(value)) options.onSelect(value);
+  };
+
+  const syncCardVisuals = (): void => {
+    for (const [cardValue, card] of cards) {
+      const selected = cardValue === selectedValue;
+      const isDisabled = disabled.has(cardValue);
+      card.button.setAttribute('aria-checked', String(selected));
+      card.button.tabIndex = selected ? 0 : -1;
+      card.button.className = CARD_BASE + (selected ? CARD_ACTIVE : isDisabled ? CARD_DISABLED : CARD_IDLE);
+      card.stage.className = `relative w-full aspect-[4/3] overflow-hidden flex items-center justify-center p-1.5 text-slate-400 ${selected ? STAGE_ACTIVE : STAGE_IDLE}`;
+      card.badge.classList.toggle('hidden', !selected);
+      card.badge.classList.toggle('flex', selected);
+      card.name.className = `px-2 py-1.5 text-[11px] font-semibold leading-snug line-clamp-1 ${selected ? 'text-[#0b4f43] dark:text-teal-200' : 'text-slate-800 dark:text-slate-100'}`;
+    }
   };
 
   /** Moves from `index` in `direction`, skipping unavailable cards. */
@@ -92,31 +109,43 @@ export function createPartCardGrid(options: PartCardGridOptions, labelId: string
       }
     });
     group.appendChild(button);
-    cards.set(choice.value, { button, stage, badge, name });
+    cards.set(choice.value, { button, stage, badge, name, img: null });
   });
 
   return {
     element: group,
     values,
     setSelected(value) {
-      for (const [cardValue, card] of cards) {
-        const selected = cardValue === value;
-        card.button.setAttribute('aria-checked', String(selected));
-        card.button.tabIndex = selected ? 0 : -1;
-        card.button.className = CARD_BASE + (selected ? CARD_ACTIVE : disabled.has(cardValue) ? CARD_DISABLED : CARD_IDLE);
-        card.stage.className = `relative w-full aspect-[4/3] overflow-hidden flex items-center justify-center p-1.5 text-slate-400 ${selected ? STAGE_ACTIVE : STAGE_IDLE}`;
-        card.badge.classList.toggle('hidden', !selected);
-        card.badge.classList.toggle('flex', selected);
-        card.name.className = `px-2 py-1.5 text-[11px] font-semibold leading-snug line-clamp-1 ${selected ? 'text-[#0b4f43] dark:text-teal-200' : 'text-slate-800 dark:text-slate-100'}`;
+      selectedValue = value;
+      syncCardVisuals();
+    },
+    setAvailability(choices) {
+      disabled.clear();
+      for (const choice of choices) {
+        const card = cards.get(choice.value);
+        if (!card) continue;
+        const unavailable = choice.available === false;
+        if (unavailable) disabled.add(choice.value);
+        const why = choice.unavailableHint ?? 'Indisponível com a configuração atual.';
+        card.button.setAttribute('aria-label', `${options.label}: ${choice.label}. ${unavailable ? why : choice.description}`);
+        if (unavailable) card.button.setAttribute('aria-disabled', 'true');
+        else card.button.removeAttribute('aria-disabled');
+        card.button.title = unavailable ? why : choice.description;
       }
+      syncCardVisuals();
     },
     setThumbnail(value, dataUrl) {
       const card = cards.get(value);
       if (!card) return;
+      if (card.img) {
+        if (card.img.src !== dataUrl) card.img.src = dataUrl;
+        return;
+      }
       const image = createEl('img', 'w-full h-full object-contain transition-transform duration-200 group-hover:scale-105');
       image.src = dataUrl;
       image.alt = '';
       image.draggable = false;
+      card.img = image;
       card.stage.replaceChildren(image, card.badge);
     },
   };

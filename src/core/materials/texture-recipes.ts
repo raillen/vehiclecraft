@@ -1,12 +1,16 @@
-// Deterministic CPU material baking v2 (docs/decisoes/adr-02-materiais-cpu.md, docs/materials/README.md).
+// Deterministic CPU material baking v3 (docs/decisoes/adr-02-materiais-cpu.md, docs/materials/README.md).
 // Every recipe samples, per texel, a color, a height (for the tangent-space normal map), a roughness and a
 // metalness, so the viewport and the GLB get three PBR maps from the same buffer.
 // Algorithms adapted from GLSL Studies (MIT, © 2026 Gökay Aydoğan) — https://github.com/gokayfem/glsl-studies:
 // - wear scratches: wear/lib/01_directional_scuff_scratches.glsl (row-keyed grooves with a gaussian trench);
 // - rust front:     wear/lib/12_rust_spread.glsl (fbm threshold field, dark fringe at the front);
-// - metallic flake: metals/lib/03_metallic_flake_clearcoat_car_paint.glsl (cellular per-flake brightness and tilt).
-// Tread, turned metal, lens, honeycomb, carbon weave, fabric, leather and the wrap graphics are original code.
-// Changes: 2D UV space instead of ray-marched scenes, lighting left to PBR, periodic in U. See THIRD_PARTY_NOTICES.md.
+// - metallic flake: metals/lib/03_metallic_flake_clearcoat_car_paint.glsl (dual-scale micro-flakes + metallic glint);
+// - orange peel:    metals/lib/06_powder_coat_orange_peel_texture.glsl (multi-scale polymer/clearcoat micro-undulation);
+// - brushed metal:  metals/lib/01_radial_turned_brushed_aluminum.glsl (fine directional brushed micro-grooves);
+// - leather grain:  materials/lib/15_leather.glsl (hierarchical anisotropic Voronoi pebbles, valleys, dome, pores);
+// - woven textile:  textiles/lib/10_woven_selvedge.glsl (warp/weft yarn crown, twist micro-striations, shadow);
+// - lens optics:    optics/lib/01_fresnel_lens_grooves.glsl & optics/lib/04_corner_cube_retroreflector.glsl.
+// Changes: 2D UV space instead of ray-marched scenes, lighting left to PBR, periodic in U/V. See THIRD_PARTY_NOTICES.md.
 import {
   getStyleDescriptor,
   type ArtisticStyleId,
@@ -15,7 +19,7 @@ import {
   type TextureRecipeId,
 } from '../../model/assets/contract';
 import { quantizeRgbaImageBufferPs1 } from '../color/ps1-quantize';
-import { fbm, gauss, hash2, smoothstep, valueNoise } from './noise';
+import { fbm, gauss, hash2, smoothstep, valueNoise, voronoi2D, type VoronoiSample } from './noise';
 
 export interface TextureBakeInput {
   readonly recipe: TextureRecipeId;
@@ -241,19 +245,23 @@ function applyWrap(
       return;
     }
     case 'carbon': {
-      const cells = 64;
+      // 2x2 twill carbon fiber weave with directional specular tow crown
+      const cells = 72;
       const cu = Math.floor(u * cells);
       const cv = Math.floor(v * cells);
-      const horizontal = (cu + cv) % 4 < 2;
+      const phase = ((cu + cv) % 4 + 4) % 4;
+      const horizontal = phase < 2;
       const across = horizontal ? wrap01(v * cells) : wrap01(u * cells);
+      const along = horizontal ? wrap01(u * cells) : wrap01(v * cells);
       const tow = Math.sin(across * Math.PI);
-      sample.height += tow * 0.35;
-      sample.roughness = 0.18 + 0.12 * (1 - tow);
-      sample.metalness = 0.1;
-      const shade = horizontal ? 0.16 : 0.11;
+      const microFiber = 0.92 + 0.08 * Math.sin(along * Math.PI * 6);
+      sample.height += tow * 0.42;
+      sample.roughness = 0.14 + 0.16 * (1 - tow);
+      sample.metalness = 0.18;
+      const shade = (horizontal ? 0.145 : 0.088) * (0.76 + 0.34 * tow) * microFiber;
       sample.r = shade;
-      sample.g = shade;
-      sample.b = shade * 1.08;
+      sample.g = shade * 1.01;
+      sample.b = shade * 1.06;
       return;
     }
     case 'none':
@@ -261,6 +269,11 @@ function applyWrap(
   }
 }
 
+/**
+ * Dual-scale metallic micro-flakes (`metals/lib/03_metallic_flake_clearcoat_car_paint.glsl`).
+ * Clearcoat orange-peel lives on the separate `clearcoatNormalMap` layer in the renderer so the
+ * top resin reflects smooth studio ribbons while metallic aluminum flakes sparkle underneath.
+ */
 function shadePaint(
   sample: MutableSample,
   u: number,
@@ -274,17 +287,27 @@ function shadePaint(
   if (paint && paint.wrap !== 'none') {
     applyWrap(sample, secR, secG, secB, u, v, paint, input.zone, input.seed);
   }
+  const isCarbon = paint?.wrap === 'carbon';
+  // Ultra-fine per-texel metallic aluminum shimmer (zero coarse blotches in diffuse albedo!)
   const flake = paint?.flake ?? (input.variant === 'metallic' ? 1 : 0);
-  if (flake > 0 && paint?.wrap !== 'carbon') {
-    const cx = Math.floor(u * 220);
-    const cy = Math.floor(v * 220);
-    const cell = hash2(cx, cy, input.seed + 7);
-    const factor = 1 + flake * (cell > 0.95 ? 0.055 : (cell - 0.5) * 0.024);
-    scaleInto(sample, factor);
+  if (flake > 0 && !isCarbon) {
+    const res = Math.max(64, input.resolution);
+    const px = Math.floor(u * res);
+    const py = Math.floor(v * res);
+    const f1 = hash2(px, py, input.seed + 7);
+    const f2 = hash2(px * 2 + 1, py * 2 + 1, input.seed + 37);
+    const micro = ((f1 - 0.5) * 0.02 + (f2 > 0.95 ? (f2 - 0.95) * 0.22 : 0)) * flake;
+    scaleInto(sample, 1 + micro);
+    // Subtle high-frequency metallic micro-tilt underneath the mirror-smooth clearcoat
+    sample.height += ((f1 - 0.5) * 0.028 + (f2 - 0.5) * 0.018) * flake;
+    sample.roughness = Math.max(0.06, sample.roughness - Math.max(0, micro) * 0.18);
+    sample.metalness = Math.min(0.95, sample.metalness + Math.max(0, micro) * 0.16);
   }
   if (paint?.finish === 'pearl') {
-    const tint = valueNoise(u * 6, v * 3, input.seed + 41, 6, 3);
-    mixInto(sample, sample.r * 0.92, sample.g * 1.02, sample.b * 1.12, tint * 0.5);
+    // Pearlescent flip-flop is driven by physical iridescence; keep base pigment silky smooth
+    const shift = (valueNoise(u * 2, v * 2, input.seed + 41, 2, 2) - 0.5) * 0.018;
+    sample.r += shift * 0.5;
+    sample.b -= shift;
   }
   if (input.wear > 0 || input.dirt > 0 || input.rust > 0) {
     const metallicSub = input.metalness > 0.5;
@@ -311,56 +334,113 @@ function shadeRubber(
   pattern: string,
   extra: string | undefined,
 ): void {
-  scaleInto(sample, 1 + 0.06 * (valueNoise(u * 96, v * 48, input.seed, 96, 48) - 0.5));
-  const inTread = v > 0.3 && v < 0.7;
+  const microGrain = valueNoise(u * 128, v * 64, input.seed, 128, 64) - 0.5;
+  scaleInto(sample, 1 + 0.06 * microGrain);
+  sample.height += microGrain * 0.05;
+  const inTread = v > 0.28 && v < 0.72;
   if (!inTread) {
-    scaleInto(sample, 1.14);
-    sample.height += 0.06 * Math.sin(v * Math.PI * 36) * smoothstep(0.3, 0.2, Math.abs(v - 0.15));
-    if (extra === 'whitewall' && (Math.abs(v - 0.12) < 0.045 || Math.abs(v - 0.88) < 0.045)) {
-      sample.r = 0.9;
-      sample.g = 0.9;
-      sample.b = 0.88;
+    // Molded tire sidewall: satin shoulder sheen + concentric molded sidewall rings + fine radial micro-ribs
+    scaleInto(sample, 1.08);
+    sample.roughness = Math.max(0.54, sample.roughness - 0.12);
+    const sidewallDist = Math.abs(v - (v < 0.5 ? 0.15 : 0.85));
+    const band = smoothstep(0.12, 0.06, sidewallDist);
+    const radialRib = Math.sin(u * Math.PI * 128) * 0.04 * band;
+    const moldingRing = gauss((sidewallDist - 0.055) / 0.008) * 0.12;
+    sample.height += radialRib + moldingRing;
+    scaleInto(sample, 1 + radialRib * 0.7);
+    if (extra === 'whitewall' && (Math.abs(v - 0.13) < 0.042 || Math.abs(v - 0.87) < 0.042)) {
+      sample.r = 0.88;
+      sample.g = 0.88;
+      sample.b = 0.85;
+      sample.roughness = 0.45;
     }
   } else if (pattern === 'street') {
-    const g0 = gauss((v - 0.4) / 0.015);
-    const g1 = gauss((v - 0.5) / 0.015);
-    const g2 = gauss((v - 0.6) / 0.015);
-    const gSum = g0 + g1 + g2;
+    // 4 deep circumferential water grooves + asymmetric angled shoulder blocks + sipes
+    const g0 = gauss((v - 0.37) / 0.013);
+    const g1 = gauss((v - 0.46) / 0.014);
+    const g2 = gauss((v - 0.54) / 0.014);
+    const g3 = gauss((v - 0.63) / 0.013);
+    const gSum = Math.min(1, g0 + g1 + g2 + g3);
     if (gSum > 0.001) {
-      scaleInto(sample, 1 - 0.6 * Math.min(1, gSum));
-      sample.height -= gSum;
+      scaleInto(sample, 1 - 0.65 * gSum);
+      sample.height -= gSum * 1.15;
+      sample.roughness = Math.min(0.96, sample.roughness + gSum * 0.18);
     }
-    const sipe = wrap01(u * 72 + v * 3.5);
-    if (sipe < 0.08) {
-      scaleInto(sample, 0.72);
-      sample.height -= 0.45;
+    const isShoulder = v < 0.37 || v > 0.63;
+    const slant = v < 0.5 ? 4.2 : -4.2;
+    const blockPhase = wrap01(u * (isShoulder ? 44 : 56) + v * slant);
+    const lateralGroove = smoothstep(0.08, 0.02, Math.abs(blockPhase - 0.08));
+    if (lateralGroove > 0.01) {
+      scaleInto(sample, 1 - 0.48 * lateralGroove);
+      sample.height -= lateralGroove * (isShoulder ? 0.72 : 0.42);
+    }
+    const sipePhase = wrap01(u * 88 - v * 2.5);
+    if (sipePhase < 0.055) {
+      scaleInto(sample, 0.76);
+      sample.height -= 0.32;
     }
   } else if (pattern === 'all-terrain') {
-    const t = (v - 0.3) / 0.4;
-    const row = Math.floor(t * 3);
-    const shifted = u * 36 + (row % 2) * 0.5;
-    const gap = wrap01(shifted) < 0.22 || wrap01(t * 3) < 0.12;
-    scaleInto(sample, gap ? 0.45 : 1.05);
-    sample.height += gap ? -1 : 0.2;
+    const t = (v - 0.28) / 0.44;
+    const row = Math.floor(t * 4);
+    const shifted = u * 34 + (row % 2) * 0.5;
+    const lugX = smoothstep(0.16, 0.24, wrap01(shifted)) * smoothstep(0.96, 0.88, wrap01(shifted));
+    const lugY = smoothstep(0.1, 0.18, wrap01(t * 4)) * smoothstep(0.96, 0.88, wrap01(t * 4));
+    const lug = lugX * lugY;
+    scaleInto(sample, 0.42 + 0.66 * lug);
+    sample.height += lug * 1.15 - 0.8;
+    sample.roughness = 0.92 - lug * 0.16;
   }
   if (input.dirt > 0) {
     applyAging(sample, u, v, 0, input.dirt, 0, input.seed, PRIMER_R, PRIMER_G, PRIMER_B);
   }
 }
 
+/**
+ * Fine directional brushed / lathe-turned aluminum grooves
+ * ported from `metals/lib/01_radial_turned_brushed_aluminum.glsl`.
+ */
 function shadeTurnedMetal(sample: MutableSample, u: number, v: number, input: TextureBakeInput): void {
-  const turning = valueNoise(v * 256, 0.5, input.seed, 256, 0) - 0.5;
-  const swirl = valueNoise(u * 24, v * 8, input.seed + 3, 24, 8) - 0.5;
-  scaleInto(sample, 1 + 0.1 * turning + 0.04 * swirl);
-  sample.height += turning * 0.14;
-  sample.roughness += turning * 0.05;
+  const fineGroove = valueNoise(u * 12, v * 256, input.seed, 12, 256) - 0.5;
+  const microScratch = valueNoise(u * 48, v * 192, input.seed + 19, 48, 192) - 0.5;
+  const band = valueNoise(u * 4, v * 32, input.seed + 3, 4, 32) - 0.5;
+  const groove = fineGroove * 0.65 + microScratch * 0.35;
+  scaleInto(sample, 1 + 0.11 * groove + 0.05 * band);
+  sample.height += groove * 0.22;
+  sample.roughness = Math.min(0.85, Math.max(0.06, sample.roughness + groove * 0.08 + band * 0.03));
   if (input.dirt > 0 || input.rust > 0) {
     applyAging(sample, u, v, 0, input.dirt, input.rust * 0.5, input.seed, STEEL_R, STEEL_G, STEEL_B);
   }
 }
 
+/**
+ * Automotive matte/satin soft-touch & powder-coat polymer stipple texture
+ * ported from `metals/lib/06_powder_coat_orange_peel_texture.glsl`.
+ */
+function shadePlasticGrain(
+  sample: MutableSample,
+  u: number,
+  v: number,
+  input: TextureBakeInput,
+  base: Rgb,
+  cell: VoronoiSample,
+): void {
+  // Fine automotive molded soft-touch stipple + subtle macro undulation
+  voronoi2D(u * 72, v * 72, 0.78, input.seed + 11, 72, 72, cell);
+  const stipple = smoothstep(0.0, 0.34, cell.edge) * (0.7 + 0.3 * (1 - Math.min(1, cell.f1)));
+  const peel = valueNoise(u * 36, v * 36, input.seed + 23, 36, 36) - 0.5;
+  sample.height += (stipple - 0.5) * 0.24 + peel * 0.08;
+  scaleInto(sample, 0.96 + 0.07 * stipple + 0.02 * peel);
+  sample.roughness = Math.min(0.92, Math.max(0.32, sample.roughness + (0.5 - stipple) * 0.09));
+  if (input.wear > 0 || input.dirt > 0) {
+    applyAging(sample, u, v, input.wear * 0.3, input.dirt, 0, input.seed, base[0] * 1.4, base[1] * 1.4, base[2] * 1.4);
+  }
+}
+
+/**
+ * Chamfered 3D-feel automotive honeycomb mesh with deep matte inner cavities and crisp hex ribs.
+ */
 function shadeHoneycomb(sample: MutableSample, u: number, v: number, input: TextureBakeInput): void {
-  const cells = 16;
+  const cells = 18;
   const x = u * cells;
   const y = v * cells * 1.1547;
   const row = Math.floor(y);
@@ -368,51 +448,135 @@ function shadeHoneycomb(sample: MutableSample, u: number, v: number, input: Text
   const cx = shifted - Math.floor(shifted) - 0.5;
   const cy = y - row - 0.5;
   const distance = Math.max(Math.abs(cx) * 1.1547 + Math.abs(cy) * 0.5, Math.abs(cy));
-  const hole = smoothstep(0.42, 0.36, distance);
-  scaleInto(sample, hole > 0.5 ? 0.28 : 1.65);
-  sample.height -= hole;
+  const rimBevel = smoothstep(0.46, 0.39, distance);
+  const cavity = smoothstep(0.39, 0.33, distance);
+  // Crisp satin plastic rib wall surrounding a deep pitch-dark recessed air cell
+  const wallShade = 1.65 - 0.35 * rimBevel;
+  scaleInto(sample, cavity > 0.5 ? 0.16 : wallShade);
+  sample.height += (1 - rimBevel) * 0.45 - cavity * 1.25;
+  sample.roughness = cavity > 0.5 ? 0.95 : Math.max(0.26, sample.roughness - 0.14);
   if (input.dirt > 0) {
     applyAging(sample, u, v, 0, input.dirt, 0, input.seed, PRIMER_R, PRIMER_G, PRIMER_B);
   }
 }
 
+/**
+ * Fine automotive micro-twill upholstery & Alcantara yarn texture ported from
+ * `textiles/lib/10_woven_selvedge.glsl` — high thread density with subtle organic tonal depth
+ * so seats read as tactile OEM cloth rather than oversized zig-zag stripes.
+ */
 function shadeFabric(sample: MutableSample, u: number, v: number, input: TextureBakeInput): void {
-  const threads = 64;
-  const warp = Math.sin(wrap01(u * threads) * Math.PI);
-  const weft = Math.sin(wrap01(v * threads) * Math.PI);
-  const over = (Math.floor(u * threads) + Math.floor(v * threads)) % 2 === 0;
-  const fiber = over ? warp : weft;
-  sample.height += fiber * 0.35;
-  scaleInto(sample, 0.86 + 0.18 * fiber + 0.05 * (valueNoise(u * 48, v * 48, input.seed, 48, 48) - 0.5));
+  const threads = 72;
+  const gx = u * threads;
+  const gy = v * threads;
+  const ix = Math.floor(gx);
+  const iy = Math.floor(gy);
+  const fx = gx - ix;
+  const fy = gy - iy;
+  // Tight 2/2 automotive upholstery micro-twill
+  const warpOver = ((ix + iy) % 4 + 4) % 4 < 2;
+  const across = warpOver ? fx : fy;
+  const along = warpOver ? fy : fx;
+  const crown = Math.sqrt(Math.max(0, 1 - Math.pow((across - 0.5) * 1.85, 2)));
+  const twist = 0.5 + 0.5 * Math.sin((along * 2.5 + across * 1.5) * Math.PI * 2);
+  const gap = smoothstep(0.0, 0.12, across) * smoothstep(1.0, 0.88, across);
+  const yarnTone = 0.97 + 0.05 * (hash2(warpOver ? ix : iy, warpOver ? 1 : 2, input.seed + 5) - 0.5);
+  const weaveShade = (0.86 + 0.14 * crown + 0.03 * twist * crown) * (0.92 + 0.08 * gap) * yarnTone;
+  const microNap = (valueNoise(u * 48, v * 48, input.seed + 13, 48, 48) - 0.5) * 0.055;
+  sample.height += crown * gap * 0.28 + twist * crown * 0.04;
+  scaleInto(sample, weaveShade + microNap);
+  sample.roughness = Math.min(0.96, Math.max(0.76, sample.roughness + (1 - crown) * 0.08));
   if (input.dirt > 0) {
     applyAging(sample, u, v, 0, input.dirt, 0, input.seed, PRIMER_R, PRIMER_G, PRIMER_B);
   }
 }
 
-function shadeLeather(sample: MutableSample, u: number, v: number, input: TextureBakeInput): void {
+/**
+ * Supple automotive Nappa Voronoi pebble leather ported from `materials/lib/15_leather.glsl`
+ * (`leather_cells` + `leather_grainCells`: fine wavy cell borders, soft satin pebble domes,
+ * subtle valley dye pooling, and gentle natural hide variation).
+ */
+function shadeLeather(
+  sample: MutableSample,
+  u: number,
+  v: number,
+  input: TextureBakeInput,
+  c1: VoronoiSample,
+  c2: VoronoiSample,
+): void {
   const vinyl = input.variant === 'vinyl';
-  const grain = valueNoise(u * 96, v * 96, input.seed, 96, 96);
-  const pores = smoothstep(0.62, 0.8, grain);
-  sample.height -= vinyl ? 0 : pores * 0.55;
-  scaleInto(sample, 1 - (vinyl ? 0.02 : 0.09) * pores);
-  sample.roughness = vinyl ? 0.32 : sample.roughness + pores * 0.14;
+  const freqX = vinyl ? 54 : 48;
+  const freqY = vinyl ? 54 : 42;
+  const wx = (valueNoise(u * 20, v * 20, input.seed + 3, 20, 20) - 0.5) * 0.14;
+  const wy = (valueNoise(u * 20, v * 20, input.seed + 29, 20, 20) - 0.5) * 0.14;
+  voronoi2D(u * freqX + wx, v * freqY + wy, 0.8, input.seed + 7, freqX, freqY, c1);
+  voronoi2D(u * freqX * 2 + wx * 2, v * freqY * 2 + wy * 2, 0.78, input.seed + 41, freqX * 2, freqY * 2, c2);
+
+  const valleyWidth = vinyl ? 0.15 : 0.22;
+  const s1 = smoothstep(0, valleyWidth, c1.edge);
+  const s2 = smoothstep(0, valleyWidth * 0.8, c2.edge);
+  const valleyDepth = 0.3 + 0.55 * smoothstep(0.2, 0.8, valueNoise(u * 16, v * 16, input.seed + 61, 16, 16));
+  const valMask = 1 - valleyDepth * (1 - s1);
+  const dome = s1 * (0.18 * (c1.cellId - 0.5) + 0.30 * (1 - Math.min(1, c1.f1)));
+  const pebbleHeight = (valMask + dome) * (1 - 0.12 * (1 - s2));
+  const crease = smoothstep(0.88, 0.99, valueNoise(u * 10, v * 22, input.seed + 83, 10, 22));
+  const relief = vinyl ? 0.18 : 0.38;
+  sample.height += (pebbleHeight - 0.75) * relief - crease * (vinyl ? 0.03 : 0.09);
+  const valleyAo = 1 - (1 - valMask) * (vinyl ? 0.05 : 0.11) - crease * 0.035;
+  scaleInto(sample, valleyAo * (0.985 + 0.03 * c1.cellId));
+  const baseRough = vinyl ? 0.32 : Math.min(0.48, sample.roughness);
+  sample.roughness = Math.min(0.76, Math.max(0.24, baseRough + (1 - valMask) * 0.14 - dome * 0.07));
   if (input.wear > 0 || input.dirt > 0) {
-    applyAging(sample, u, v, input.wear, input.dirt, 0, input.seed, sample.r * 1.3, sample.g * 1.3, sample.b * 1.3);
+    applyAging(sample, u, v, input.wear, input.dirt, 0, input.seed, sample.r * 1.25, sample.g * 1.25, sample.b * 1.25);
   }
 }
 
-/** Normal strength per recipe: how many texels of slope one unit of height means. */
+/**
+ * Optical lens textures ported from `optics/lib/01_fresnel_lens_grooves.glsl` (headlamp sawtooth optical flutes)
+ * and `optics/lib/04_corner_cube_retroreflector.glsl` (taillamp trihedral retroreflector cells).
+ */
+function shadeLampLens(sample: MutableSample, u: number, v: number, variant: string): void {
+  if (variant === 'taillamp' || variant === 'retroreflector') {
+    // Trihedral corner-cube retroreflector lattice (3-facet diamond prism array)
+    const cells = 28;
+    const x = u * cells;
+    const y = v * cells * 1.1547;
+    const row = Math.floor(y);
+    const fx = wrap01(x + (row % 2) * 0.5) - 0.5;
+    const fy = wrap01(y) - 0.5;
+    const fA = Math.max(0, 0.5 - (fx * 0.866 + fy * 0.5));
+    const fB = Math.max(0, 0.5 - (-fx * 0.866 + fy * 0.5));
+    const fC = Math.max(0, 0.5 - -fy);
+    const apex = Math.min(fA, Math.min(fB, fC));
+    const facet = fA > fB && fA > fC ? 1.08 : fB > fC ? 0.94 : 0.84;
+    sample.height += apex * 1.2;
+    scaleInto(sample, facet * (0.92 + 0.14 * apex));
+    sample.roughness = Math.max(0.03, sample.roughness * 0.6);
+    return;
+  }
+  // Headlamp Fresnel sawtooth optical grooves + subtle vertical flutes (`optics/lib/01_fresnel_lens_grooves.glsl`)
+  const flute = wrap01(u * 32);
+  const saw = flute < 0.86 ? flute / 0.86 : (1 - flute) / 0.14;
+  const ringDist = Math.hypot((u - 0.5) * 1.6, v - 0.5);
+  const fresnel = wrap01(ringDist * 16);
+  const fresnelSaw = fresnel < 0.84 ? fresnel / 0.84 : (1 - fresnel) / 0.16;
+  const groove = saw * 0.5 + fresnelSaw * 0.5;
+  sample.height += groove * 0.42;
+  scaleInto(sample, 0.96 + 0.06 * groove);
+  sample.roughness = Math.max(0.02, sample.roughness * 0.5);
+}
+
+/** Normal strength per recipe: calibrated for realistic micro-surface PBR without plastic bump artifacts. */
 const NORMAL_STRENGTH: Readonly<Record<TextureRecipeId, number>> = {
-  // Automotive clearcoat is smooth: normals only appear for carbon weave or scratches/chips/rust.
-  paint: 0.45,
-  'rubber-tread': 2.8,
-  'turned-metal': 0.9,
-  'plastic-grain': 1.3,
-  glass: 0.25,
-  'lamp-lens': 1.8,
-  'honeycomb-grille': 2.8,
-  fabric: 1.8,
-  leather: 1.5,
+  paint: 0.48,
+  'rubber-tread': 3.2,
+  'turned-metal': 0.95,
+  'plastic-grain': 0.9,
+  glass: 0.18,
+  'lamp-lens': 1.9,
+  'honeycomb-grille': 3.1,
+  fabric: 0.85,
+  leather: 1.05,
   flat: 0,
 };
 
@@ -480,6 +644,8 @@ export function bakeMaterialMaps(input: TextureBakeInput): MaterialMaps {
   const secondary = input.paint ? adjustSaturation(parseHexColor(input.paint.secondaryColor), input.saturation) : base;
   const [rubberPattern = 'street', rubberExtra] = input.recipe === 'rubber-tread' ? input.variant.split('|') : ['', undefined];
   const sample: MutableSample = { r: base[0], g: base[1], b: base[2], height: 0.5, roughness: input.roughness, metalness: input.metalness };
+  const cellA: VoronoiSample = { edge: 0, f1: 0, cellId: 0 };
+  const cellB: VoronoiSample = { edge: 0, f1: 0, cellId: 0 };
   let minHeight = Infinity;
   let maxHeight = -Infinity;
 
@@ -506,21 +672,14 @@ export function bakeMaterialMaps(input: TextureBakeInput): MaterialMaps {
           shadeTurnedMetal(sample, u, v, input);
           break;
         case 'plastic-grain':
-          sample.height += (valueNoise(u * 128, v * 128, input.seed, 128, 128) - 0.5) * 0.3;
-          scaleInto(sample, 1 + 0.05 * (valueNoise(u * 80, v * 80, input.seed + 2, 80, 80) - 0.5));
-          if (input.wear > 0 || input.dirt > 0) {
-            applyAging(sample, u, v, input.wear * 0.3, input.dirt, 0, input.seed, base[0] * 1.4, base[1] * 1.4, base[2] * 1.4);
-          }
+          shadePlasticGrain(sample, u, v, input, base, cellA);
           break;
         case 'glass':
           applyAging(sample, u, v, 0, input.dirt * 0.5, 0, input.seed, base[0], base[1], base[2]);
           break;
-        case 'lamp-lens': {
-          const prism = Math.abs(Math.sin(u * Math.PI * 24)) * Math.abs(Math.sin(v * Math.PI * 12));
-          scaleInto(sample, 0.94 + 0.06 * prism);
-          sample.height += prism * 0.5;
+        case 'lamp-lens':
+          shadeLampLens(sample, u, v, input.variant);
           break;
-        }
         case 'honeycomb-grille':
           shadeHoneycomb(sample, u, v, input);
           break;
@@ -528,7 +687,7 @@ export function bakeMaterialMaps(input: TextureBakeInput): MaterialMaps {
           shadeFabric(sample, u, v, input);
           break;
         case 'leather':
-          shadeLeather(sample, u, v, input);
+          shadeLeather(sample, u, v, input, cellA, cellB);
           break;
         case 'flat':
           break;
@@ -617,7 +776,12 @@ export function createTextureBakeInput(
   const uniform = isUniformMaterial(baseInput);
   let resolution = uniform
     ? 4
-    : material.texture === 'paint'
+    : material.texture === 'paint' ||
+        material.texture === 'leather' ||
+        material.texture === 'fabric' ||
+        material.texture === 'honeycomb-grille' ||
+        material.texture === 'rubber-tread' ||
+        material.texture === 'lamp-lens'
       ? Math.min(256, style.textureResolution)
       : Math.min(128, style.textureResolution);
   if (maxResolution !== undefined) resolution = Math.min(resolution, maxResolution);

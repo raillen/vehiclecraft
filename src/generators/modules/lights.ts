@@ -31,7 +31,7 @@ const CHANNELS: Readonly<Record<LightChannelId, { label: string; color: string; 
   fog: { label: 'Neblina', color: '#ffe4a6', defaultOn: false, blinks: false },
 };
 
-const LENS_COLOR: Readonly<Record<LampRole, string>> = { headlamp: '#eef5fb', taillamp: '#b01210', fog: '#f5ecd2' };
+const LENS_COLOR: Readonly<Record<LampRole, string>> = { headlamp: '#ffffff', taillamp: '#a40e0e', fog: '#fff4da' };
 
 function offsetOutline(outline: readonly OutlinePoint[], du: number, dv: number): OutlinePoint[] {
   return outline.map(([u, v]): OutlinePoint => [u + du, v + dv]);
@@ -234,6 +234,7 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
   };
 
   const bezels = new Map<LampRole, MeshData[]>();
+  const masks = new Map<LampRole, MeshData[]>();
   const reflectors = new Map<LampRole, MeshData[]>();
   const lenses = new Map<LampRole, MeshData[]>();
   const emitters = new Map<LightChannelId, MeshData[]>();
@@ -249,12 +250,17 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     const outlines = lampOutlines(shapeFor[socket.role], socket, segments, outerSign);
     const indicator: LightChannelId = socket.side === 'right' ? 'indicator-right' : 'indicator-left';
     for (const outline of outlines) {
-      // Stepped outer housing bezel + recessed inner bucket
+      // Stepped outer housing bezel + deep dark smoked inner optical mask + clear outer glass cover
       push(bezels, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 1, 0.011), frame, depth: 0.016 }));
-      push(reflectors, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.93), frame, depth: 0.004, backOffset: 0.013 }));
+      if (socket.role === 'headlamp') {
+        // Dark smoked gunmetal inner housing behind bright chrome projector shrouds for 3D jewel depth
+        push(masks, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.94), frame, depth: 0.004, backOffset: 0.012 }));
+      } else {
+        push(reflectors, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.93), frame, depth: 0.004, backOffset: 0.013 }));
+      }
       push(lenses, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.99), frame, depth: 0.009, backOffset: 0.025 }));
     }
-    if (socket.role === 'headlamp') {
+    if (socket.role === 'headlamp' && context.lod < 2) {
       for (const shroud of buildHeadlampShrouds(outlines, frame, outerSign, segments)) {
         push(reflectors, socket.role, shroud);
       }
@@ -281,13 +287,32 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
           : createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('bezel'), color: '#111317' }),
       mesh: mergeMeshes(meshes),
     });
-    parts.push({
-      partId: `lights.${role}.reflector`, label: `Refletor ${role}`, ownerModule: LIGHTS_MODULE_ID, tags: [role, 'lamp'], materialSlot: 'lamp-reflector',
-      material: createMaterial(context, { preset: 'chrome', textureSeed: seed('reflector'), agingScale: 0.2 }), mesh: mergeMeshes(reflectors.get(role) ?? []),
-    });
+    const maskMeshes = masks.get(role);
+    if (maskMeshes && maskMeshes.length > 0) {
+      parts.push({
+        partId: `lights.${role}.mask`, label: `Máscara ${role}`, ownerModule: LIGHTS_MODULE_ID, tags: [role, 'lamp'], materialSlot: 'lamp-mask',
+        material: createMaterial(context, { preset: 'metal-dark', textureSeed: seed('mask'), color: '#171b22', agingScale: 0.1 }),
+        mesh: mergeMeshes(maskMeshes),
+      });
+    }
+    const reflMeshes = reflectors.get(role);
+    if (reflMeshes && reflMeshes.length > 0) {
+      parts.push({
+        partId: `lights.${role}.reflector`, label: `Refletor ${role}`, ownerModule: LIGHTS_MODULE_ID, tags: [role, 'lamp'], materialSlot: 'lamp-reflector',
+        material: createMaterial(context, { preset: 'chrome', textureSeed: seed('reflector'), color: '#e4e9ef', agingScale: 0.15 }),
+        mesh: mergeMeshes(reflMeshes),
+      });
+    }
     parts.push({
       partId: `lights.${role}.lens`, label: `Lente ${role}`, ownerModule: LIGHTS_MODULE_ID, tags: [role, 'lamp'], materialSlot: `lamp-lens-${role}`,
-      material: createMaterial(context, { preset: 'lamp-lens', textureSeed: seed(`lens-${role}`), color: LENS_COLOR[role], opacity: role === 'taillamp' ? 0.56 : 0.28, agingScale: 0.4 }),
+      material: createMaterial(context, {
+        preset: 'lamp-lens',
+        variant: role === 'taillamp' ? 'taillamp' : 'headlamp',
+        textureSeed: seed(`lens-${role}`),
+        color: LENS_COLOR[role],
+        opacity: role === 'taillamp' ? 0.56 : 0.14,
+        agingScale: 0.25,
+      }),
       mesh: mergeMeshes(lenses.get(role) ?? []),
     });
   }

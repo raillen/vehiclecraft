@@ -3,7 +3,7 @@
 import type { ParameterRecord } from '../../../assets/contract';
 import { readNumber, readString } from '../../../assets/parameter-schema';
 import { computeWheelDimensions, type WheelDimensions } from '../../../modules/wheel-set';
-import type { CarBodyStyle } from './archetypes';
+import type { CarBodyStyle, CarEra } from './archetypes';
 import { hasRearHatch } from './schema';
 
 export type NoseShape = 'rounded' | 'wedge' | 'boxy';
@@ -28,6 +28,7 @@ export interface BedLayout {
 
 export interface CarLayout {
   readonly bodyStyle: CarBodyStyle;
+  readonly era: CarEra;
   readonly wheel: WheelDimensions;
   readonly halfWidth: number;
   readonly halfTrack: number;
@@ -76,6 +77,10 @@ const HOOD_DROP: Readonly<Record<NoseShape, number>> = { rounded: 0.185, wedge: 
 const NOSE_ROLL: Readonly<Record<NoseShape, number>> = { rounded: 0.132, wedge: 0.09, boxy: 0.04 };
 const CHIN_ROLL: Readonly<Record<NoseShape, number>> = { rounded: 0.105, wedge: 0.085, boxy: 0.04 };
 
+const ERA_CORNER_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.56, nineties: 1.0, 'two-thousands': 0.86, modern: 0.74 };
+const ERA_ROLL_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.62, nineties: 1.0, 'two-thousands': 0.88, modern: 0.76 };
+const ERA_ROOF_CORNER: Readonly<Record<CarEra, number>> = { eighties: 0.054, nineties: 0.094, 'two-thousands': 0.084, modern: 0.078 };
+
 /** Rear glass angle from vertical (degrees) and kammback vertical fraction per body style × rear shape. */
 const REAR_ANGLES: Readonly<Record<CarBodyStyle, Readonly<Record<RearShape, readonly [number, number]>>>> = {
   hatch: { upright: [14, 0], sloped: [46, 0], kammback: [36, 0.28] },
@@ -86,11 +91,13 @@ const REAR_ANGLES: Readonly<Record<CarBodyStyle, Readonly<Record<RearShape, read
 };
 
 export const ARCH_CLEARANCE_METERS = 0.032;
-export const SHUT_LINE_GAP_METERS = 0.005;
+/** Realistic automotive shut-line gap (2.2 mm per panel edge, backed by dark recessed aperture seals). */
+export const SHUT_LINE_GAP_METERS = 0.0022;
 
 export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   const wheel = computeWheelDimensions(parameters);
   const bodyStyle = readString(parameters, 'car.bodyStyle') as CarBodyStyle;
+  const era = (readString(parameters, 'car.era') || 'nineties') as CarEra;
   const length = readNumber(parameters, 'car.lengthMeters');
   const width = readNumber(parameters, 'car.widthMeters');
   const height = readNumber(parameters, 'car.heightMeters');
@@ -140,10 +147,17 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     bed = { zFront: zCabinRearBase - 0.05, yFloor: yFloor + 0.34, yRail: yBelt - 0.03, wall: 0.11 };
   }
   const zRoofRear = zCabinRearBase + cabinHeight * (1 - rearVerticalFraction) * Math.tan(rearAngle);
-  const noseRoll = NOSE_ROLL[noseShape];
+  const rollScale = ERA_ROLL_SCALE[era];
+  const cornerScale = ERA_CORNER_SCALE[era];
+  const noseRoll = NOSE_ROLL[noseShape] * rollScale;
+  const baseTailRoll = bodyStyle === 'pickup' ? 0.03 : noseShape === 'boxy' && rearShape === 'upright' ? 0.06 : 0.095;
+  const baseTailCorner = bodyStyle === 'pickup' ? 0.06 : noseShape === 'boxy' && rearShape === 'upright' ? 0.085 : 0.135;
+  const baseCrease = readString(parameters, 'car.characterLine') === 'crease' ? 0.01 : 0;
+  const eraCrease = era === 'modern' ? Math.max(baseCrease, 0.008) + 0.004 : era === 'eighties' ? Math.max(baseCrease, 0.005) : era === 'two-thousands' ? Math.max(baseCrease, 0.004) : baseCrease;
 
   return {
     bodyStyle,
+    era,
     wheel,
     halfWidth,
     halfTrack: halfWidth - wheel.tireWidth / 2 - 0.012,
@@ -162,13 +176,13 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     yRoof: height,
     yHoodFront: yBelt - HOOD_DROP[noseShape],
     noseRoll,
-    chinRoll: CHIN_ROLL[noseShape],
-    tailRoll: bodyStyle === 'pickup' ? 0.03 : noseShape === 'boxy' && rearShape === 'upright' ? 0.06 : 0.095,
-    noseCornerRadius: NOSE_CORNER_RADIUS[noseShape],
-    tailCornerRadius: bodyStyle === 'pickup' ? 0.06 : noseShape === 'boxy' && rearShape === 'upright' ? 0.085 : 0.135,
+    chinRoll: CHIN_ROLL[noseShape] * rollScale,
+    tailRoll: baseTailRoll * rollScale,
+    noseCornerRadius: NOSE_CORNER_RADIUS[noseShape] * cornerScale,
+    tailCornerRadius: baseTailCorner * cornerScale,
     // Beltline shoulder inset (5.4cm) aligns lower-body shoulder shelf identically with greenhouseSideX(yBelt).
     greenhouseInset: 0.054,
-    roofCornerRadius: 0.092,
+    roofCornerRadius: ERA_ROOF_CORNER[era],
     windshieldRakeRadians: rake,
     rearAngleRadians: rearAngle,
     rearVerticalFraction,
@@ -180,7 +194,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     zBPillar,
     zDoorsRear,
     bed,
-    creaseDepth: readString(parameters, 'car.characterLine') === 'crease' ? 0.009 : 0,
+    creaseDepth: eraCrease,
   };
 }
 

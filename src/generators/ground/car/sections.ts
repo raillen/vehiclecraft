@@ -110,16 +110,18 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   const yShoulder = yTop - crown;
   const sideBottom = Math.max(options.sideBottom, yFloor);
   const availH = Math.max(0.04, yShoulder - sideBottom);
-  const sillR = Math.min(SILL_RADIUS, availH * 0.2);
-  const shoulderR = Math.min(SHOULDER_RADIUS, availH * 0.22);
+  const eraShoulderScale = layout.era === 'eighties' ? 0.62 : layout.era === 'modern' ? 0.7 : layout.era === 'two-thousands' ? 0.86 : 1.0;
+  const sillR = Math.min(SILL_RADIUS * (layout.era === 'eighties' ? 0.72 : 1), availH * 0.2);
+  const shoulderR = Math.min(SHOULDER_RADIUS * eraShoulderScale, availH * 0.22);
   const sillTop = sideBottom + sillR;
   const sideTop = Math.max(sillTop + 0.02, yShoulder - shoulderR);
 
   // Smooth automotive rocker tuck-in & body-side barreling (independent of bed.yRail so cab/bed seam shares exact X).
   const refSideTop = Math.max(sillTop + 0.02, lowerTopAt(layout, z) - crown - shoulderR);
   const barrel = Math.min(1, Math.max(0, (refSideTop - sillTop - 0.08) / 0.18));
-  const sillHw = Math.max(0.18, hw - 0.024 * barrel);
-  const lowerDoorHw = Math.max(0.18, hw - 0.014 * barrel);
+  const tuckScale = layout.era === 'eighties' ? 0.65 : layout.era === 'modern' ? 1.15 : 1.0;
+  const sillHw = Math.max(0.18, hw - 0.024 * barrel * tuckScale);
+  const lowerDoorHw = Math.max(0.18, hw - 0.014 * barrel * tuckScale);
   const creaseOutX = hw;
   const midInX = hw - (layout.creaseDepth > 0 ? layout.creaseDepth : 0.003) * barrel;
   const shoulderHw = Math.max(0.18, midInX - 0.002 * barrel);
@@ -174,8 +176,9 @@ export function greenhouseSideX(layout: CarLayout, tumblehome: number, y: number
 /** Gentle longitudinal roof arch drop at zRoofFront/zRoofRear (peaks at exact layout.yRoof at roof midpoint). */
 export function roofArchDrop(layout: CarLayout): number {
   const roofHalfSpan = Math.max(0.05, (layout.zRoofFront - layout.zRoofRear) / 2);
-  const baseDrop = layout.noseShape === 'boxy' && layout.rearShape === 'upright' ? 0.004 : 0.022;
-  return Math.min(baseDrop, roofHalfSpan * 0.045, (layout.yRoof - layout.yBelt) * 0.06);
+  const eraScale = layout.era === 'eighties' ? 0.42 : layout.era === 'modern' ? 1.2 : layout.era === 'two-thousands' ? 1.05 : 1.0;
+  const baseDrop = (layout.noseShape === 'boxy' && layout.rearShape === 'upright' ? 0.005 : 0.022) * eraScale;
+  return Math.min(baseDrop, roofHalfSpan * 0.05, (layout.yRoof - layout.yBelt) * 0.065);
 }
 
 /** C1 quadratic fillet half-widths around zRoofFront and zRoofRear for smooth modern hatchback roof arches. */
@@ -183,7 +186,8 @@ export function roofFilletRadii(layout: CarLayout): { readonly front: number; re
   const roofSpan = Math.max(0.05, layout.zRoofFront - layout.zRoofRear);
   const wsSpan = Math.max(0.05, layout.zCowl - layout.zRoofFront);
   const rearSpan = Math.max(0.02, layout.zRoofRear - layout.zCabinRearBase);
-  const target = layout.noseShape === 'boxy' && layout.rearShape === 'upright' ? 0.035 : 0.115;
+  const eraFillet = layout.era === 'eighties' ? 0.45 : layout.era === 'modern' ? 1.05 : 1.0;
+  const target = (layout.noseShape === 'boxy' && layout.rearShape === 'upright' ? 0.035 : 0.115) * eraFillet;
   return {
     front: Math.min(target, roofSpan * 0.22, wsSpan * 0.2),
     rear: Math.min(target, roofSpan * 0.22, rearSpan * 0.26),

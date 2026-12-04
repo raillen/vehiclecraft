@@ -48,6 +48,7 @@ export interface BodyMaterials {
   readonly inner: PartMaterialSpec;
   readonly jamb: PartMaterialSpec;
   readonly pillarTrim: PartMaterialSpec;
+  readonly brightTrim: PartMaterialSpec;
 }
 
 export interface BodyBuild {
@@ -107,7 +108,7 @@ function lowerStations(layout: CarLayout, resolution: BodyResolution): StationEn
     entries.push({ z: end, kind: 'inside', order: 0 }, { z: end, kind: 'outside', order: 1 });
   }
   const keys = [layout.zCowl, layout.zHoodEnd, layout.zCabinRearBase, ...layout.doors.flatMap((door) => [door.zFront, door.zRear])];
-  if (layout.rearOpening === 'trunk') keys.push(layout.zTail + layout.tailRoll);
+  if (layout.rearOpening === 'trunk' || layout.rearOpening === 'hatch') keys.push(layout.zTail + layout.tailRoll);
   for (const z of keys) if (!nearArch(z)) entries.push({ z, kind: 'key', order: 1 });
   if (layout.bed) entries.push({ z: layout.bed.zFront, kind: 'bed-start', order: 0 }, { z: layout.bed.zFront, kind: 'cab-start', order: 1 });
   entries.sort((a, b) => a.z - b.z || a.order - b.order);
@@ -417,6 +418,7 @@ export function buildCarBody(
   const entries = lowerStations(layout, resolution);
   const stations: LoftStation[] = entries.map((entry) => ({ z: entry.z, points: sectionAt(layout, entry.z, entry.kind, flare, resolution.arcSegments) }));
   const hasTrunk = layout.rearOpening === 'trunk';
+  const hasHatchLower = layout.rearOpening === 'hatch';
   const trunkStart = layout.zTail + layout.tailRoll;
   const lowerGroups = buildStationLoftGroups({
     stations,
@@ -429,7 +431,8 @@ export function buildCarBody(
       // Omit the top horizontal sheet across the entire passenger cabin (keeps pickup bed floor intact!).
       if (within(zMid, layout.zCabinRearBase, layout.zCowl) && i >= ix.greenhouseBase) return null;
       if (within(zMid, layout.zCowl, layout.zHoodEnd) && i >= ix.greenhouseBase) return null;
-      if (hasTrunk && within(zMid, trunkStart, layout.zCabinRearBase) && i >= ix.greenhouseBase) return null;
+      // Open the full rear portal deck all the way to zTail for both hatchback liftgates and L-shaped sedan trunks.
+      if ((hasTrunk || hasHatchLower) && zMid < layout.zCabinRearBase - 1e-6 && i >= ix.greenhouseBase) return null;
       return 'body';
     },
   });
@@ -492,18 +495,27 @@ export function buildCarBody(
   const onWindshield = (z: number): boolean => z > wsZHigh + 1e-5 && z < wsZLow - 1e-5;
   const onRearGlass = (z: number): boolean => hasRearWindow && z > rearWinZLow + 1e-5 && z < rearWinZHigh - 1e-5;
 
-  // ---- Side window design: gently rising beltline, arched DLO following cant-rail, muscular C-pillar ----
-  const isBoxyClassic = layout.noseShape === 'boxy' && layout.rearShape === 'upright';
-  const beltRise = isBoxyClassic || layout.bodyStyle === 'pickup' ? 0.006 : 0.042;
+  // ---- Side window design: era-driven beltline, arched DLO following cant-rail, muscular C-pillar ----
+  const isBoxyClassic = (layout.noseShape === 'boxy' && layout.rearShape === 'upright') || layout.era === 'eighties';
+  const beltRise =
+    isBoxyClassic || layout.bodyStyle === 'pickup'
+      ? 0.005
+      : layout.era === 'modern'
+        ? 0.054
+        : layout.era === 'two-thousands'
+          ? 0.04
+          : 0.024;
   const beltFrontY = layout.yBelt + 0.026;
   const windowBottomBound = aboveBeltline(layout, beltFrontY, beltRise);
-  // Razor-sharp 1.8cm gloss-black weatherstrip ribbon hugging the rising window sill (body paint shows cleanly below!).
+  // Crisp weatherstrip / chrome beltline ribbon hugging the rising window sill (body paint shows cleanly below!).
   const beltTrimBounds: readonly Bound[] = [
     aboveBeltline(layout, beltFrontY - 0.02, beltRise),
-    belowBeltline(layout, beltFrontY - 0.002, beltRise),
+    belowBeltline(layout, beltFrontY - 0.001, beltRise),
   ];
+  const useChromeBelt = layout.era === 'eighties' || layout.era === 'modern' || layout.era === 'two-thousands';
+  const useBlackoutPillars = layout.era === 'modern' || layout.era === 'two-thousands';
   const windowGap = 0.03;
-  const aPillarInset = 0.054;
+  const aPillarInset = layout.era === 'eighties' ? 0.06 : 0.054;
   const roofFrameInset = 0.034;
 
   // Hatchbacks have a bold, wide solid painted C-pillar (like Peugeot 308 / Fiat Argo / VW Golf) so the rear
@@ -524,6 +536,7 @@ export function buildCarBody(
   const apertures: ApertureSocket[] = [];
   const fixedSideMeshes: MeshData[] = [];
   const fixedPillarTrimMeshes: MeshData[] = [];
+  const fixedBrightTrimMeshes: MeshData[] = [];
   let hasQuarterWindow = false;
 
   for (const side of [1, -1] as const) {
@@ -550,15 +563,26 @@ export function buildCarBody(
     const rearFrame = buildSideFrameMesh(side, layout, tumblehome, rearOuter, quarter2D);
     if (rearFrame) fixedSideMeshes.push(rearFrame);
 
-    // Razor-sharp 1.8cm gloss-black beltline weatherstrip ribbon under the quarter window + sleek C-divider blackout
+    // Beltline weatherstrip ribbon under the quarter window + C-divider blackout on modern/00s
     if (quarter2D) {
       const qMaxZ = Math.max(...quarter2D.map(([z]) => z));
       const qMinZ = Math.min(...quarter2D.map(([z]) => z));
       const rearStrip = clipPolygonByBounds(rearOuter, [zAtLeast(qMinZ - 0.02), ...beltTrimBounds]);
       const rearStripMesh = buildSideFrameMesh(side, layout, tumblehome, rearStrip, null, TRIM_NORMAL_OFFSET);
-      if (rearStripMesh) fixedPillarTrimMeshes.push(rearStripMesh);
-      // Blackout vertical divider between rear door window and quarter opera window (unified modern DLO look!)
-      if (layout.zDoorsRear - qMaxZ > 0.008) {
+      if (rearStripMesh) {
+        if (layout.era === 'eighties') fixedBrightTrimMeshes.push(rearStripMesh);
+        else fixedPillarTrimMeshes.push(rearStripMesh);
+      }
+      if (useChromeBelt && layout.era !== 'eighties') {
+        const chromeSpear = clipPolygonByBounds(rearOuter, [
+          zAtLeast(qMinZ - 0.02),
+          aboveBeltline(layout, beltFrontY - 0.022, beltRise),
+          belowBeltline(layout, beltFrontY - 0.011, beltRise),
+        ]);
+        const spearMesh = buildSideFrameMesh(side, layout, tumblehome, chromeSpear, null, TRIM_NORMAL_OFFSET + 0.0012);
+        if (spearMesh) fixedBrightTrimMeshes.push(spearMesh);
+      }
+      if (useBlackoutPillars && layout.zDoorsRear - qMaxZ > 0.008) {
         const cDivPoly = clipPolygonByBounds(rearOuter, [
           zAtLeast(qMaxZ - 0.002),
           zAtMost(layout.zDoorsRear),
@@ -612,6 +636,12 @@ export function buildCarBody(
       materialSlot: 'pillar-trim', material: materials.pillarTrim, mesh: mergeMeshes(fixedPillarTrimMeshes),
     });
   }
+  if (fixedBrightTrimMeshes.length > 0) {
+    parts.push({
+      partId: 'body.greenhouse-bright-trim', label: 'Friso cromado de janela', ownerModule: OWNER, tags: ['body', 'trim'],
+      materialSlot: 'bright-trim', material: materials.brightTrim, mesh: mergeMeshes(fixedBrightTrimMeshes),
+    });
+  }
 
   const cabinFor = (z: number): ProfilePoint[] => cabinSection(layout, tumblehome, cabinTopAt(layout, z), resolution.arcSegments);
 
@@ -622,6 +652,7 @@ export function buildCarBody(
     origin: VectorTuple,
     tags: readonly string[],
     extraTrim?: MeshData | null,
+    extraBrightTrim?: MeshData | null,
   ): void => {
     groupOrigins.set(group, origin);
     skins.forEach((skin, index) => {
@@ -635,6 +666,13 @@ export function buildCarBody(
         partId: `${group}.pillar-trim`, label: `${label} (acabamento de coluna)`, ownerModule: OWNER, tags: ['body', 'trim', ...tags],
         materialSlot: 'pillar-trim', material: materials.pillarTrim,
         mesh: relativeToOrigin(extraTrim, origin), position: origin, attachGroup: group,
+      });
+    }
+    if (extraBrightTrim) {
+      parts.push({
+        partId: `${group}.bright-trim`, label: `${label} (friso cromado)`, ownerModule: OWNER, tags: ['body', 'trim', ...tags],
+        materialSlot: 'bright-trim', material: materials.brightTrim,
+        mesh: relativeToOrigin(extraBrightTrim, origin), position: origin, attachGroup: group,
       });
     }
     const inner = mergeMeshes(skins.map((skin) => buildInnerShell(skin.mesh, INNER_SHELL)));
@@ -671,34 +709,47 @@ export function buildCarBody(
     }
     const frameSkin = buildSideFrameMesh(door.side, layout, tumblehome, doorOuter, doorWin2D);
 
-    // Gloss-black beltline weatherstrip ribbon & B-pillar / C-divider blackout appliques (4.5 mm proud -> zero Z-fighting!)
+    // Beltline weatherstrip ribbon, bright era window spear, & B-pillar / C-divider blackout appliques
     const trimPieces: MeshData[] = [];
+    const brightPieces: MeshData[] = [];
     const beltStrip = clipPolygonByBounds(doorOuter, beltTrimBounds);
     const beltMesh = buildSideFrameMesh(door.side, layout, tumblehome, beltStrip, null, TRIM_NORMAL_OFFSET);
-    if (beltMesh) trimPieces.push(beltMesh);
-
-    const bPillarZ0 = door.row === 'front' ? frameStart : door.zFront - windowGap + 0.002;
-    const bPillarZ1 = door.row === 'front' ? door.zRear + windowGap - 0.002 : frameEnd;
-    if (bPillarZ1 > bPillarZ0 + 0.006) {
-      const bPoly = clipPolygonByBounds(doorOuter, [
-        zAtLeast(bPillarZ0),
-        zAtMost(bPillarZ1),
-        aboveBeltline(layout, beltFrontY - 0.008, beltRise),
-        ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 }),
-      ]);
-      const bMesh = buildSideFrameMesh(door.side, layout, tumblehome, bPoly, null, TRIM_NORMAL_OFFSET);
-      if (bMesh) trimPieces.push(bMesh);
+    if (beltMesh) {
+      if (layout.era === 'eighties') brightPieces.push(beltMesh);
+      else trimPieces.push(beltMesh);
     }
-    // Trailing edge of rear door also gets matching blackout divider when adjacent to a rear quarter window
-    if (door.row === 'rear' && hasQuarterWindow) {
-      const rearDivPoly = clipPolygonByBounds(doorOuter, [
-        zAtLeast(frameStart),
-        zAtMost(door.zRear + windowGap - 0.002),
-        aboveBeltline(layout, beltFrontY - 0.008, beltRise),
-        ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 }),
+    if (useChromeBelt && layout.era !== 'eighties') {
+      const spearPoly = clipPolygonByBounds(doorOuter, [
+        aboveBeltline(layout, beltFrontY - 0.022, beltRise),
+        belowBeltline(layout, beltFrontY - 0.011, beltRise),
       ]);
-      const rearDivMesh = buildSideFrameMesh(door.side, layout, tumblehome, rearDivPoly, null, TRIM_NORMAL_OFFSET);
-      if (rearDivMesh) trimPieces.push(rearDivMesh);
+      const spearMesh = buildSideFrameMesh(door.side, layout, tumblehome, spearPoly, null, TRIM_NORMAL_OFFSET + 0.0012);
+      if (spearMesh) brightPieces.push(spearMesh);
+    }
+
+    if (useBlackoutPillars) {
+      const bPillarZ0 = door.row === 'front' ? frameStart : door.zFront - windowGap + 0.002;
+      const bPillarZ1 = door.row === 'front' ? door.zRear + windowGap - 0.002 : frameEnd;
+      if (bPillarZ1 > bPillarZ0 + 0.006) {
+        const bPoly = clipPolygonByBounds(doorOuter, [
+          zAtLeast(bPillarZ0),
+          zAtMost(bPillarZ1),
+          aboveBeltline(layout, beltFrontY - 0.008, beltRise),
+          ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 }),
+        ]);
+        const bMesh = buildSideFrameMesh(door.side, layout, tumblehome, bPoly, null, TRIM_NORMAL_OFFSET);
+        if (bMesh) trimPieces.push(bMesh);
+      }
+      if (door.row === 'rear' && hasQuarterWindow) {
+        const rearDivPoly = clipPolygonByBounds(doorOuter, [
+          zAtLeast(frameStart),
+          zAtMost(door.zRear + windowGap - 0.002),
+          aboveBeltline(layout, beltFrontY - 0.008, beltRise),
+          ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 }),
+        ]);
+        const rearDivMesh = buildSideFrameMesh(door.side, layout, tumblehome, rearDivPoly, null, TRIM_NORMAL_OFFSET);
+        if (rearDivMesh) trimPieces.push(rearDivMesh);
+      }
     }
 
     const skins = [
@@ -706,7 +757,8 @@ export function buildCarBody(
       ...(frameSkin ? [{ mesh: frameSkin, material: materials.upper, slot: 'paint-upper' }] : []),
     ];
     const doorTrim = trimPieces.length > 0 ? mergeMeshes(trimPieces) : null;
-    addPanel(door.id, door.row === 'front' ? 'Porta dianteira' : 'Porta traseira', skins, origin, ['door'], doorTrim);
+    const doorBright = brightPieces.length > 0 ? mergeMeshes(brightPieces) : null;
+    addPanel(door.id, door.row === 'front' ? 'Porta dianteira' : 'Porta traseira', skins, origin, ['door'], doorTrim, doorBright);
     pivots.push({
       pivot: {
         id: door.id, label: `${door.row === 'front' ? 'Porta dianteira' : 'Porta traseira'} ${door.side === 1 ? 'esquerda' : 'direita'}`, parentPivotId: null,
@@ -725,6 +777,85 @@ export function buildCarBody(
     });
   }
 
+  // ---- Recessed dark aperture weatherstrip seals behind door, hood & trunk seams (LOD0 & LOD1) ----
+  const apertureSeals: MeshData[] = [];
+  if (resolution.panelStations > 3) {
+    const sillTopY = layout.yFloor + 0.132;
+    const lowerDoorH = Math.max(0.18, layout.yBelt - sillTopY);
+    const sealDepth = 0.024;
+    for (const side of [1, -1] as const) {
+      const frontDoor = layout.doors.find((d) => d.side === side && d.row === 'front');
+      if (frontDoor) {
+        const xSkin = halfWidthAt(layout, frontDoor.zFront, flare) - 0.032;
+        const xMid = halfWidthAt(layout, layout.zBPillar, flare) - 0.032;
+        const xRear = halfWidthAt(layout, layout.zDoorsRear, flare) - 0.032;
+        apertureSeals.push(buildBoxMesh([side * xSkin, sillTopY + lowerDoorH * 0.5, frontDoor.zFront], [sealDepth, lowerDoorH, 0.022]));
+        apertureSeals.push(buildBoxMesh([side * xMid, sillTopY + lowerDoorH * 0.5, layout.zBPillar], [sealDepth, lowerDoorH, 0.026]));
+        const bTopY = sideTopAt(layout, layout.zBPillar) - 0.02;
+        if (bTopY > layout.yBelt + 0.08) {
+          const bMidY = (layout.yBelt + bTopY) * 0.5;
+          const bGlassX = greenhouseSideX(layout, tumblehome, bMidY) - 0.032;
+          apertureSeals.push(buildBoxMesh([side * bGlassX, bMidY, layout.zBPillar], [0.022, bTopY - layout.yBelt, 0.024]));
+        }
+        if (layout.sideDoorCount === 4) {
+          apertureSeals.push(buildBoxMesh([side * xRear, sillTopY + lowerDoorH * 0.5, layout.zDoorsRear], [sealDepth, lowerDoorH, 0.022]));
+        }
+        const doorSpanLen = frontDoor.zFront - layout.zDoorsRear + 0.01;
+        const doorMidZ = (frontDoor.zFront + layout.zDoorsRear) * 0.5;
+        apertureSeals.push(buildBoxMesh([side * (layout.halfWidth - 0.036), sillTopY - 0.004, doorMidZ], [0.024, 0.022, doorSpanLen]));
+      }
+    }
+    // Sloped hood perimeter drip rails strictly tucked UNDER the curved hood-fender shut line (never poking above the hood!).
+    const hoodZ0 = layout.zCowl + 0.015;
+    const hoodZ1 = layout.zHoodEnd - 0.035;
+    if (hoodZ1 > hoodZ0 + 0.1) {
+      const yRear = lowerTopAt(layout, hoodZ0) - 0.034;
+      const yFront = lowerTopAt(layout, hoodZ1) - 0.038;
+      const hoodEdgeX = Math.max(0.22, halfWidthAt(layout, hoodZ1, 0) - layout.greenhouseInset - 0.038);
+      const railOutline: OutlinePoint[] = [
+        [-hoodZ1, yFront - 0.014],
+        [-hoodZ0, yRear - 0.014],
+        [-hoodZ0, yRear],
+        [-hoodZ1, yFront],
+      ];
+      for (const side of [1, -1] as const) {
+        const rx = side * hoodEdgeX - 0.014;
+        apertureSeals.push(
+          buildExtrudedOutlineMesh({
+            outline: railOutline,
+            frame: createSurfaceFrame([rx, 0, 0], [1, 0, 0], [0, 1, 0]),
+            depth: 0.028,
+            includeBack: true,
+          }),
+        );
+      }
+      apertureSeals.push(buildBoxMesh([0, yFront - 0.008, hoodZ1], [hoodEdgeX * 2, 0.016, 0.026]));
+      apertureSeals.push(buildBoxMesh([0, yRear - 0.006, hoodZ0], [hoodEdgeX * 2, 0.016, 0.026]));
+    }
+
+    if (hasTrunk) {
+      const trunkLen = Math.max(0.18, layout.zCabinRearBase - trunkStart);
+      const trunkMidZ = (trunkStart + layout.zCabinRearBase) * 0.5;
+      const trunkEdgeX = Math.max(0.22, halfWidthAt(layout, trunkStart, 0) - layout.greenhouseInset - 0.032);
+      for (const side of [1, -1] as const) {
+        apertureSeals.push(buildBoxMesh([side * trunkEdgeX, layout.yBelt - 0.026, trunkMidZ], [0.028, 0.016, trunkLen]));
+      }
+      apertureSeals.push(buildBoxMesh([0, layout.yBelt - 0.022, layout.zCabinRearBase - 0.015], [trunkEdgeX * 2, 0.016, 0.026]));
+    }
+    if (hasHatch) {
+      // Continuous rear portal EPDM rubber weatherstrip flange along the roof header & C-pillar jambs
+      const hdrY = cabinTopAt(layout, layout.zRoofRear) - ROOF_CROWN - 0.022;
+      const hdrHalf = Math.max(0.24, greenhouseSideX(layout, tumblehome, hdrY) - layout.roofCornerRadius - 0.012);
+      apertureSeals.push(buildBoxMesh([0, hdrY, layout.zRoofRear - 0.01], [hdrHalf * 2, 0.016, 0.022]));
+    }
+  }
+  if (apertureSeals.length > 0) {
+    parts.push({
+      partId: 'interior.aperture-seals', label: 'Vedações e batentes de painéis', ownerModule: OWNER, tags: ['interior'],
+      materialSlot: 'jamb', material: materials.jamb, mesh: mergeMeshes(apertureSeals),
+    });
+  }
+
   // ---- Hood ----
   const hoodZs = linspace(layout.zCowl + GAP, layout.zHoodEnd - GAP, resolution.panelStations);
   const hoodSkin = buildStationLoftGroups({ stations: panelStations(hoodZs, lowerFor, ix.greenhouseBase, ix.last, true, false), uScaleMeters: 2 }).get('main');
@@ -737,21 +868,7 @@ export function buildCarBody(
     });
   }
 
-  // ---- Trunk lid (sedan) ----
-  if (hasTrunk) {
-    const trunkZs = linspace(trunkStart + GAP, layout.zCabinRearBase - GAP, Math.max(3, Math.round(resolution.panelStations * 0.6)));
-    const trunkSkin = buildStationLoftGroups({ stations: panelStations(trunkZs, lowerFor, ix.greenhouseBase, ix.last, true, false), uScaleMeters: 2 }).get('main');
-    if (trunkSkin) {
-      const origin: VectorTuple = [0, layout.yBelt, layout.zCabinRearBase - GAP];
-      addPanel('trunk', 'Tampa do porta-malas', [{ mesh: trunkSkin, material: materials.lower, slot: 'paint' }], origin, ['trunk']);
-      pivots.push({
-        pivot: { id: 'trunk', label: 'Porta-malas', parentPivotId: null, kind: 'rotation', role: 'trunk-hinge', ownerModule: OWNER, origin, axis: [1, 0, 0], limits: [0, 72], partIds: [] },
-        groups: ['trunk'],
-      });
-    }
-  }
-
-  // ---- Front and rear faces ----
+  // ---- Front and rear faces (full-height low-sill rear portal for both hatch liftgates and L-shaped sedan trunks) ----
   const toOuterLoop = (points: readonly ProfilePoint[]): Point2[] => {
     const clean = [points[0] as ProfilePoint, ...points.slice(3)];
     return normalizePolygon([...clean, ...clean.slice(1, -1).reverse().map(([x, y]): Point2 => [-x, y])]);
@@ -770,9 +887,10 @@ export function buildCarBody(
     : toOuterLoop(tailSection);
   const tailHalf = halfWidthAt(layout, layout.zTail, 0);
   const bumperTop = layout.yFloor + 0.055 + 0.18;
-  const lampMaxWidth = Math.min(0.32, tailHalf * 0.5);
-  const hatchInnerHalfWidth = Math.max(0.2, tailHalf - lampMaxWidth - 0.05);
-  const splitY = layout.bed ? layout.bed.yFloor : bumperTop + 0.02;
+  // Matches offerSockets outer taillamp width so the rear portal is wide and never overlaps the taillamps.
+  const lampMaxWidth = Math.min(0.28, tailHalf * 0.34);
+  const hatchInnerHalfWidth = Math.max(0.24, tailHalf - lampMaxWidth - 0.032);
+  const splitY = layout.bed ? layout.bed.yFloor : bumperTop + 0.018;
   const lowerFace = normalizePolygon(clipPolygonHalfPlane(tailLoop, 0, -1, splitY));
   const rearFaces: MeshData[] = [flatCap(lowerFace, layout.zTail, -1)];
   const upperFace = clipPolygonHalfPlane(tailLoop, 0, 1, -splitY);
@@ -781,7 +899,7 @@ export function buildCarBody(
       const railEnd = normalizePolygon(clipPolygonHalfPlane(upperFace, sign, 0, -(tailHalf - layout.bed.wall + 0.001)));
       if (railEnd.length >= 3) rearFaces.push(flatCap(railEnd, layout.zTail, -1));
     }
-  } else if (hasHatch) {
+  } else if (hasHatch || hasTrunk) {
     for (const sign of [1, -1]) {
       const sidePiece = normalizePolygon(clipPolygonHalfPlane(upperFace, sign, 0, -(hatchInnerHalfWidth + GAP)));
       if (sidePiece.length >= 3) rearFaces.push(flatCap(sidePiece, layout.zTail, -1));
@@ -791,7 +909,33 @@ export function buildCarBody(
   }
   parts.push({ partId: 'body.rear-face', label: 'Traseira', ownerModule: OWNER, tags: ['body'], materialSlot: 'paint', material: materials.lower, mesh: mergeMeshes(rearFaces) });
 
-  // ---- Hatch (hatch, wagon, SUV): tailgate surround (i >= flatTop) inside the fixed C-pillars + lower panel ----
+  // Center rear vertical fascia panel shared by L-shaped sedan trunk lids and monolithic hatchback liftgates
+  const middleRearPoly = normalizePolygon(
+    clipPolygonHalfPlane(clipPolygonHalfPlane(upperFace, 1, 0, hatchInnerHalfWidth), -1, 0, hatchInnerHalfWidth),
+  );
+  const buildRearLowerClosurePanel = (): MeshData | null =>
+    middleRearPoly.length >= 3 ? flatCap(middleRearPoly.map(([x, y]): Point2 => [x, Math.max(y, splitY + GAP)]), layout.zTail, -1) : null;
+
+  // ---- Sedan L-shaped trunk lid (continuous horizontal deck + curved tail roll + vertical rear fascia) ----
+  if (hasTrunk) {
+    const trunkZs = linspace(layout.zTail, layout.zCabinRearBase - GAP, Math.max(4, Math.round(resolution.panelStations * 0.8)));
+    const trunkDeck = buildStationLoftGroups({ stations: panelStations(trunkZs, lowerFor, ix.greenhouseBase, ix.last, true, false), uScaleMeters: 2 }).get('main');
+    const trunkRearPanel = buildRearLowerClosurePanel();
+    const trunkSkins = [
+      ...(trunkDeck ? [{ mesh: trunkDeck, material: materials.lower, slot: 'paint' }] : []),
+      ...(trunkRearPanel ? [{ mesh: trunkRearPanel, material: materials.lower, slot: 'paint' }] : []),
+    ];
+    if (trunkSkins.length > 0) {
+      const origin: VectorTuple = [0, layout.yBelt, layout.zCabinRearBase - GAP];
+      addPanel('trunk', 'Tampa do porta-malas', trunkSkins, origin, ['trunk']);
+      pivots.push({
+        pivot: { id: 'trunk', label: 'Porta-malas', parentPivotId: null, kind: 'rotation', role: 'trunk-hinge', ownerModule: OWNER, origin, axis: [1, 0, 0], limits: [0, 74], partIds: [] },
+        groups: ['trunk'],
+      });
+    }
+  }
+
+  // ---- Monolithic Hatchback / Wagon / SUV Liftgate (continuous roof-to-bumper closure: upper glass surround + curved beltline tail-roll + lower fascia) ----
   if (hasHatch) {
     const hatchTopZ = Math.max(layout.zCabinRearBase + 0.002, layout.zRoofRear - GAP);
     const hatchStations: LoftStation[] = cabinStations.filter((station) => station.z < hatchTopZ - 0.001);
@@ -809,16 +953,24 @@ export function buildCarBody(
             },
           }).get('main')
         : undefined;
-    const middle = normalizePolygon(clipPolygonHalfPlane(clipPolygonHalfPlane(upperFace, 1, 0, hatchInnerHalfWidth), -1, 0, hatchInnerHalfWidth));
-    const panel = middle.length >= 3 ? flatCap(middle.map(([x, y]): Point2 => [x, Math.max(y, splitY + GAP)]), layout.zTail, -1) : null;
+    // Seamless curved beltline transition joining the bottom of hatchSkin (zCabinRearBase) straight into the vertical lower panel (zTail).
+    const hatchDeck =
+      layout.zCabinRearBase - layout.zTail > 0.003
+        ? buildStationLoftGroups({
+            stations: panelStations(linspace(layout.zTail, layout.zCabinRearBase, resolution.panelStations > 6 ? 4 : 2), lowerFor, ix.greenhouseBase, ix.last, true, false),
+            uScaleMeters: 2,
+          }).get('main')
+        : undefined;
+    const panel = buildRearLowerClosurePanel();
     const origin: VectorTuple = [0, cabinTopAt(layout, layout.zRoofRear), layout.zRoofRear];
     const skins = [
       ...(hatchSkin ? [{ mesh: hatchSkin, material: materials.upper, slot: 'paint-upper' }] : []),
+      ...(hatchDeck ? [{ mesh: hatchDeck, material: materials.lower, slot: 'paint' }] : []),
       ...(panel ? [{ mesh: panel, material: materials.lower, slot: 'paint' }] : []),
     ];
     addPanel('hatch', 'Tampa traseira', skins, origin, ['hatch']);
     pivots.push({
-      pivot: { id: 'hatch', label: 'Tampa traseira', parentPivotId: null, kind: 'rotation', role: 'hatch-hinge', ownerModule: OWNER, origin, axis: [1, 0, 0], limits: [0, 85], partIds: [] },
+      pivot: { id: 'hatch', label: 'Tampa traseira', parentPivotId: null, kind: 'rotation', role: 'hatch-hinge', ownerModule: OWNER, origin, axis: [1, 0, 0], limits: [0, 82], partIds: [] },
       groups: ['hatch'],
     });
   }
@@ -838,30 +990,54 @@ export function buildCarBody(
     });
   }
 
-  // ---- Exact coplanar windshield & rear window apertures matching the framed hollow openings ----
-  const [wsXLow, wsYLow] = cabinFor(wsZLow)[flatTop] ?? [0.4, layout.yBelt];
-  const [wsXHigh, wsYHigh] = cabinFor(wsZHigh)[flatTop] ?? [0.35, roofRearY];
-  const wsNormal = normalize([0, wsZLow - wsZHigh, wsYHigh - wsYLow]);
+  // ---- Exact crowned 3D windshield & rear window apertures matching the curved roof arch with zero gap ----
+  const wsLowSec = cabinFor(wsZLow);
+  const wsHighSec = cabinFor(wsZHigh);
+  const wL0 = wsLowSec[flatTop] ?? [0.4, layout.yBelt];
+  const wL1 = wsLowSec[flatTop + 1] ?? [wL0[0] * 0.5, wL0[1]];
+  const wL2 = wsLowSec[flatTop + 2] ?? [0, wL0[1]];
+  const wH0 = wsHighSec[flatTop] ?? [0.35, roofRearY];
+  const wH1 = wsHighSec[flatTop + 1] ?? [wH0[0] * 0.5, wH0[1]];
+  const wH2 = wsHighSec[flatTop + 2] ?? [0, wH0[1]];
+  const wsNormal = normalize([0, wsZLow - wsZHigh, wH0[1] - wL0[1]]);
   apertures.push({
     id: 'window.windshield', role: 'windshield', darkBacking: false,
     corners: [
-      [wsXLow, wsYLow, wsZLow],
-      [wsXHigh, wsYHigh, wsZHigh],
-      [-wsXHigh, wsYHigh, wsZHigh],
-      [-wsXLow, wsYLow, wsZLow],
+      [wL0[0], wL0[1], wsZLow],
+      [wH0[0], wH0[1], wsZHigh],
+      [wH1[0], wH1[1], wsZHigh],
+      [0, wH2[1], wsZHigh],
+      [-wH1[0], wH1[1], wsZHigh],
+      [-wH0[0], wH0[1], wsZHigh],
+      [-wL0[0], wL0[1], wsZLow],
+      [-wL1[0], wL1[1], wsZLow],
+      [0, wL2[1], wsZLow],
+      [wL1[0], wL1[1], wsZLow],
     ],
     normal: wsNormal,
   });
 
   if (hasRearWindow) {
-    const [xLow, yLowCorner] = cabinFor(rearWinZLow)[flatTop] ?? [greenhouseSideX(layout, tumblehome, rearLow) - layout.roofCornerRadius, rearLow];
-    const [xHigh, yHighCorner] = cabinFor(rearWinZHigh)[flatTop] ?? [greenhouseSideX(layout, tumblehome, rearHigh) - layout.roofCornerRadius, rearHigh];
-    const rearNormal = normalize([0, rearWinZHigh - rearWinZLow, -(yHighCorner - yLowCorner)]);
+    const rLowSec = cabinFor(rearWinZLow);
+    const rHighSec = cabinFor(rearWinZHigh);
+    const rL0 = rLowSec[flatTop] ?? [greenhouseSideX(layout, tumblehome, rearLow) - layout.roofCornerRadius, rearLow];
+    const rL1 = rLowSec[flatTop + 1] ?? [rL0[0] * 0.5, rL0[1]];
+    const rL2 = rLowSec[flatTop + 2] ?? [0, rL0[1]];
+    const rH0 = rHighSec[flatTop] ?? [greenhouseSideX(layout, tumblehome, rearHigh) - layout.roofCornerRadius, rearHigh];
+    const rH1 = rHighSec[flatTop + 1] ?? [rH0[0] * 0.5, rH0[1]];
+    const rH2 = rHighSec[flatTop + 2] ?? [0, rH0[1]];
+    const rearNormal = normalize([0, rearWinZHigh - rearWinZLow, -(rH0[1] - rL0[1])]);
     const rearCorners: VectorTuple[] = [
-      [-xLow, yLowCorner, rearWinZLow],
-      [-xHigh, yHighCorner, rearWinZHigh],
-      [xHigh, yHighCorner, rearWinZHigh],
-      [xLow, yLowCorner, rearWinZLow],
+      [-rL0[0], rL0[1], rearWinZLow],
+      [-rH0[0], rH0[1], rearWinZHigh],
+      [-rH1[0], rH1[1], rearWinZHigh],
+      [0, rH2[1], rearWinZHigh],
+      [rH1[0], rH1[1], rearWinZHigh],
+      [rH0[0], rH0[1], rearWinZHigh],
+      [rL0[0], rL0[1], rearWinZLow],
+      [rL1[0], rL1[1], rearWinZLow],
+      [0, rL2[1], rearWinZLow],
+      [-rL1[0], rL1[1], rearWinZLow],
     ];
     apertures.push({
       id: 'window.rear', role: 'rear', darkBacking: false,

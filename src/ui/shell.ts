@@ -11,6 +11,7 @@ import { ARTISTIC_STYLES, type AssetPart, type Diagnostic } from '../model/asset
 import { CAMERA_PRESETS, VIEWPORT_BACKGROUNDS, type ViewportSettings } from '../model/settings';
 import { createThumbnailRenderer, type ThumbnailRenderer } from '../rendering/thumbnails/part-thumbnails';
 import { createViewport, type ViewportController } from '../rendering/viewport/viewport';
+import { focusTargetForParameter, focusTargetForPivot } from './camera-focus';
 import { createEl, createIcon, downloadBlob, FLOAT_BUTTON, FLOAT_CARD, ICON_BUTTON, MENU_ITEM } from './dom';
 import { createInspector, type InspectorController } from './inspector';
 
@@ -30,7 +31,7 @@ function createViewportOrFallback(host: HTMLElement): ViewportController {
     const message = createEl('div', 'flex h-full items-center justify-center p-6 text-center text-sm text-slate-500 dark:text-slate-300', 'O navegador não liberou WebGL, então a prévia 3D está desligada. Edição, validação e exportação GLB continuam funcionando.');
     message.setAttribute('role', 'status');
     host.append(message);
-    return { setAsset: () => undefined, setPose: () => undefined, applySettings: () => undefined, setVisible: () => undefined, zoomIn: () => undefined, zoomOut: () => undefined, reframe: () => undefined, setCameraPreset: () => undefined, dispose: () => message.remove() };
+    return { setAsset: () => undefined, setPose: () => undefined, applySettings: () => undefined, setVisible: () => undefined, zoomIn: () => undefined, zoomOut: () => undefined, reframe: () => undefined, setCameraPreset: () => undefined, focusRegion: () => undefined, dispose: () => message.remove() };
   }
 }
 
@@ -316,6 +317,14 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       syncLayout();
     },
     onRendered: () => scheduleThumbnails(),
+    onFocusParameter: (key) => {
+      const target = focusTargetForParameter(agent.getSnapshot().asset, key);
+      if (target) viewport?.focusRegion(target);
+    },
+    onFocusPivot: (pivotId) => {
+      const target = focusTargetForPivot(agent.getSnapshot().asset, pivotId);
+      if (target) viewport?.focusRegion(target);
+    },
     getCachedPartThumbnail: (key, value) => {
       const result = registry.dispatch<{ cacheKey: string }>('part.previewKey', { key, value });
       return result.data && thumbnails ? thumbnails.getCached(result.data.cacheKey) : undefined;
@@ -481,16 +490,18 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       const task = tasks.shift();
       if (!task) return;
       task();
-      if (tasks.length > 0) queueTimer = window.setTimeout(step, 24);
+      if (tasks.length > 0) queueTimer = window.setTimeout(step, 42);
     };
-    // Defer start so the initial 3D viewport frame paints first without main-thread contention.
-    queueTimer = window.setTimeout(step, 120);
+    // Defer start so the 3D viewport frame and smooth camera glide render first without contention.
+    queueTimer = window.setTimeout(step, 240);
   };
 
   let errors: readonly Diagnostic[] = [];
   let lastRevision = -1;
   let lastFamily = '';
   let lastPreset: string | null | undefined;
+  let lastPoseRef: SessionSnapshot['pose'] | null = null;
+  let lastErrorRef: readonly Diagnostic[] | null = null;
   const sync = (snapshot: SessionSnapshot): void => {
     undo.disabled = !snapshot.canUndo;
     redo.disabled = !snapshot.canRedo;
@@ -524,7 +535,11 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       lastPreset = snapshot.recipe.presetId;
       viewport?.setAsset(asset, reframe);
     }
-    inspector.update(snapshot, errors);
+    if (revisionChanged || snapshot.pose !== lastPoseRef || errors !== lastErrorRef) {
+      lastPoseRef = snapshot.pose;
+      lastErrorRef = errors;
+      inspector.update(snapshot, errors);
+    }
     document.body.dataset['family'] = snapshot.recipe.generatorId;
     document.body.dataset['revision'] = String(snapshot.revision);
   };

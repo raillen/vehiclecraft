@@ -28,7 +28,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-Os trechos portados (hash inteiro e ruído de `wear/01`, fbm e frente de ferrugem de `wear/12`, flocos de `metals/03`) não incluem o hash de David Hoskins citado no `THIRD_PARTY_NOTICES.md` original; nenhuma outra nota de terceiros se aplica.
+Os trechos portados (hash inteiro e ruído de `wear/01`, fbm e frente de ferrugem de `wear/12`, flocos de `metals/03`, casca-de-laranja e conceito de estúdio softbox/negative-fill de `metals/06`, escovado de `metals/01`, Voronoi de couro de `materials/15`, trama têxtil de `textiles/10`, lentes Fresnel/retrorrefletor de `optics/01` e `optics/04`) não incluem o hash de David Hoskins citado no `THIRD_PARTY_NOTICES.md` original; nenhuma outra nota de terceiros se aplica.
 
 ## Código da mesma família de projetos
 

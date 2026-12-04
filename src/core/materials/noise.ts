@@ -1,7 +1,8 @@
 // Ported from GLSL Studies (MIT, © 2026 Gökay Aydoğan) — https://github.com/gokayfem/glsl-studies
 // - hash2: integer hash of wear/lib/01_directional_scuff_scratches.glsl (`hash(vec2)`), uint32 via Math.imul.
 // - valueNoise: smoothstep-interpolated lattice noise of the same file (`noise(vec2)`).
-// - fbm: 4-octave fbm with the octave rotation of wear/lib/12_rust_spread.glsl (`fbm`).
+// - fbm: 4-octave fbm adapted from wear/lib/12_rust_spread.glsl (`fbm`).
+// - voronoi2D: 3x3 cellular Voronoi (F2-F1 edge, F1 distance, cellId) ported from materials/lib/15_leather.glsl (`leather_cells`).
 // Changes: explicit seed, lattice wrap (periodic noise) so textures tile without seams, and no sin()-based
 // hashes, because CPU output must be bit-identical across engines (docs/decisoes/adr-02-materiais-cpu.md).
 // See THIRD_PARTY_NOTICES.md.
@@ -52,6 +53,62 @@ export function fbm(u: number, v: number, baseFrequency: number, seed: number, o
     weight *= 0.5;
   }
   return value;
+}
+
+export interface VoronoiSample {
+  /** Edge distance (F2 - F1): 0 on a cell border, rising smoothly into the cell interior. */
+  edge: number;
+  /** Nearest feature-point distance F1 in lattice units. */
+  f1: number;
+  /** Deterministic per-cell id in [0, 1). */
+  cellId: number;
+}
+
+/**
+ * Periodic 3x3 cellular Voronoi search ported from `materials/lib/15_leather.glsl` (`leather_cells`).
+ * Writes into `out` so inner pixel loops allocate zero objects.
+ */
+export function voronoi2D(
+  x: number,
+  y: number,
+  jitter: number,
+  seed: number,
+  periodX: number,
+  periodY: number,
+  out: VoronoiSample,
+): void {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  let f1 = 8;
+  let f2 = 8;
+  let bestX = 0;
+  let bestY = 0;
+  for (let oy = -1; oy <= 1; oy += 1) {
+    const cy = wrap(iy + oy, periodY);
+    for (let ox = -1; ox <= 1; ox += 1) {
+      const cx = wrap(ix + ox, periodX);
+      const jx = hash2(cx, cy, seed + 17) - 0.5;
+      const jy = hash2(cx, cy, seed + 53) - 0.5;
+      const rx = ox + 0.5 + jitter * jx - fx;
+      const ry = oy + 0.5 + jitter * jy - fy;
+      const d = rx * rx + ry * ry;
+      if (d < f1) {
+        f2 = f1;
+        f1 = d;
+        bestX = cx;
+        bestY = cy;
+      } else if (d < f2) {
+        f2 = d;
+      }
+    }
+  }
+  const s1 = Math.sqrt(f1);
+  const s2 = Math.sqrt(f2);
+  out.edge = s2 - s1;
+  out.f1 = s1;
+  out.cellId = hash2(bestX, bestY, seed + 97);
 }
 
 export function gauss(x: number): number {

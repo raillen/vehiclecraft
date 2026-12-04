@@ -1,7 +1,6 @@
-// "Personalização" panel, laid out like PropCraft's parameter inspector: header, 4 tabs, collapsible section
-// cards with randomize/lock, rows with lock/reset. Differences required by this project: choices of a vehicle
-// PART are card grids with thumbnails (never dropdowns) and sections follow the schema owner layer groups.
-// The panel is a pure client of the command registry.
+// "Personalização" panel, laid out like PropCraft's parameter inspector: header, 5 tabs, collapsible section
+// cards with randomize/lock, rows with lock/reset. Uses in-place DOM patching whenever the panel structure
+// hasn't changed so editing sliders, part cards, colors, or poses NEVER flashes or reloads the UI.
 import {
   Check, ChevronDown, ChevronRight, Copy, Layers, Lock, LockOpen, Palette, Play, RotateCcw, Ruler, Shuffle, SlidersHorizontal, TriangleAlert, Wrench, X,
   type IconNode,
@@ -45,8 +44,12 @@ export interface InspectorCallbacks {
   readonly onClosePanel?: () => void;
   /** Cached card thumbnail, if the shell already rendered it. */
   readonly getCachedPartThumbnail: (key: string, value: string) => string | undefined;
-  /** Called after every render, when the visible part cards may need thumbnails. */
+  /** Called after render/updates when visible part cards may need fresh thumbnails. */
   readonly onRendered: () => void;
+  /** Smoothly focuses the 3D camera toward the vehicle region owned by the edited parameter. */
+  readonly onFocusParameter?: (key: string) => void;
+  /** Smoothly focuses the 3D camera toward an animated opening or pivot. */
+  readonly onFocusPivot?: (pivotId: string) => void;
 }
 
 export interface InspectorController {
@@ -66,6 +69,8 @@ const LOD_OPTIONS = [
 
 const ROW_BUTTON = 'p-1 rounded-md transition-colors cursor-pointer text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800';
 const LOCKED_BUTTON = 'p-1 rounded-md transition-colors cursor-pointer text-[#0f6858] dark:text-teal-300 bg-[#e6f4f0] dark:bg-teal-950/60';
+const TAB_ACTIVE = 'relative flex flex-col items-center justify-center gap-1 px-0.5 py-2 text-[11px] font-semibold min-w-0 border-b-2 transition-colors cursor-pointer border-[#0f6858] dark:border-teal-400 text-[#0f6858] dark:text-teal-300 bg-[#e9f5f2]/65 dark:bg-teal-950/30 rounded-t-lg';
+const TAB_IDLE = 'relative flex flex-col items-center justify-center gap-1 px-0.5 py-2 text-[11px] font-semibold min-w-0 border-b-2 transition-colors cursor-pointer border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
 
 interface PoseView {
   readonly pose: SessionSnapshot['pose'];
@@ -73,21 +78,34 @@ interface PoseView {
   readonly lights: readonly { id: string; label: string; blinks: boolean; on: boolean }[];
 }
 
-/** Accessible on/off switch shared by boolean parameters and pose controls. */
-function createSwitch(label: string, checked: boolean, onToggle: () => void): HTMLButtonElement {
-  const toggle = createEl('button', `relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${checked ? 'bg-[#0f6858] dark:bg-teal-500' : 'bg-slate-200 dark:bg-slate-700'}`);
+interface SwitchControl {
+  readonly element: HTMLButtonElement;
+  setChecked(checked: boolean): void;
+}
+
+/** Accessible on/off switch supporting zero-flicker in-place toggling. */
+function createSwitch(label: string, initialChecked: boolean, onToggle: () => void): SwitchControl {
+  const toggle = createEl('button', '');
   toggle.type = 'button';
   toggle.setAttribute('role', 'switch');
-  toggle.setAttribute('aria-checked', String(checked));
   toggle.setAttribute('aria-label', label);
-  toggle.appendChild(createEl('span', `inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${checked ? 'translate-x-4.5' : 'translate-x-1'}`));
+  const knob = createEl('span', '');
+  toggle.appendChild(knob);
+  const setChecked = (checked: boolean): void => {
+    toggle.className = `relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${checked ? 'bg-[#0f6858] dark:bg-teal-500' : 'bg-slate-200 dark:bg-slate-700'}`;
+    toggle.setAttribute('aria-checked', String(checked));
+    knob.className = `inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${checked ? 'translate-x-4.5' : 'translate-x-1'}`;
+  };
+  setChecked(initialChecked);
   toggle.addEventListener('click', onToggle);
-  return toggle;
+  return { element: toggle, setChecked };
 }
 
 function pathKey(path: string): string {
   return path.replace(/^parameters\./, '');
 }
+
+type LiveUpdater = (current: SessionSnapshot, description: FamilyDescription) => void;
 
 export function createInspector(agent: StudioAgent, callbacks: InspectorCallbacks): InspectorController {
   const { registry } = agent;
@@ -99,9 +117,13 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
   let errors: readonly Diagnostic[] = [];
   let seedOpen = false;
   let technicalOpen = false;
+  let renderedStructure = '';
   const collapsed = new Set<string>();
   const presetThumbs = new Map<string, string>();
+  /** Stale-while-revalidate map of last rendered part thumbnail per `key::value` so cards never flash blank SVG icons. */
+  const lastPartThumbs = new Map<string, string>();
   let grids = new Map<string, PartCardGrid>();
+  let liveUpdaters: LiveUpdater[] = [];
 
   // Header
   const header = createEl('div', 'px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-white dark:bg-[#151a24]');
@@ -131,9 +153,34 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
   }
   header.append(headerLeft, headerActions);
 
+  // Persistent Tab Bar (built ONCE, toggled in place so tabs never flicker)
   const tabBar = createEl('div', 'grid grid-cols-5 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#151a24] px-2 shrink-0');
   tabBar.setAttribute('role', 'tablist');
   tabBar.setAttribute('aria-label', 'Seções de personalização');
+  const tabButtons = new Map<InspectorTabId, HTMLButtonElement>();
+  for (const tab of TABS) {
+    const button = createEl('button', TAB_IDLE);
+    button.type = 'button';
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-selected', 'false');
+    button.append(createIcon(tab.icon, 13), createEl('span', '', tab.label));
+    button.addEventListener('click', () => {
+      if (activeTab === tab.id) return;
+      activeTab = tab.id;
+      renderedStructure = '';
+      syncPanel();
+    });
+    tabBar.appendChild(button);
+    tabButtons.set(tab.id, button);
+  }
+  const syncTabs = (): void => {
+    for (const [id, button] of tabButtons) {
+      const selected = id === activeTab;
+      button.className = selected ? TAB_ACTIVE : TAB_IDLE;
+      button.setAttribute('aria-selected', String(selected));
+    }
+  };
+
   const content = createEl('div', 'flex-1 overflow-y-auto studio-scroll px-4 py-4 space-y-4 bg-white dark:bg-[#151a24]');
   root.append(header, tabBar, content);
 
@@ -145,6 +192,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
 
   const patch = (key: string, value: number | string | boolean): void => {
     registry.dispatch('recipe.patch', { parameters: { [key]: value } });
+    callbacks.onFocusParameter?.(key);
   };
   const setLocks = (keys: readonly string[]): void => {
     registry.dispatch('recipe.patch', { lockedParameters: keys });
@@ -161,10 +209,29 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     return { primary, related };
   };
 
-  // ---- parameter rows -------------------------------------------------------------------------------------
+  const computeStructureSignature = (description: FamilyDescription, current: SessionSnapshot): string => {
+    const errorSig = errors.map((e) => `${e.severity}:${e.path}:${e.message}`).join('|');
+    const noteSig = current.diagnostics.map((d) => `${d.severity}:${d.message}`).join('|');
+    if (activeTab === 'models') {
+      return `models|${current.recipe.generatorId}|${seedOpen}|${errorSig}|${noteSig}`;
+    }
+    if (activeTab === 'animation') {
+      const view = registry.dispatch<PoseView>('pose.get').data;
+      const pivotIds = view ? view.pivots.map((p) => p.id).join(',') : '';
+      const lightIds = view ? view.lights.map((l) => l.id).join(',') : '';
+      return `anim|${current.recipe.generatorId}|${pivotIds}|${lightIds}|${errorSig}|${noteSig}`;
+    }
+    const groups = TAB_GROUPS[activeTab];
+    const visibleKeys = description.parameters
+      .filter((def) => groups.includes(def.group) && def.visible)
+      .map((def) => `${def.group}:${def.key}:${collapsed.has(def.group) ? 'c' : 'o'}`)
+      .join(',');
+    return `${activeTab}|${current.recipe.generatorId}|${technicalOpen}|${visibleKeys}|${errorSig}|${noteSig}`;
+  };
+
+  // ---- parameter rows (with in-place live updaters!) --------------------------------------------------------
   const renderRow = (definition: DescribedParameter, current: SessionSnapshot, keys: ReturnType<typeof errorKeys>): HTMLElement => {
     const value = current.recipe.parameters[definition.key];
-    const locked = current.recipe.lockedParameters.includes(definition.key);
     const isPrimary = keys.primary.has(definition.key);
     const isRelated = !isPrimary && keys.related.has(definition.key);
     const row = createEl(
@@ -183,23 +250,37 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     const head = createEl('div', 'flex items-center justify-between gap-2');
     const label = createEl(
       definition.type === 'part' || definition.type === 'enum' ? 'span' : 'label',
-      `text-xs truncate ${isPrimary ? 'font-semibold text-red-800 dark:text-red-200' : isRelated ? 'font-semibold text-red-700 dark:text-red-300' : 'font-medium text-slate-700 dark:text-slate-200'}`,
+      `text-xs truncate cursor-pointer hover:text-[#0f6858] dark:hover:text-teal-300 transition-colors ${isPrimary ? 'font-semibold text-red-800 dark:text-red-200' : isRelated ? 'font-semibold text-red-700 dark:text-red-300' : 'font-medium text-slate-700 dark:text-slate-200'}`,
       definition.unit ? `${definition.label} (${definition.unit})` : definition.label,
     );
-    label.title = definition.description;
+    label.title = `${definition.description} (clique para focar na câmera)`;
     label.id = `${inputId}-label`;
     if (label instanceof HTMLLabelElement) label.htmlFor = inputId;
+    label.addEventListener('click', () => callbacks.onFocusParameter?.(definition.key));
+
     const actions = createEl('div', 'flex items-center gap-0.5 shrink-0');
-    const lock = createEl('button', locked ? LOCKED_BUTTON : ROW_BUTTON);
+    const lock = createEl('button', ROW_BUTTON);
     lock.type = 'button';
-    lock.setAttribute('aria-label', `${locked ? 'Destravar' : 'Travar'} ${definition.label}`);
-    lock.setAttribute('aria-pressed', String(locked));
-    lock.title = locked ? 'Travado durante randomização' : 'Travar parâmetro';
-    lock.appendChild(createIcon(locked ? Lock : LockOpen, 12));
+    let lastLocked: boolean | null = null;
+    const syncLock = (snap: SessionSnapshot): void => {
+      const locked = snap.recipe.lockedParameters.includes(definition.key);
+      if (locked === lastLocked) return;
+      lastLocked = locked;
+      lock.className = locked ? LOCKED_BUTTON : ROW_BUTTON;
+      lock.setAttribute('aria-label', `${locked ? 'Destravar' : 'Travar'} ${definition.label}`);
+      lock.setAttribute('aria-pressed', String(locked));
+      lock.title = locked ? 'Travado durante randomização' : 'Travar parâmetro';
+      lock.replaceChildren(createIcon(locked ? Lock : LockOpen, 12));
+    };
+    syncLock(current);
     lock.addEventListener('click', () => {
-      const keysNow = current.recipe.lockedParameters;
-      setLocks(locked ? keysNow.filter((key) => key !== definition.key) : [...keysNow, definition.key]);
+      const nowSnap = snapshot ?? current;
+      const keysNow = nowSnap.recipe.lockedParameters;
+      const isLockedNow = keysNow.includes(definition.key);
+      setLocks(isLockedNow ? keysNow.filter((key) => key !== definition.key) : [...keysNow, definition.key]);
     });
+    liveUpdaters.push((snap) => syncLock(snap));
+
     const reset = createEl('button', ROW_BUTTON);
     reset.type = 'button';
     reset.setAttribute('aria-label', `Restaurar ${definition.label}`);
@@ -213,15 +294,29 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     switch (definition.type) {
       case 'part': {
         const grid = createPartCardGrid(
-          { label: definition.label, choices: definition.choices as readonly (PartChoice & { readonly available?: boolean })[], onSelect: (next) => registry.dispatch('part.select', { key: definition.key, value: next }) },
+          {
+            label: definition.label,
+            choices: definition.choices as readonly (PartChoice & { readonly available?: boolean })[],
+            onSelect: (next) => {
+              registry.dispatch('part.select', { key: definition.key, value: next });
+              callbacks.onFocusParameter?.(definition.key);
+            },
+          },
           `${inputId}-label`,
         );
         grid.setSelected(String(value));
         grids.set(definition.key, grid);
         for (const choice of grid.values) {
-          const cached = callbacks.getCachedPartThumbnail(definition.key, choice);
+          const cached = callbacks.getCachedPartThumbnail(definition.key, choice) ?? lastPartThumbs.get(`${definition.key}::${choice}`);
           if (cached) grid.setThumbnail(choice, cached);
         }
+        liveUpdaters.push((snap, desc) => {
+          const nextDef = desc.parameters.find((p) => p.key === definition.key);
+          if (nextDef && nextDef.type === 'part') {
+            grid.setAvailability(nextDef.choices as readonly (PartChoice & { readonly available?: boolean })[]);
+          }
+          grid.setSelected(String(snap.recipe.parameters[definition.key]));
+        });
         row.appendChild(grid.element);
         break;
       }
@@ -244,59 +339,77 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
         number.step = String(definition.step);
         number.value = String(numeric);
         if (isPrimary) number.setAttribute('aria-invalid', 'true');
+        range.addEventListener('pointerdown', () => callbacks.onFocusParameter?.(definition.key));
         range.addEventListener('input', () => {
           number.value = range.value;
         });
         range.addEventListener('change', () => patch(definition.key, Number(range.value)));
+        number.addEventListener('focus', () => callbacks.onFocusParameter?.(definition.key));
         number.addEventListener('change', () => patch(definition.key, Number(number.value)));
+        liveUpdaters.push((snap) => {
+          const nextNum = typeof snap.recipe.parameters[definition.key] === 'number' ? Number(snap.recipe.parameters[definition.key]) : definition.defaultValue;
+          if (document.activeElement !== range) range.value = String(nextNum);
+          if (document.activeElement !== number) number.value = String(nextNum);
+        });
         wrap.append(range, number);
         row.appendChild(wrap);
         break;
       }
       case 'bool': {
-        const checked = value === true;
         const line = createEl('div', 'flex items-center justify-between gap-2');
-        const toggle = createSwitch(definition.label, checked, () => patch(definition.key, !checked));
-        toggle.id = inputId;
-        line.append(createEl('span', 'text-[11px] text-slate-500 dark:text-slate-400', definition.description), toggle);
+        const toggle = createSwitch(definition.label, value === true, () => {
+          const currentVal = (snapshot ?? current).recipe.parameters[definition.key] === true;
+          patch(definition.key, !currentVal);
+        });
+        toggle.element.id = inputId;
+        liveUpdaters.push((snap) => toggle.setChecked(snap.recipe.parameters[definition.key] === true));
+        line.append(createEl('span', 'text-[11px] text-slate-500 dark:text-slate-400', definition.description), toggle.element);
         row.appendChild(line);
         break;
       }
       case 'color': {
-        const colorValue = typeof value === 'string' ? value : definition.defaultValue;
         const line = createEl('div', 'flex items-center gap-2');
         const picker = createEl('input', 'w-7 h-7 rounded-lg bg-transparent border border-slate-200 dark:border-slate-700 cursor-pointer p-0.5 shrink-0');
         picker.id = inputId;
         picker.type = 'color';
-        picker.value = colorValue;
         picker.addEventListener('change', () => patch(definition.key, picker.value.toLowerCase()));
         const swatches = createEl('div', 'flex items-center gap-1.5 flex-wrap');
+        const swatchButtons: { hex: string; btn: HTMLButtonElement }[] = [];
         for (const hex of definition.palette) {
-          const matched = colorValue.toLowerCase() === hex.toLowerCase();
-          const swatch = createEl('button', `w-5 h-5 rounded-md border cursor-pointer transition-transform ${matched ? 'border-[#0f6858] dark:border-teal-300 ring-2 ring-[#0f6858]/30 dark:ring-teal-400/35 scale-110' : 'border-slate-300 dark:border-slate-600 hover:scale-105'}`);
+          const swatch = createEl('button', '');
           swatch.type = 'button';
           swatch.style.backgroundColor = hex;
           swatch.setAttribute('aria-label', `Definir ${definition.label} para ${hex}`);
           swatch.addEventListener('click', () => patch(definition.key, hex));
           swatches.appendChild(swatch);
+          swatchButtons.push({ hex, btn: swatch });
         }
-        line.append(picker, swatches, createEl('span', 'ml-auto text-[11px] font-mono text-slate-400 dark:text-slate-500 uppercase', colorValue));
+        const hexReadout = createEl('span', 'ml-auto text-[11px] font-mono text-slate-400 dark:text-slate-500 uppercase', '');
+        const syncColor = (snap: SessionSnapshot): void => {
+          const val = typeof snap.recipe.parameters[definition.key] === 'string' ? String(snap.recipe.parameters[definition.key]) : definition.defaultValue;
+          if (picker.value.toLowerCase() !== val.toLowerCase()) picker.value = val;
+          hexReadout.textContent = val;
+          for (const item of swatchButtons) {
+            const matched = val.toLowerCase() === item.hex.toLowerCase();
+            item.btn.className = `w-5 h-5 rounded-md border cursor-pointer transition-transform ${matched ? 'border-[#0f6858] dark:border-teal-300 ring-2 ring-[#0f6858]/30 dark:ring-teal-400/35 scale-110' : 'border-slate-300 dark:border-slate-600 hover:scale-105'}`;
+          }
+        };
+        syncColor(current);
+        liveUpdaters.push((snap) => syncColor(snap));
+        line.append(picker, swatches, hexReadout);
         row.appendChild(line);
         break;
       }
       case 'enum': {
-        // Segmented radio group: not a part, but kept free of dropdowns for consistency.
         const group = createEl('div', 'flex flex-wrap gap-1.5');
         group.setAttribute('role', 'radiogroup');
         group.setAttribute('aria-labelledby', `${inputId}-label`);
         const choices = definition.choices;
+        const buttons: { value: string; btn: HTMLButtonElement }[] = [];
         choices.forEach((choice, index) => {
-          const selected = value === choice.value;
-          const button = createEl('button', `px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${selected ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 text-[#0b4f43] dark:text-teal-200' : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'}`, choice.label);
+          const button = createEl('button', '', choice.label);
           button.type = 'button';
           button.setAttribute('role', 'radio');
-          button.setAttribute('aria-checked', String(selected));
-          button.tabIndex = selected ? 0 : -1;
           button.dataset['value'] = choice.value;
           button.addEventListener('click', () => patch(definition.key, choice.value));
           button.addEventListener('keydown', (event) => {
@@ -307,7 +420,19 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
             if (next) patch(definition.key, next.value);
           });
           group.appendChild(button);
+          buttons.push({ value: choice.value, btn: button });
         });
+        const syncEnum = (snap: SessionSnapshot): void => {
+          const cur = snap.recipe.parameters[definition.key];
+          for (const item of buttons) {
+            const selected = cur === item.value;
+            item.btn.className = `px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${selected ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 text-[#0b4f43] dark:text-teal-200' : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'}`;
+            item.btn.setAttribute('aria-checked', String(selected));
+            item.btn.tabIndex = selected ? 0 : -1;
+          }
+        };
+        syncEnum(current);
+        liveUpdaters.push((snap) => syncEnum(snap));
         row.appendChild(group);
         break;
       }
@@ -326,7 +451,6 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       const title = PARAMETER_GROUPS.find((group) => group.id === groupId)?.label ?? groupId;
       const hasError = defs.some((definition) => keys.primary.has(definition.key) || keys.related.has(definition.key));
       const isCollapsed = collapsed.has(groupId) && !hasError;
-      const allLocked = defs.every((definition) => current.recipe.lockedParameters.includes(definition.key));
 
       const section = createEl('section', `rounded-xl border overflow-hidden bg-white dark:bg-[#191f2b] ${hasError ? 'border-red-300 dark:border-red-500/60' : 'border-slate-200/90 dark:border-slate-700/80'}`);
       const head = createEl('div', `flex items-center justify-between gap-2 px-3.5 py-2.5 border-b ${hasError ? 'bg-red-50/70 dark:bg-red-950/30 border-red-200/80 dark:border-red-800/60' : 'bg-slate-50/80 dark:bg-[#1d2432] border-slate-200/70 dark:border-slate-700/70'}`);
@@ -340,7 +464,8 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       toggle.addEventListener('click', () => {
         if (collapsed.has(groupId)) collapsed.delete(groupId);
         else collapsed.add(groupId);
-        render();
+        renderedStructure = '';
+        syncPanel();
       });
       const groupActions = createEl('div', 'flex items-center gap-1 shrink-0');
       const randomize = createEl('button', 'p-1 rounded-md text-slate-400 dark:text-slate-500 hover:text-[#0f6858] dark:hover:text-teal-300 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors cursor-pointer');
@@ -349,16 +474,29 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       randomize.title = `Aleatorizar ${title}`;
       randomize.appendChild(createIcon(Shuffle, 12));
       randomize.addEventListener('click', () => registry.dispatch('recipe.randomize', { group: groupId }));
-      const lockGroup = createEl('button', allLocked ? LOCKED_BUTTON : `${ROW_BUTTON} hover:bg-slate-200/60`);
+
+      const lockGroup = createEl('button', ROW_BUTTON);
       lockGroup.type = 'button';
-      lockGroup.setAttribute('aria-label', `${allLocked ? 'Destravar' : 'Travar'} grupo ${title}`);
-      lockGroup.setAttribute('aria-pressed', String(allLocked));
-      lockGroup.appendChild(createIcon(allLocked ? Lock : LockOpen, 12));
+      let lastAllLocked: boolean | null = null;
+      const syncGroupLock = (snap: SessionSnapshot): void => {
+        const allLocked = defs.every((definition) => snap.recipe.lockedParameters.includes(definition.key));
+        if (allLocked === lastAllLocked) return;
+        lastAllLocked = allLocked;
+        lockGroup.className = allLocked ? LOCKED_BUTTON : `${ROW_BUTTON} hover:bg-slate-200/60`;
+        lockGroup.setAttribute('aria-label', `${allLocked ? 'Destravar' : 'Travar'} grupo ${title}`);
+        lockGroup.setAttribute('aria-pressed', String(allLocked));
+        lockGroup.replaceChildren(createIcon(allLocked ? Lock : LockOpen, 12));
+      };
+      syncGroupLock(current);
       lockGroup.addEventListener('click', () => {
+        const nowSnap = snapshot ?? current;
+        const allLocked = defs.every((definition) => nowSnap.recipe.lockedParameters.includes(definition.key));
         const groupKeys = new Set(defs.map((definition) => definition.key));
-        const rest = current.recipe.lockedParameters.filter((key) => !groupKeys.has(key));
+        const rest = nowSnap.recipe.lockedParameters.filter((key) => !groupKeys.has(key));
         setLocks(allLocked ? rest : [...rest, ...groupKeys]);
       });
+      liveUpdaters.push((snap) => syncGroupLock(snap));
+
       groupActions.append(randomize, lockGroup);
       head.append(toggle, groupActions);
       section.appendChild(head);
@@ -387,10 +525,11 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       content.appendChild(card);
       return body;
     };
-    const line = (label: string, control: HTMLElement): HTMLElement => {
+    const line = (label: string, control: HTMLElement): { row: HTMLElement; labelEl: HTMLElement } => {
       const row = createEl('div', 'flex items-center justify-between gap-3 py-2 border-b border-slate-100 dark:border-slate-800/80 last:border-b-0');
-      row.append(createEl('span', 'text-xs font-medium text-slate-700 dark:text-slate-200 truncate', label), control);
-      return row;
+      const labelEl = createEl('span', 'text-xs font-medium text-slate-700 dark:text-slate-200 truncate', label);
+      row.append(labelEl, control);
+      return { row, labelEl };
     };
     const textButton = (label: string, onClick: () => void): HTMLButtonElement => {
       const button = createEl('button', 'px-2 py-1 rounded-md text-[11px] font-semibold text-[#0f6858] dark:text-teal-300 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors cursor-pointer', label);
@@ -401,12 +540,39 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
 
     const openings = view.pivots.filter((pivot) => pivot.role !== 'wheel-steer');
     if (openings.length > 0) {
-      const allOpen = openings.every((pivot) => pivot.value === pivot.limits[1]);
-      const body = section('Aberturas', textButton(allOpen ? 'Fechar tudo' : 'Abrir tudo', () => setPose({ pivots: Object.fromEntries(openings.map((pivot) => [pivot.id, allOpen ? 0 : pivot.limits[1]])) })));
+      const allOpenBtn = textButton(
+        openings.every((pivot) => pivot.value === pivot.limits[1]) ? 'Fechar tudo' : 'Abrir tudo',
+        () => {
+          const curView = registry.dispatch<PoseView>('pose.get').data;
+          const curOpenings = curView?.pivots.filter((p) => p.role !== 'wheel-steer') ?? openings;
+          const allOpen = curOpenings.every((pivot) => pivot.value === pivot.limits[1]);
+          setPose({ pivots: Object.fromEntries(curOpenings.map((pivot) => [pivot.id, allOpen ? 0 : pivot.limits[1]])) });
+        },
+      );
+      const body = section('Aberturas', allOpenBtn);
+      const pivotSwitches = new Map<string, SwitchControl>();
       for (const pivot of openings) {
-        const open = pivot.value !== 0;
-        body.appendChild(line(pivot.label, createSwitch(`Abrir ${pivot.label}`, open, () => setPose({ pivots: { [pivot.id]: open ? 0 : pivot.limits[1] } }))));
+        const sw = createSwitch(`Abrir ${pivot.label}`, pivot.value !== 0, () => {
+          const curView = registry.dispatch<PoseView>('pose.get').data;
+          const curPivot = curView?.pivots.find((p) => p.id === pivot.id) ?? pivot;
+          const isOpen = curPivot.value !== 0;
+          setPose({ pivots: { [pivot.id]: isOpen ? 0 : pivot.limits[1] } });
+          if (!isOpen) callbacks.onFocusPivot?.(pivot.id);
+        });
+        pivotSwitches.set(pivot.id, sw);
+        const { row, labelEl } = line(pivot.label, sw.element);
+        row.dataset['pivotRow'] = pivot.id;
+        labelEl.classList.add('cursor-pointer', 'hover:text-[#0f6858]', 'dark:hover:text-teal-300');
+        labelEl.addEventListener('click', () => callbacks.onFocusPivot?.(pivot.id));
+        body.appendChild(row);
       }
+      liveUpdaters.push(() => {
+        const curView = registry.dispatch<PoseView>('pose.get').data;
+        if (!curView) return;
+        const curOpenings = curView.pivots.filter((p) => p.role !== 'wheel-steer');
+        allOpenBtn.textContent = curOpenings.every((p) => p.value === p.limits[1]) ? 'Fechar tudo' : 'Abrir tudo';
+        for (const p of curOpenings) pivotSwitches.get(p.id)?.setChecked(p.value !== 0);
+      });
     }
 
     const wheels = section('Rodas');
@@ -421,21 +587,60 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       range.value = String(first.value);
       range.setAttribute('aria-label', 'Esterço das rodas dianteiras em graus');
       range.setAttribute('aria-valuetext', `${first.value} graus`);
+      const steerLine = line(`Esterço (${first.value}°)`, range);
+      range.addEventListener('input', () => {
+        steerLine.labelEl.textContent = `Esterço (${range.value}°)`;
+      });
       range.addEventListener('change', () => setPose({ pivots: Object.fromEntries(steer.map((pivot) => [pivot.id, Number(range.value)])) }));
-      wheels.appendChild(line(`Esterço (${first.value}°)`, range));
+      wheels.appendChild(steerLine.row);
+      liveUpdaters.push(() => {
+        const curView = registry.dispatch<PoseView>('pose.get').data;
+        const curSteer = curView?.pivots.find((p) => p.role === 'wheel-steer');
+        if (!curSteer) return;
+        if (document.activeElement !== range) range.value = String(curSteer.value);
+        steerLine.labelEl.textContent = `Esterço (${curSteer.value}°)`;
+        range.setAttribute('aria-valuetext', `${curSteer.value} graus`);
+      });
     }
-    wheels.appendChild(line('Girar rodas', createSwitch('Girar rodas', view.pose.wheelsSpinning, () => setPose({ wheelsSpinning: !view.pose.wheelsSpinning }))));
+    const spinSwitch = createSwitch('Girar rodas', view.pose.wheelsSpinning, () => {
+      const curView = registry.dispatch<PoseView>('pose.get').data;
+      setPose({ wheelsSpinning: !(curView?.pose.wheelsSpinning ?? false) });
+    });
+    wheels.appendChild(line('Girar rodas', spinSwitch.element).row);
+    liveUpdaters.push((snap) => spinSwitch.setChecked(snap.pose.wheelsSpinning));
 
     const lights = section('Luzes');
     const left = view.lights.find((channel) => channel.id === 'indicator-left');
     const right = view.lights.find((channel) => channel.id === 'indicator-right');
+    let hazardSwitch: SwitchControl | null = null;
     if (left && right) {
-      const hazard = left.on && right.on;
-      lights.appendChild(line('Pisca-alerta', createSwitch('Pisca-alerta', hazard, () => setPose({ lights: { 'indicator-left': !hazard, 'indicator-right': !hazard } }))));
+      hazardSwitch = createSwitch('Pisca-alerta', left.on && right.on, () => {
+        const curView = registry.dispatch<PoseView>('pose.get').data;
+        const l = curView?.lights.find((c) => c.id === 'indicator-left');
+        const r = curView?.lights.find((c) => c.id === 'indicator-right');
+        const haz = Boolean(l?.on && r?.on);
+        setPose({ lights: { 'indicator-left': !haz, 'indicator-right': !haz } });
+      });
+      lights.appendChild(line('Pisca-alerta', hazardSwitch.element).row);
     }
+    const lightSwitches = new Map<string, SwitchControl>();
     for (const channel of view.lights) {
-      lights.appendChild(line(channel.label, createSwitch(channel.label, channel.on, () => setPose({ lights: { [channel.id]: !channel.on } }))));
+      const sw = createSwitch(channel.label, channel.on, () => {
+        const curView = registry.dispatch<PoseView>('pose.get').data;
+        const curCh = curView?.lights.find((c) => c.id === channel.id);
+        setPose({ lights: { [channel.id]: !(curCh?.on ?? false) } });
+      });
+      lightSwitches.set(channel.id, sw);
+      lights.appendChild(line(channel.label, sw.element).row);
     }
+    liveUpdaters.push(() => {
+      const curView = registry.dispatch<PoseView>('pose.get').data;
+      if (!curView) return;
+      const l = curView.lights.find((c) => c.id === 'indicator-left');
+      const r = curView.lights.find((c) => c.id === 'indicator-right');
+      if (hazardSwitch && l && r) hazardSwitch.setChecked(l.on && r.on);
+      for (const ch of curView.lights) lightSwitches.get(ch.id)?.setChecked(ch.on);
+    });
 
     const footer = createEl('div', 'flex justify-end');
     footer.appendChild(textButton('Restaurar pose', () => void registry.dispatch('pose.reset')));
@@ -465,7 +670,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       select.appendChild(group);
     }
     select.addEventListener('change', () => {
-      if (select.value !== current.recipe.generatorId) registry.dispatch('recipe.create', { familyId: select.value });
+      if (select.value !== (snapshot ?? current).recipe.generatorId) registry.dispatch('recipe.create', { familyId: select.value });
     });
     const chevron = createEl('span', 'pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500');
     chevron.appendChild(createIcon(ChevronDown, 15));
@@ -477,13 +682,12 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     const presetHead = createEl('div', 'flex items-center justify-between');
     presetHead.append(createEl('h3', 'text-xs font-semibold text-slate-700 dark:text-slate-300', 'Modelos prontos'), createEl('span', 'text-[11px] text-slate-400 dark:text-slate-500 tabular-nums', `${description.presets.length} variações`));
     const grid = createEl('div', 'grid grid-cols-[repeat(auto-fill,minmax(152px,1fr))] gap-2.5');
+    const presetCards: { id: string; card: HTMLButtonElement; stage: HTMLElement; check: HTMLElement; title: HTMLElement; desc: HTMLElement }[] = [];
     for (const preset of description.presets) {
-      const active = current.recipe.presetId === preset.id;
-      const card = createEl('button', `group text-left rounded-xl border overflow-hidden transition-all duration-150 flex flex-col cursor-pointer ${active ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 ring-1 ring-[#0f6858]/20 dark:ring-teal-400/20' : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#1a202c] hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-xs'}`);
+      const card = createEl('button', '');
       card.type = 'button';
       card.dataset['presetId'] = preset.id;
-      card.setAttribute('aria-pressed', String(active));
-      const stage = createEl('div', `relative w-full aspect-[4/3] overflow-hidden flex items-center justify-center p-1.5 ${active ? 'bg-[#dfeee9] dark:bg-[#132927]' : 'bg-[#edf2f7] dark:bg-[#141923] group-hover:bg-[#e7eef5] dark:group-hover:bg-[#181f2c]'}`);
+      const stage = createEl('div', '');
       stage.dataset['thumbKey'] = preset.id;
       const url = presetThumbs.get(preset.id);
       if (url) {
@@ -494,20 +698,32 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       } else {
         stage.appendChild(createEl('div', 'w-8 h-8 rounded-lg bg-slate-200/70 dark:bg-slate-700/40 animate-pulse'));
       }
-      if (active) {
-        const check = createEl('span', 'absolute top-2 right-2 w-5 h-5 rounded-full bg-[#0f6858] dark:bg-teal-500 text-white flex items-center justify-center shadow-xs');
-        check.appendChild(createIcon(Check, 12));
-        stage.appendChild(check);
-      }
+      const check = createEl('span', 'hidden absolute top-2 right-2 w-5 h-5 rounded-full bg-[#0f6858] dark:bg-teal-500 text-white items-center justify-center shadow-xs');
+      check.appendChild(createIcon(Check, 12));
+      stage.appendChild(check);
       const meta = createEl('div', 'px-2.5 py-2 flex-1 flex flex-col justify-start');
-      meta.append(
-        createEl('div', `text-[12.5px] font-semibold leading-snug line-clamp-1 ${active ? 'text-[#0b4f43] dark:text-teal-200' : 'text-slate-800 dark:text-slate-100'}`, preset.label),
-        createEl('div', `text-[11px] leading-snug mt-0.5 line-clamp-2 ${active ? 'text-[#2b685d] dark:text-teal-300/80' : 'text-slate-500 dark:text-slate-400'}`, preset.description),
-      );
+      const title = createEl('div', '', preset.label);
+      const desc = createEl('div', '', preset.description);
+      meta.append(title, desc);
       card.append(stage, meta);
       card.addEventListener('click', () => registry.dispatch('preset.apply', { presetId: preset.id }));
       grid.appendChild(card);
+      presetCards.push({ id: preset.id, card, stage, check, title, desc });
     }
+    const syncPresets = (snap: SessionSnapshot): void => {
+      for (const item of presetCards) {
+        const active = snap.recipe.presetId === item.id;
+        item.card.className = `group text-left rounded-xl border overflow-hidden transition-all duration-150 flex flex-col cursor-pointer ${active ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 ring-1 ring-[#0f6858]/20 dark:ring-teal-400/20' : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#1a202c] hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-xs'}`;
+        item.card.setAttribute('aria-pressed', String(active));
+        item.stage.className = `relative w-full aspect-[4/3] overflow-hidden flex items-center justify-center p-1.5 ${active ? 'bg-[#dfeee9] dark:bg-[#132927]' : 'bg-[#edf2f7] dark:bg-[#141923] group-hover:bg-[#e7eef5] dark:group-hover:bg-[#181f2c]'}`;
+        item.check.classList.toggle('hidden', !active);
+        item.check.classList.toggle('flex', active);
+        item.title.className = `text-[12.5px] font-semibold leading-snug line-clamp-1 ${active ? 'text-[#0b4f43] dark:text-teal-200' : 'text-slate-800 dark:text-slate-100'}`;
+        item.desc.className = `text-[11px] leading-snug mt-0.5 line-clamp-2 ${active ? 'text-[#2b685d] dark:text-teal-300/80' : 'text-slate-500 dark:text-slate-400'}`;
+      }
+    };
+    syncPresets(current);
+    liveUpdaters.push((snap) => syncPresets(snap));
     presetSection.append(presetHead, grid);
     content.appendChild(presetSection);
 
@@ -517,26 +733,32 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     seedHead.type = 'button';
     seedHead.setAttribute('aria-expanded', String(seedOpen));
     const seedText = createEl('div', 'min-w-0');
-    seedText.append(createEl('div', 'text-xs font-semibold text-slate-800 dark:text-slate-100', 'Semente e nível de detalhe'), createEl('div', 'text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate', `${current.recipe.seed} · LOD${current.recipe.lod}`));
+    const seedSummary = createEl('div', 'text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate', `${current.recipe.seed} · LOD${current.recipe.lod}`);
+    seedText.append(createEl('div', 'text-xs font-semibold text-slate-800 dark:text-slate-100', 'Semente e nível de detalhe'), seedSummary);
     seedHead.append(seedText, createIcon(seedOpen ? ChevronDown : ChevronRight, 13));
     seedHead.addEventListener('click', () => {
       seedOpen = !seedOpen;
-      render();
+      renderedStructure = '';
+      syncPanel();
     });
     seedCard.appendChild(seedHead);
+    let seedInput: HTMLInputElement | null = null;
+    const lodButtons: { lod: number; btn: HTMLButtonElement }[] = [];
     if (seedOpen) {
       const body = createEl('div', 'px-3.5 py-3 space-y-3');
       const seedRow = createEl('div', 'flex items-center gap-1.5');
-      const seedInput = createEl('input', 'flex-1 px-2 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#11151d] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 focus:border-[#0f6858] dark:focus:border-teal-400');
+      seedInput = createEl('input', 'flex-1 px-2 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#11151d] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 focus:border-[#0f6858] dark:focus:border-teal-400');
       seedInput.value = current.recipe.seed;
       seedInput.setAttribute('aria-label', 'Semente (seed)');
-      seedInput.addEventListener('change', () => registry.dispatch('recipe.patch', { seed: seedInput.value }));
+      seedInput.addEventListener('change', () => {
+        if (seedInput) registry.dispatch('recipe.patch', { seed: seedInput.value });
+      });
       const copy = createEl('button', ROW_BUTTON);
       copy.type = 'button';
       copy.setAttribute('aria-label', 'Copiar semente');
       copy.appendChild(createIcon(Copy, 13));
       copy.addEventListener('click', () => {
-        void navigator.clipboard?.writeText(current.recipe.seed);
+        void navigator.clipboard?.writeText((snapshot ?? current).recipe.seed);
         callbacks.onFeedback('Semente copiada');
       });
       seedRow.append(seedInput, copy);
@@ -546,24 +768,33 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       lodGrid.setAttribute('role', 'radiogroup');
       lodGrid.setAttribute('aria-label', 'Nível de detalhe (LOD)');
       for (const option of LOD_OPTIONS) {
-        const selected = current.recipe.lod === option.lod;
-        const button = createEl('button', `px-2 py-1.5 rounded-lg border text-center cursor-pointer transition-colors ${selected ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 text-[#0b4f43] dark:text-teal-200' : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-300'}`);
+        const button = createEl('button', '');
         button.type = 'button';
         button.setAttribute('role', 'radio');
-        button.setAttribute('aria-checked', String(selected));
         button.append(createEl('div', 'text-[11px] font-mono font-semibold', option.label), createEl('div', 'text-[10px] opacity-75', option.hint));
         button.addEventListener('click', () => registry.dispatch('recipe.patch', { lod: option.lod }));
         lodGrid.appendChild(button);
+        lodButtons.push({ lod: option.lod, btn: button });
       }
       lodWrap.appendChild(lodGrid);
       body.append(seedRow, lodWrap);
       seedCard.appendChild(body);
     }
+    const syncSeed = (snap: SessionSnapshot): void => {
+      seedSummary.textContent = `${snap.recipe.seed} · LOD${snap.recipe.lod}`;
+      if (seedInput && document.activeElement !== seedInput) seedInput.value = snap.recipe.seed;
+      for (const item of lodButtons) {
+        const selected = snap.recipe.lod === item.lod;
+        item.btn.className = `px-2 py-1.5 rounded-lg border text-center cursor-pointer transition-colors ${selected ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 text-[#0b4f43] dark:text-teal-200' : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-300'}`;
+        item.btn.setAttribute('aria-checked', String(selected));
+      }
+    };
+    syncSeed(current);
+    liveUpdaters.push((snap) => syncSeed(snap));
     content.appendChild(seedCard);
   };
 
   const renderTechnical = (current: SessionSnapshot): void => {
-    const asset = current.asset;
     const card = createEl('section', 'rounded-xl border border-slate-200/90 dark:border-slate-700/80 overflow-hidden bg-white dark:bg-[#191f2b]');
     const head = createEl('button', 'w-full flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50/80 dark:bg-[#1d2432] text-left cursor-pointer');
     head.type = 'button';
@@ -573,34 +804,41 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     head.append(text, createIcon(technicalOpen ? ChevronDown : ChevronRight, 13));
     head.addEventListener('click', () => {
       technicalOpen = !technicalOpen;
-      render();
+      renderedStructure = '';
+      syncPanel();
     });
     card.appendChild(head);
     if (technicalOpen) {
       const body = createEl('div', 'px-3.5 py-3 space-y-2');
-      const stat = (name: string, value: string): HTMLElement => {
-        const line = createEl('div', 'flex items-center justify-between gap-2 text-[11px]');
-        line.append(createEl('span', 'text-slate-500 dark:text-slate-400', name), createEl('span', 'font-mono tabular-nums text-slate-700 dark:text-slate-200', value));
-        return line;
+      const fillTech = (snap: SessionSnapshot): void => {
+        const asset = snap.asset;
+        body.replaceChildren();
+        const stat = (name: string, value: string): HTMLElement => {
+          const line = createEl('div', 'flex items-center justify-between gap-2 text-[11px]');
+          line.append(createEl('span', 'text-slate-500 dark:text-slate-400', name), createEl('span', 'font-mono tabular-nums text-slate-700 dark:text-slate-200', value));
+          return line;
+        };
+        const [width, height, length] = asset.metadata.dimensions;
+        body.append(
+          stat('Largura × altura × comprimento', `${width.toFixed(2)} × ${height.toFixed(2)} × ${length.toFixed(2)} m`),
+          stat('Triângulos / orçamento', `${asset.metrics.triangleCount.toLocaleString('pt-BR')} / ${asset.metadata.triangleBudget.toLocaleString('pt-BR')}`),
+          stat('Pivôs / sockets (ocupados)', `${asset.metadata.pivots.length} / ${asset.metadata.sockets.length} (${asset.metadata.sockets.filter((socket) => socket.occupied).length})`),
+          stat('Materiais / draw calls', `${asset.metrics.materialCount} / ${asset.metrics.estimatedDrawCalls}`),
+          stat('Módulos', asset.metadata.modules.map((module) => `${module.id}@${module.version}`).join(' · ')),
+        );
+        const list = createEl('div', 'space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800 max-h-44 overflow-y-auto studio-scroll pr-0.5');
+        list.appendChild(createEl('div', 'text-[11px] font-semibold text-slate-700 dark:text-slate-300', `Peças modulares (${asset.parts.length})`));
+        for (const part of asset.parts) {
+          const line = createEl('div', 'flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/50');
+          const left = createEl('div', 'min-w-0');
+          left.append(createEl('div', 'text-[11.5px] font-medium truncate text-slate-800 dark:text-slate-100', part.label), createEl('div', 'text-[10px] font-mono text-slate-400 truncate', `${part.partId} · ${part.ownerModule}`));
+          line.append(left, createEl('span', 'text-[10px] font-mono tabular-nums text-slate-500', `${part.mesh.indices.length / 3}△`));
+          list.appendChild(line);
+        }
+        body.appendChild(list);
       };
-      const [width, height, length] = asset.metadata.dimensions;
-      body.append(
-        stat('Largura × altura × comprimento', `${width.toFixed(2)} × ${height.toFixed(2)} × ${length.toFixed(2)} m`),
-        stat('Triângulos / orçamento', `${asset.metrics.triangleCount.toLocaleString('pt-BR')} / ${asset.metadata.triangleBudget.toLocaleString('pt-BR')}`),
-        stat('Pivôs / sockets (ocupados)', `${asset.metadata.pivots.length} / ${asset.metadata.sockets.length} (${asset.metadata.sockets.filter((socket) => socket.occupied).length})`),
-        stat('Materiais / draw calls', `${asset.metrics.materialCount} / ${asset.metrics.estimatedDrawCalls}`),
-        stat('Módulos', asset.metadata.modules.map((module) => `${module.id}@${module.version}`).join(' · ')),
-      );
-      const list = createEl('div', 'space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800 max-h-44 overflow-y-auto studio-scroll pr-0.5');
-      list.appendChild(createEl('div', 'text-[11px] font-semibold text-slate-700 dark:text-slate-300', `Peças modulares (${asset.parts.length})`));
-      for (const part of asset.parts) {
-        const line = createEl('div', 'flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/50');
-        const left = createEl('div', 'min-w-0');
-        left.append(createEl('div', 'text-[11.5px] font-medium truncate text-slate-800 dark:text-slate-100', part.label), createEl('div', 'text-[10px] font-mono text-slate-400 truncate', `${part.partId} · ${part.ownerModule}`));
-        line.append(left, createEl('span', 'text-[10px] font-mono tabular-nums text-slate-500', `${part.mesh.indices.length / 3}△`));
-        list.appendChild(line);
-      }
-      body.appendChild(list);
+      fillTech(current);
+      liveUpdaters.push((snap) => fillTech(snap));
       card.appendChild(body);
     }
     content.appendChild(card);
@@ -644,37 +882,35 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     if (scope && selector) scope.querySelector<HTMLElement>(selector)?.focus();
   };
 
-  const render = (): void => {
+  const syncPanel = (): void => {
     if (!snapshot) return;
+    const description = describe();
+    syncTabs();
+    subtitle.textContent = description?.label ?? snapshot.recipe.generatorId;
+    if (!description) return;
+
+    const nextStructure = computeStructureSignature(description, snapshot);
+    if (nextStructure === renderedStructure && liveUpdaters.length > 0) {
+      // Zero-flicker fast path: update every mounted control in place without touching the DOM tree!
+      for (const updater of liveUpdaters) updater(snapshot, description);
+      callbacks.onRendered();
+      return;
+    }
+
+    // Full structural rebuild (only when switching tabs, family, visibility, collapse state, or error state)
     const scrollTop = content.scrollTop;
     const focused = document.activeElement;
-    const description = describe();
     grids = new Map();
+    liveUpdaters = [];
     content.replaceChildren();
-    tabBar.replaceChildren();
-    for (const tab of TABS) {
-      const selected = tab.id === activeTab;
-      const button = createEl('button', `relative flex flex-col items-center justify-center gap-1 px-0.5 py-2 text-[11px] font-semibold min-w-0 border-b-2 transition-colors cursor-pointer ${selected ? 'border-[#0f6858] dark:border-teal-400 text-[#0f6858] dark:text-teal-300 bg-[#e9f5f2]/65 dark:bg-teal-950/30 rounded-t-lg' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`);
-      button.type = 'button';
-      button.setAttribute('role', 'tab');
-      button.setAttribute('aria-selected', String(selected));
-      button.append(createIcon(tab.icon, 13), createEl('span', '', tab.label));
-      button.addEventListener('click', () => {
-        activeTab = tab.id;
-        render();
-      });
-      tabBar.appendChild(button);
+    renderBanner();
+    if (activeTab === 'models') renderModels(description, snapshot);
+    else if (activeTab === 'animation') renderAnimation();
+    else {
+      renderSections(TAB_GROUPS[activeTab], description, snapshot);
+      if (activeTab === 'appearance') renderTechnical(snapshot);
     }
-    subtitle.textContent = description?.label ?? snapshot.recipe.generatorId;
-    if (description) {
-      renderBanner();
-      if (activeTab === 'models') renderModels(description, snapshot);
-      else if (activeTab === 'animation') renderAnimation();
-      else {
-        renderSections(TAB_GROUPS[activeTab], description, snapshot);
-        if (activeTab === 'appearance') renderTechnical(snapshot);
-      }
-    }
+    renderedStructure = nextStructure;
     content.scrollTop = scrollTop;
     restoreFocus(focused);
     callbacks.onRendered();
@@ -690,7 +926,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     update(next, nextErrors) {
       snapshot = next;
       errors = nextErrors;
-      render();
+      syncPanel();
     },
     setPresetThumbnail(presetId, dataUrl) {
       presetThumbs.set(presetId, dataUrl);
@@ -699,7 +935,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       stage.querySelector('.animate-pulse')?.remove();
       const existing = stage.querySelector('img');
       if (existing) {
-        existing.src = dataUrl;
+        if (existing.src !== dataUrl) existing.src = dataUrl;
         return;
       }
       const image = createEl('img', 'w-full h-full object-contain transition-transform duration-200 group-hover:scale-105');
@@ -708,6 +944,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       stage.insertBefore(image, stage.firstChild);
     },
     setPartThumbnail(key, value, dataUrl) {
+      lastPartThumbs.set(`${key}::${value}`, dataUrl);
       grids.get(key)?.setThumbnail(value, dataUrl);
     },
   };

@@ -3,7 +3,8 @@ import { inflateSync } from 'node:zlib';
 import { describe, it } from 'node:test';
 import { createStudioAgent, type ExportPayload } from '../src/agent/commands';
 import { crc32, encodePngRgba } from '../src/core/encoding/png';
-import { bakeTexture, type TextureBakeInput } from '../src/core/materials/texture-recipes';
+import { voronoi2D } from '../src/core/materials/noise';
+import { bakeMaterialMaps, bakeTexture, type TextureBakeInput } from '../src/core/materials/texture-recipes';
 import { exportAssetToGlb, parseGlb } from '../src/export/glb';
 import type { AssetRecipe } from '../src/model/assets/contract';
 import { car, generateValid, hashParts, PRESETS, presetRecipe } from './helpers';
@@ -91,10 +92,26 @@ describe('procedural textures (ADR-02)', () => {
   });
 
   it('bakes every recipe without NaN or transparency', () => {
-    for (const recipe of ['paint', 'rubber-tread', 'turned-metal', 'plastic-grain', 'glass', 'lamp-lens', 'honeycomb-grille', 'flat'] as const) {
+    for (const recipe of ['paint', 'rubber-tread', 'turned-metal', 'plastic-grain', 'leather', 'fabric', 'glass', 'lamp-lens', 'honeycomb-grille', 'flat'] as const) {
       const image = bakeTexture({ ...input, recipe, resolution: 16 });
       for (let i = 3; i < image.data.length; i += 4) assert.equal(image.data[i], 255);
     }
+  });
+
+  it('produces deterministic periodic Voronoi cells and distinct Fresnel vs corner-cube optical lenses', () => {
+    const a = { edge: 0, f1: 0, cellId: 0 };
+    const b = { edge: 0, f1: 0, cellId: 0 };
+    voronoi2D(1.37, 2.81, 0.85, 42, 8, 8, a);
+    voronoi2D(1.37 + 8, 2.81 + 8, 0.85, 42, 8, 8, b);
+    assert.equal(a.cellId, b.cellId);
+    assert.ok(Math.abs(a.edge - b.edge) < 1e-12);
+    assert.ok(Math.abs(a.f1 - b.f1) < 1e-12);
+    const headlamp = bakeMaterialMaps({ ...input, recipe: 'lamp-lens', variant: 'headlamp', resolution: 32 });
+    const taillamp = bakeMaterialMaps({ ...input, recipe: 'lamp-lens', variant: 'taillamp', resolution: 32 });
+    assert.notDeepEqual(headlamp.normal.data, taillamp.normal.data, 'headlamp Fresnel and taillamp corner-cube normals must differ');
+    const leather = bakeMaterialMaps({ ...input, recipe: 'leather', resolution: 32 });
+    const fabric = bakeMaterialMaps({ ...input, recipe: 'fabric', resolution: 32 });
+    assert.notDeepEqual(leather.normal.data, fabric.normal.data, 'leather pebble and woven fabric normals must differ');
   });
 
   it('quantizes retro-ps1 textures to RGB555 levels', () => {

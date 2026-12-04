@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CAR_TRIANGLE_BUDGET } from '../src/generators/ground/car/generate';
-import { computeCarLayout } from '../src/model/families/ground/car';
-import { car, errorsOf, generateValid, PRESETS, presetRecipe, recipeWith } from './helpers';
+import { computeCarLayout, SHUT_LINE_GAP_METERS } from '../src/model/families/ground/car';
+import { car, errorsOf, generateValid, hashParts, PRESETS, presetRecipe, recipeWith } from './helpers';
 
 const close = (a: number, b: number, tolerance: number): boolean => Math.abs(a - b) <= tolerance;
 
@@ -99,6 +99,25 @@ describe('ground.car geometry contracts', () => {
     assert.ok(frontSpin && close(frontSpin.axis[2], -1, 1e-6), 'spin axis rotates with the vehicle');
     const toy = generateValid(recipeWith({ 'base.scaleMultiplier': 0.5 }));
     assert.ok(close(toy.metadata.dimensions[1], reference.metadata.dimensions[1] * 0.5, 1e-4));
+  });
+
+  it('transforms exterior, moldings, grilles, bumpers and cockpit geometry across all 4 car.era values', () => {
+    const eras = ['eighties', 'nineties', 'two-thousands', 'modern'] as const;
+    const hashes = new Set<string>();
+    for (const era of eras) {
+      const result = generateValid(recipeWith({ 'car.era': era }, { lod: 0 }));
+      assert.deepEqual(errorsOf(result), [], `era ${era}`);
+      assert.ok(result.metrics.triangleCount <= CAR_TRIANGLE_BUDGET[0], `era ${era}: ${result.metrics.triangleCount}`);
+      hashes.add(hashParts(result.parts));
+    }
+    assert.equal(hashes.size, eras.length, 'each design era must produce distinct 3D geometry');
+  });
+
+  it('keeps tight panel shut-lines backed by recessed aperture seals', () => {
+    assert.ok(SHUT_LINE_GAP_METERS <= 0.003, `shut-line gap ${SHUT_LINE_GAP_METERS}m too wide`);
+    const result = generateValid(car.createDefaultRecipe(0));
+    assert.ok(result.parts.some((part) => part.partId === 'interior.aperture-seals'), 'missing recessed aperture seals');
+    assert.ok(result.parts.some((part) => part.partId === 'interior.accents'), 'missing interior metallic accents');
   });
 
   it('stays error-free across 30 property-based random recipes', () => {

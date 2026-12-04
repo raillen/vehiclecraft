@@ -159,6 +159,18 @@ export function buildStationLoftGroups(options: StationLoftOptions): Map<string,
   for (const [group, builder] of builders) {
     if (builder.indices.length === 0) continue;
     recomputeSmoothNormals(builder);
+    if (sides === 'both') {
+      for (let v = 0; v < builder.positions.length; v += 3) {
+        if (Math.abs(builder.positions[v] ?? 1) < 1e-5) {
+          const ny = builder.normals[v + 1] ?? 1;
+          const nz = builder.normals[v + 2] ?? 0;
+          const len = Math.hypot(ny, nz) || 1;
+          builder.normals[v] = 0;
+          builder.normals[v + 1] = ny / len;
+          builder.normals[v + 2] = nz / len;
+        }
+      }
+    }
     meshes.set(group, finalizeMesh(builder));
   }
   return meshes;

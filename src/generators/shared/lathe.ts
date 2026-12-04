@@ -7,6 +7,7 @@ import {
   pushQuad,
   pushVertex,
   recomputeSmoothNormals,
+  rotateMeshEulerXYZ,
 } from '../../core/geometry/mesh-math';
 import type { MeshData } from '../../model/assets/contract';
 
@@ -50,4 +51,12 @@ export function buildLatheMesh(options: LatheOptions): MeshData {
   }
   recomputeSmoothNormals(builder);
   return finalizeMesh(builder);
+}
+
+/**
+ * Lathe revolving around the +Y axis. Profile points are `[y, radius]` walked with monotonically
+ * increasing `y` along the outer wall so faces point strictly outward.
+ */
+export function buildVerticalLatheMesh(profile: readonly LatheProfilePoint[], segments: number): MeshData {
+  return rotateMeshEulerXYZ(buildLatheMesh({ profile, segments }), 0, 0, Math.PI / 2);
 }
