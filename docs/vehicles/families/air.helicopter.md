@@ -10,7 +10,7 @@ Helicópteros leves e médios; esqui ou trem de rodas.
 
 ## 2. Referências reais
 
-A levantar: 2–4 veículos reais com medidas e fonte citada; normas aplicáveis.
+Pesquisa feita em 03/12/2026 (medidas com fonte, técnica, escolas, parâmetros propostos): [docs/research/families/air.helicopter.md](../../research/families/air.helicopter.md). Ainda é pesquisa, não especificação: a ficha só sai de "esqueleto" quando as seções 3–10 forem preenchidas.
 
 ## 3. Anatomia (rascunho)
 
