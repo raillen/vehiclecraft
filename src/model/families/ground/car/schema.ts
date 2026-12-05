@@ -122,9 +122,10 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
   },
   {
     key: 'car.dashToAxleMeters', type: 'float', owner, label: 'Painel ao eixo (dash-to-axle)', unit: 'm',
-    description: 'Distância da base do para-brisa até o eixo dianteiro. Valores altos dão capô longo e ar esportivo; tração dianteira costuma ter valores baixos.',
-    min: 0, max: 0.5, step: 0.01, defaultValue: 0.1,
+    description: 'Distância da base do para-brisa até o eixo dianteiro. Hatch atual fica em torno de 0,30 m; sedã com motor longitudinal passa de 0,40 m. Valores baixos aproximam a cabine da frente (visual de monovolume).',
+    min: 0, max: 0.6, step: 0.01, defaultValue: 0.32,
     group: 'body', affects: 'geometry', randomPolicy: 'triangular', subSeedComponent: 'ground.car:greenhouse',
+    randomRangeWhen: archetypeRange.dashToAxle,
   },
   {
     key: 'car.beltLineRatio', type: 'float', owner, label: 'Linha de cintura', unit: 'fração',

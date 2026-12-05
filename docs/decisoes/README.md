@@ -13,10 +13,12 @@ Registro canônico das decisões difíceis de reverter. O código e as fichas ci
 | [ADR-05](adr-05-coordenadas-pivos.md) | Coordenadas glTF (+Y cima, +Z frente), pivô no chão, pivôs nomeados na origem do nó | aceita | um consumidor exigir hierarquia aninhada (ex.: eixo de esterço real com caster) |
 | [ADR-06](adr-06-taxonomia-prioridades.md) | Taxonomia `categoria.família`, P0–P3 por reuso, complexidade e valor | provisória | o mantenedor reordenar prioridades ou uma família P2 bloquear outra |
 | [ADR-07](adr-07-miniaturas-cards.md) | Cards de parte com miniatura offscreen + cache por hash; ícone SVG de reserva | aceita | a geração de miniaturas passar de 2 s por troca de parâmetro |
-| [ADR-08](adr-08-carroceria-loft.md) | Carroceria por loft de estações; caixa de roda pela borda inferior da seção; vidro sem booleana | provisória (parcialmente substituída por ADR-11) | recortes não convexos ou superfícies de classe A |
+| [ADR-08](adr-08-carroceria-loft.md) | Carroceria por loft de estações; caixa de roda pela borda inferior da seção; vidro sem booleana | provisória (parcialmente substituída por ADR-11; complementada por ADR-12) | recortes não convexos ou superfícies de classe A |
 | [ADR-09](adr-09-animacao-pivos-luzes.md) | Animação por pivôs aninhados, canais de luz (escala do emissor) e pose de sessão fora da receita | aceita | animar material ou juntas não lineares |
 | [ADR-10](adr-10-aleatoriedade-coerente.md) | Sorteio coerente: ordem de chaves, faixas e pesos condicionados por carroceria e época | aceita | família que não caiba em "carroceria + época" |
 | [ADR-11](adr-11-estilos-portas-paineis.md) | 5 carrocerias, 2–5 portas, painéis recortados do loft, interior visível | aceita | portas de correr ou recortes não convexos nas janelas fixas |
+| [ADR-12](adr-12-encaixe-acessorios.md) | Encaixe de acessórios: recorte em prisma, sonda de superfície e detector | aceita | recorte não convexo ou custo acima do orçamento de LOD |
+| [ADR-13](adr-13-perfil-lateral.md) | Perfil lateral do teto por pontos de controle (ápice, queda traseira, filetes C¹) | aceita | blueprint medido por carroceria ou para-brisa curvo |
 
 ## Quando criar um ADR
 

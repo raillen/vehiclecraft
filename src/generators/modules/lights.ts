@@ -2,20 +2,27 @@
 // Multi-layered 3D lamp housings: recessed outer bezel, dark/chrome inner mask, faceted reflector bowls,
 // cylindrical projector shrouds, functional light emitters split by channel, and clear optical outer lens.
 // Each function is one part with its node origin at its own center, so scaling it to 0 switches it off.
-import { meshCenter, mergeMeshes, relativeToOrigin } from '../../core/geometry/mesh-math';
-import type { LightChannel, LightChannelId, MeshData } from '../../model/assets/contract';
+import { createMeshBuilder, finalizeMesh, meshCenter, mergeMeshes, pushVertex, recomputeSmoothNormals, relativeToOrigin } from '../../core/geometry/mesh-math';
+import type { LightChannel, LightChannelId, MeshData, NamedPivot, ParameterRecord, VectorTuple } from '../../model/assets/contract';
 import { readBoolean, readNumber, readString } from '../../model/assets/parameter-schema';
 import { LIGHTS_MODULE_ID, LIGHTS_MODULE_VERSION, type LampRole, type LampSocket } from '../../model/modules/lights';
 import type { AddPartInput } from '../shared/assembly';
-import { createMaterial, deriveComponentSeed, resolveSegments, type BuildContext, type ModuleBuildOutput } from '../shared/build-context';
+import { createMaterial, createPaintMaterial, deriveComponentSeed, resolveSegments, type BuildContext, type ModuleBuildOutput } from '../shared/build-context';
 import {
   buildExtrudedOutlineMesh,
+  counterClockwise,
   createSurfaceFrame,
+  densifyOutline,
   ellipseOutline,
+  offsetOutline,
   roundedRectOutline,
+  scaleOutline,
+  toWorld,
   type OutlinePoint,
   type SurfaceFrame,
 } from '../shared/panel';
+import { buildConformalPatch, type HeightField } from '../shared/surface-probe';
+import { buildPopupPod, popupPocketOutline, retractFrame } from './lights-popup';
 
 type Rect = { readonly cu: number; readonly cv: number; readonly w: number; readonly h: number };
 
@@ -32,17 +39,6 @@ const CHANNELS: Readonly<Record<LightChannelId, { label: string; color: string; 
 };
 
 const LENS_COLOR: Readonly<Record<LampRole, string>> = { headlamp: '#ffffff', taillamp: '#a40e0e', fog: '#fff4da' };
-
-function offsetOutline(outline: readonly OutlinePoint[], du: number, dv: number): OutlinePoint[] {
-  return outline.map(([u, v]): OutlinePoint => [u + du, v + dv]);
-}
-
-function scaleOutline(outline: readonly OutlinePoint[], factor: number, margin = 0): OutlinePoint[] {
-  return outline.map(([u, v]): OutlinePoint => {
-    const length = Math.hypot(u, v) || 1;
-    return [u * factor + (u / length) * margin, v * factor + (v / length) * margin];
-  });
-}
 
 function rectOutline(rect: Rect, radius: number, corner: number): OutlinePoint[] {
   return offsetOutline(roundedRectOutline(rect.w, rect.h, radius, corner), rect.cu, rect.cv);
@@ -97,10 +93,10 @@ function lampOutlines(shape: string, socket: LampSocket, segments: number, outer
       return [roundedRectOutline(w, maxH * 0.95, w * 0.25, corner)];
     }
     case 'popup': {
-      // Raised retractable pop-up headlamp pod (RX-7 / 80s-90s JDM wedge sports car): sits elevated above the front hood surface
-      const w = maxW * 0.86;
-      const h = Math.min(maxH * 0.9, w * 0.56);
-      return [offsetOutline(roundedRectOutline(w, h, h * 0.16, corner), 0, maxH * 1.38)];
+      // The beams live in the retractable pod (lights-popup.ts); the fascia keeps a slim turn/position slot.
+      const w = maxW * 0.88;
+      const h = Math.min(0.042, maxH * 0.36);
+      return [roundedRectOutline(w, h, h * 0.4, corner)];
     }
     default:
       throw new Error(`Unknown lamp shape "${shape}".`);
@@ -201,6 +197,15 @@ function headlampEmitters(outlines: readonly OutlinePoint[][], drl: string, side
   return pieces;
 }
 
+/** Pop-up cars keep only the turn signal (outer) and a position lamp (inner, when a DRL is chosen) on the fascia. */
+function popupSlotEmitters(outline: readonly OutlinePoint[], drl: string, sideIndicator: LightChannelId, outerSign: number): EmitterPiece[] {
+  const box = boundsOf(outline);
+  const h = box.h * 0.62;
+  const pieces: EmitterPiece[] = [{ channel: sideIndicator, outline: rectOutline({ cu: box.cu + outerSign * box.w * 0.27, cv: box.cv, w: box.w * 0.4, h }, h * 0.3, 1) }];
+  if (drl !== 'none') pieces.push({ channel: 'drl', outline: rectOutline({ cu: box.cu - outerSign * box.w * 0.2, cv: box.cv, w: box.w * 0.5, h }, h * 0.3, 1) });
+  return pieces;
+}
+
 /** Multi-element modern taillamp: crisp perimeter tail signature + bright upper brake bar + clear reverse + amber turn. */
 function taillampEmitters(outlines: readonly OutlinePoint[][], sideIndicator: LightChannelId, outerSign: number): EmitterPiece[] {
   const pieces: EmitterPiece[] = [];
@@ -227,6 +232,96 @@ function socketFrame(socket: LampSocket): SurfaceFrame {
   return createSurfaceFrame(socket.position, socket.normal, socket.up);
 }
 
+/** Depth of the lamp stack in front of its housing (bezel → lens front), meters. */
+const LAMP_STACK_DEPTH = 0.034;
+/** How deep a flush lamp's housing reaches into the body behind the lens, meters. */
+const FLUSH_HOUSING_DEPTH = 0.07;
+/** The body opening is this much larger than the lamp outline; the housing (outline + 11 mm) closes the rest. */
+const OPENING_MARGIN = 0.007;
+
+/** Conformal lens sampling per LOD: edge step (m) and ring scales from the outline to the center. */
+const CONFORMAL_STEP: Readonly<Record<0 | 1 | 2, number>> = { 0: 0.025, 1: 0.1, 2: 0.12 };
+const CONFORMAL_RINGS: Readonly<Record<0 | 1 | 2, readonly number[]>> = { 0: [1, 0.72, 0.44], 1: [1], 2: [1] };
+/** Laplacian relaxation passes over the lens heights. */
+const LENS_RELAX_PASSES = 6;
+
+interface ConformalLamp {
+  readonly lens: MeshData;
+  readonly housing: MeshData;
+  /** Shallowest surface height under the lens (flat optics must stay behind it). */
+  readonly minW: number;
+}
+
+/**
+ * Lens and housing that follow the body: the lens is a patch laid 2 mm under the mounting surface (rings from the
+ * outline to its center) and the housing walls run from the opening edge, on the surface, straight back into the
+ * body and close with a back plate. Whatever the curvature, the opening is filled up to its edge.
+ */
+function buildConformalLamp(
+  outline: readonly OutlinePoint[],
+  frame: SurfaceFrame,
+  surface: HeightField,
+  step: number,
+  scales: readonly number[],
+): ConformalLamp {
+  const { mesh: lens, minW, heightAt: at } = buildConformalPatch(outline, frame, surface, { step, scales, sink: 0.002, relaxPasses: LENS_RELAX_PASSES });
+  const world = (u: number, v: number, w: number): VectorTuple => toWorld(frame, u, v, w);
+
+  // Housing: walls just outside the opening (hidden under the cut skin edge) down to a back plate behind the optics.
+  const housing = createMeshBuilder();
+  const wallRing = counterClockwise(densifyOutline(scaleOutline(outline, 1, OPENING_MARGIN + 0.002), step));
+  const backW = minW - LAMP_STACK_DEPTH - FLUSH_HOUSING_DEPTH * 0.4;
+  const front = wallRing.map(([u, v]) => {
+    const [x, y, z] = world(u, v, at(u, v) - 0.002);
+    return pushVertex(housing, x, y, z, 0, 0, 1, 0, 1);
+  });
+  const back = wallRing.map(([u, v]) => {
+    const [x, y, z] = world(u, v, backW);
+    return pushVertex(housing, x, y, z, 0, 0, 1, 0, 0);
+  });
+  for (let k = 0; k < wallRing.length; k += 1) {
+    const k1 = (k + 1) % wallRing.length;
+    housing.indices.push(front[k] ?? 0, front[k1] ?? 0, back[k1] ?? 0, front[k] ?? 0, back[k1] ?? 0, back[k] ?? 0);
+  }
+  const plate = wallRing.map(([u, v]) => {
+    const [x, y, z] = world(u, v, backW);
+    return pushVertex(housing, x, y, z, 0, 0, 1, 0, 0);
+  });
+  const wallBox = boundsOf(wallRing);
+  const [px, py, pz] = world(wallBox.cu, wallBox.cv, backW);
+  const plateCenter = pushVertex(housing, px, py, pz, 0, 0, 1, 0.5, 0.5);
+  for (let k = 0; k < plate.length; k += 1) housing.indices.push(plateCenter, plate[k] ?? 0, plate[(k + 1) % plate.length] ?? 0);
+  recomputeSmoothNormals(housing);
+  return { lens, housing: finalizeMesh(housing), minW };
+}
+
+function shapeOf(parameters: ParameterRecord, role: LampRole): string {
+  return role === 'headlamp' ? readString(parameters, 'lights.headlampShape') : role === 'taillamp' ? readString(parameters, 'lights.taillampShape') : 'round';
+}
+
+export interface LampOpening {
+  /** u = right, v = up (or forward, for a pop-up pocket), w = outward normal. */
+  readonly frame: SurfaceFrame;
+  readonly outlines: OutlinePoint[][];
+  /** Depth band along w the cut may reach (keeps the far side of the body intact). */
+  readonly wMin: number;
+  readonly wMax: number;
+}
+
+/**
+ * Openings the family must cut in its body for a socket: one per lamp outline (twin-round gives two) on a flush
+ * socket, plus the top-surface pocket a pop-up headlamp stows in. Empty when the socket is not flush or the lamp is off.
+ */
+export function lampOpenings(context: BuildContext, socket: LampSocket): LampOpening[] {
+  const shape = shapeOf(context.parameters, socket.role);
+  if (!socket.flush || (socket.role === 'fog' && !readBoolean(context.parameters, 'lights.fogLamps'))) return [];
+  const outlines = lampOutlines(shape, socket, resolveSegments(context, 24, 8), outerSignOf(socket));
+  const front: LampOpening = { frame: socketFrame(socket), outlines: outlines.map((outline) => scaleOutline(outline, 1, OPENING_MARGIN)), wMin: -0.12, wMax: 0.12 };
+  if (socket.role !== 'headlamp' || shape !== 'popup' || !socket.retract) return [front];
+  // The pocket reaches below the hood's inner seals but not the bay floor.
+  return [front, { frame: retractFrame(socket.retract), outlines: [popupPocketOutline(socket.retract)], wMin: -0.14, wMax: 0.05 }];
+}
+
 export function buildLights(context: BuildContext, sockets: readonly LampSocket[]): ModuleBuildOutput {
   const segments = resolveSegments(context, 24, 8);
   const fogEnabled = readBoolean(context.parameters, 'lights.fogLamps');
@@ -235,9 +330,9 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
   const drl = readString(context.parameters, 'lights.drlStyle');
   const seed = (component: string): number => deriveComponentSeed(context, LIGHTS_MODULE_ID, LIGHTS_MODULE_VERSION, component);
   const shapeFor: Readonly<Record<LampRole, string>> = {
-    headlamp: readString(context.parameters, 'lights.headlampShape'),
-    taillamp: readString(context.parameters, 'lights.taillampShape'),
-    fog: 'round',
+    headlamp: shapeOf(context.parameters, 'headlamp'),
+    taillamp: shapeOf(context.parameters, 'taillamp'),
+    fog: shapeOf(context.parameters, 'fog'),
   };
 
   const bezels = new Map<LampRole, MeshData[]>();
@@ -249,6 +344,7 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     map.set(key, [...(map.get(key) ?? []), mesh]);
   };
   const occupied: string[] = [];
+  const popup = { lid: [] as MeshData[], bezel: [] as MeshData[], reflector: [] as MeshData[], lens: [] as MeshData[], pocket: [] as MeshData[], hinges: [] as VectorTuple[], openDegrees: [] as number[] };
 
   for (const socket of sockets) {
     if (socket.role === 'fog' && !fogEnabled) continue;
@@ -257,50 +353,65 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     const outlines = lampOutlines(shapeFor[socket.role], socket, segments, outerSign);
     const indicator: LightChannelId = socket.side === 'right' ? 'indicator-right' : 'indicator-left';
     const isPopup = socket.role === 'headlamp' && shapeFor.headlamp === 'popup';
-    // Pop-up pods sit set back on top of the hood behind the nose tip (front face at -0.045 m, housing back to -0.185 m)
-    const faceOffset = isPopup ? -0.055 : 0;
+    // Flush lamps sink the whole stack so the lens front lies on the socket plane, inside the body's opening.
+    const isFlush = socket.flush === true;
+    // Conformal flush lamps: lens + housing follow the mounting surface; the flat optics sit behind the lens.
+    const conformal = isFlush && socket.surface ? outlines.map((outline) => buildConformalLamp(outline, frame, socket.surface as (u: number, v: number) => number | null, CONFORMAL_STEP[context.lod], CONFORMAL_RINGS[context.lod])) : null;
+    const shallowest = conformal ? Math.min(...conformal.map((lamp) => lamp.minW)) : 0;
+    // 0.023 m: front of the projector shrouds above faceOffset; keep them 6 mm behind the lens.
+    const faceOffset = conformal ? shallowest - 0.006 - 0.023 : isFlush ? -LAMP_STACK_DEPTH : 0;
+    for (const lamp of conformal ?? []) {
+      push(bezels, socket.role, lamp.housing);
+      push(lenses, socket.role, lamp.lens);
+    }
     for (const outline of outlines) {
       // Stepped outer housing bezel + deep dark smoked inner optical mask + clear outer glass cover
-      push(
+      if (!conformal) push(
         bezels,
         socket.role,
         buildExtrudedOutlineMesh({
           outline: scaleOutline(outline, 1, 0.011),
           frame,
-          depth: isPopup ? 0.14 : 0.016,
-          backOffset: isPopup ? -0.185 : 0,
+          // Flush: a deep housing whose sides close the gap between the body's cut edge and the lens.
+          depth: isFlush ? FLUSH_HOUSING_DEPTH + 0.016 : 0.016,
+          backOffset: isFlush ? faceOffset - FLUSH_HOUSING_DEPTH : 0,
         }),
       );
-      if (isPopup) {
-        const box = boundsOf(outline);
-        // Sculpted angled upper pop-up hood lid cover overhanging the front lens + lower fascia position/turn-signal slot bar
-        const lidOutline = offsetOutline(roundedRectOutline(box.w * 1.06, box.h * 0.22, 0.008, 1), box.cu, box.cv + box.h * 0.48);
-        push(bezels, socket.role, buildExtrudedOutlineMesh({ outline: lidOutline, frame, depth: 0.152, backOffset: -0.19 }));
-        const slotBar = roundedRectOutline(socket.maxWidth * 0.88, Math.min(0.038, socket.maxHeight * 0.34), 0.008, 1);
-        push(bezels, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(slotBar, 1, 0.006), frame, depth: 0.014 }));
-        push(lenses, socket.role, buildExtrudedOutlineMesh({ outline: slotBar, frame, depth: 0.008, backOffset: 0.016 }));
-      }
-      if (socket.role === 'headlamp') {
+      if (socket.role === 'headlamp' && !isFlush) {
         // Dark smoked gunmetal inner housing behind bright chrome projector shrouds for 3D jewel depth
         push(masks, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.94), frame, depth: 0.004, backOffset: faceOffset + 0.012 }));
       } else {
         push(reflectors, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.93), frame, depth: 0.004, backOffset: faceOffset + 0.013 }));
       }
-      push(lenses, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.99), frame, depth: 0.009, backOffset: faceOffset + 0.025 }));
+      if (!conformal) push(lenses, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.99), frame, depth: 0.009, backOffset: faceOffset + 0.025 }));
     }
-    if (socket.role === 'headlamp' && context.lod < 2) {
+    if (socket.role === 'headlamp' && !isPopup && context.lod < 2) {
       for (const shroud of buildHeadlampShrouds(outlines, frame, outerSign, segments, faceOffset)) {
         push(reflectors, socket.role, shroud);
       }
     }
     const pieces: readonly EmitterPiece[] =
-      socket.role === 'headlamp'
+      isPopup
+        ? popupSlotEmitters(outlines[0] ?? [], drl, indicator, outerSign)
+        : socket.role === 'headlamp'
         ? headlampEmitters(outlines, drl, indicator, outerSign, segments)
         : socket.role === 'taillamp'
           ? taillampEmitters(outlines, indicator, outerSign)
           : outlines.map((outline): EmitterPiece => ({ channel: 'fog', outline: scaleOutline(outline, 0.72) }));
     for (const piece of pieces) {
       push(emitters, piece.channel, buildExtrudedOutlineMesh({ outline: piece.outline, frame, depth: 0.004, backOffset: faceOffset + (piece.proud ? 0.021 : 0.018) }));
+    }
+    if (isPopup && socket.retract) {
+      const pod = buildPopupPod(socket.retract, { step: CONFORMAL_STEP[context.lod], lidRings: CONFORMAL_RINGS[context.lod], segments, outerSign: socket.side === 'right' ? -1 : 1, shrouds: context.lod < 2 });
+      popup.lid.push(pod.lid);
+      popup.bezel.push(pod.bezel);
+      popup.reflector.push(pod.reflector);
+      popup.lens.push(pod.lens);
+      popup.pocket.push(pod.pocket);
+      push(emitters, 'low-beam', pod.lowBeam);
+      push(emitters, 'high-beam', pod.highBeam);
+      popup.hinges.push(pod.hinge);
+      popup.openDegrees.push(pod.openDegrees);
     }
     occupied.push(socket.id);
   }
@@ -327,7 +438,8 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     if (reflMeshes && reflMeshes.length > 0) {
       parts.push({
         partId: `lights.${role}.reflector`, label: `Refletor ${role}`, ownerModule: LIGHTS_MODULE_ID, tags: [role, 'lamp'], materialSlot: 'lamp-reflector',
-        material: createMaterial(context, { preset: 'chrome', textureSeed: seed('reflector'), color: '#e4e9ef', agingScale: 0.15 }),
+        // Polished aluminium, not mirror chrome: a mirror reflects the dark studio/sky and the lamp reads as a black box.
+        material: createMaterial(context, { preset: 'aluminum-machined', textureSeed: seed('reflector'), color: '#dfe4ea', agingScale: 0.15 }),
         mesh: mergeMeshes(reflMeshes),
       });
     }
@@ -362,5 +474,48 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     });
     lightChannels.push({ id: channel, label: spec.label, ownerModule: LIGHTS_MODULE_ID, partIds: [partId], color: spec.color, defaultOn: spec.defaultOn, blinks: spec.blinks });
   }
-  return { parts, pivots: [], lightChannels, occupiedSocketIds: occupied, groundContacts: [] };
+  return { parts, pivots: addPopupParts(context, popup, parts, lightChannels), lightChannels, occupiedSocketIds: occupied, groundContacts: [] };
+}
+
+interface PopupMeshes {
+  readonly lid: readonly MeshData[];
+  readonly bezel: readonly MeshData[];
+  readonly reflector: readonly MeshData[];
+  readonly lens: readonly MeshData[];
+  readonly pocket: readonly MeshData[];
+  readonly hinges: readonly VectorTuple[];
+  readonly openDegrees: readonly number[];
+}
+
+/**
+ * Pop-up pods of both sides ride one pivot: their hinges lie on the same transverse line, so a single node on the
+ * vehicle's x axis opens them together. The pocket tubs stay with the body. Returns the pivot (or none).
+ */
+function addPopupParts(context: BuildContext, popup: PopupMeshes, parts: AddPartInput[], channels: readonly LightChannel[]): NamedPivot[] {
+  if (popup.hinges.length === 0) return [];
+  const seed = (component: string): number => deriveComponentSeed(context, LIGHTS_MODULE_ID, LIGHTS_MODULE_VERSION, component);
+  const average = (axis: 1 | 2): number => popup.hinges.reduce((sum, hinge) => sum + hinge[axis], 0) / popup.hinges.length;
+  const origin: VectorTuple = [0, average(1), average(2)];
+  const moving: readonly [string, string, string, readonly MeshData[], AddPartInput['material']][] = [
+    // Lid and pod box are body-colored (FD, Miata NA); only the bezel around the lamp is dark.
+    ['lights.popup.lid', 'Tampa e caixa do farol escamoteável', 'paint', popup.lid, createPaintMaterial(context, { color: context.palette.primary, textureSeed: seed('popup-lid'), zone: 'lower' })],
+    ['lights.popup.bezel', 'Moldura do farol escamoteável', 'lamp-bezel', popup.bezel, createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('popup-bezel'), color: '#111317' })],
+    ['lights.popup.reflector', 'Refletor do farol escamoteável', 'lamp-reflector', popup.reflector, createMaterial(context, { preset: 'aluminum-machined', textureSeed: seed('popup-reflector'), color: '#dfe4ea', agingScale: 0.15 })],
+    ['lights.popup.lens', 'Lente do farol escamoteável', 'lamp-lens-headlamp', popup.lens, createMaterial(context, { preset: 'lamp-lens', variant: 'headlamp', textureSeed: seed('popup-lens'), color: LENS_COLOR.headlamp, opacity: 0.14, agingScale: 0.25 })],
+  ];
+  for (const [partId, label, materialSlot, meshes, material] of moving) {
+    parts.push({ partId, label, ownerModule: LIGHTS_MODULE_ID, tags: ['headlamp', 'lamp', 'popup'], materialSlot, material, mesh: relativeToOrigin(mergeMeshes(meshes), origin), position: origin });
+  }
+  parts.push({
+    partId: 'lights.popup.pocket', label: 'Alojamento do farol escamoteável', ownerModule: LIGHTS_MODULE_ID, tags: ['headlamp', 'lamp', 'popup'], materialSlot: 'lamp-bezel',
+    material: createMaterial(context, { preset: 'interior-dark', textureSeed: seed('popup-pocket'), agingScale: 0.3 }),
+    mesh: mergeMeshes(popup.pocket),
+  });
+  // Beam emitters keep their own center (scale 0 switches them off) and ride the pivot as child nodes.
+  const beams = channels.filter((channel) => channel.id === 'low-beam' || channel.id === 'high-beam').flatMap((channel) => channel.partIds);
+  return [{
+    id: 'headlamps', label: 'Faróis escamoteáveis', parentPivotId: null, kind: 'rotation', role: 'headlamp-hinge', ownerModule: LIGHTS_MODULE_ID,
+    origin, axis: [-1, 0, 0], limits: [0, Math.max(...popup.openDegrees)],
+    partIds: [...moving.map(([partId]) => partId), ...beams],
+  }];
 }

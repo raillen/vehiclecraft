@@ -153,7 +153,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
   car('picape-cabine-dupla', 'Picape cabine dupla', 'Picape média de 4 portas, caçamba com tampa basculante e pneus de uso misto.', 'realistic-pbr', {
     'car.bodyStyle': 'pickup', 'car.era': 'modern', 'car.doorCount': '4',
     'car.lengthMeters': 5.1, 'car.widthMeters': 1.85, 'car.heightMeters': 1.78, 'car.wheelbaseMeters': 3.05,
-    'car.groundClearanceMeters': 0.23, 'car.frontOverhangRatio': 0.45, 'car.noseShape': 'boxy', 'car.cladding': 'full', 'car.dashToAxleMeters': 0.2,
+    'car.groundClearanceMeters': 0.23, 'car.frontOverhangRatio': 0.45, 'car.noseShape': 'boxy', 'car.cladding': 'full', 'car.dashToAxleMeters': 0.38,
     'car.grilleStyle': 'bar', 'car.bumperStyle': 'black-plastic',
     'wheels.rimStyle': 'five-spoke', 'wheels.rimDiameterInches': 17, 'wheels.tireWidthMm': 265, 'wheels.tireAspectPercent': 65, 'wheels.treadPattern': 'all-terrain', 'wheels.boltCount': 6,
     'lights.headlampShape': 'swept', 'lights.taillampShape': 'vertical-strip', 'lights.fogLamps': true,

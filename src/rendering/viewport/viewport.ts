@@ -119,7 +119,7 @@ function createCycloramaDomeTexture(): THREE.CanvasTexture {
  * flank grazing strip softboxes, warm front-key & cool rear-rim softboxes.
  * Inspired by studio sky lighting in gokayfem/glsl-studies (MIT).
  */
-function bakeAutomotiveStudioEnvironment(pmrem: THREE.PMREMGenerator): THREE.Texture {
+export function bakeAutomotiveStudioEnvironment(pmrem: THREE.PMREMGenerator): THREE.Texture {
   const studio = new THREE.Scene();
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];

@@ -1,4 +1,6 @@
-# Módulo `wheel-set` (v2)
+# Módulo `wheel-set` (v3)
+
+**v3 (v0.4):** disco de freio em ferro fundido (variante `cast-iron` do material `metal-dark`, porte de GLSL Studies metals/05). Geometria igual à v2.
 
 Código: `src/model/modules/wheel-set.ts` (schema, `AxleSocket`, `computeWheelDimensions`) · `src/generators/modules/wheel-set.ts` (geometria).
 

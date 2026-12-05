@@ -11,6 +11,7 @@ interface OpeningClip {
 const OPENINGS: readonly OpeningClip[] = [
   { name: 'doors_open', label: 'Abrir portas', roles: ['door-hinge'] },
   { name: 'hood_open', label: 'Abrir capô', roles: ['hood-hinge'] },
+  { name: 'headlamps_open', label: 'Abrir faróis escamoteáveis', roles: ['headlamp-hinge'] },
   { name: 'rear_open', label: 'Abrir porta-malas', roles: ['trunk-hinge', 'hatch-hinge', 'tailgate-hinge'] },
   { name: 'sunroof_open', label: 'Abrir teto solar', roles: ['sunroof-slide'] },
 ];
@@ -56,11 +57,14 @@ export function buildStandardAnimations(pivots: readonly NamedPivot[], channels:
     ['lights_reverse', 'Ré', ['reverse']],
     ['lights_fog', 'Neblina', ['fog']],
   ];
+  // Pop-up headlamps rise whenever a beam is lit, like the real mechanism.
+  const popups = pivots.filter((pivot) => pivot.role === 'headlamp-hinge');
   for (const [name, label, ids] of lights) {
     const on = ids.map(find).filter((channel): channel is LightChannel => channel !== undefined);
     if (on.length === 0) continue;
     const off = channels.filter((channel) => !ids.includes(channel.id));
-    clips.push({ name, label, loop: false, tracks: [...on.map((channel) => lightTrack(channel, true)), ...off.map((channel) => lightTrack(channel, false))] });
+    const raise = ids.includes('low-beam') ? popups.map(openTrack) : [];
+    clips.push({ name, label, loop: false, tracks: [...raise, ...on.map((channel) => lightTrack(channel, true)), ...off.map((channel) => lightTrack(channel, false))] });
   }
   const blinkers: readonly [string, string, readonly LightChannel['id'][]][] = [
     ['indicator_left', 'Seta esquerda', ['indicator-left']],

@@ -86,7 +86,7 @@ A família transforma cada oferta em `SocketRecord` (`provider`, `consumer`, `po
 
 ## 5. Pivôs nomeados (ADR-05)
 
-`NamedPivot` em `src/model/assets/contract.ts` (ADR-05, ADR-09): `kind`, `role`, `origin`, `axis`, `limits`, `partIds` e `parentPivotId` (esterço → giro). Peças presas ao pivô por `attachGroup`; o GLB nomeia a hierarquia raiz → pivô → peça. Canais de luz (`LightChannel`) e clipes padrão (`buildStandardAnimations`) saem de pivôs e emissores. Papéis: `wheel-spin`, `wheel-steer`, `door-hinge`, `hood-hinge`, `trunk-hinge`, `hatch-hinge`, `tailgate-hinge`, `sunroof-slide`; previstos: `propeller-spin`, `rotor-spin`, `rudder`, `aileron`, `landing-gear`, `handlebar-steer`. Limites em graus (rotação) ou metros (translação); ±360 significa sem batente. Só declare pivô de peça que existe como nó próprio.
+`NamedPivot` em `src/model/assets/contract.ts` (ADR-05, ADR-09): `kind`, `role`, `origin`, `axis`, `limits`, `partIds` e `parentPivotId` (esterço → giro). Peças presas ao pivô por `attachGroup`; o GLB nomeia a hierarquia raiz → pivô → peça. Canais de luz (`LightChannel`) e clipes padrão (`buildStandardAnimations`) saem de pivôs e emissores. Papéis: `wheel-spin`, `wheel-steer`, `door-hinge`, `hood-hinge`, `headlamp-hinge` (faróis escamoteáveis), `trunk-hinge`, `hatch-hinge`, `tailgate-hinge`, `sunroof-slide`; previstos: `propeller-spin`, `rotor-spin`, `rudder`, `aileron`, `landing-gear`, `handlebar-steer`. Limites em graus (rotação) ou metros (translação); ±360 significa sem batente. Só declare pivô de peça que existe como nó próprio. Peças de um pivô têm origem no pivô, exceto emissores de canal de luz (origem no próprio centro, nó filho deslocado).
 
 ## 6. Peças, materiais e assembly
 
@@ -95,6 +95,15 @@ A família transforma cada oferta em `SocketRecord` (`provider`, `consumer`, `po
 - Materiais: `createMaterial(context, { preset, textureSeed, color?, variant?, opacity?, emissive…, agingScale? })` e `createPaintMaterial(context, cor, seed)`. Presets em `MATERIAL_PRESETS` (`contract.ts`).
 - Coordenadas internas: metros, +Y cima, +Z frente, +X esquerda; chão em y = 0; centro do entre-eixos em z = 0. O assembly (`finalize`) aplica pivô, eixo e escala uma única vez.
 - Motores disponíveis em `src/generators/shared/`: `loft.ts` (estações espelhadas), `lathe.ts` (revolução em X), `panel.ts` (contorno convexo extrudado, caixas, contornos prontos), `assembly.ts`, `randomizer.ts`. Reutilize antes de criar.
+
+### Encaixe (ADR-12)
+
+- Acessório **embutido** declara a abertura (contorno 2D + referencial) e a família corta suas cascas fixas com `cutMeshWithPrism` (`generators/shared/mesh-cut.ts`); nunca uma laje plana sobre superfície curva.
+- O corte limpa também o que fica dentro da abertura (capô, face interna, vedações, cofre).
+- Acessório **retrátil** (farol escamoteável) recebe um bolsão no soquete (`LampSocket.retract`) e gira num pivô próprio.
+- Acessório que precisa seguir a lataria consulta a **sonda** `createHeightField` (`generators/shared/surface-probe.ts`); o soquete leva a função em `surface` (ex.: `LampSocket.surface`).
+- Peças internas usam a pele real (`skinHalfWidthAt`, `minSkinHalfWidth`, `skinTopAt` da família), não `largura − constante`.
+- `tests/fitment.test.ts` é o detector: contenção, sobreposição na vista frontal, saliência e costuras abertas.
 
 ## 7. Bounds, métricas e diagnósticos
 

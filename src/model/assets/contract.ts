@@ -143,7 +143,7 @@ export const MATERIAL_PRESETS: readonly MaterialPresetDescriptor[] = [
   { id: 'paint-metallic', label: 'Pintura metálica', texture: 'paint', defaultColor: '#5d6b78', roughness: 0.28, metalness: 0.55, clearcoat: 1 },
   { id: 'plastic-trim', label: 'Plástico texturizado', texture: 'plastic-grain', defaultColor: '#1d1f22', roughness: 0.72, metalness: 0, clearcoat: 0 },
   { id: 'rubber-tire', label: 'Borracha de pneu', texture: 'rubber-tread', defaultColor: '#1b1b1c', roughness: 0.9, metalness: 0, clearcoat: 0 },
-  { id: 'chrome', label: 'Cromado', texture: 'turned-metal', defaultColor: '#d9dee4', roughness: 0.1, metalness: 1, clearcoat: 0 },
+  { id: 'chrome', label: 'Cromado', texture: 'turned-metal', defaultColor: '#d9dee4', roughness: 0.04, metalness: 1, clearcoat: 0 },
   { id: 'aluminum-machined', label: 'Alumínio usinado', texture: 'turned-metal', defaultColor: '#b9c0c7', roughness: 0.3, metalness: 0.9, clearcoat: 0 },
   { id: 'steel-painted', label: 'Aço pintado', texture: 'paint', defaultColor: '#2b2d30', roughness: 0.5, metalness: 0.3, clearcoat: 0 },
   { id: 'metal-dark', label: 'Metal escurecido', texture: 'turned-metal', defaultColor: '#3a3c40', roughness: 0.45, metalness: 0.85, clearcoat: 0 },
@@ -154,7 +154,7 @@ export const MATERIAL_PRESETS: readonly MaterialPresetDescriptor[] = [
   { id: 'grille-mesh', label: 'Tela de grade', texture: 'honeycomb-grille', defaultColor: '#16181b', roughness: 0.6, metalness: 0.2, clearcoat: 0 },
   { id: 'interior-plastic', label: 'Plástico interno', texture: 'plastic-grain', defaultColor: '#2a2c30', roughness: 0.8, metalness: 0, clearcoat: 0 },
   { id: 'seat-fabric', label: 'Tecido de banco', texture: 'fabric', defaultColor: '#3a3d44', roughness: 0.92, metalness: 0, clearcoat: 0 },
-  { id: 'seat-leather', label: 'Couro de banco', texture: 'leather', defaultColor: '#4a2e22', roughness: 0.55, metalness: 0, clearcoat: 0 },
+  { id: 'seat-leather', label: 'Couro de banco', texture: 'leather', defaultColor: '#4a2e22', roughness: 0.64, metalness: 0, clearcoat: 0 },
 ] as const;
 
 /**
@@ -181,7 +181,7 @@ export const PAINT_FINISHES: readonly PaintFinishDescriptor[] = [
   { id: 'pearl', roughness: 0.26, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, iridescence: 0.35, flake: 0.5 },
   { id: 'satin', roughness: 0.44, metalness: 0.1, clearcoat: 0.35, clearcoatRoughness: 0.35, iridescence: 0, flake: 0 },
   { id: 'matte', roughness: 0.74, metalness: 0, clearcoat: 0, clearcoatRoughness: 1, iridescence: 0, flake: 0 },
-  { id: 'chrome', roughness: 0.07, metalness: 1, clearcoat: 0.2, clearcoatRoughness: 0.05, iridescence: 0, flake: 0 },
+  { id: 'chrome', roughness: 0.04, metalness: 1, clearcoat: 0.2, clearcoatRoughness: 0.05, iridescence: 0, flake: 0 },
   { id: 'chameleon', roughness: 0.22, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 1, flake: 0.6 },
 ] as const;
 
@@ -278,6 +278,7 @@ export type PivotRole =
   | 'wheel-steer'
   | 'door-hinge'
   | 'hood-hinge'
+  | 'headlamp-hinge'
   | 'trunk-hinge'
   | 'hatch-hinge'
   | 'tailgate-hinge'
@@ -291,7 +292,9 @@ export type PivotRole =
 
 /**
  * A named pivot for a movable part (ADR-05, ADR-09). Every part listed in `partIds` has its node origin
- * exactly at `origin`, so a consumer rotates or translates the node around/along `axis` in place.
+ * exactly at `origin`, so a consumer rotates or translates the node around/along `axis` in place. Exception:
+ * light-channel emitters keep their origin at their own center (scale 0 switches them off) and ride the pivot as
+ * child nodes offset from it (ADR-12).
  * Positive values open/turn the part (doors swing out, lids lift, sunroofs slide back).
  * Nested pivots (steer → spin) declare `parentPivotId`; the GLB writes them as a node chain.
  */

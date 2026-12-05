@@ -133,7 +133,7 @@ export function buildPowertrain(context: BuildContext, sockets: PowertrainSocket
     if (tips.length > 0) {
       parts.push({
         partId: 'powertrain.exhaust', label: 'Ponteiras de escapamento', ownerModule: POWERTRAIN_MODULE_ID, tags: ['exhaust'],
-        materialSlot: 'exhaust', material: createMaterial(context, { preset: layout === 'single' ? 'metal-dark' : 'chrome', textureSeed: seed('exhaust') }),
+        materialSlot: 'exhaust', material: createMaterial(context, { preset: layout === 'single' ? 'metal-dark' : 'chrome', textureSeed: seed('exhaust'), variant: 'heat-tint' }),
         mesh: mergeMeshes(tips),
       });
     }

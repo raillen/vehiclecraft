@@ -1,4 +1,6 @@
-# Módulo `powertrain` (v2)
+# Módulo `powertrain` (v3)
+
+**v3 (v0.4):** ponteiras com faixa de óxido de têmpera (variante `heat-tint`, porte de GLSL Studies thermal/02). Geometria igual à v2.
 
 Código: `src/model/modules/powertrain.ts` · `src/generators/modules/powertrain.ts`. Decisão: [ADR-03](../../decisoes/adr-03-eletrico-variante.md).
 

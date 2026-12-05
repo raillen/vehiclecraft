@@ -20,6 +20,8 @@ import { buildBoxMesh, buildExtrudedOutlineMesh, createSurfaceFrame, normalize, 
 import { clipPolygonHalfPlane, normalizePolygon, type Point2 } from '../../shared/polygon';
 import {
   archEdgeAt,
+  BUMPER_BOTTOM_OFFSET,
+  bumperHeightFor,
   cabinSection,
   cabinSideTopY,
   cabinTopAt,
@@ -27,6 +29,9 @@ import {
   halfWidthAt,
   lowerIndices,
   lowerSection,
+  minSkinHalfWidth,
+  skinHalfWidthAt,
+  skinTopAt,
   lowerTopAt,
   rearPortalHalfWidth,
   rearZAt,
@@ -90,12 +95,16 @@ function lowerStations(layout: CarLayout, resolution: BodyResolution): StationEn
   const span = layout.zNose - layout.zTail;
   for (let k = 0; k <= resolution.lengthStations; k += 1) {
     const z = layout.zTail + (span * k) / resolution.lengthStations;
-    if (k === 0 || k === resolution.lengthStations || !nearArch(z)) entries.push({ z, kind: 'regular', order: 1 });
+    // The tail and nose stations are where the end caps attach: they are fixed, so a crowding corner station is the
+    // one dropped (dropping the nose station left a 9 mm open band between the loft and the front cap).
+    if (k === 0 || k === resolution.lengthStations) entries.push({ z, kind: 'key', order: 1 });
+    else if (!nearArch(z)) entries.push({ z, kind: 'regular', order: 1 });
   }
   for (let k = 1; k < resolution.cornerStations; k += 1) {
     const t = k / resolution.cornerStations;
+    // The plan ellipse turns fastest near the very front: space the nose stations by angle, not by distance.
     for (const z of [
-      layout.zNose - Math.max(layout.noseCornerRadius, layout.noseRoll) * (1 - t),
+      layout.zNose - Math.max(layout.noseCornerRadius, layout.noseRoll) * (1 - Math.sin((t * Math.PI) / 2)),
       layout.zTail + Math.max(layout.tailCornerRadius, layout.tailRoll) * (1 - t),
     ]) {
       if (!nearArch(z)) entries.push({ z, kind: 'regular', order: 1 });
@@ -421,6 +430,12 @@ export function buildCarBody(
 
   // ---- Lower body with genuine cabin, hood, trunk & door openings (no solid tabletop cutting through interior!) ----
   const entries = lowerStations(layout, resolution);
+  // Panels reuse every body station inside their span: a sparser panel loft would cut chords across the plan
+  // corners and open wedge-shaped gaps against the fixed body (hood/fender, trunk/quarter).
+  const panelZs = (from: number, to: number, count: number): number[] =>
+    resolution.panelStations < 8 ? linspace(from, to, count) : Array.from(
+      new Set([...linspace(from, to, count), ...entries.map((entry) => entry.z).filter((z) => z > from + 0.004 && z < to - 0.004)].map((z) => Math.round(z * 1e5) / 1e5)),
+    ).sort((a, b) => a - b);
   const stations: LoftStation[] = entries.map((entry) => ({ z: entry.z, points: sectionAt(layout, entry.z, entry.kind, flare, resolution.arcSegments) }));
   const hasTrunk = layout.rearOpening === 'trunk';
   const hasHatchLower = layout.rearOpening === 'hatch';
@@ -460,7 +475,7 @@ export function buildCarBody(
   const wsZLow = layout.zCowl - Math.min(0.024, wsSpan * 0.05);
   const roofMidZ = (layout.zRoofFront + layout.zRoofRear) / 2;
 
-  const cabinZs: number[] = [layout.zCabinRearBase, roofMidZ];
+  const cabinZs: number[] = [layout.zCabinRearBase, roofMidZ, layout.zRoofApex];
   for (const [from, to] of [[layout.zCabinRearBase, layout.zRoofRear], [layout.zRoofRear, layout.zRoofFront], [layout.zRoofFront, layout.zCowl]] as const) {
     for (let k = 1; k <= n; k += 1) cabinZs.push(from + ((to - from) * k) / n);
   }
@@ -536,8 +551,8 @@ export function buildCarBody(
   const targetCPillarInset =
     layout.bodyStyle === 'hatch'
       ? layout.sideDoorCount === 4
-        ? 0.30
-        : 0.20
+        ? 0.22
+        : 0.17
       : layout.bodyStyle === 'wagon' || layout.bodyStyle === 'suv'
         ? 0.13
         : layout.bodyStyle === 'sedan'
@@ -806,9 +821,11 @@ export function buildCarBody(
     for (const side of [1, -1] as const) {
       const frontDoor = layout.doors.find((d) => d.side === side && d.row === 'front');
       if (frontDoor) {
-        const xSkin = halfWidthAt(layout, frontDoor.zFront, flare) - 0.032;
-        const xMid = halfWidthAt(layout, layout.zBPillar, flare) - 0.032;
-        const xRear = halfWidthAt(layout, layout.zDoorsRear, flare) - 0.032;
+        // Seals sit 1,2 cm behind the narrowest skin of their span (the barrel side tucks in at sill and shoulder).
+        const sealX = (z: number): number => minSkinHalfWidth(layout, z, sillTopY, sillTopY + lowerDoorH) - 0.012 - sealDepth / 2;
+        const xSkin = sealX(frontDoor.zFront);
+        const xMid = sealX(layout.zBPillar);
+        const xRear = sealX(layout.zDoorsRear);
         apertureSeals.push(buildBoxMesh([side * xSkin, sillTopY + lowerDoorH * 0.5, frontDoor.zFront], [sealDepth, lowerDoorH, 0.022]));
         apertureSeals.push(buildBoxMesh([side * xMid, sillTopY + lowerDoorH * 0.5, layout.zBPillar], [sealDepth, lowerDoorH, 0.026]));
         const bTopY = sideTopAt(layout, layout.zBPillar) - 0.02;
@@ -822,16 +839,28 @@ export function buildCarBody(
         }
         const doorSpanLen = frontDoor.zFront - layout.zDoorsRear + 0.01;
         const doorMidZ = (frontDoor.zFront + layout.zDoorsRear) * 0.5;
-        apertureSeals.push(buildBoxMesh([side * (layout.halfWidth - 0.036), sillTopY - 0.004, doorMidZ], [0.024, 0.022, doorSpanLen]));
+        const sillSealX = Math.min(...[frontDoor.zFront, doorMidZ, layout.zDoorsRear].map((z) => skinHalfWidthAt(layout, z, sillTopY - 0.015))) - 0.024;
+        apertureSeals.push(buildBoxMesh([side * sillSealX, sillTopY - 0.004, doorMidZ], [0.024, 0.022, doorSpanLen]));
       }
     }
     // Sloped hood perimeter drip rails strictly tucked UNDER the curved hood-fender shut line (never poking above the hood!).
     const hoodZ0 = layout.zCowl + 0.015;
     const hoodZ1 = layout.zHoodEnd - 0.035;
     if (hoodZ1 > hoodZ0 + 0.1) {
-      const yRear = lowerTopAt(layout, hoodZ0) - 0.034;
-      const yFront = lowerTopAt(layout, hoodZ1) - 0.038;
       const hoodEdgeX = Math.max(0.22, halfWidthAt(layout, hoodZ1, 0) - layout.greenhouseInset - 0.038);
+      // The rail is straight; the body top at its x dips at the front corner (shoulder + plan rounding). Read the
+      // real top along the rail and lower the whole rail by its worst overshoot so it never pokes through.
+      const railX = hoodEdgeX + 0.014;
+      let yRear = skinTopAt(layout, hoodZ0, railX) - 0.034;
+      let yFront = skinTopAt(layout, hoodZ1, railX) - 0.038;
+      let overshoot = 0;
+      for (let k = 0; k <= 8; k += 1) {
+        const z = hoodZ0 + ((hoodZ1 - hoodZ0) * k) / 8;
+        const lineY = yRear + ((yFront - yRear) * k) / 8;
+        overshoot = Math.max(overshoot, lineY - (skinTopAt(layout, z, railX) - 0.02));
+      }
+      yRear -= overshoot;
+      yFront -= overshoot;
       const railOutline: OutlinePoint[] = [
         [-hoodZ1, yFront - 0.014],
         [-hoodZ0, yRear - 0.014],
@@ -877,7 +906,7 @@ export function buildCarBody(
   }
 
   // ---- Hood ----
-  const hoodZs = linspace(layout.zCowl + GAP, layout.zHoodEnd - GAP, resolution.panelStations);
+  const hoodZs = panelZs(layout.zCowl + GAP, layout.zHoodEnd - GAP, resolution.panelStations);
   const hoodSkin = buildStationLoftGroups({ stations: panelStations(hoodZs, lowerFor, ix.greenhouseBase, ix.last, true, false), uScaleMeters: 2 }).get('main');
   if (hoodSkin) {
     const origin: VectorTuple = [0, lowerTopAt(layout, layout.zCowl), layout.zCowl + GAP];
@@ -906,7 +935,7 @@ export function buildCarBody(
     ? normalizePolygon([...tailSection, ...tailSection.slice(1, -1).reverse().map(([x, y]): Point2 => [-x, y])])
     : toOuterLoop(tailSection);
   const tailHalf = halfWidthAt(layout, layout.zTail, 0);
-  const bumperTop = layout.yFloor + 0.055 + 0.18;
+  const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, -1);
   const splitY = layout.bed ? layout.bed.yFloor : bumperTop + 0.018;
   const lowerFace = normalizePolygon(clipPolygonHalfPlane(tailLoop, 0, -1, splitY));
   const rearFaces: MeshData[] = [flatCap(lowerFace, layout.zTail, -1)];
@@ -935,7 +964,7 @@ export function buildCarBody(
 
   // ---- Sedan L-shaped trunk lid (continuous horizontal deck + curved tail roll + vertical rear fascia between fixed quarter fenders) ----
   if (hasTrunk) {
-    const trunkZs = linspace(layout.zTail, layout.zCabinRearBase - GAP, Math.max(4, Math.round(resolution.panelStations * 0.8)));
+    const trunkZs = panelZs(layout.zTail, layout.zCabinRearBase - GAP, Math.max(4, Math.round(resolution.panelStations * 0.8)));
     const trunkDeck = buildStationLoftGroups({ stations: panelStations(trunkZs, lowerFor, ix.greenhouseBase + 1, ix.last, true, false), uScaleMeters: 2 }).get('main');
     const trunkRearPanel = buildRearLowerClosurePanel();
     const trunkSkins = [
@@ -975,7 +1004,7 @@ export function buildCarBody(
     const hatchDeck =
       layout.zCabinRearBase - layout.zTail > 0.003
         ? buildStationLoftGroups({
-            stations: panelStations(linspace(layout.zTail, layout.zCabinRearBase, resolution.panelStations > 6 ? 4 : 2), lowerFor, ix.greenhouseBase + 1, ix.last, true, false),
+            stations: panelStations(panelZs(layout.zTail, layout.zCabinRearBase, resolution.panelStations > 6 ? 4 : 2), lowerFor, ix.greenhouseBase + 1, ix.last, true, false),
             uScaleMeters: 2,
           }).get('main')
         : undefined;
@@ -1088,7 +1117,8 @@ export function buildCarBody(
     const length = sunroof === 'sliding' ? Math.min(0.68, roofLength * 0.42, maxPanoLen) : maxPanoLen;
     const half = greenhouseSideX(layout, tumblehome, layout.yRoof) - layout.roofCornerRadius - (sunroof === 'sliding' ? 0.12 : 0.07);
     const midZ = front - length / 2;
-    const yPeak = Math.max(cabinTopAt(layout, midZ), cabinTopAt(layout, front), cabinTopAt(layout, front - length));
+    const apexInside = Math.min(front, Math.max(front - length, layout.zRoofApex));
+    const yPeak = Math.max(cabinTopAt(layout, midZ), cabinTopAt(layout, front), cabinTopAt(layout, front - length), cabinTopAt(layout, apexInside));
     const yEnds = Math.min(cabinTopAt(layout, front), cabinTopAt(layout, front - length));
     const y = Math.max(roofSurfaceY + 0.004, yPeak + 0.007);
     const seatBottom = yEnds - ROOF_CROWN * 0.55 - 0.004;

@@ -1,4 +1,6 @@
-# Módulo `glazing` (v2)
+# Módulo `glazing` (v3)
+
+**v3 (v0.4):** contornos têm arestas menores que 5 mm podadas uma vez antes do recuo (o quadro mantém o pareamento de vértices) e o vidro cai para o contorno sem recuo quando até 2 mm dobrariam (lascas agudas à frente de um pilar A inclinado). Corrige `GEOM_WINDING_MISMATCH` em sorteios.
 
 Código: `src/model/modules/glazing.ts` · `src/generators/modules/glazing.ts`.
 

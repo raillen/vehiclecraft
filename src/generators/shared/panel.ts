@@ -34,7 +34,7 @@ export function createSurfaceFrame(origin: VectorTuple, normal: VectorTuple, app
   return { origin, right, up, normal: n };
 }
 
-function toWorld(frame: SurfaceFrame, u: number, v: number, w: number): VectorTuple {
+export function toWorld(frame: SurfaceFrame, u: number, v: number, w: number): VectorTuple {
   return [
     frame.origin[0] + frame.right[0] * u + frame.up[0] * v + frame.normal[0] * w,
     frame.origin[1] + frame.right[1] * u + frame.up[1] * v + frame.normal[1] * w,
@@ -63,6 +63,63 @@ export interface ExtrudedOutlineOptions {
   readonly includeBack?: boolean;
 }
 
+/**
+ * Triangulates a simple polygon (convex or concave) by ear clipping. Returns index triples into `outline`, each
+ * counter-clockwise in (u, v) so the cap faces +normal. Falls back to a fan only if the polygon self-intersects.
+ */
+export function triangulateOutline(outline: readonly OutlinePoint[]): (readonly [number, number, number])[] {
+  const count = outline.length;
+  if (count < 3) return [];
+  let area = 0;
+  for (let k = 0; k < count; k += 1) {
+    const [u0, v0] = outline[k] as OutlinePoint;
+    const [u1, v1] = outline[(k + 1) % count] as OutlinePoint;
+    area += u0 * v1 - u1 * v0;
+  }
+  const ccw = area >= 0;
+  const remaining = Array.from({ length: count }, (_, k) => k);
+  const at = (index: number): OutlinePoint => outline[index] as OutlinePoint;
+  const cross = (a: OutlinePoint, b: OutlinePoint, c: OutlinePoint): number => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const triangles: (readonly [number, number, number])[] = [];
+  let guard = count * count;
+  while (remaining.length > 3 && guard > 0) {
+    guard -= 1;
+    let clipped = false;
+    for (let k = 0; k < remaining.length; k += 1) {
+      const ia = remaining[(k - 1 + remaining.length) % remaining.length] as number;
+      const ib = remaining[k] as number;
+      const ic = remaining[(k + 1) % remaining.length] as number;
+      const turn = cross(at(ia), at(ib), at(ic)) * (ccw ? 1 : -1);
+      if (turn <= 1e-12) continue; // Reflex or collinear vertex: not an ear.
+      const blocked = remaining.some((other) => {
+        if (other === ia || other === ib || other === ic) return false;
+        const p = at(other);
+        const s = ccw ? 1 : -1;
+        return cross(at(ia), at(ib), p) * s >= 0 && cross(at(ib), at(ic), p) * s >= 0 && cross(at(ic), at(ia), p) * s >= 0;
+      });
+      if (blocked) continue;
+      triangles.push(ccw ? [ia, ib, ic] : [ia, ic, ib]);
+      remaining.splice(k, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) break;
+  }
+  if (remaining.length === 3) {
+    const [a, b, c] = remaining as [number, number, number];
+    if (Math.abs(cross(at(a), at(b), at(c))) > 1e-12) triangles.push(ccw ? [a, b, c] : [a, c, b]);
+  } else if (remaining.length > 3) {
+    // Self-intersecting input: keep the old fan for what is left rather than dropping faces.
+    for (let k = 1; k + 1 < remaining.length; k += 1) {
+      const a = remaining[0] as number;
+      const b = remaining[k] as number;
+      const c = remaining[k + 1] as number;
+      triangles.push(ccw ? [a, b, c] : [a, c, b]);
+    }
+  }
+  return triangles;
+}
+
 export function buildExtrudedOutlineMesh(options: ExtrudedOutlineOptions): MeshData {
   const builder = createMeshBuilder();
   const { frame, outline } = options;
@@ -82,27 +139,20 @@ export function buildExtrudedOutlineMesh(options: ExtrudedOutlineOptions): MeshD
   }
   const uvOf = (u: number, v: number): readonly [number, number] => [(u - minU) / (spanU || 1), (v - minV) / (spanV || 1)];
 
+  // Ear clipping, not a centroid fan: concave outlines (body sections, swept lamps) would fold and leave holes.
+  const capTriangles = triangulateOutline(outline);
   const addCap = (w: number, facing: 1 | -1): void => {
     const normal: VectorTuple = [frame.normal[0] * facing, frame.normal[1] * facing, frame.normal[2] * facing];
-    let cu = 0;
-    let cv = 0;
-    for (const [u, v] of outline) {
-      cu += u;
-      cv += v;
-    }
-    cu /= outline.length;
-    cv /= outline.length;
-    const centerUv = uvOf(cu, cv);
-    const center = pushVertex(builder, ...toWorld(frame, cu, cv, w), ...normal, centerUv[0], centerUv[1]);
     const ring = outline.map(([u, v]) => {
       const uv = uvOf(u, v);
       return pushVertex(builder, ...toWorld(frame, u, v, w), ...normal, uv[0], uv[1]);
     });
-    for (let k = 0; k < ring.length; k += 1) {
-      const current = ring[k] ?? center;
-      const next = ring[(k + 1) % ring.length] ?? center;
-      if (facing === 1) pushTriangle(builder, center, current, next);
-      else pushTriangle(builder, center, next, current);
+    for (const [a, b, c] of capTriangles) {
+      const ia = ring[a] ?? 0;
+      const ib = ring[b] ?? 0;
+      const ic = ring[c] ?? 0;
+      if (facing === 1) pushTriangle(builder, ia, ib, ic);
+      else pushTriangle(builder, ia, ic, ib);
     }
   };
 
@@ -172,4 +222,38 @@ export function ellipseOutline(width: number, height: number, segments: number):
     const angle = (k / count) * Math.PI * 2;
     return [(width / 2) * Math.cos(angle), (height / 2) * Math.sin(angle)];
   });
+}
+
+export function offsetOutline(outline: readonly OutlinePoint[], du: number, dv: number): OutlinePoint[] {
+  return outline.map(([u, v]): OutlinePoint => [u + du, v + dv]);
+}
+
+/** Scales about the frame origin and pushes every point `margin` meters further out (negative = inward). */
+export function scaleOutline(outline: readonly OutlinePoint[], factor: number, margin = 0): OutlinePoint[] {
+  return outline.map(([u, v]): OutlinePoint => {
+    const length = Math.hypot(u, v) || 1;
+    return [u * factor + (u / length) * margin, v * factor + (v / length) * margin];
+  });
+}
+
+/** Splits outline edges so no segment exceeds `maxStep` meters (a conformal part needs samples to bend). */
+export function densifyOutline(outline: readonly OutlinePoint[], maxStep: number): OutlinePoint[] {
+  const result: OutlinePoint[] = [];
+  outline.forEach(([u0, v0], k) => {
+    const [u1, v1] = outline[(k + 1) % outline.length] ?? [u0, v0];
+    // Sharp-corner outlines repeat points; a zero-length edge would make zero-width wall faces.
+    if (Math.hypot(u1 - u0, v1 - v0) < 1e-5) return;
+    const steps = Math.max(1, Math.ceil(Math.hypot(u1 - u0, v1 - v0) / maxStep));
+    for (let i = 0; i < steps; i += 1) result.push([u0 + ((u1 - u0) * i) / steps, v0 + ((v1 - v0) * i) / steps]);
+  });
+  return result;
+}
+
+export function counterClockwise(outline: readonly OutlinePoint[]): OutlinePoint[] {
+  let area = 0;
+  outline.forEach(([u0, v0], k) => {
+    const [u1, v1] = outline[(k + 1) % outline.length] ?? [u0, v0];
+    area += u0 * v1 - u1 * v0;
+  });
+  return area < 0 ? [...outline].reverse() : [...outline];
 }

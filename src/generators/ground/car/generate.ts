@@ -10,11 +10,14 @@ import type { ChargePortSocket, EngineBaySocket, ExhaustSocket, FuelPortSocket }
 import type { SeatSocket } from '../../../model/modules/seating';
 import type { AxleSocket } from '../../../model/modules/wheel-set';
 import { buildGlazing } from '../../modules/glazing';
-import { buildLights } from '../../modules/lights';
+import { buildLights, lampOpenings } from '../../modules/lights';
 import { buildPowertrain } from '../../modules/powertrain';
 import { buildSeating } from '../../modules/seating';
 import { buildWheelSet } from '../../modules/wheel-set';
 import { createAssemblyBuilder, type AddPartInput } from '../../shared/assembly';
+import { cutMeshWithPrism, type PrismCut } from '../../shared/mesh-cut';
+import { createHeightField, type ShellMesh } from '../../shared/surface-probe';
+import { createSurfaceFrame } from '../../shared/panel';
 import {
   createBuildContext,
   createMaterial,
@@ -27,7 +30,8 @@ import {
 import { buildCarBody, type BodyResolution } from './body';
 import {
   BUMPER_BOTTOM_OFFSET,
-  BUMPER_HEIGHT,
+  bumperHeightFor,
+  rearPlateCenterY,
   BUMPER_PROUD,
   buildBumpers,
   buildCladding,
@@ -35,6 +39,7 @@ import {
   buildDoorMolding,
   buildExteriorAccents,
   buildGrille,
+  grilleOpenings,
   buildHoodDetails,
   buildMirror,
   buildPlates,
@@ -45,6 +50,7 @@ import {
   buildSpoiler,
   buildWheelLiners,
   computeFascia,
+  popupPocketMount,
 } from './details';
 import { buildDoorCard, buildInterior } from './interior';
 import { greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth } from './sections';
@@ -53,6 +59,12 @@ import { greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTail
 export const CAR_TRIANGLE_BUDGET: Readonly<Record<AssetLod, number>> = { 0: 36000, 1: 18000, 2: 9000 };
 
 const OWNER = CAR_FAMILY_ID;
+/** Fixed body shells a flush lamp can sit in (movable panels never carry lamps). */
+// Every opening also clears what lies inside it: the hood (pop-up pockets open its front corners, like the cutouts
+// of a real FD hood), its inner shell and seals, and the engine bay behind a lamp housing.
+const LAMP_CUT_PARTS: ReadonlySet<string> = new Set(['body.lower', 'body.front-face', 'body.rear-face', 'body.bumpers', 'hood.skin', 'hood.inner', 'interior.aperture-seals', 'interior.bays']);
+/** Skins the surface probe reads (the bumper stands proud of them and would make a lens jump onto it). */
+const SHELL_PARTS: ReadonlySet<string> = new Set(['body.lower', 'body.front-face', 'body.rear-face', 'hood.skin']);
 
 function resolveBodyResolution(context: BuildContext): BodyResolution {
   return {
@@ -78,23 +90,26 @@ interface CarSockets {
 function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop'): CarSockets {
   const fascia = computeFascia(layout);
   const tailHalf = halfWidthAt(layout, layout.zTail, 0);
-  const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + BUMPER_HEIGHT;
-  const fogY = layout.yFloor + BUMPER_BOTTOM_OFFSET + BUMPER_HEIGHT * 0.36;
+  const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, -1);
+  const fogY = layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, 1) * 0.36;
   const lamps: LampSocket[] = [];
   for (const [side, sign] of [['left', 1], ['right', -1]] as const) {
     lamps.push({
       id: `lamp.head.${side}`, role: 'headlamp', side,
-      position: [sign * fascia.lampCenterX, fascia.lampCenterY, layout.zNose - 0.008],
-      normal: [sign * 0.08, 0.02, 0.996],
+      position: [sign * fascia.lampCenterX, fascia.lampCenterY, fascia.lampCenterZ],
+      normal: [sign * fascia.lampNormal[0], 0.02, fascia.lampNormal[1]],
       up: [0, 1, 0],
       maxWidth: fascia.lampMaxWidth, maxHeight: fascia.lampMaxHeight,
+      flush: true,
+      ...(layout.noseShape === 'wedge' || layout.noseShape === 'rounded' ? { retract: popupPocketMount(layout, sign) } : {}),
     });
     if (layout.bed) {
       const wall = layout.bed.wall;
       lamps.push({
         id: `lamp.tail.${side}`, role: 'taillamp', side,
-        position: [sign * (tailHalf - wall / 2), (layout.bed.yFloor + layout.bed.yRail) / 2 + 0.03, layout.zTail], normal: [0, 0, -1], up: [0, 1, 0],
+        position: [sign * (tailHalf - wall / 2), (layout.bed.yFloor + layout.bed.yRail) / 2 + 0.03, layout.zTail + 0.002], normal: [0, 0, -1], up: [0, 1, 0],
         maxWidth: wall - 0.025, maxHeight: Math.max(0.08, layout.bed.yRail - layout.bed.yFloor - 0.08),
+        flush: true,
       });
     } else {
       const portalHalf = rearPortalHalfWidth(layout);
@@ -102,13 +117,14 @@ function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop
       const maxWidth = Math.min(rearTaillampMaxWidth(layout), colSpan - 0.012);
       const centerX = portalHalf + colSpan * 0.52;
       const tailTop = lowerTopAt(layout, layout.zTail);
-      const maxHeight = Math.max(0.085, Math.min(0.145, tailTop - bumperTop - 0.055));
+      const maxHeight = Math.max(0.085, Math.min(0.2, tailTop - bumperTop - 0.04));
       lamps.push({
         id: `lamp.tail.${side}`, role: 'taillamp', side,
         position: [sign * centerX, tailTop - maxHeight * 0.55 - 0.026, layout.zTail + 0.004],
         normal: [sign * 0.07, 0.01, -0.997],
         up: [0, 1, 0],
         maxWidth, maxHeight,
+        flush: true,
       });
     }
     lamps.push({
@@ -205,7 +221,32 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   const brightChrome = createMaterial(context, { preset: 'chrome', textureSeed: seed('bright-trim'), agingScale: 0.18 });
   const brushedAluminum = createMaterial(context, { preset: 'aluminum-machined', textureSeed: seed('interior-accent'), agingScale: 0.08 });
   const assembly = createAssemblyBuilder();
-  const add = (part: AddPartInput): void => assembly.addPart(part);
+  // Flush lamps: the body shell is opened along each lamp outline as its parts are added (prism cut, ADR-08 keeps
+  // the loft itself boolean-free). The module's deep housing closes the opening from behind.
+  const sockets = offerSockets(layout, tumblehome, roofType);
+  // Every flush accessory (lamps, grille) declares its opening; the body shells are cut along all of them.
+  const grilleOpening = grilleOpenings(layout, computeFascia(layout), readString(p, 'car.grilleStyle'));
+  const lampCuts: PrismCut[] = [
+    ...sockets.lamps.flatMap((socket) =>
+      lampOpenings(context, socket).flatMap(({ frame, outlines, wMin, wMax }) => outlines.map((outline): PrismCut => ({ frame, outline, wMin, wMax }))),
+    ),
+    ...grilleOpening.outlines.map((outline): PrismCut => ({ frame: grilleOpening.frame, outline, wMin: -0.06, wMax: 0.06 })),
+  ];
+  const cutForLamps = (part: AddPartInput): AddPartInput => {
+    if (lampCuts.length === 0 || !LAMP_CUT_PARTS.has(part.partId)) return part;
+    const [px, py, pz] = part.position ?? [0, 0, 0];
+    const mesh = lampCuts.reduce(
+      (current, cut) => cutMeshWithPrism(current, { ...cut, frame: { ...cut.frame, origin: [cut.frame.origin[0] - px, cut.frame.origin[1] - py, cut.frame.origin[2] - pz] } }),
+      part.mesh,
+    );
+    return { ...part, mesh };
+  };
+  // Uncut body shells, kept so modules can probe the body's curvature (surface-probe.ts).
+  const bodyShells: ShellMesh[] = [];
+  const add = (part: AddPartInput): void => {
+    if (SHELL_PARTS.has(part.partId)) bodyShells.push({ mesh: part.mesh, position: part.position ?? [0, 0, 0] });
+    assembly.addPart(cutForLamps(part));
+  };
 
   // ---- Body, movable panels, aperture seals and hollow window apertures ----
   const upperBodyMaterial =
@@ -374,10 +415,11 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
     add(spoiler.attach && body.groupOrigins.has(spoiler.attach) ? attachTo(spoiler.attach, part) : part);
   }
   if (readBoolean(p, 'car.licensePlates')) {
-    const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + BUMPER_HEIGHT;
-    const rearCenter: VectorTuple = layout.bed
-      ? [0, layout.yFloor + BUMPER_BOTTOM_OFFSET + 0.105, layout.zTail - BUMPER_PROUD + 0.002]
-      : [0, bumperTop + 0.095, layout.zTail - 0.002];
+    // Tall modern rear bumpers carry the plate (above the diffuser); short ones leave it on the panel above.
+    const rearPlateY = rearPlateCenterY(layout);
+    const rearCenter: VectorTuple = rearPlateY !== null
+      ? [0, rearPlateY, layout.zTail - BUMPER_PROUD + 0.002]
+      : [0, layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, -1) + 0.095, layout.zTail - 0.002];
     const plates = buildPlates(layout, rearCenter);
     const plateMaterial = createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('plate'), color: '#f1f1ec' });
     const bandMaterial = createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('plate-band'), color: '#1c3f94' });
@@ -419,9 +461,23 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   add({ partId: 'interior.bays', label: 'Cofre e porta-malas', ownerModule: OWNER, tags: ['interior', 'bay'], materialSlot: 'jamb', material: createMaterial(context, { preset: 'interior-dark', textureSeed: seed('bay'), agingScale: 0.6 }), mesh: interior.bays });
 
   // ---- Modules ----
-  const sockets = offerSockets(layout, tumblehome, roofType);
   const wheels = buildWheelSet(context, sockets.axles);
-  const lights = buildLights(context, sockets.lamps);
+  // Flush lamps read the body around them so their lens and housing follow its curvature.
+  const lampSockets = sockets.lamps.map((socket): LampSocket => {
+    if (!socket.flush) return socket;
+    const frame = createSurfaceFrame(socket.position, socket.normal, socket.up);
+    const reachU = socket.maxWidth / 2 + 0.06;
+    const reachV = socket.maxHeight / 2 + 0.06;
+    const surface = createHeightField(bodyShells, frame, { uMin: -reachU, uMax: reachU, vMin: -reachV, vMax: reachV, wMin: -0.2, wMax: 0.2 });
+    if (!socket.retract) return { ...socket, surface };
+    // The pop-up pocket probe reaches past the opening: the pod checks it clears the body ahead when open.
+    const mount = socket.retract;
+    const span = (axis: 0 | 1): number => Math.max(...mount.outline.map((point) => Math.abs(point[axis])));
+    const pocketFrame = createSurfaceFrame(mount.position, mount.normal, mount.forward);
+    const pocketSurface = createHeightField(bodyShells, pocketFrame, { uMin: -span(0) - 0.08, uMax: span(0) + 0.08, vMin: -span(1) - 0.12, vMax: span(1) + 0.3, wMin: -0.3, wMax: 0.25 });
+    return { ...socket, surface, retract: { ...mount, surface: pocketSurface } };
+  });
+  const lights = buildLights(context, lampSockets);
   const glazing = buildGlazing(context, body.apertures);
   const powertrain = buildPowertrain(context, { exhausts: sockets.exhausts, chargePort: sockets.chargePort, fuelPort: sockets.fuelPort, engineBay: sockets.engineBay });
   const seating = buildSeating(context, sockets.seats);
@@ -434,7 +490,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
 
   const records: SocketRecord[] = [
     ...socketRecords('axle', 'wheel-set', sockets.axles.map((axle) => ({ id: axle.id, position: [0, layout.wheel.tireRadius, axle.positionZ], normal: [0, -1, 0] })), wheels),
-    ...socketRecords('lamp', 'lights', sockets.lamps, lights),
+    ...socketRecords('lamp', 'lights', lampSockets, lights),
     ...socketRecords('aperture', 'glazing', body.apertures.map((aperture) => ({ id: aperture.id, position: centerOf(aperture.corners), normal: aperture.normal })), glazing),
     ...socketRecords('exhaust', 'powertrain', sockets.exhausts.map((socket) => ({ id: socket.id, position: socket.position, normal: socket.direction })), powertrain),
     ...socketRecords('charge-port', 'powertrain', [sockets.chargePort], powertrain),

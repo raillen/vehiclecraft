@@ -1,6 +1,18 @@
-# Módulo `lights` (v2)
+# Módulo `lights` (v4)
 
-Código: `src/model/modules/lights.ts` · `src/generators/modules/lights.ts`.
+**v4 (v0.4): farol escamoteável de verdade.** Com `headlampShape = popup` e um `LampSocket.retract` (bolsão oferecido pela família no topo do bico), o farol vira um conjunto móvel (`src/generators/modules/lights-popup.ts`):
+
+- **Bolsão:** `lampOpenings` devolve, além da fenda da fáscia, o contorno do bolsão no referencial do `RetractMount` (u = direita, v = frente ao longo da superfície, w = normal sem inclinação lateral); a família corta a lataria, o capô e o que estiver embaixo. Uma cuba escura (`lights.popup.pocket`, fixa) fecha o fundo.
+- **Tampa:** a própria superfície amostrada pela sonda dentro do contorno − 4 mm, rente à lataria (normais da inclinação da superfície e UV em metros, para o desgaste da pintura continuar), com saia e face inferior. A caixa do pod pendurada embaixo também é na cor da carroceria; só a moldura do farol é escura (`lights.popup.bezel`).
+- **Mecânica:** um pivô único `headlamps` (papel `headlamp-hinge`, eixo −x, dobradiça na borda traseira mais alta das tampas) abre os dois lados. O ângulo de abertura (36–80°) é o menor que deixa a lente vertical e ≥ 12 mm acima da lataria; fechada, a lente aponta para a frente e para baixo, dentro do bolsão. Emissores de farol baixo/alto viajam com o pivô como nós filhos com origem própria (contrato `NamedPivot`).
+- **Animação:** clipe `headlamps_open`; `lights_low` e `lights_high` também levantam os faróis. O interruptor "Abrir Faróis escamoteáveis" aparece sozinho na aba Animação. Padrão: fechado.
+- **Fáscia:** a fenda fixa no para-choque leva seta (externa) e luz de posição (interna, se houver DRL).
+
+Detector: `tests/popup.test.ts` (fechado rente, aberto vertical e livre, varredura da abertura sem atravessar a lataria, bolsão vazio, bico em cunha e arredondado).
+
+**v3 (v0.4): lâmpadas embutidas.** Um `LampSocket` com `flush: true` recebe a lâmpada afundada: a pilha inteira recua 3,4 cm (a lente termina no plano do soquete) e a moldura vira um alojamento de 7 cm para dentro da carroceria; no farol embutido o fundo visível é o refletor cromado. A família abre a carroceria com `lampOpenings(context, socket)` (contorno + 7 mm, no referencial do soquete) e o corte em prisma de `generators/shared/mesh-cut.ts`. Com `surface` (sonda da família), lente e alojamento são **conformes**: seguem a curvatura e fecham o vão até a borda do corte (ADR-12). Neblina continua sobreposta (o pop-up ganhou corte e mecânica na v4). Mudar o formato da lâmpada muda, por definição, só as cascas recortadas da família.
+
+Código: `src/model/modules/lights.ts` · `src/generators/modules/lights.ts` · `src/generators/modules/lights-popup.ts`.
 
 ## Escopo
 

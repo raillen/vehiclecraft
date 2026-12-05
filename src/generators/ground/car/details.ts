@@ -4,6 +4,7 @@
 import { mergeMeshes, mirrorMeshX, rotateMeshEulerXYZ, translateMesh } from '../../../core/geometry/mesh-math';
 import type { MeshData, VectorTuple } from '../../../model/assets/contract';
 import type { CarLayout, DoorSpan } from '../../../model/families/ground/car';
+import type { RetractMount } from '../../../model/modules/lights';
 import { buildLatheMesh, buildVerticalLatheMesh } from '../../shared/lathe';
 import { buildStationLoftMesh, type LoftStation, type ProfilePoint } from '../../shared/loft';
 import {
@@ -14,43 +15,138 @@ import {
   normalize,
   roundedRectOutline,
   type OutlinePoint,
+  type SurfaceFrame,
 } from '../../shared/panel';
 import { buildPathSweepMesh, type SweepFrame } from '../../shared/sweep';
-import { cabinSection, cabinTopAt, greenhouseSideX, halfWidthAt, lowerTopAt, ROOF_CROWN, roofFilletRadii } from './sections';
+import {
+  BUMPER_BOTTOM_OFFSET,
+  bumperHeightFor,
+  cabinSection,
+  cabinTopAt,
+  greenhouseSideX,
+  halfWidthAt,
+  innerShoulderX,
+  lowerTopAt,
+  noseZAtHalfWidth,
+  ROOF_CROWN,
+  skinTopAt,
+  roofFilletRadii,
+} from './sections';
 
-export const BUMPER_HEIGHT = 0.18;
-export const BUMPER_BOTTOM_OFFSET = 0.055;
+export { BUMPER_BOTTOM_OFFSET, bumperHeightFor };
+
+/**
+ * Pocket a pop-up headlamp stows in (lights module): on top of the nose where the hood meets the roll, its outer
+ * edge just inboard of the shoulder so it narrows with the plan corner. The frame tilts only fore/aft (the surface
+ * slope along the car), so the pod can hinge about the x axis; the lid itself follows the real surface (probe).
+ */
+export function popupPocketMount(layout: CarLayout, sign: 1 | -1): RetractMount {
+  const zFront = layout.zHoodEnd + (layout.zNose - layout.zHoodEnd) * 0.55;
+  const length = Math.min(0.26, Math.max(0.2, (layout.zNose - layout.zTail) * 0.055));
+  const zRear = zFront - length;
+  const outerAt = (z: number): number => innerShoulderX(layout, z) - 0.02;
+  const zs = Array.from({ length: 6 }, (_, i) => zRear + (length * i) / 5);
+  const width = Math.min(0.34, Math.max(0.24, layout.halfWidth * 0.38));
+  const xIn = Math.max(0.12, Math.min(...zs.map(outerAt)) - width);
+  const zCenter = (zRear + zFront) / 2;
+  const xCenter = (xIn + outerAt(zCenter)) / 2;
+  const slope = (skinTopAt(layout, zCenter + 0.02, xCenter) - skinTopAt(layout, zCenter - 0.02, xCenter)) / 0.04;
+  const position: VectorTuple = [sign * xCenter, skinTopAt(layout, zCenter, xCenter), zCenter];
+  const normal = normalize([0, 1, -slope]);
+  const frame = createSurfaceFrame(position, normal, [0, 0, 1]);
+  const project = (x: number, z: number): readonly [number, number] => {
+    const d: VectorTuple = [sign * x - position[0], skinTopAt(layout, z, x) - position[1], z - position[2]];
+    const onto = (axis: VectorTuple): number => d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+    return [onto(frame.right), onto(frame.up)];
+  };
+  const outline = [project(xIn, zRear), ...zs.map((z) => project(outerAt(z), z)), project(xIn, zFront)];
+  return { position, normal, forward: [0, 0, 1], outline };
+}
+
+/** Reference bumper height (meters) the sculpted profiles below were drawn for; real heights scale them. */
+const BUMPER_PROFILE_HEIGHT = 0.18;
 /** How far the bumper face stands proud of the body (meters). */
 export const BUMPER_PROUD = 0.018;
 
 export interface FasciaLayout {
+  /** Half width of the flat center of the nose (the grille and plate sit there). */
   readonly halfWidth: number;
   readonly lampCenterY: number;
   readonly lampMaxWidth: number;
   readonly lampMaxHeight: number;
+  /** Left headlamp center (mirrored for the right): it spans a chord of the bowed plan outline. */
   readonly lampCenterX: number;
+  readonly lampCenterZ: number;
+  /** Plan-view outward normal of the left headlamp chord (x, z), unit length. */
+  readonly lampNormal: readonly [number, number];
   readonly grilleHalfWidth: number;
+  /** Vertical band the grille must stay in: above the bumper (and plate), below the nose roll. */
+  readonly grilleBottomY: number;
+  readonly grilleTopY: number;
+}
+
+export const PLATE_WIDTH = 0.4;
+export const PLATE_HEIGHT = 0.13;
+/** Gap between fascia elements stacked vertically (plate, intake, grille), meters. */
+const FASCIA_GAP = 0.012;
+
+/** Front plate center: in the top band of the bumper (2 cm under its edge), never below the bumper's lower edge. */
+export function frontPlateCenterY(layout: CarLayout): number {
+  const base = layout.yFloor + BUMPER_BOTTOM_OFFSET;
+  return Math.max(base + PLATE_HEIGHT / 2 + 0.008, base + bumperHeightFor(layout, 1) - 0.02 - PLATE_HEIGHT / 2);
+}
+
+/** Rear plate center when the bumper is tall enough to carry it (modern cars, pickups); null = on the panel above. */
+export function rearPlateCenterY(layout: CarLayout): number | null {
+  const base = layout.yFloor + BUMPER_BOTTOM_OFFSET;
+  const height = bumperHeightFor(layout, -1);
+  if (!layout.bed && height < 0.22) return null;
+  return Math.max(base + PLATE_HEIGHT / 2 + 0.008, base + height - 0.014 - PLATE_HEIGHT / 2);
 }
 
 export function computeFascia(layout: CarLayout): FasciaLayout {
   const halfWidth = halfWidthAt(layout, layout.zNose, 0);
-  const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + BUMPER_HEIGHT;
-  const fasciaTop = lowerTopAt(layout, layout.zNose);
-  const lampMaxHeight = Math.max(0.075, Math.min(0.155, fasciaTop - bumperTop - 0.014));
-  const lampMaxWidth = Math.min(0.4, halfWidth * 0.48);
+  const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, 1);
+  // Headlamp chord on the bowed plan: from just inside the flat center out to ~82 % of the corner width.
+  const outerX = halfWidth + layout.noseCornerWidth * 0.82;
+  const innerX = Math.max(0.17, Math.min(halfWidth * 0.62, outerX - 0.12), outerX - 0.55);
+  const zOuter = noseZAtHalfWidth(layout, outerX);
+  const zInner = noseZAtHalfWidth(layout, innerX);
+  const chordX = outerX - innerX;
+  const chordZ = zOuter - zInner;
+  const chord = Math.hypot(chordX, chordZ);
+  const normal: readonly [number, number] = [-chordZ / chord, chordX / chord];
+  // Flush lamp: the lens plane runs through the chord, 4 mm under the surface at its ends. The body bulging past
+  // the chord is cut away by the opening (generate.ts), so its edge frames the lens like a real cutout.
+  const lampCenterX = (innerX + outerX) / 2 - normal[0] * 0.004;
+  const lampCenterZ = (zInner + zOuter) / 2 - normal[1] * 0.004;
+  // The nose rolls down toward its tip: the lamp's inner (frontmost) end meets the lowest top edge, so the whole
+  // housing must stay under it or it shows above the body there.
+  // …and its outer end sits under the rounded shoulder, which is lower than the centerline top.
+  const fasciaTop = Math.min(lowerTopAt(layout, zInner), skinTopAt(layout, zOuter, outerX), skinTopAt(layout, (zInner + zOuter) / 2, (innerX + outerX) / 2)) - 0.012;
+  const lampMaxHeight = Math.max(0.075, Math.min(0.22, fasciaTop - bumperTop - 0.018));
   return {
     halfWidth,
-    lampCenterY: fasciaTop - lampMaxHeight * 0.52 - 0.01,
-    lampMaxWidth,
+    lampCenterY: fasciaTop - lampMaxHeight * 0.52 - 0.008,
+    lampMaxWidth: chord * 0.96,
     lampMaxHeight,
-    lampCenterX: halfWidth - lampMaxWidth * 0.52 - 0.01,
-    grilleHalfWidth: Math.max(0.11, halfWidth - lampMaxWidth - 0.024),
+    lampCenterX,
+    lampCenterZ,
+    lampNormal: normal,
+    grilleHalfWidth: Math.max(0.11, Math.min(halfWidth, innerX - 0.035)),
+    grilleBottomY: Math.max(bumperTop, frontPlateCenterY(layout) + PLATE_HEIGHT / 2) + FASCIA_GAP,
+    grilleTopY: lowerTopAt(layout, layout.zNose) - 0.01,
   };
 }
 
 /** Era-tuned sculpted bumper cross-sections (outward distance vs vertical height above bumper base). */
 function bumperProfile(layout: CarLayout, end: 1 | -1): readonly (readonly [number, number])[] {
-  const h = BUMPER_HEIGHT;
+  const k = bumperHeightFor(layout, end) / BUMPER_PROFILE_HEIGHT;
+  return referenceBumperProfile(layout, end).map(([out, up]): readonly [number, number] => [out, up * k]);
+}
+
+function referenceBumperProfile(layout: CarLayout, end: 1 | -1): readonly (readonly [number, number])[] {
+  const h = BUMPER_PROFILE_HEIGHT;
   if (layout.era === 'eighties') {
     // Classic bold proud impact bumper with broad flat face and crisp top/bottom chamfers
     const p = end === 1 ? 0.024 : 0.022;
@@ -90,7 +186,11 @@ function bumperProfile(layout: CarLayout, end: 1 | -1): readonly (readonly [numb
   ];
 }
 
-/** Bumper path following the exact tapered plan outline (front: +1, rear: −1), from side wrap to side wrap. */
+/**
+ * Bumper path following the exact tapered plan outline (front: +1, rear: −1), from side wrap to side wrap.
+ * Outward vectors come from the real outline tangent: the nose corner is an ellipse, so a circular
+ * approximation would cross neighbouring offsets and fold thin strips swept along this path.
+ */
 function bumperFrames(layout: CarLayout, end: 1 | -1, cornerSteps: number): SweepFrame[] {
   const radius = end === 1 ? layout.noseCornerRadius : layout.tailCornerRadius;
   const zEnd = end === 1 ? layout.zNose : layout.zTail;
@@ -101,29 +201,34 @@ function bumperFrames(layout: CarLayout, end: 1 | -1, cornerSteps: number): Swee
       ? Math.min(Math.max(zEnd - radius - 0.16, arch), center - 0.015)
       : Math.max(Math.min(zEnd + radius + 0.16, arch), center + 0.015);
   const y = layout.yFloor + BUMPER_BOTTOM_OFFSET;
-  const frames: SweepFrame[] = [];
-  const add = (x: number, z: number, ox: number, oz: number): void => {
-    frames.push({ point: [x, y, z], outward: [ox, 0, oz], up: [0, 1, 0] });
-  };
-  const sideW = halfWidthAt(layout, wrapStart, 0) - 0.008;
-  add(sideW, wrapStart, 1, 0);
-  const steps = Math.max(4, cornerSteps);
+  // A constant 4 mm tuck keeps the path parallel to the body even around 3 cm vintage corners.
+  const tuck = 0.004;
+  const half: [number, number][] = [[halfWidthAt(layout, wrapStart, 0) - tuck, wrapStart]];
+  // Tight (vintage/boxy) corners get fewer samples: dense points on a 3 cm radius make sliver faces that flip.
+  const steps = Math.max(2, Math.round(Math.max(4, cornerSteps) * Math.min(1, radius / 0.15)));
   for (let k = 0; k <= steps; k += 1) {
-    const t = k / steps;
-    const phi = t * (Math.PI / 2);
-    const z = center + end * radius * Math.sin(phi);
-    const x = halfWidthAt(layout, z, 0) - 0.004 * (1 - t);
-    add(x, z, Math.cos(phi), end * Math.sin(phi));
+    const z = center + end * radius * Math.sin(((k / steps) * Math.PI) / 2);
+    half.push([halfWidthAt(layout, z, 0) - tuck, z]);
   }
-  add(0, zEnd, 0, end);
-  for (let k = steps; k >= 0; k -= 1) {
-    const t = k / steps;
-    const phi = t * (Math.PI / 2);
-    const z = center + end * radius * Math.sin(phi);
-    const x = halfWidthAt(layout, z, 0) - 0.004 * (1 - t);
-    add(-x, z, -Math.cos(phi), end * Math.sin(phi));
+  half.push([0, zEnd]);
+  const outwardAt = (k: number): [number, number] => {
+    const [x0, z0] = half[Math.max(0, k - 1)] as [number, number];
+    const [x1, z1] = half[Math.min(half.length - 1, k + 1)] as [number, number];
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const length = Math.hypot(dx, dz) || 1;
+    return end === 1 ? [dz / length, -dx / length] : [-dz / length, dx / length];
+  };
+  const frames: SweepFrame[] = [];
+  half.forEach(([x, z], k) => {
+    const [ox, oz] = k === half.length - 1 ? [0, end] : outwardAt(k);
+    frames.push({ point: [x, y, z], outward: [ox, 0, oz], up: [0, 1, 0] });
+  });
+  for (let k = half.length - 2; k >= 0; k -= 1) {
+    const [x, z] = half[k] as [number, number];
+    const [ox, oz] = outwardAt(k);
+    frames.push({ point: [-x, y, z], outward: [-ox, 0, oz], up: [0, 1, 0] });
   }
-  add(-sideW, wrapStart, -1, 0);
   return frames;
 }
 
@@ -190,20 +295,32 @@ export function buildBumpers(
   const cornerArc = lod === 0 ? 2 : 1;
 
   const yBase = layout.yFloor + BUMPER_BOTTOM_OFFSET;
+  const kFront = bumperHeightFor(layout, 1) / BUMPER_PROFILE_HEIGHT;
+  const kRear = bumperHeightFor(layout, -1) / BUMPER_PROFILE_HEIGHT;
+  // Thin trim strips keep their section and only move to the scaled height: stretching an 8 mm strip
+  // tilts its top face until smoothed normals flip it (GEOM_WINDING_MISMATCH).
+  const scaleStrip = (strip: readonly (readonly [number, number])[], k: number): (readonly [number, number])[] => {
+    const middle = strip.reduce((sum, [, up]) => sum + up, 0) / strip.length;
+    return strip.map(([out, up]): readonly [number, number] => [out, up + middle * (k - 1)]);
+  };
   const frontZ = layout.zNose + (layout.era === 'eighties' ? 0.023 : BUMPER_PROUD);
   const rearZ = layout.zTail - (layout.era === 'eighties' ? 0.021 : BUMPER_PROUD - 0.002);
 
   // ---- Front lower air dam with hollow recessed surround + beveled horizontal louver slats + sculpted chin lip ----
-  const lowerY = yBase + 0.056;
+  // The lower intake sits under the plate; short (80s) bumpers have no room and breathe through the grille only.
+  const damBottom = yBase + 0.014;
+  const damTop = Math.min(yBase + 0.056 * kFront + 0.039 * Math.min(1.7, kFront), frontPlateCenterY(layout) - PLATE_HEIGHT / 2 - FASCIA_GAP);
+  const hasDam = damTop - damBottom >= 0.035;
+  const damH = Math.max(0.035, damTop - damBottom);
+  const lowerY = damBottom + damH / 2;
   const damW = Math.min(fascia.halfWidth * (layout.era === 'modern' ? 1.48 : 1.32), fascia.grilleHalfWidth * 2.65);
-  const damH = layout.era === 'modern' ? 0.078 : 0.064;
   const damOutline: OutlinePoint[] =
     layout.era === 'eighties'
       ? roundedRectOutline(damW, damH * 0.78, 0.012, cornerArc)
       : roundedRectOutline(damW, damH, Math.min(0.02, damH * 0.28), cornerArc);
   const damFrame = createSurfaceFrame([0, lowerY, frontZ - 0.006], [0, 0, 1], [0, 1, 0]);
-  intakePieces.push(buildExtrudedOutlineMesh({ outline: damOutline, frame: damFrame, depth: 0.004 }));
-  if (lod < 2) {
+  if (hasDam) intakePieces.push(buildExtrudedOutlineMesh({ outline: damOutline, frame: damFrame, depth: 0.004 }));
+  if (hasDam && lod < 2) {
     intakePieces.push(
       buildHollowFrameSweep(
         damOutline,
@@ -213,7 +330,7 @@ export function buildBumpers(
       ),
     );
   }
-  const slatCount = lod === 2 ? 1 : layout.era === 'eighties' ? 2 : 3;
+  const slatCount = !hasDam ? 0 : lod === 2 ? 1 : layout.era === 'eighties' ? 2 : 3;
   const slatProfile: OutlinePoint[] = [[-0.007, -0.003], [0.008, -0.001], [0.007, 0.004], [-0.008, 0.002]];
   for (let i = 0; i < slatCount; i += 1) {
     const t = ((i + 1) / (slatCount + 1) - 0.5) * 0.78;
@@ -257,7 +374,7 @@ export function buildBumpers(
     const barProfile = ellipseOutline(0.018, 0.024, 8);
     const fBar = buildPathSweepMesh({
       frames: frontFrames.map((f) => ({
-        point: [f.point[0] * 0.96, yBase + 0.095, f.point[2] + f.outward[2] * 0.032],
+        point: [f.point[0] * 0.96, yBase + 0.095 * kFront, f.point[2] + f.outward[2] * 0.032],
         outward: f.outward,
         up: f.up,
       })),
@@ -266,7 +383,7 @@ export function buildBumpers(
     });
     const rBar = buildPathSweepMesh({
       frames: rearFrames.map((f) => ({
-        point: [f.point[0] * 0.96, yBase + 0.095, f.point[2] + f.outward[2] * 0.032],
+        point: [f.point[0] * 0.96, yBase + 0.095 * kRear, f.point[2] + f.outward[2] * 0.032],
         outward: f.outward,
         up: f.up,
       })),
@@ -303,24 +420,24 @@ export function buildBumpers(
   // ---- Era-specific bumper detailing (80s overriders + chrome blade; 90s rub-strip; modern bright chin spear) ----
   if (layout.era === 'eighties') {
     const chromeStrip: readonly (readonly [number, number])[] = [[0.018, 0.132], [0.027, 0.134], [0.027, 0.152], [0.018, 0.154]];
-    accentPieces.push(buildPathSweepMesh({ frames: frontFrames, profile: chromeStrip, capEnds: true }));
-    accentPieces.push(buildPathSweepMesh({ frames: rearFrames, profile: chromeStrip, capEnds: true }));
+    accentPieces.push(buildPathSweepMesh({ frames: frontFrames, profile: scaleStrip(chromeStrip, kFront), capEnds: true }));
+    accentPieces.push(buildPathSweepMesh({ frames: rearFrames, profile: scaleStrip(chromeStrip, kRear), capEnds: true }));
     const rubStrip: readonly (readonly [number, number])[] = [[0.018, 0.072], [0.026, 0.074], [0.026, 0.118], [0.018, 0.12]];
-    intakePieces.push(buildPathSweepMesh({ frames: frontFrames, profile: rubStrip, capEnds: true }));
-    intakePieces.push(buildPathSweepMesh({ frames: rearFrames, profile: rubStrip, capEnds: true }));
+    intakePieces.push(buildPathSweepMesh({ frames: frontFrames, profile: scaleStrip(rubStrip, kFront), capEnds: true }));
+    intakePieces.push(buildPathSweepMesh({ frames: rearFrames, profile: scaleStrip(rubStrip, kRear), capEnds: true }));
     for (const side of [1, -1] as const) {
       const ovOutline: OutlinePoint[] = [[-0.018, -0.056], [0.024, -0.048], [0.022, 0.048], [-0.018, 0.058]];
-      const fOv = createSurfaceFrame([side * 0.285 - 0.02, yBase + 0.095, frontZ + 0.004], [1, 0, 0], [0, 1, 0]);
+      const fOv = createSurfaceFrame([side * 0.285 - 0.02, yBase + 0.095 * kFront, frontZ + 0.004], [1, 0, 0], [0, 1, 0]);
       intakePieces.push(buildExtrudedOutlineMesh({ outline: ovOutline, frame: fOv, depth: 0.04, includeBack: true }));
-      const rOv = createSurfaceFrame([side * 0.285 - 0.02, yBase + 0.095, rearZ - 0.004], [-1, 0, 0], [0, 1, 0]);
+      const rOv = createSurfaceFrame([side * 0.285 - 0.02, yBase + 0.095 * kRear, rearZ - 0.004], [-1, 0, 0], [0, 1, 0]);
       intakePieces.push(buildExtrudedOutlineMesh({ outline: ovOutline, frame: rOv, depth: 0.04, includeBack: true }));
     }
   } else if (layout.era === 'nineties') {
     const rubStrip: readonly (readonly [number, number])[] = [[0.012, 0.088], [0.02, 0.091], [0.02, 0.116], [0.012, 0.119]];
-    intakePieces.push(buildPathSweepMesh({ frames: frontFrames, profile: rubStrip, capEnds: true }));
-    intakePieces.push(buildPathSweepMesh({ frames: rearFrames, profile: rubStrip, capEnds: true }));
+    intakePieces.push(buildPathSweepMesh({ frames: frontFrames, profile: scaleStrip(rubStrip, kFront), capEnds: true }));
+    intakePieces.push(buildPathSweepMesh({ frames: rearFrames, profile: scaleStrip(rubStrip, kRear), capEnds: true }));
   } else if (layout.era === 'modern') {
-    const spearFrame = createSurfaceFrame([0, lowerY - damH * 0.52, frontZ + 0.004], [0, 0, 1], [0, 1, 0]);
+    const spearFrame = createSurfaceFrame([0, Math.max(yBase + 0.008, lowerY - damH * 0.52), frontZ + 0.004], [0, 0, 1], [0, 1, 0]);
     accentPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(damW * 0.96, 0.01, 0.004, 1), frame: spearFrame, depth: 0.009 }));
   }
 
@@ -328,8 +445,13 @@ export function buildBumpers(
   const tailHalf = halfWidthAt(layout, layout.zTail, 0);
   // Keep central diffuser valance strictly inside ±tailHalf * 0.42 so left & right exhaust cutout bays (±tailHalf * 0.55) flank it cleanly!
   const diffW = tailHalf * 0.84;
-  const diffH = bumperStyle === 'tuner-splitter' ? 0.084 : layout.era === 'modern' ? 0.074 : 0.062;
-  const diffY = yBase + 0.042;
+  const rearPlateY = rearPlateCenterY(layout);
+  const diffCeiling = rearPlateY === null ? Infinity : rearPlateY - PLATE_HEIGHT / 2 - FASCIA_GAP - 0.014;
+  const diffWanted = (bumperStyle === 'tuner-splitter' ? 0.084 : layout.era === 'modern' ? 0.074 : 0.062) * Math.min(1.4, kRear);
+  const diffBottom = yBase + 0.042 * Math.min(1.4, kRear) - diffWanted / 2;
+  // The diffuser (and its bright bar) stays under a bumper-mounted plate.
+  const diffH = Math.max(0.03, Math.min(diffWanted, diffCeiling - diffBottom));
+  const diffY = diffBottom + diffH / 2;
   const diffOutline: OutlinePoint[] = roundedRectOutline(diffW, diffH, Math.min(0.016, diffH * 0.26), cornerArc);
   const rearFrame = createSurfaceFrame([0, diffY, rearZ + 0.005], [0, 0, -1], [0, 1, 0]);
   intakePieces.push(buildExtrudedOutlineMesh({ outline: diffOutline, frame: rearFrame, depth: 0.008 }));
@@ -395,14 +517,14 @@ export function buildBumpers(
     intakePieces.push(buildExtrudedOutlineMesh({ outline: finOutline, frame: finFrame, depth: 0.01, includeBack: true }));
   }
   if (layout.era === 'modern' || layout.era === 'two-thousands' || bumperStyle === 'tuner-splitter') {
-    const rearBarFrame = createSurfaceFrame([0, diffY + diffH * 0.54, rearZ - 0.002], [0, 0, -1], [0, 1, 0]);
+    const rearBarFrame = createSurfaceFrame([0, diffY + diffH * 0.5 + 0.004, rearZ - 0.002], [0, 0, -1], [0, 1, 0]);
     accentPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(diffW * 0.96, 0.011, 0.004, 1), frame: rearBarFrame, depth: 0.008 }));
   }
 
   // Rear bumper recessed red retroreflector strips at outer corners
   const refX = Math.max(tailHalf * 0.52, tailHalf - 0.17);
   for (const side of [1, -1] as const) {
-    const refFrame = createSurfaceFrame([side * refX, yBase + 0.118, rearZ - 0.001], normalize([side * 0.1, 0, -0.995]), [0, 1, 0]);
+    const refFrame = createSurfaceFrame([side * refX, yBase + 0.118 * kRear, rearZ - 0.001], normalize([side * 0.1, 0, -0.995]), [0, 1, 0]);
     reflectorPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(0.115, 0.02, 0.007, 2), frame: refFrame, depth: 0.006 }));
   }
 
@@ -444,14 +566,47 @@ function grilleOutline(layout: CarLayout, width: number, height: number, inset =
   ];
 }
 
-export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: string, lod: 0 | 1 | 2 = 0): GrilleMeshes {
+/** How far the grille sits back into its body opening (only the surround's lip stays proud, ~6–8 mm). */
+const GRILLE_RECESS = 0.016;
+
+/** Grille size and height, shared by the grille builder and the body opening it sits in. */
+function grilleBox(layout: CarLayout, fascia: FasciaLayout, style: string): { readonly width: number; readonly height: number; readonly cy: number } {
   const widthScale = layout.era === 'modern' ? 2.12 : layout.era === 'eighties' ? 2.02 : 2.04;
-  const width = fascia.grilleHalfWidth * (style === 'vintage-vertical' ? 1.35 : widthScale);
-  const height = Math.max(
-    0.08,
-    fascia.lampMaxHeight * (style === 'vintage-vertical' ? 1.28 : layout.era === 'modern' ? 1.02 : 0.92),
+  // Never wider than the space reserved between the headlamps (the surround adds ~2 cm around it).
+  const width = Math.min(fascia.grilleHalfWidth * (style === 'vintage-vertical' ? 1.35 : widthScale), fascia.grilleHalfWidth * 2);
+  // The grille lives in the lamp band: it never reaches down into the bumper or over the plate.
+  const band = Math.max(0.05, fascia.grilleTopY - fascia.grilleBottomY);
+  const height = Math.min(
+    band,
+    Math.max(0.08, fascia.lampMaxHeight * (style === 'vintage-vertical' ? 1.28 : layout.era === 'modern' ? 1.02 : 0.92)),
   );
-  const cy = fascia.lampCenterY - (style === 'vintage-vertical' ? 0.016 : layout.era === 'modern' ? 0.008 : 0);
+  const wanted = fascia.lampCenterY - (style === 'vintage-vertical' ? 0.016 : layout.era === 'modern' ? 0.008 : 0);
+  return { width, height, cy: Math.min(fascia.grilleTopY - height / 2, Math.max(fascia.grilleBottomY + height / 2, wanted)) };
+}
+
+/**
+ * Body openings for the grille (front plane at the nose, u = x, v = y): the family cuts them so the grille sits in
+ * the fascia instead of standing on it. The surround hides the cut edge.
+ */
+export function grilleOpenings(layout: CarLayout, fascia: FasciaLayout, style: string): { readonly frame: SurfaceFrame; readonly outlines: OutlinePoint[][] } {
+  const { width, height, cy } = grilleBox(layout, fascia, style);
+  const frame = createSurfaceFrame([0, cy, layout.zNose], [0, 0, 1], [0, 1, 0]);
+  if (style === 'twin-kidney') {
+    const kidneyW = Math.max(0.12, width * 0.43);
+    const kidneyH = height * 1.04;
+    const kidneyGap = Math.max(0.028, width * 0.045);
+    const kidney = roundedRectOutline(kidneyW, kidneyH, Math.min(0.026, kidneyH * 0.32), 2);
+    return { frame, outlines: [1, -1].map((side) => kidney.map(([u, v]): OutlinePoint => [u + side * (kidneyW * 0.5 + kidneyGap), v])) };
+  }
+  const inner =
+    style === 'vintage-vertical'
+      ? roundedRectOutline(Math.max(0.12, width - 0.02), Math.max(0.1, height - 0.02), 0.022, 2)
+      : grilleOutline(layout, width, height, 0.012);
+  return { frame, outlines: [inner] };
+}
+
+export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: string, lod: 0 | 1 | 2 = 0): GrilleMeshes {
+  const { width, height, cy } = grilleBox(layout, fascia, style);
   const center: VectorTuple = [0, cy, layout.zNose];
   const frame = createSurfaceFrame(center, [0, 0, 1], [0, 1, 0]);
   const surroundProfile: readonly (readonly [number, number])[] =
@@ -547,7 +702,8 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
       barPieces.push(buildBoxMesh([width * frac, cy, layout.zNose + 0.013], [0.007, height * 0.88, 0.014]));
     }
   } else if (style === 'bar') {
-    const wingW = width + fascia.lampMaxWidth * 0.45;
+    // The bright bar stays on the flat grille panel: it must not run over the headlamps (lamp inner edge = grille + 3,5 cm).
+    const wingW = Math.min(width + fascia.lampMaxWidth * 0.45, 2 * (fascia.grilleHalfWidth + 0.02));
     const wingProfile: OutlinePoint[] = [[-0.006, -0.009], [0.012, -0.006], [0.014, 0.005], [-0.006, 0.009]];
     const wf = createSurfaceFrame([-wingW / 2, cy + height * 0.04, layout.zNose + 0.016], [1, 0, 0], [0, 1, 0]);
     barPieces.push(buildExtrudedOutlineMesh({ outline: wingProfile, frame: wf, depth: wingW, includeBack: true }));
@@ -569,11 +725,13 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
     barPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(width * 0.92, 0.01, 0.004, 1), frame: barF, depth: 0.006 }));
   }
 
+  // Sink the whole grille into its body opening (grilleOpenings).
+  const sink = (mesh: MeshData): MeshData => translateMesh(mesh, 0, 0, -GRILLE_RECESS);
   return {
-    frame: frameMesh,
-    insert,
-    bar: barPieces.length > 0 ? mergeMeshes(barPieces) : null,
-    emblem,
+    frame: sink(frameMesh),
+    insert: sink(insert),
+    bar: barPieces.length > 0 ? sink(mergeMeshes(barPieces)) : null,
+    emblem: sink(emblem),
   };
 }
 
@@ -680,8 +838,8 @@ export interface PlateMeshes {
 
 /** Mercosul plates (400 × 130 mm) with subtle dark outer backing rim. */
 export function buildPlates(layout: CarLayout, rearCenter: VectorTuple): PlateMeshes {
-  const plateWidth = 0.4;
-  const plateHeight = 0.13;
+  const plateWidth = PLATE_WIDTH;
+  const plateHeight = PLATE_HEIGHT;
   const outline = roundedRectOutline(plateWidth, plateHeight, 0.008, 2);
   const band = roundedRectOutline(plateWidth, 0.028, 0, 0).map(([u, v]): OutlinePoint => [u, v + plateHeight / 2 - 0.014]);
   const frontZ = layout.zNose + (layout.era === 'eighties' ? 0.025 : BUMPER_PROUD) - 0.001;
@@ -693,7 +851,7 @@ export function buildPlates(layout: CarLayout, rearCenter: VectorTuple): PlateMe
     };
   };
   return {
-    front: build([0, layout.yFloor + BUMPER_BOTTOM_OFFSET + 0.15, frontZ], [0, 0, 1]),
+    front: build([0, frontPlateCenterY(layout), frontZ], [0, 0, 1]),
     rear: build(rearCenter, [0, 0, -1]),
   };
 }

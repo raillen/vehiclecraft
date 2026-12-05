@@ -12,7 +12,7 @@ import { describePowertrainFeatures, POWERTRAIN_MODULE } from '../../../modules/
 import { SEATING_MODULE } from '../../../modules/seating';
 import { WHEEL_SET_MODULE } from '../../../modules/wheel-set';
 import { archetypeRange, archetypeWeights } from './archetypes';
-import { ARCH_CLEARANCE_METERS, computeCarLayout, computeHoodHeightAt } from './layout';
+import { ARCH_CLEARANCE_METERS, computeCarLayout, computeHoodHeightAt, type CarLayout } from './layout';
 import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch } from './schema';
 
 export { CAR_FAMILY_ID } from './schema';
@@ -20,7 +20,7 @@ export * from './layout';
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 2;
+export const CAR_GENERATOR_VERSION = 5;
 
 const COMPOSED: ComposedSchema = composeVehicleSchema(
   { module: BASE_MODULE, overrides: { 'base.paintFinish': { randomWeightsWhen: archetypeWeights.finish } } },
@@ -135,9 +135,59 @@ function error(code: string, path: string, message: string, hint: string, relate
 
 const fmt = (value: number): string => value.toFixed(2).replace('.', ',');
 
+/** Wheelbase/length and height/tire-diameter bands per segment (dossier Apêndice C.3, 28 real anchors). */
+export const PROPORTION_BANDS = {
+  'hatch-city': { wheelbaseRatio: [0.64, 0.67], heightPerTire: [2.5, 2.6] },
+  'hatch': { wheelbaseRatio: [0.61, 0.65], heightPerTire: [2.2, 2.6] },
+  'coupe-sport': { wheelbaseRatio: [0.54, 0.6], heightPerTire: [1.9, 2.1] },
+  'sedan': { wheelbaseRatio: [0.58, 0.61], heightPerTire: [2.1, 2.3] },
+  'wagon': { wheelbaseRatio: [0.57, 0.59], heightPerTire: [2.3, 2.4] },
+  'suv': { wheelbaseRatio: [0.57, 0.61], heightPerTire: [2.3, 2.4] },
+  'pickup': { wheelbaseRatio: [0.57, 0.64], heightPerTire: [2.3, 2.6] },
+} as const;
+export type ProportionSegment = keyof typeof PROPORTION_BANDS;
+
+/**
+ * Which real-car segment a recipe should be compared with, or null to skip the check (stylized cars such as the
+ * open-cockpit F1 or the 1900 pioneer have no modern band).
+ */
+export function classifyProportionSegment(parameters: ParameterRecord): ProportionSegment | null {
+  // TODO(human): map car.bodyStyle (+ length, height, noseShape, roofType) to a ProportionSegment.
+  void parameters;
+  return null;
+}
+
+function proportionWarnings(parameters: ParameterRecord, layout: CarLayout): Diagnostic[] {
+  const segment = classifyProportionSegment(parameters);
+  if (!segment) return [];
+  const band = PROPORTION_BANDS[segment];
+  const length = layout.zNose - layout.zTail;
+  const wheelbaseRatio = (layout.zFrontAxle - layout.zRearAxle) / length;
+  const heightPerTire = layout.yRoof / (layout.wheel.tireRadius * 2);
+  const warnings: Diagnostic[] = [];
+  const pct = (value: number): string => `${(value * 100).toFixed(0)} %`;
+  if (wheelbaseRatio < band.wheelbaseRatio[0] - 0.005 || wheelbaseRatio > band.wheelbaseRatio[1] + 0.005) {
+    warnings.push({
+      code: 'CAR_PROPORTION_WHEELBASE', severity: 'warning', path: 'parameters.car.wheelbaseMeters',
+      message: `O entre-eixos ocupa ${pct(wheelbaseRatio)} do comprimento; carros reais do segmento "${segment}" ficam entre ${pct(band.wheelbaseRatio[0])} e ${pct(band.wheelbaseRatio[1])}.`,
+      hint: 'Ajuste o entre-eixos ou o comprimento para aproximar o carro das proporções reais (é só um aviso).',
+      relatedPaths: ['car.wheelbaseMeters', 'car.lengthMeters', 'car.bodyStyle'],
+    });
+  }
+  if (heightPerTire < band.heightPerTire[0] - 0.05 || heightPerTire > band.heightPerTire[1] + 0.05) {
+    warnings.push({
+      code: 'CAR_PROPORTION_HEIGHT_TIRE', severity: 'warning', path: 'parameters.wheels.rimDiameterInches',
+      message: `A altura equivale a ${heightPerTire.toFixed(2).replace('.', ',')} diâmetros de pneu; no segmento "${segment}" o real fica entre ${band.heightPerTire[0]} e ${band.heightPerTire[1]}.`,
+      hint: 'Rodas pequenas demais deixam o carro com cara de brinquedo; grandes demais, de caricatura. Ajuste aro e perfil ou a altura.',
+      relatedPaths: ['wheels.rimDiameterInches', 'wheels.tireAspectPercent', 'wheels.tireWidthMm', 'car.heightMeters'],
+    });
+  }
+  return warnings;
+}
+
 export function validateCarSemantics(parameters: ParameterRecord): readonly Diagnostic[] {
-  const diagnostics: Diagnostic[] = [];
   const layout = computeCarLayout(parameters);
+  const diagnostics: Diagnostic[] = proportionWarnings(parameters, layout);
   const wheelSize = ['wheels.rimDiameterInches', 'wheels.tireAspectPercent', 'wheels.tireWidthMm'];
   const archTop = layout.wheel.tireRadius * 2 + ARCH_CLEARANCE_METERS;
   const hoodAtAxle = computeHoodHeightAt(layout, layout.zFrontAxle);

@@ -26,13 +26,19 @@ describe('determinism', () => {
 });
 
 describe('sub-seed isolation', () => {
-  it('changing a lights parameter never changes wheels, glazing or body geometry or texture seeds', () => {
+  it('changing a lights parameter only reshapes the lamps and the body openings they sit in', () => {
     const a = generateValid(recipeWith({ 'lights.headlampShape': 'round' }));
     const b = generateValid(recipeWith({ 'lights.headlampShape': 'swept', 'lights.taillampShape': 'round', 'lights.fogLamps': true }));
+    // Flush lamps: the body shells (and what lies behind the opening) are cut along the lamp outline, so only those
+    // parts may follow the lamp shape.
+    const OPENED = new Set(['body.lower', 'body.front-face', 'body.rear-face', 'body.bumpers', 'hood.skin', 'hood.inner', 'interior.aperture-seals', 'interior.bays']);
+    const rest = (parts: typeof a.parts, owner: string) => byOwner(parts, owner).filter((part) => !OPENED.has(part.partId));
     for (const owner of ['wheel-set', 'glazing', 'ground.car', 'powertrain']) {
-      assert.equal(hashParts(byOwner(a.parts, owner)), hashParts(byOwner(b.parts, owner)), owner);
+      assert.equal(hashParts(rest(a.parts, owner)), hashParts(rest(b.parts, owner)), owner);
       assert.deepEqual(textureSeeds(byOwner(a.parts, owner)), textureSeeds(byOwner(b.parts, owner)), owner);
     }
+    const front = (parts: typeof a.parts) => parts.filter((part) => part.partId === 'body.front-face');
+    assert.notEqual(hashParts(front(a.parts)), hashParts(front(b.parts)), 'the front opening must follow the headlamp shape');
     assert.notEqual(hashParts(byOwner(a.parts, 'lights')), hashParts(byOwner(b.parts, 'lights')));
   });
 

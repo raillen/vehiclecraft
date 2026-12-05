@@ -4,6 +4,9 @@
 // Algorithms adapted from GLSL Studies (MIT, © 2026 Gökay Aydoğan) — https://github.com/gokayfem/glsl-studies:
 // - wear scratches: wear/lib/01_directional_scuff_scratches.glsl (row-keyed grooves with a gaussian trench);
 // - rust front:     wear/lib/12_rust_spread.glsl (fbm threshold field, dark fringe at the front);
+// - road dust:      wear/lib/09_rain_cleaned_tracks_through_dust.glsl (dust tones, rain channels, silt edges);
+// - cast iron:      metals/lib/05_sand_cast_iron_stipple_and_parting_line.glsl (sand pebble stipple, matte iron);
+// - heat tint:      thermal/lib/02_steel_heat_tempering_oxide_band.glsl (iron-oxide tempering spectrum);
 // - metallic flake: metals/lib/03_metallic_flake_clearcoat_car_paint.glsl (dual-scale micro-flakes + metallic glint);
 // - orange peel:    metals/lib/06_powder_coat_orange_peel_texture.glsl (multi-scale polymer/clearcoat micro-undulation);
 // - brushed metal:  metals/lib/01_radial_turned_brushed_aluminum.glsl (fine directional brushed micro-grooves);
@@ -71,9 +74,13 @@ const PRIMER_B = 0.58;
 const STEEL_R = 0.7;
 const STEEL_G = 0.72;
 const STEEL_B = 0.74;
-const MUD_R = 0.36;
-const MUD_G = 0.31;
-const MUD_B = 0.24;
+// Dust tones of wear/lib/09 (dark road grime → pale dry silt).
+const DUST_DARK_R = 0.38;
+const DUST_DARK_G = 0.32;
+const DUST_DARK_B = 0.24;
+const DUST_LIGHT_R = 0.74;
+const DUST_LIGHT_G = 0.66;
+const DUST_LIGHT_B = 0.51;
 const OXIDE_DARK_R = 0.17;
 const OXIDE_DARK_G = 0.094;
 const OXIDE_DARK_B = 0.072;
@@ -180,15 +187,58 @@ function applyAging(
       scaleInto(sample, 1 - 0.34 * Math.exp(-halo * 60) * rust);
     }
   }
-  if (dirt > 0) {
-    const vFactor = Math.pow(1 - v, 1.5);
-    if (vFactor > 0.002) {
-      const amount = Math.min(1, dirt * vFactor * (0.6 + 0.8 * fbm(u, v, 6, seed + 31, 3)));
-      mixInto(sample, MUD_R, MUD_G, MUD_B, amount);
-      sample.roughness += (0.95 - sample.roughness) * amount;
-      sample.metalness *= 1 - amount * 0.8;
-    }
+  if (dirt > 0) applyRainWashedDust(sample, u, v, dirt, seed);
+}
+
+/** Rain channels per texture tile along U (one tile covers 2 m of body length). */
+const RAIN_CHANNELS_PER_TILE = 6;
+
+/**
+ * Road dust that thickens toward the sills (V 0), with vertical rain-washed channels where water ran off the
+ * panel, dust clumps and a silt band dragged along each channel edge. Port of wear/lib/09_rain_cleaned_tracks_
+ * through_dust.glsl: same channel centerline (sum of three sines), noise-modulated width and gaussian sediment
+ * and wet-edge bands; periodic in U, channels start at random heights instead of at drops on glass.
+ */
+function applyRainWashedDust(sample: MutableSample, u: number, v: number, dirt: number, seed: number): void {
+  const coverage = Math.pow(1 - v, 1.35) * (0.55 + 0.9 * fbm(u, v, 5, seed + 31, 3));
+  const amount = Math.min(1, dirt * coverage * 1.35);
+  if (amount < 0.002) return;
+  const coarse = fbm(u, v, 8, seed + 41, 3);
+  const grit = valueNoise(u * 160, v * 160, seed + 43, 160, 160);
+  const clumps = smoothstep(0.56, 0.79, valueNoise(u * 64, v * 64, seed + 47, 64, 64)) * (0.22 + 0.78 * coarse);
+  // Dust tone: dry pale silt over darker road grime, as in the study's dust mix.
+  const tone = 0.42 * coarse + 0.36 * fbm(u, v, 3, seed + 53, 2) + 0.22 * grit;
+  let dustR = DUST_DARK_R + (DUST_LIGHT_R - DUST_DARK_R) * tone + 0.067 * (clumps - 0.19);
+  let dustG = DUST_DARK_G + (DUST_LIGHT_G - DUST_DARK_G) * tone + 0.067 * (clumps - 0.19);
+  let dustB = DUST_DARK_B + (DUST_LIGHT_B - DUST_DARK_B) * tone + 0.067 * (clumps - 0.19);
+
+  let clear = 0;
+  let sediment = 0;
+  const lane = Math.floor(u * RAIN_CHANNELS_PER_TILE);
+  for (let k = -1; k <= 1; k += 1) {
+    const index = lane + k;
+    const wrapped = ((index % RAIN_CHANNELS_PER_TILE) + RAIN_CHANNELS_PER_TILE) % RAIN_CHANNELS_PER_TILE;
+    const phase = 6.28 * hash2(wrapped, 41, seed);
+    const center = (index + 0.5 + 0.38 * (hash2(wrapped, 3, seed) - 0.5)) / RAIN_CHANNELS_PER_TILE;
+    // Channels start where the rain sheets off a crease (random height) and run down to the sill.
+    const top = 0.35 + 0.6 * hash2(wrapped, 6, seed);
+    const line = center + 0.006 * Math.sin(3.3 * v * 6 + phase) + 0.003 * Math.sin(7.7 * v * 6 + 0.4 * phase) + 0.002 * Math.sin(12.2 * v * 6 + phase);
+    const width = (0.0035 + 0.005 * hash2(wrapped, 18, seed)) * (0.88 + 0.19 * valueNoise(v * 54, phase, seed + 59));
+    const cap = smoothstep(top + 0.02, top - 0.04, v);
+    const d = Math.abs(u - line) - width + 0.0008 * (coarse - 0.5) + 0.0005 * (grit - 0.5);
+    clear = Math.max(clear, cap * (1 - smoothstep(-0.0009, 0.0009, d)));
+    sediment = Math.max(sediment, cap * gauss((d - 0.0016) / 0.0014) * (0.23 + 0.67 * coarse));
   }
+  // Silt dragged to the channel edges is darker and denser than the open dust.
+  const silt = 0.55 + 0.43 * clumps;
+  dustR = dustR + (dustR * silt - dustR) * sediment * 0.91;
+  dustG = dustG + (dustG * silt - dustG) * sediment * 0.91;
+  dustB = dustB + (dustB * silt - dustB) * sediment * 0.91;
+  const dustAmount = amount * (1 - clear * 0.92);
+  mixInto(sample, Math.max(0, dustR), Math.max(0, dustG), Math.max(0, dustB), dustAmount);
+  sample.roughness += (0.95 - sample.roughness) * dustAmount;
+  sample.metalness *= 1 - dustAmount * 0.8;
+  sample.height += dustAmount * (clumps * 0.25 + sediment * 0.15);
 }
 
 /** Wrap graphics (vinyl livery) using the paint layer's secondary color. Mutates sample RGB in place. */
@@ -399,14 +449,69 @@ function shadeRubber(
  * Fine directional brushed / lathe-turned aluminum grooves
  * ported from `metals/lib/01_radial_turned_brushed_aluminum.glsl`.
  */
-function shadeTurnedMetal(sample: MutableSample, u: number, v: number, input: TextureBakeInput): void {
+/** Iron-oxide tempering spectrum of thermal/lib/02 (silver → straw → bronze → crimson → peacock → slate → scale). */
+const OXIDE_SPECTRUM: readonly (readonly [number, number, Rgb])[] = [
+  [0.1, 0.25, [0.84, 0.74, 0.44]],
+  [0.26, 0.42, [0.68, 0.37, 0.12]],
+  [0.42, 0.56, [0.46, 0.11, 0.28]],
+  [0.56, 0.71, [0.11, 0.24, 0.62]],
+  [0.71, 0.85, [0.28, 0.33, 0.39]],
+  [0.85, 0.97, [0.16, 0.17, 0.19]],
+];
+
+/**
+ * Heat-tinted exhaust tip: thin-film oxide band of thermal/lib/02_steel_heat_tempering_oxide_band.glsl, mapped
+ * along the lathe profile (V) instead of a bar, with noise in the front so the colors do not form rings.
+ */
+function applyHeatTint(sample: MutableSample, u: number, v: number, seed: number): void {
+  const heat = Math.min(1, Math.max(0, (v - 0.3) / 0.7 + 0.12 * (fbm(u, v, 6, seed + 61, 2) - 0.5)));
+  let r = sample.r;
+  let g = sample.g;
+  let b = sample.b;
+  for (const [from, to, [cr, cg, cb]] of OXIDE_SPECTRUM) {
+    const t = smoothstep(from, to, heat);
+    r += (cr - r) * t;
+    g += (cg - g) * t;
+    b += (cb - b) * t;
+  }
+  const band = smoothstep(0.08, 0.22, heat) * (1 - smoothstep(0.76, 0.94, heat) * 0.5);
+  mixInto(sample, r, g, b, band * 0.75);
+  sample.roughness = Math.min(0.6, sample.roughness + band * 0.12);
+}
+
+/**
+ * Grey cast iron of a brake disc: green-sand pebble stipple of metals/lib/05_sand_cast_iron_stipple_and_parting_
+ * line.glsl (coarse + fine cellular pits, matte 0,68–0,84 roughness, warm oxide in the crevices) under the
+ * concentric turning grooves of the friction ring, plus the light flash rust every parked disc shows.
+ */
+function applyCastIron(sample: MutableSample, u: number, v: number, seed: number, cell: VoronoiSample): void {
+  voronoi2D(u * 68, v * 68, 0.85, seed + 67, 68, 68, cell);
+  const sandPit = smoothstep(0.14, 0.58, cell.f1);
+  voronoi2D(u * 155, v * 155, 0.85, seed + 71, 155, 155, cell);
+  const finePebble = smoothstep(0.16, 0.64, cell.f1);
+  const crest = sandPit * 0.6 + finePebble * 0.4;
+  scaleInto(sample, 0.72 + 0.42 * crest);
+  sample.height += (crest - 0.5) * 0.3;
+  sample.roughness = 0.84 + (0.68 - 0.84) * (sandPit * 0.55 + finePebble * 0.45);
+  sample.metalness = 0.38 + 0.2 * crest;
+  const patina = 0.22 * smoothstep(0.45, 0.78, fbm(u, v, 7, seed + 73, 3));
+  if (patina > 0.002) {
+    mixInto(sample, OXIDE_LIGHT_R, OXIDE_LIGHT_G, OXIDE_LIGHT_B, patina);
+    sample.roughness += (0.92 - sample.roughness) * patina;
+    sample.metalness *= 1 - patina;
+  }
+}
+
+function shadeTurnedMetal(sample: MutableSample, u: number, v: number, input: TextureBakeInput, cell: VoronoiSample): void {
   const fineGroove = valueNoise(u * 12, v * 256, input.seed, 12, 256) - 0.5;
   const microScratch = valueNoise(u * 48, v * 192, input.seed + 19, 48, 192) - 0.5;
   const band = valueNoise(u * 4, v * 32, input.seed + 3, 4, 32) - 0.5;
   const groove = fineGroove * 0.65 + microScratch * 0.35;
   scaleInto(sample, 1 + 0.11 * groove + 0.05 * band);
   sample.height += groove * 0.22;
-  sample.roughness = Math.min(0.85, Math.max(0.06, sample.roughness + groove * 0.08 + band * 0.03));
+  sample.roughness = Math.min(0.85, Math.max(0.03, sample.roughness + groove * 0.08 + band * 0.03));
+  if (input.variant === 'cast-iron') applyCastIron(sample, u, v, input.seed, cell);
+  else if (input.variant === 'heat-tint') applyHeatTint(sample, u, v, input.seed);
   if (input.dirt > 0 || input.rust > 0) {
     applyAging(sample, u, v, 0, input.dirt, input.rust * 0.5, input.seed, STEEL_R, STEEL_G, STEEL_B);
   }
@@ -669,7 +774,7 @@ export function bakeMaterialMaps(input: TextureBakeInput): MaterialMaps {
           shadeRubber(sample, u, v, input, rubberPattern, rubberExtra);
           break;
         case 'turned-metal':
-          shadeTurnedMetal(sample, u, v, input);
+          shadeTurnedMetal(sample, u, v, input, cellA);
           break;
         case 'plastic-grain':
           shadePlasticGrain(sample, u, v, input, base, cellA);

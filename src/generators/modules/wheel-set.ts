@@ -329,7 +329,7 @@ export function buildWheelSet(context: BuildContext, axles: readonly AxleSocket[
     agingScale: 0.8,
   });
   const rim = rimMaterial(context, seed('rim'));
-  const disc = createMaterial(context, { preset: 'metal-dark', textureSeed: seed('disc'), agingScale: 1 });
+  const disc = createMaterial(context, { preset: 'metal-dark', textureSeed: seed('disc'), agingScale: 1, variant: 'cast-iron' });
   const caliper = createMaterial(context, { preset: 'steel-painted', textureSeed: seed('caliper'), color: readString(context.parameters, 'wheels.caliperColor'), agingScale: 0.5 });
 
   const parts: AddPartInput[] = [];

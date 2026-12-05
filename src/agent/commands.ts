@@ -3,6 +3,7 @@
 import { createCommandRegistry, type CommandRegistry, type CommandResult } from '../core/agent-api';
 import { generateNextDeterministicSeed } from '../core/random/prng';
 import { exportAssetToGlb } from '../export/glb';
+import { migrateRecipe } from '../model/assets/migration';
 import { parseRecipeJsonText, serializeRecipeToJson } from '../export/serialize';
 import { createGeneratorRegistry, type FamilyDescriptor, type GeneratorRegistry } from '../generators/registry';
 import {
@@ -410,7 +411,15 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
       const text = input(raw)['json'];
       if (typeof text !== 'string') return fail('recipe.import', [inputError('json', 'Envie o conteúdo do arquivo como texto.', 'Leia o arquivo .json e passe a string em "json".')]);
       const parsed = parseRecipeJsonText(text);
-      return parsed.ok ? commitResult('recipe.import', parsed.value) : fail('recipe.import', parsed.diagnostics);
+      if (!parsed.ok) return fail('recipe.import', parsed.diagnostics);
+      // Older recipes of the same family are upgraded (RECIPE_MIGRATED warning) instead of rejected.
+      const family = familyOf(isPlainObject(parsed.value) ? parsed.value['generatorId'] : undefined);
+      const reference = family?.createDefaultRecipe(0);
+      const migrated = reference
+        ? migrateRecipe(parsed.value, { generatorId: reference.generatorId, generatorVersion: reference.generatorVersion, defaultParameters: reference.parameters })
+        : { candidate: parsed.value, diagnostics: [] };
+      const result = commitResult('recipe.import', migrated.candidate);
+      return result.ok ? { ...result, diagnostics: [...migrated.diagnostics, ...result.diagnostics] } : result;
     },
   });
 

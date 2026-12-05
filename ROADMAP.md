@@ -16,13 +16,14 @@ Estado: **F0 + P0 (`ground.car`: 5 carrocerias, 2–5 portas, animação e pintu
 - [x] Exportação GLB 2.0 + receita JSON com round-trip.
 - [ ] Bridge MCP stdio fino sobre o registro (como no PropCraft).
 - [ ] Workflow de CI + GitHub Pages (`base: './'` já configurado).
-- [ ] Script versionado de verificação WebGL (Playwright + SwiftShader) e regressão visual.
-- [ ] Migração de receitas entre `generatorVersion`.
+- [x] Script versionado de verificação WebGL: `scripts/capture.mjs` + `tools/capture/` (Chrome + SwiftShader via DevTools, sem dependência nova).
+- [ ] Regressão visual automatizada (comparar capturas com uma base).
+- [x] Migração de receitas entre `generatorVersion` (versões anteriores da mesma família, aviso `RECIPE_MIGRATED`) — `tests/design-and-migration.test.ts`.
 - [x] Compressão do PNG (LZ77 + Huffman fixo, ~7×); GLB do carro padrão em ~6,5 MB com 3 mapas por material (medido em 03/12/2026). Huffman dinâmico e redução de resolução ficam como otimização.
 
 ## P0 — `ground.car`
 
-- [x] 72 parâmetros (34 próprios + 38 herdados), 18 presets (incluindo `Carro base`, `Roadster conversível`, `Tuner Pop-Up (RX-7)`, `Perua (6 lugares)`, `Fórmula 1 (Monoposto)` e `Pioneiro clássico (1900)`), LOD0–2 dentro do orçamento (36k/18k/9k).
+- [x] 72 parâmetros (33 próprios + 39 herdados), 19 presets (incluindo `Carro base`, `Roadster conversível`, `Tuner Pop-Up (RX-7)`, `Perua (6 lugares)`, `Fórmula 1 (Monoposto)` e `Pioneiro clássico (1900)`), LOD0–2 dentro do orçamento (36k/18k/9k).
 - [x] Hatch, sedã/cupê, perua, SUV e picape; 2, 3, 4 e 5 portas com paridade pela tampa traseira (ADR-11); opções de teto (`car.roofType`: rígido, conversível aberto, capota de lona, targa e cockpit aberto).
 - [x] Customização estilo Need for Speed / Juiced 2: capôs (`car.hoodStyle`), saias laterais (`car.sideSkirtStyle`), frisos laterais (`car.moldingStyle`), linhas de caráter esculpidas/canal, grades duplo rim e latão vintage, para-choques tuner com splitter e recessos embutidos para os escapamentos, aerofólios ducktail, GT-wing e asa F1, faróis escamoteáveis (`popup` estilo RX-7), aros raios duplos, borda profunda, turbofan aero e raiados clássicos, escapes quádruplos GT e canhão JDM, e banco dianteiro inteiriço de 6 lugares (`3+3`).
 - [x] Portas, capô, porta-malas/tampa/caçamba e teto solar como painéis com pivô; interior e bancos visíveis e assoalho/caixas de roda 100% vedados sem vãos (ADR-09, ADR-11).
@@ -35,6 +36,17 @@ Estado: **F0 + P0 (`ground.car`: 5 carrocerias, 2–5 portas, animação e pintu
 - [ ] Revisão estética e de proporções pelo mantenedor.
 - [ ] Janelas laterais fixas (quarter) com furo exato (hoje sobre a pintura; ADR-11).
 - [ ] Estilo de viewport PS1 completo (snapping de vértice e UV afim); hoje só texturas 64 px RGB555 e sombreamento facetado.
+
+## Em planejamento — Modelagem, modularidade e materiais do `ground.car` (v0.4)
+
+Plano completo, critérios de aceite e decisões pendentes: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md). Fonte de números: [dossiê](docs/research/dossie-pesquisa.md) (AGENTS.md e ADRs prevalecem).
+
+- [x] **Fase 0 — rede de segurança:** feito em 05/12: golden de geometria e materiais (`tests/golden.test.ts`), anti-deriva de docs (`tests/docs-drift.test.ts`), medição (`scripts/measure.ts`), migração de receitas (`RECIPE_MIGRATED`) e captura WebGL (`scripts/capture.mjs`).
+- [ ] **Fase 1 — modularidade (saída idêntica):** dividir `details.ts`, `body.ts`, `interior.ts` por feature · tabelas de era/estilo como dado · construtores de feature com contrato único.
+- [ ] **Fase 2 — modelagem do corpo (`generatorVersion` 3):** feito em 05/12 (testes + capturas): arquétipos corrigidos, cowl e capô nas faixas do dossiê, nariz elíptico em perfil e planta, seção em barril com ombro, fáscia e para-choque proporcionais, vidro traseiro do sedã. Perfil do teto por pontos de controle (ADR-13, `generatorVersion` 5): ápice à frente, queda traseira por tipo, filetes C¹. Falta: validador de proporções por segmento (avisos) · hard-codes viram parâmetros (inclui encurtar o para-brisa dos hatches, cujo topo a 44–54 % impede o ápice na faixa de 42–50 %) · 6 detalhes DrivAerNet++ · calibrar `ROOF_PROFILE` por blueprint.
+- [ ] **Fase 3 — módulos v3:** feito em 05/12: `lights` v3 com lâmpadas embutidas (recorte da lataria + alojamento) e `lights` v4 com farol escamoteável real (bolsão recortado no bico, tampa rente, pivô `headlamps` com abertura calculada, clipe `headlamps_open`; `tests/popup.test.ts`). Falta: `wheel-set` (offset ET, stagger, aro 8 raios, disco 68%) · `lights` (gramática de farol, light bar, DRL) · quarter com furo exato · `seating` v2 (H-point).
+- [ ] **Fase 4 — materiais:** feito em 05/12: poeira com canais de chuva (wear/09), disco em ferro fundido (metals/05), ponteira com óxido (thermal/02), cromo e couro calibrados; ferrugem física já existia. Falta: ADR-14 (convenção PBR) · IOR do vidro · bake ≤ 150 ms · PS1 completo no viewport.
+- [ ] **Fase 5 — fechamento:** verificação WebGL dos 19 presets, fichas, ADRs, CHANGELOG 0.4.0.
 
 ## Planejamento Futuro — Edição Profunda de Interiores (`seating` v2 + `cockpit` v1)
 

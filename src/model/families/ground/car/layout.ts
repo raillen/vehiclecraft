@@ -4,10 +4,11 @@ import type { ParameterRecord } from '../../../assets/contract';
 import { readNumber, readString } from '../../../assets/parameter-schema';
 import { computeWheelDimensions, type WheelDimensions } from '../../../modules/wheel-set';
 import type { CarBodyStyle, CarEra } from './archetypes';
+import { ROOF_PROFILE, roofApexZ, roofRearDropRatio, type RearShape } from './profile';
 import { hasRearHatch } from './schema';
 
 export type NoseShape = 'rounded' | 'wedge' | 'boxy' | 'aero-formula' | 'vintage-brass';
-export type RearShape = 'upright' | 'sloped' | 'kammback';
+export type { RearShape } from './profile';
 export type RearOpening = 'hatch' | 'trunk' | 'tailgate';
 
 export interface DoorSpan {
@@ -40,6 +41,10 @@ export interface CarLayout {
   readonly zCowl: number;
   readonly zRoofFront: number;
   readonly zRoofRear: number;
+  /** Highest point of the roof (exactly yRoof), ADR-13 control point. */
+  readonly zRoofApex: number;
+  /** Roof fall from the apex to the rear header, fraction of the cabin height (ADR-13). */
+  readonly roofRearDropRatio: number;
   readonly zCabinRearBase: number;
   readonly zHoodEnd: number;
   readonly yFloor: number;
@@ -48,11 +53,18 @@ export interface CarLayout {
   readonly yHoodFront: number;
   /** Side-view rounding radii of the nose top, chin and tail (meters). */
   readonly noseRoll: number;
+  /** Vertical drop of the elliptical nose roll (meters). */
+  readonly noseRollDrop: number;
   readonly chinRoll: number;
   readonly tailRoll: number;
+  /** Plan-view nose corner: reach along z (meters) of the quarter ellipse that rounds the front. */
   readonly noseCornerRadius: number;
+  /** Plan-view nose corner: width (meters, per side) the quarter ellipse removes at the very front. */
+  readonly noseCornerWidth: number;
   readonly tailCornerRadius: number;
   readonly greenhouseInset: number;
+  /** Shoulder radius of the lower-body section (meters). */
+  readonly shoulderRadius: number;
   readonly roofCornerRadius: number;
   readonly windshieldRakeRadians: number;
   readonly rearAngleRadians: number;
@@ -72,26 +84,60 @@ export interface CarLayout {
   readonly creaseDepth: number;
 }
 
+/**
+ * Plan-view corner radius of the nose (meters, before the era scale). Modern cars round the front corners by
+ * 0,30–0,45 m in plan (headlamps wrap into the fender); boxy and vintage noses stay nearly square.
+ */
 const NOSE_CORNER_RADIUS: Readonly<Record<NoseShape, number>> = {
-  rounded: 0.165,
-  wedge: 0.14,
-  boxy: 0.055,
+  rounded: 0.36,
+  wedge: 0.3,
+  boxy: 0.11,
   'aero-formula': 0.19,
   'vintage-brass': 0.04,
 };
-const HOOD_DROP: Readonly<Record<NoseShape, number>> = {
-  rounded: 0.185,
-  wedge: 0.235,
-  boxy: 0.055,
-  'aero-formula': 0.21,
-  'vintage-brass': 0.02,
+/**
+ * Hood leading-edge drop below the beltline as a fraction of the total height. The hood of a two-box car is
+ * almost flat: the nose top sits at ~58–64 % of the height on hatches and sedans (dossier Apêndice B.1/C.2),
+ * i.e. 0,05–0,10 × H under a 0,62–0,66 × H beltline. A larger drop turns any body into a one-box van.
+ */
+/**
+ * Plan-view nose corner width as a fraction of the half width. Real fronts are bowed in plan: from above, the
+ * fascia is a curve with only a short flat center (≈ grille width), not a flat wall with rounded corners.
+ */
+const NOSE_CORNER_WIDTH_FRACTION: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.5,
+  wedge: 0.46,
+  boxy: 0.13,
+  'aero-formula': 0.28,
+  'vintage-brass': 0.05,
 };
+const HOOD_DROP_FRACTION: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.07,
+  // Sports wedges still keep the nose top at ≥ 52 % of the height (coupé band of the dossier).
+  wedge: 0.085,
+  boxy: 0.035,
+  'aero-formula': 0.15,
+  'vintage-brass': 0.014,
+};
+/**
+ * Side-view nose roll: horizontal reach (meters) of the curve that turns the hood into the fascia. Together
+ * with NOSE_ROLL_DROP it forms a quarter ellipse, so the fascia leans back like a real front end instead of a
+ * vertical wall under a sharp hood edge.
+ */
 const NOSE_ROLL: Readonly<Record<NoseShape, number>> = {
-  rounded: 0.132,
-  wedge: 0.09,
-  boxy: 0.04,
+  rounded: 0.2,
+  wedge: 0.24,
+  boxy: 0.05,
   'aero-formula': 0.11,
-  'vintage-brass': 0.025,
+  'vintage-brass': 0.03,
+};
+/** Vertical drop (meters) of the nose roll, before the era scale and the fascia-height cap. */
+const NOSE_ROLL_DROP: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.15,
+  wedge: 0.12,
+  boxy: 0.045,
+  'aero-formula': 0.08,
+  'vintage-brass': 0.03,
 };
 const CHIN_ROLL: Readonly<Record<NoseShape, number>> = {
   rounded: 0.105,
@@ -100,17 +146,32 @@ const CHIN_ROLL: Readonly<Record<NoseShape, number>> = {
   'aero-formula': 0.06,
   'vintage-brass': 0.03,
 };
+/**
+ * Shoulder radius (meters) of the body section where the side turns into the hood/deck. Era sets the surfacing:
+ * crisp 80s edges, soft 90s, taut 2000s/modern shoulders. The greenhouse sits inboard of it (see greenhouseInset).
+ */
+const ERA_SHOULDER_RADIUS: Readonly<Record<CarEra, number>> = { eighties: 0.03, nineties: 0.052, 'two-thousands': 0.058, modern: 0.064 };
+/** Inward tuck of the upper side toward the shoulder (barrel side), meters at full barrel. */
+export const SHOULDER_TUCK_METERS = 0.016;
+/** Smallest plan-view curvature radius of the nose and tail (meters): sweeps offset up to ~2,4 cm around it. */
+const MIN_PLAN_CURVATURE_METERS = 0.03;
+/** Deepest character crease/channel offset any section can apply (sections.ts), meters. */
+const MAX_CREASE_METERS = 0.018;
 
-const ERA_CORNER_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.56, nineties: 1.0, 'two-thousands': 0.86, modern: 0.74 };
-const ERA_ROLL_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.62, nineties: 1.0, 'two-thousands': 0.88, modern: 0.76 };
+const ERA_CORNER_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.45, nineties: 0.8, 'two-thousands': 0.95, modern: 1.0 };
+const ERA_ROLL_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.62, nineties: 1.0, 'two-thousands': 0.95, modern: 0.92 };
 const ERA_ROOF_CORNER: Readonly<Record<CarEra, number>> = { eighties: 0.054, nineties: 0.094, 'two-thousands': 0.084, modern: 0.078 };
 
-/** Rear glass angle from vertical (degrees) and kammback vertical fraction per body style × rear shape. */
+/**
+ * Rear glass angle from vertical (degrees) and kammback vertical fraction per body style × rear shape. Sedan C
+ * pillars run 35–50° from the horizontal (40–55° from vertical); the old 56/66° described an extreme fastback
+ * and stole ~0,2 m of roof (dossier Apêndice C.2).
+ */
 const REAR_ANGLES: Readonly<Record<CarBodyStyle, Readonly<Record<RearShape, readonly [number, number]>>>> = {
   hatch: { upright: [14, 0], sloped: [46, 0], kammback: [36, 0.28] },
   wagon: { upright: [9, 0], sloped: [24, 0], kammback: [9, 0] },
   suv: { upright: [11, 0], sloped: [32, 0], kammback: [26, 0.24] },
-  sedan: { upright: [56, 0], sloped: [66, 0], kammback: [56, 0] },
+  sedan: { upright: [48, 0], sloped: [58, 0], kammback: [48, 0] },
   pickup: { upright: [5, 0], sloped: [5, 0], kammback: [5, 0] },
 };
 
@@ -174,8 +235,23 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   const rollScale = ERA_ROLL_SCALE[era];
   const cornerScale = ERA_CORNER_SCALE[era];
   const noseRoll = NOSE_ROLL[noseShape] * rollScale;
-  const baseTailRoll = bodyStyle === 'pickup' ? 0.03 : noseShape === 'boxy' && rearShape === 'upright' ? 0.06 : 0.095;
-  const baseTailCorner = bodyStyle === 'pickup' ? 0.06 : noseShape === 'boxy' && rearShape === 'upright' ? 0.085 : 0.135;
+  const yHoodFront = yBelt - HOOD_DROP_FRACTION[noseShape] * height;
+  // The roll never eats more than 40 % of the fascia height (bumper and lamps need the rest).
+  const noseRollDrop = Math.min(NOSE_ROLL_DROP[noseShape] * rollScale, Math.max(0.02, (yHoodFront - yFloor) * 0.4));
+  const noseCornerRadius = Math.max(
+    MIN_PLAN_CURVATURE_METERS,
+    Math.min(NOSE_CORNER_RADIUS[noseShape] * cornerScale, zNose - zFrontAxle - archRadius - 0.04),
+  );
+  // The ellipse is tightest at its side end (radius rz²/rx); keep it above the deepest bumper/strip offset.
+  const noseCornerWidth = Math.max(
+    0.02,
+    Math.min(NOSE_CORNER_WIDTH_FRACTION[noseShape] * halfWidth * cornerScale, (noseCornerRadius * noseCornerRadius) / MIN_PLAN_CURVATURE_METERS),
+  );
+  const shoulderRadius = ERA_SHOULDER_RADIUS[era] * (noseShape === 'boxy' ? 0.7 : 1) * (bodyStyle === 'pickup' ? 0.8 : 1);
+  const baseTailRoll = bodyStyle === 'pickup' ? 0.03 : noseShape === 'boxy' && rearShape === 'upright' ? 0.06 : 0.11;
+  // Hatch-type cabins run to the tail, so a wide tail rounding would leave the greenhouse hanging over it.
+  const baseTailCorner =
+    bodyStyle === 'pickup' ? 0.07 : noseShape === 'boxy' && rearShape === 'upright' ? 0.09 : bodyStyle === 'sedan' ? 0.26 : 0.11;
   const charLine = readString(parameters, 'car.characterLine');
   const baseCrease = charLine === 'sculpted' ? 0.016 : charLine === 'channel' ? -0.011 : charLine === 'crease' ? 0.01 : 0;
   const eraCrease =
@@ -203,19 +279,26 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     zCowl,
     zRoofFront,
     zRoofRear,
+    zRoofApex: roofApexZ({ zNose, zTail, zRoofFront, zRoofRear }, ROOF_PROFILE[bodyStyle][rearShape]),
+    roofRearDropRatio: roofRearDropRatio(ROOF_PROFILE[bodyStyle][rearShape], era, noseShape === 'boxy' && rearShape === 'upright'),
     zCabinRearBase,
     zHoodEnd: zNose - noseRoll,
     yFloor,
     yBelt,
     yRoof: height,
-    yHoodFront: yBelt - HOOD_DROP[noseShape],
+    yHoodFront,
     noseRoll,
+    noseRollDrop,
     chinRoll: CHIN_ROLL[noseShape] * rollScale,
     tailRoll: baseTailRoll * rollScale,
-    noseCornerRadius: NOSE_CORNER_RADIUS[noseShape] * cornerScale,
-    tailCornerRadius: baseTailCorner * cornerScale,
-    // Beltline shoulder inset (5.4cm) aligns lower-body shoulder shelf identically with greenhouseSideX(yBelt).
-    greenhouseInset: 0.054,
+    // Plan rounding stops 4 cm before the arch so the body never narrows over a tire.
+    noseCornerRadius,
+    noseCornerWidth,
+    tailCornerRadius: Math.max(MIN_PLAN_CURVATURE_METERS, Math.min(baseTailCorner * cornerScale, zRearAxle - zTail - archRadius - 0.04)),
+    // The side glass sits inboard of the shoulder: radius + tuck + deepest crease + a 12 mm belt shelf, so the
+    // greenhouse base never overhangs the lower body (sections.ts keeps baseX = greenhouseSideX(yBelt)).
+    greenhouseInset: shoulderRadius + SHOULDER_TUCK_METERS + MAX_CREASE_METERS + 0.012,
+    shoulderRadius,
     roofCornerRadius: ERA_ROOF_CORNER[era],
     windshieldRakeRadians: rake,
     rearAngleRadians: rearAngle,
@@ -243,6 +326,13 @@ export function computeHoodHeightAt(layout: CarLayout, z: number): number {
         ? t * t * t
         : Math.pow(t, 1.42);
   return layout.yBelt - (layout.yBelt - layout.yHoodFront) * eased;
+}
+
+/** Quarter-ellipse roll: 0 outside the last `reach` meters before an end, `drop` at the end itself. */
+export function ellipseRollAt(distanceFromEnd: number, reach: number, drop: number): number {
+  if (reach <= 0 || drop <= 0 || distanceFromEnd >= reach) return 0;
+  const u = (reach - Math.max(0, distanceFromEnd)) / reach;
+  return drop * (1 - Math.sqrt(Math.max(0, 1 - u * u)));
 }
 
 /** Circular roll: 0 outside the last `radius` meters before an end, up to `radius` at the end. */

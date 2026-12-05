@@ -5,7 +5,7 @@ import type { VectorTuple } from '../assets/contract';
 import type { ParameterDefinition } from '../assets/parameter-schema';
 
 export const LIGHTS_MODULE_ID = 'lights';
-export const LIGHTS_MODULE_VERSION = 2;
+export const LIGHTS_MODULE_VERSION = 4;
 
 export type LampRole = 'headlamp' | 'taillamp' | 'fog';
 
@@ -21,6 +21,35 @@ export interface LampSocket {
   readonly up: VectorTuple;
   readonly maxWidth: number;
   readonly maxHeight: number;
+  /**
+   * The family opens the body along `lampOpenings` (generators/modules/lights.ts): the housing sinks into the
+   * body and the lens front lies on this socket plane, like a real lamp fitted in its cutout.
+   */
+  readonly flush?: boolean;
+  /**
+   * Height of the mounting surface along `normal` at (u, v) of the socket frame (u = right, v = up), relative to
+   * `position`; null where the surface is absent. Lets flush lamps follow the body's curvature.
+   */
+  readonly surface?: (u: number, v: number) => number | null;
+  /** Pocket where a pop-up headlamp stows closed; offered by families whose nose can hold one. */
+  readonly retract?: RetractMount;
+}
+
+/**
+ * Pocket on the body's top surface for a retractable (pop-up) headlamp. Its frame has u = right, v = forward along
+ * the surface and w = the outward normal, with no sideways tilt, so the pod hinges about the vehicle's x axis.
+ */
+export interface RetractMount {
+  /** Center of the pocket on the surface. */
+  readonly position: VectorTuple;
+  /** Outward normal at the center, tilted only fore/aft (x component 0). */
+  readonly normal: VectorTuple;
+  /** Vehicle forward; becomes the frame's v axis once projected on the surface. */
+  readonly forward: VectorTuple;
+  /** Largest opening the body allows, convex, in (u, v) of the mount frame. */
+  readonly outline: readonly (readonly [number, number])[];
+  /** Body height along `normal` at (u, v), like LampSocket.surface. */
+  readonly surface?: (u: number, v: number) => number | null;
 }
 
 const LIGHTS_SCHEMA: readonly ParameterDefinition[] = [
@@ -37,7 +66,7 @@ const LIGHTS_SCHEMA: readonly ParameterDefinition[] = [
       { value: 'swept', label: 'Alongado', description: 'Trapézio inclinado para trás.', icon: 'lamp-swept' },
       { value: 'slim-led', label: 'LED fino', description: 'Faixa estreita com DRL integrada.', icon: 'lamp-slim' },
       { value: 'twin-round', label: 'Duplo redondo', description: 'Dois faróis circulares por lado.', icon: 'lamp-twin' },
-      { value: 'popup', label: 'Escamoteável (RX-7)', description: 'Farol retrátil que abre para cima sobre o bico em cunha.', icon: 'lamp-popup', weight: 0.7 },
+      { value: 'popup', label: 'Escamoteável (RX-7)', description: 'Farol retrátil: a tampa na cor da carroceria fecha rente ao bico e abre girando para cima.', icon: 'lamp-popup', weight: 0.7 },
     ],
     previewTags: ['headlamp'],
     previewView: 'front',

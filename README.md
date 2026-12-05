@@ -4,7 +4,7 @@ Estúdio web para gerar veículos 3D procedurais, modulares, determinísticos e 
 
 ## Estado (v0.2.0)
 
-- **Família implementada:** `ground.car` — hatch, sedã/cupê, perua, SUV e picape, com 2, 3, 4 ou 5 portas; 68 parâmetros, 14 presets, LOD0–2, 3 estilos (PBR realista, Estilizado HQ, Retrô PS1).
+- **Família implementada:** `ground.car` — hatch, sedã/cupê, perua, SUV e picape, com 2, 3, 4 ou 5 portas; 72 parâmetros, 19 presets, LOD0–2, 3 estilos (PBR realista, Estilizado HQ, Retrô PS1).
 - **Animação:** portas, capô, porta-malas/tampa/caçamba, teto solar, esterço, giro das rodas e luzes (baixo, alto, freio, ré, setas, pisca-alerta, neblina) — aba "Animação" e comandos `pose.*`; 14 clipes padrão no GLB.
 - **Pintura:** brilhante, metálica, perolizada, acetinada, fosca, cromo e camaleão, mais envelopamentos (faixas, degradê, carbono, camuflado).
 - **Módulos compartilhados:** `wheel-set`, `lights`, `glazing`, `powertrain`, `seating`.
@@ -19,12 +19,18 @@ Detalhes e pendências: [ROADMAP](ROADMAP.md).
 ```bash
 npm install
 npm run dev        # http://127.0.0.1:3010
-npm test           # testes headless (node --test via tsx)
+npm test           # testes headless (node --test via tsx), incluindo golden de geometria/materiais
+GOLDEN_UPDATE=1 npx tsx --test tests/golden.test.ts   # regrava o golden quando a mudança visual é intencional
+npx tsx scripts/measure.ts                            # triângulos por LOD, tamanho do GLB e tempo de bake
 npm run typecheck
 npm run build      # typecheck + bundle em dist/
 npm run preview
 npm run deploy     # build + publica dist/ na branch gh-pages (GitHub Pages)
+# Capturas WebGL de verificação (Chrome + SwiftShader; dev server rodando):
+node scripts/capture.mjs --out captures --shot car.compacto-moderno:side --shot car.hot-hatch:three-quarter
 ```
+
+Vistas da captura: `side`, `front`, `back`, `top` (ortográficas, comparáveis a blueprint), `three-quarter`, `rear-three-quarter`, `interior` e `cabin` (olho do motorista); `--hide <peça,prefixo*>` isola defeitos; o 4º campo do `--shot` abre tudo (`1`) ou só um pivô (ex.: `car.tuner-rx7:front:0:headlamps`); `--patch '{"chave":valor}'` altera parâmetros do preset.
 
 Requer Node `^20.19` ou `>=22.12`.
 

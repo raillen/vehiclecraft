@@ -26,7 +26,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | `paint` | paint-solid, paint-metallic, steel-painted | casca de laranja (fbm), flocos por célula, envelopamentos, riscos, lascas de borda, ferrugem, sujeira | GLSL Studies wear/01, wear/12, metals/03 (adaptados) |
 | `rubber-tread` | rubber-tire | banda por variante (sulcos + lamelas, blocos, slick), flanco mais claro | original |
-| `turned-metal` | chrome, aluminum-machined, metal-dark | linhas de torneamento em V (radial no torno) | original |
+| `turned-metal` | chrome, aluminum-machined, metal-dark | linhas de torneamento em V (radial no torno); variantes `cast-iron` (disco de freio: poros de fundição em areia, fosco) e `heat-tint` (ponteira: faixa de óxido de têmpera) | original; variantes de GLSL Studies metals/05 e thermal/02 |
 | `plastic-grain` | plastic-trim | granulado fino | original |
 | `glass` | glass-tinted | tinta + sujeira leve | original |
 | `lamp-lens` | lamp-lens | prismas da lente | original |
@@ -34,6 +34,16 @@ flowchart LR
 | `fabric` | seat-fabric, interior-plastic | trama de tecido | original |
 | `leather` | seat-leather | poros de couro | original |
 | `flat` | lamp-emitter, interior-dark | cor sólida 4 px | — |
+
+## Envelhecimento (`base.wear`, `base.dirt`, `base.rust`)
+
+- **Desgaste:** riscos direcionais e lascas nas bordas (wear/01).
+- **Sujeira:** poeira de estrada que engrossa para a soleira (V 0), com tons de silte, torrões e **canais lavados pela chuva** com sedimento nas bordas (wear/09). A poeira deixa a superfície fosca (rugosidade → 0,95) e tira metalicidade.
+- **Ferrugem:** frente de oxidação que sobe de baixo (wear/12); onde há óxido, metalicidade 0 e rugosidade 0,92 (faixas do [dossiê](../research/dossie-pesquisa.md), Apêndice B.4).
+
+## Calibração PBR (v0.4)
+
+Cromo 0,04 de rugosidade (faixa real 0,01–0,05) e couro 0,64 (medido), conforme o Apêndice B.4 do dossiê. A pintura metálica continua com metalicidade de camada única (0,62) + clearcoat: aproximação consciente registrada no [plano](../IMPLEMENTATION_PLAN.md) (item 4.1, ADR-13 pendente).
 
 ## Convenções de UV
 

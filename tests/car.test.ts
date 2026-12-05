@@ -56,13 +56,19 @@ describe('ground.car geometry contracts', () => {
     const steer = pivots.filter((pivot) => pivot.role === 'wheel-steer');
     assert.equal(steer.length, 2);
     assert.ok(steer.every((pivot) => pivot.id.startsWith('wheel.front.') && pivot.limits[1] === 35));
-    for (const pivot of pivots) {
-      for (const partId of pivot.partIds) {
-        const part = result.parts.find((candidate) => candidate.partId === partId);
-        assert.ok(part, `${pivot.id} references missing part ${partId}`);
-        assert.deepEqual(part.transform.position, pivot.origin, `${partId} origin must equal pivot ${pivot.id}`);
+    // The RX-7 adds the pop-up pivot, whose beam emitters keep their own center (contract: NamedPivot).
+    const popup = generateValid(recipeWith({ 'car.noseShape': 'wedge', 'lights.headlampShape': 'popup' }));
+    for (const asset of [result, popup]) {
+      const emitters = new Set(asset.metadata.lightChannels.flatMap((channel) => channel.partIds));
+      for (const pivot of asset.metadata.pivots) {
+        for (const partId of pivot.partIds) {
+          const part = asset.parts.find((candidate) => candidate.partId === partId);
+          assert.ok(part, `${pivot.id} references missing part ${partId}`);
+          if (!emitters.has(partId)) assert.deepEqual(part.transform.position, pivot.origin, `${partId} origin must equal pivot ${pivot.id}`);
+        }
       }
     }
+    assert.ok(popup.metadata.pivots.some((pivot) => pivot.id === 'headlamps'));
   });
 
   it('records socket occupancy: fog only when enabled, exhaust vs charge port by powertrain', () => {

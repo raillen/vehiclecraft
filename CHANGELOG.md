@@ -2,6 +2,81 @@
 
 Histórico factual. Formato: data, o que mudou, evidência.
 
+## 0.4.0 — 05/12/2026 (não publicada)
+
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 5; `lights` v4; `wheel-set`, `glazing` e `powertrain` v3.
+
+### Alterado — modelagem
+
+- **Proporções de dois volumes:** a base do para-brisa recuou para 24–36 % do comprimento (`car.dashToAxleMeters` padrão 0,10 → 0,32 m, faixa até 0,6 m e sorteio por carroceria) e a queda do capô virou fração da altura (borda do capô a 52–70 % de H). Antes, todo carro parecia monovolume.
+- **Arquétipos do sorteio corrigidos** pelas 28 âncoras do dossiê (Apêndice C.5): hatch WB/L 0,61–0,65, SUV a partir de 0,57, picape até 0,63, balanços dianteiros e inclinação do para-brisa por época.
+- **Nariz em quarto de elipse** em perfil (fáscia inclinada) e em planta (frente abaulada); curvatura mínima de 3 cm.
+- **Seção em barril** com ombro de 3–6,4 cm por época; a cabine fica recuada do ombro (`greenhouseInset` derivado), como em carros reais.
+- **Fáscia proporcional:** para-choque com altura por época (0,17 → 0,30 m) e faróis numa corda da curva da planta, girados para acompanhá-la; lanternas e abertura traseira rebalanceadas; vidro traseiro do hatch nunca mais largo em cima que embaixo; coluna C do hatch mais fina.
+- **Sedã:** vidro traseiro a 48°/58° da vertical (era 56°/66°, perfil de fastback extremo).
+- **Interior:** volante inclinado na direção certa (a coluna entrava no teto como um poste) e aro com o dobro de segmentos no LOD0; câmera de cabine na altura do olho.
+
+### Adicionado
+
+- **Materiais portados do GLSL Studies:** poeira com canais lavados pela chuva (`base.dirt`, wear/09), disco de freio em ferro fundido (metals/05) e ponteira com óxido de têmpera (thermal/02). Calibração PBR: cromo 0,04, couro 0,64.
+- **Migração de receitas:** receitas de versões anteriores da mesma família são atualizadas na importação com o aviso `RECIPE_MIGRATED` (parâmetros novos recebem o padrão); versões futuras continuam rejeitadas.
+- **Verificação WebGL versionada:** `tools/capture/` + `scripts/capture.mjs` (Chrome + SwiftShader, sem dependências), com vistas ortográficas e `--hide` para isolar peças.
+- `docs/research/dossie-pesquisa.md` (markdown do dossiê) e `docs/IMPLEMENTATION_PLAN.md`.
+
+### Alterado — perfil do teto (ADR-13, `generatorVersion` 5)
+
+- **Teto com ápice à frente e queda para a traseira:** pontos de controle por carroceria × traseira em `profile.ts` (`ROOF_PROFILE`). O ápice foi de 67–73 % para 47–58 % do comprimento (dossiê C.2: 42–50 %; hatches ficam logo atrás do topo do para-brisa); queda traseira de 0,9 a 7,7 cm conforme o tipo, antes 2,2 cm simétrica.
+- **Filetes de Hermite cúbico** nas quinas do teto: C¹ exato (o quadrático anterior deixava salto de inclinação de 0,028 ao lado do arco).
+- Sementes de textura mudam com a versão (sub-seed por versão do dono); o preset `abandonado` ganhou molduras nas portas dianteiras (janela maior).
+- Evidência: `tests/profile.test.ts` (C¹ nas junções, ápice único em `yRoof`, faixa do dossiê, queda por tipo); capturas laterais de compacto, sedã, SUV e picape.
+
+### Adicionado — rede de segurança (Fase 0)
+
+- **Golden de geometria e materiais** (`tests/golden.test.ts`, `tests/golden/*.json`): hash por peça × preset × LOD (posições quantizadas a 0,1 mm) e dos 3 mapas assados por peça; falha listando preset, LOD e peça. Atualizar só de propósito: `GOLDEN_UPDATE=1`. Comprovado: 1 mm a mais de folga no arco gera 2.822 diferenças.
+- **Anti-deriva de docs** (`tests/docs-drift.test.ts`): contagens de parâmetros e presets em README, ROADMAP e ficha conferidas com o código. Comprovado: "71 parâmetros" no README reprova.
+- **Medição** (`npx tsx scripts/measure.ts`). Linha de base de 05/12: triângulos LOD0 de 17.008 (retro-ps1) a 35.795 (tuner-rx7, 205 abaixo do orçamento); GLB do carro padrão 5,25 MB; bake a 512 px de 32 ms (lente) a 345 ms (`metal-dark`).
+
+### Corrigido (terceira revisão do mantenedor — farol escamoteável e bloco preto)
+
+- **Farol escamoteável (RX-7) refeito:** era uma caixa preta fixa espetada no bico. Agora a família oferece um bolsão no topo do bico (`LampSocket.retract`, `popupPocketMount`) que é recortado na lataria e nas quinas do capô, como no FD; a tampa é a própria superfície amostrada (rente, mesma sombra e desgaste da pintura), a caixa do pod é na cor da carroceria com moldura escura e projetores duplos, e uma cuba escura fecha o fundo. O conjunto gira num pivô único `headlamps` (`headlamp-hinge`, eixo −x); o ângulo (36–80°) é calculado para a lente ficar vertical e acima da lataria em qualquer bico (cunha ou arredondado). Padrão fechado; interruptor "Abrir Faróis escamoteáveis" na aba Animação, clipe `headlamps_open`, e `lights_low`/`lights_high` abrem os faróis. A fáscia mantém uma fenda com seta e luz de posição.
+- **Bloco preto dentro dos faróis:** era a antepara do radiador atravessando o alojamento entre lente e refletor. Ela agora ocupa só o vão atrás da grade, e todo corte de abertura também limpa capô, face interna, vedações e cofre dentro do prisma.
+- **Cortador:** faces paralelas ao prisma inteiramente dentro da abertura são removidas (antes ficavam); malha cortada é compactada (sem vértices órfãos nos bounds) e malha não tocada volta intacta.
+- **Contrato `NamedPivot`:** emissores de canal de luz podem viajar num pivô com origem própria (nó filho), para acender/apagar por escala.
+- Evidência: `tests/popup.test.ts` (7 casos, incluindo a hierarquia no GLB) e teste "nada do cofre entre lente e refletor" em `tests/fitment.test.ts`; os três detectores do pop-up e o da cavidade reprovam quando o defeito é reintroduzido; 140/140 testes, build verde, capturas Chrome + SwiftShader (RX-7 e bico arredondado, aberto e fechado, LOD0/1).
+
+### Corrigido (segunda revisão do mantenedor — encaixe, ADR-12)
+
+- **Faróis e lanternas conformes:** a lente e o alojamento agora seguem a curvatura da lataria (sonda de superfície `createHeightField`, `LampSocket.surface`); a lente é relaxada para ler como um vidro só e o alojamento fecha o vão até a borda do corte. A ótica plana fica atrás do ponto mais raso da lente; refletor em alumínio polido (o cromo-espelho refletia o estúdio escuro).
+- **"Moldura em U" preta acima da grade:** era a casca aberta — a estação da ponta do nariz era descartada por "aperto" e sobrava uma costura de 9 mm entre o loft e a tampa frontal; ponta e cauda agora são estações fixas. Também: antepara do radiador e canaleta do capô furavam o nariz/ombro; agora usam `skinTopAt`.
+- **Grade embutida:** abertura recortada na frente e grade recuada 1,6 cm (só o lábio da moldura fica saliente); barra cromada limitada à grade; largura nunca invade os faróis.
+- **Tampos de contorno sem buracos:** `buildExtrudedOutlineMesh` usa recorte de orelhas em vez de leque do centroide (contornos côncavos ficavam furados).
+- **Detector** (`tests/fitment.test.ts`, 9 casos × 19 presets): peças internas/motor dentro da pele e atrás do nariz, sem sobreposição grade × faróis, sem saliência de lâmpadas e grade, sem costura aberta entre loft e tampas. Comprovado: reprova quando o bug da estação da ponta é reintroduzido.
+
+### Corrigido (rodada de revisão do mantenedor)
+
+- **Faróis e lanternas encaixados:** a lataria agora é recortada ao longo do contorno de cada lâmpada (`src/generators/shared/mesh-cut.ts`: corte em prisma com divisão exata dos triângulos na borda, normais/UV interpolados, sem lascas degeneradas) e o módulo `lights` v3 afunda a lâmpada num alojamento de 7 cm, com a lente rente à superfície e refletor cromado no fundo (`LampSocket.flush`, `lampOpenings`). Antes, uma laje plana ficava sobre a frente curva e a lataria a atravessava.
+- **Grade × placa × entrada de ar:** a fáscia agora tem faixas verticais. A grade fica só entre o para-choque/placa e o nariz, a placa no topo do para-choque (`frontPlateCenterY`/`rearPlateCenterY`) e a entrada de ar e o difusor sempre abaixo da placa; para-choques curtos dos anos 80 respiram só pela grade.
+- **Protuberâncias pretas nas laterais e na frente:** vedações de porta, pisos e anteparas do cofre usavam `largura − constante` e furavam a lateral em barril e o nariz abaulado; agora seguem a pele real (`skinHalfWidthAt`/`minSkinHalfWidth`). Teste `tests/fitment.test.ts` cobre os 19 presets.
+
+### Corrigido
+
+- Cunha escura no para-lama atrás do farol (já existia na v0.3): paredes do cofre, caixas de roda e paredes do porta-malas usavam a largura total e furavam o ombro; agora seguem `innerShoulderX`/`innerShoulderTopY`.
+- Borda do capô acima da crista do para-lama.
+- Normais do caminho do para-choque calculadas como círculo em cantos elípticos; frisos finos esticados em altura dobravam (`GEOM_WINDING_MISMATCH`).
+- Vidros com arestas sub-milimétricas de recorte dobravam o leque de triângulos.
+- Documentação: 72 parâmetros (33 próprios + 39 herdados) e 19 presets em README, ROADMAP e ficha.
+
+### Evidência
+
+- `npm test`: 132/132 (8 testes em `tests/design-and-migration.test.ts` e 9 em `tests/fitment.test.ts`); `npm run build` verde.
+- Capturas Chrome + SwiftShader dos 19 presets e comparação antes/depois de hatch, sedã, SUV e cabine.
+
+### Não verificado
+
+- Desempenho em GPU real e tempo de bake com os materiais novos (não medido nesta rodada).
+- Calibração por blueprint medido (pontos de controle do perfil continuam faixas de projeto, Apêndice C.6).
+- Revisão estética do mantenedor.
+
 ## 0.3.0 — 04/12/2026
 
 ### Adicionado

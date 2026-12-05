@@ -20,23 +20,27 @@ interface Range3 {
 }
 const r = (min: number, mode: number, max: number): Range3 => ({ min, mode, max });
 
-/** Proportion envelopes per body style (meters / ratios). */
+/**
+ * Proportion envelopes per body style (meters / ratios). Wheelbase/length and overhang bands follow the 28 real
+ * anchors of docs/research/dossie-pesquisa.md Apêndice C.5 (Golf 61,5 %, GR Yaris 64,1 %, Tahoe 57,4 %, F-150 62,8 %).
+ * `dashToAxle` is the windshield base behind the front axle: cowl at ~26–31 % (hatch) / 30–36 % (sedan) of the length.
+ */
 export const BODY_STYLE_ARCHETYPES: Readonly<
-  Record<CarBodyStyle, { length: Range3; wheelbaseRatio: Range3; height: Range3; width: Range3; clearance: Range3; frontOverhang: Range3 }>
+  Record<CarBodyStyle, { length: Range3; wheelbaseRatio: Range3; height: Range3; width: Range3; clearance: Range3; frontOverhang: Range3; dashToAxle: Range3 }>
 > = {
-  hatch: { length: r(3.6, 3.9, 4.3), wheelbaseRatio: r(0.62, 0.645, 0.67), height: r(1.4, 1.46, 1.55), width: r(1.58, 1.68, 1.8), clearance: r(0.12, 0.15, 0.18), frontOverhang: r(0.52, 0.56, 0.6) },
-  sedan: { length: r(4.2, 4.5, 4.9), wheelbaseRatio: r(0.57, 0.6, 0.62), height: r(1.38, 1.44, 1.5), width: r(1.65, 1.75, 1.85), clearance: r(0.12, 0.14, 0.16), frontOverhang: r(0.45, 0.48, 0.52) },
-  wagon: { length: r(4.2, 4.45, 4.8), wheelbaseRatio: r(0.57, 0.6, 0.62), height: r(1.42, 1.48, 1.56), width: r(1.65, 1.75, 1.85), clearance: r(0.12, 0.145, 0.17), frontOverhang: r(0.45, 0.48, 0.52) },
-  suv: { length: r(4.1, 4.4, 4.8), wheelbaseRatio: r(0.58, 0.6, 0.63), height: r(1.58, 1.68, 1.8), width: r(1.75, 1.82, 1.9), clearance: r(0.18, 0.2, 0.24), frontOverhang: r(0.5, 0.54, 0.58) },
-  pickup: { length: r(4.4, 4.75, 5.2), wheelbaseRatio: r(0.56, 0.59, 0.62), height: r(1.55, 1.7, 1.82), width: r(1.7, 1.82, 1.9), clearance: r(0.19, 0.22, 0.25), frontOverhang: r(0.42, 0.46, 0.5) },
+  hatch: { length: r(3.6, 3.95, 4.3), wheelbaseRatio: r(0.61, 0.63, 0.65), height: r(1.4, 1.46, 1.55), width: r(1.58, 1.7, 1.8), clearance: r(0.12, 0.145, 0.18), frontOverhang: r(0.47, 0.54, 0.6), dashToAxle: r(0.24, 0.32, 0.42) },
+  sedan: { length: r(4.2, 4.55, 4.9), wheelbaseRatio: r(0.58, 0.595, 0.61), height: r(1.38, 1.44, 1.5), width: r(1.65, 1.77, 1.85), clearance: r(0.12, 0.14, 0.16), frontOverhang: r(0.42, 0.46, 0.5), dashToAxle: r(0.3, 0.4, 0.5) },
+  wagon: { length: r(4.2, 4.5, 4.8), wheelbaseRatio: r(0.57, 0.59, 0.62), height: r(1.42, 1.48, 1.56), width: r(1.65, 1.77, 1.85), clearance: r(0.12, 0.145, 0.17), frontOverhang: r(0.42, 0.47, 0.52), dashToAxle: r(0.3, 0.38, 0.48) },
+  suv: { length: r(4.1, 4.45, 4.8), wheelbaseRatio: r(0.57, 0.59, 0.61), height: r(1.58, 1.68, 1.8), width: r(1.75, 1.83, 1.9), clearance: r(0.18, 0.2, 0.24), frontOverhang: r(0.47, 0.51, 0.55), dashToAxle: r(0.26, 0.34, 0.44) },
+  pickup: { length: r(4.4, 4.8, 5.2), wheelbaseRatio: r(0.57, 0.6, 0.63), height: r(1.55, 1.72, 1.82), width: r(1.7, 1.83, 1.9), clearance: r(0.19, 0.21, 0.25), frontOverhang: r(0.42, 0.45, 0.5), dashToAxle: r(0.3, 0.4, 0.5) },
 };
 
 /** Styling envelopes per era. */
 const ERA_RANGES: Readonly<Record<CarEra, { rake: Range3; belt: Range3; tumblehome: Range3; rim: Range3 }>> = {
-  eighties: { rake: r(48, 53, 57), belt: r(0.54, 0.58, 0.62), tumblehome: r(0.03, 0.06, 0.1), rim: r(12, 13, 14) },
-  nineties: { rake: r(52, 56, 60), belt: r(0.57, 0.61, 0.64), tumblehome: r(0.07, 0.11, 0.15), rim: r(13, 14, 16) },
+  eighties: { rake: r(46, 51, 55), belt: r(0.54, 0.58, 0.62), tumblehome: r(0.03, 0.06, 0.1), rim: r(12, 13, 14) },
+  nineties: { rake: r(55, 58, 62), belt: r(0.57, 0.61, 0.64), tumblehome: r(0.07, 0.11, 0.15), rim: r(13, 14, 16) },
   'two-thousands': { rake: r(55, 59, 63), belt: r(0.6, 0.63, 0.66), tumblehome: r(0.09, 0.13, 0.17), rim: r(14, 16, 17) },
-  modern: { rake: r(57, 62, 67), belt: r(0.62, 0.66, 0.7), tumblehome: r(0.1, 0.15, 0.22), rim: r(16, 17, 19) },
+  modern: { rake: r(60, 63, 68), belt: r(0.62, 0.66, 0.7), tumblehome: r(0.1, 0.15, 0.22), rim: r(16, 17, 19) },
 };
 
 const toRange = (range: Range3): NumericRandomRange => ({ min: range.min, max: range.max, mode: range.mode });
@@ -56,6 +60,7 @@ export const archetypeRange = {
   },
   clearance: (p: ParameterRecord): NumericRandomRange => toRange(BODY_STYLE_ARCHETYPES[styleOf(p)].clearance),
   frontOverhang: (p: ParameterRecord): NumericRandomRange => toRange(BODY_STYLE_ARCHETYPES[styleOf(p)].frontOverhang),
+  dashToAxle: (p: ParameterRecord): NumericRandomRange => toRange(BODY_STYLE_ARCHETYPES[styleOf(p)].dashToAxle),
   rake: (p: ParameterRecord): NumericRandomRange => {
     const rake = ERA_RANGES[eraOf(p)].rake;
     const upright = styleOf(p) === 'pickup' || styleOf(p) === 'suv' ? 4 : 0;

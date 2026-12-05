@@ -1,8 +1,8 @@
 # Ficha de família — `ground.car`
 
 - **Prioridade:** P0 (fatia vertical)
-- **Estado:** implementada — `generatorVersion` 2: hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
-- **Módulos compostos:** [wheel-set](../modules/wheel-set.md) v2, [lights](../modules/lights.md) v2, [glazing](../modules/glazing.md) v2, [powertrain](../modules/powertrain.md) v2, [seating](../modules/seating.md) v1
+- **Estado:** implementada — `generatorVersion` 5 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
+- **Módulos compostos:** [wheel-set](../modules/wheel-set.md) v3, [lights](../modules/lights.md) v3, [glazing](../modules/glazing.md) v3, [powertrain](../modules/powertrain.md) v3, [seating](../modules/seating.md) v1
 - **Código:** `src/model/families/ground/car/{index,schema,layout,archetypes}.ts`, `src/generators/ground/car/{sections,body,details,interior,generate}.ts`
 - **Decisões:** [ADR-08](../../decisoes/adr-08-carroceria-loft.md), [ADR-09](../../decisoes/adr-09-animacao-pivos-luzes.md), [ADR-10](../../decisoes/adr-10-aleatoriedade-coerente.md), [ADR-11](../../decisoes/adr-11-estilos-portas-paineis.md); pesquisa em [vehicle-references](../../research/vehicle-references.md)
 
@@ -53,7 +53,7 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 | `car.wheelbaseMeters` | Entre-eixos | float | 2,2–3,2 m |
 | `car.frontOverhangRatio` | Balanço dianteiro | float | 0,4–0,65 fração |
 | `car.groundClearanceMeters` | Vão livre | float | 0,1–0,27 m |
-| `car.dashToAxleMeters` | Painel ao eixo (dash-to-axle) | float | 0–0,5 m |
+| `car.dashToAxleMeters` | Painel ao eixo (dash-to-axle) | float | 0–0,6 m (padrão 0,32) |
 | `car.beltLineRatio` | Linha de cintura | float | 0,52–0,72 fração |
 | `car.windshieldRakeDegrees` | Inclinação do para-brisa | float | 40–68 ° |
 | `car.tumblehomeRatio` | Afinamento da cabine | float | 0–0,25 fração |
@@ -81,9 +81,9 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 ### 4.2 Herdados
 
 - Base universal: 12 chaves `base.*`, incluindo **acabamento da pintura** (brilhante, metálica, perolizada, acetinada, fosca, cromo, camaleão) e **envelopamento** (liso, faixas, faixa lateral, duas cores, degradê, fibra de carbono, camuflado) — [Fundação §1](../FOUNDATION.md), [materiais](../../materials/README.md).
-- `wheel-set` v2 (9 estilos de aro incluindo raios duplos, borda profunda, turbofan aero e raiados clássicos; ISO do pneu; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v2 (6 formatos de farol incluindo escamoteável `popup` estilo RX-7; DRL; neblina), `glazing` v2, `powertrain` v2 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque), `seating` v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
+- `wheel-set` v2 (9 estilos de aro incluindo raios duplos, borda profunda, turbofan aero e raiados clássicos; ISO do pneu; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v4 (6 formatos de farol incluindo escamoteável `popup` estilo RX-7 com bolsão recortado no bico, tampa rente e pivô `headlamps`; DRL; neblina), `glazing` v2, `powertrain` v2 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque), `seating` v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
 
-Total: 72 parâmetros (34 próprios + 38 herdados), medidos por `family.describe`.
+Total: 72 parâmetros (33 próprios + 39 herdados), medidos por `family.describe`.
 
 ### 4.3 Sorteio coerente (ADR-10)
 
@@ -92,6 +92,24 @@ Total: 72 parâmetros (34 próprios + 38 herdados), medidos por `family.describe
 ### 4.4 Layout dimensional
 
 `computeCarLayout` (`src/model/families/ground/car/layout.ts`) converte as medidas em cotas: eixos a ±entre-eixos/2, nariz e cauda pelos balanços, cintura pela fração da altura, base do para-brisa (`zCowl`) recuada do eixo dianteiro pelo dash-to-axle, teto pelas linhas do para-brisa e da traseira, vãos de porta (`doors`), abertura traseira (`rearOpening`: hatch, trunk ou tailgate), caçamba (`bed`) e arredondamentos de frente, queixo e traseira. As seções transversais ficam em `src/generators/ground/car/sections.ts`. O código é a fonte das fórmulas; esta ficha não as repete para não envelhecer.
+
+Regras de desenho da v3 (cada uma com a origem no comentário do código):
+
+| Regra | Valor | Fonte |
+| --- | --- | --- |
+| Base do para-brisa (cowl) | 24–36 % do comprimento a partir da frente (`dashToAxle` padrão 0,32 m; sorteio por carroceria) | dossiê Apêndice C.2 |
+| Borda do capô | 52–70 % da altura; queda = fração da altura por frente (`HOOD_DROP_FRACTION`) | dossiê Apêndices B.1/C.2 |
+| Nariz em vista lateral | quarto de elipse (alcance × queda, `ellipseRollAt`): a fáscia inclina para trás | capturas v0.4 |
+| Nariz em planta | quarto de elipse (`noseCornerWidth` até 50 % da meia-largura), curvatura mínima 3 cm | capturas v0.4 |
+| Seção lateral | barril: recolhe 4–5 cm até a soleira e 1,6 cm até o ombro; ombro 3–6,4 cm por época; cabine recuada do ombro (`greenhouseInset`) | capturas v0.4 |
+| Para-choque | altura por época (0,17 m anos 80 → 0,30 m atual) e faróis numa corda da planta | dossiê Apêndice B.2 |
+| Vidro traseiro do sedã | 48° (reto) / 58° (inclinado) da vertical | dossiê Apêndice C.2 |
+| Perfil do teto | ápice (`zRoofApex`) a 46–51 % do comprimento ou logo atrás do para-brisa; queda até o vidro traseiro de 2,5–8,5 % da altura da cabine por carroceria × traseira (`ROOF_PROFILE`); filetes de Hermite C¹ | [ADR-13](../../decisoes/adr-13-perfil-lateral.md), dossiê Apêndice C.2 ⚠️ |
+| Faróis e lanternas | embutidos: `body.lower`, `body.front-face`, `body.rear-face` e `body.bumpers` recortados pelo contorno da lâmpada (corte em prisma) | revisão do mantenedor |
+| Fáscia em faixas | grade entre placa e nariz; placa no topo do para-choque; entrada de ar e difusor abaixo da placa | revisão do mantenedor |
+| Peças internas | vedações, pisos e anteparas seguem a pele real (`skinHalfWidthAt`) | `tests/fitment.test.ts` |
+
+Verificação visual: `node scripts/capture.mjs` (vistas ortográficas `side`/`front`/`back`/`top` comparáveis a blueprint).
 
 ### 4.5 Regras semânticas
 
@@ -109,7 +127,7 @@ Total: 72 parâmetros (34 próprios + 38 herdados), medidos por `family.describe
 
 ## 5. Presets
 
-18 presets oficiais em `src/model/presets.ts`, categorizados em `base`, `urbano`, `esportivo`, `classico`, `utilitario` e `especial`:
+19 presets oficiais em `src/model/presets.ts`, categorizados em `base`, `urbano`, `esportivo`, `classico`, `utilitario` e `especial`:
 - `car.base` (Carro base)
 - `car.popular-classico`, `car.compacto-moderno`, `car.hot-hatch`, `car.tuner-rx7` (Tuner Pop-Up RX-7), `car.conversivel-roadster` (Roadster conversível), `car.eletrico-urbano`, `car.aventureiro`, `car.sedan-familiar`, `car.cupe-classico`, `car.perua` (Perua 6 lugares), `car.suv-urbano`, `car.picape-cabine-dupla`, `car.picape-trabalho`, `car.envelopado`, `car.formula-1` (Fórmula 1 Monoposto), `car.pioneiro-1900` (Pioneiro clássico 1900), `car.retro-ps1`, `car.abandonado`.
 
@@ -150,6 +168,7 @@ Pintura em três zonas (`lower`, `upper`, `detail`) com o acabamento e o envelop
 - [x] Hierarquia de pivôs no GLB: posição mundial de cada peça = transform da peça; pneu sob o pivô de giro, que fica sob o de esterço.
 - [x] Pose (`pose.set`) não altera receita nem histórico e descarta pivôs que deixam de existir.
 - [x] Verificação visual WebGL (Chrome + SwiftShader): carrocerias fechadas e abertas sem vãos no cofre ou no porta-malas, conversível, F1, RX-7 pop-up e pioneiro 1900.
+- [x] v0.4: proporções do dossiê testadas em `tests/design-and-migration.test.ts` (cowl, borda do capô, nariz em planta e em perfil) e capturas antes/depois de hatch, sedã, SUV e cabine.
 - [ ] Janelas laterais fixas (quarter) ainda ficam sobre pintura, sem furo.
 - [ ] Revisão estética do mantenedor.
 

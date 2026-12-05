@@ -63,6 +63,22 @@ function apertureFrame(socket: ApertureSocket): { frame: SurfaceFrame; outline: 
   return { frame, outline: area < 0 ? outline.reverse() : outline };
 }
 
+/** Edges shorter than this (meters) come from clipping round-off and fold the triangle fan of the pane. */
+const MIN_OUTLINE_EDGE_METERS = 0.005;
+
+/** Drops vertices closer than `minimum` to the previously kept one (keeps at least a triangle). */
+function pruneShortEdges(outline: readonly OutlinePoint[], minimum: number): OutlinePoint[] {
+  const kept: OutlinePoint[] = [];
+  for (const point of outline) {
+    const last = kept[kept.length - 1];
+    if (!last || Math.hypot(point[0] - last[0], point[1] - last[1]) >= minimum) kept.push(point);
+  }
+  const first = kept[0];
+  const last = kept[kept.length - 1];
+  if (kept.length > 3 && first && last && Math.hypot(first[0] - last[0], first[1] - last[1]) < minimum) kept.pop();
+  return kept.length >= 3 ? kept : [...outline];
+}
+
 /** True when every edge of `inset` keeps the direction of the matching edge of `outline` (no fold-over). */
 function keepsShape(outline: readonly OutlinePoint[], inset: readonly OutlinePoint[]): boolean {
   return outline.every(([u0, v0], k) => {
@@ -73,11 +89,16 @@ function keepsShape(outline: readonly OutlinePoint[], inset: readonly OutlinePoi
   });
 }
 
-/** Insets by `distance`, falling back to a 2 mm inset when the opening is too small for the requested one. */
+/**
+ * Insets by `distance`, falling back to a 2 mm inset when the opening is too small for the requested one, and
+ * to the bare outline when even that folds (very acute slivers, e.g. a door glass ahead of a raked A pillar).
+ * Callers prune short edges first (once), so the pane and the frame keep the same vertex pairing.
+ */
 function safeInset(outline: readonly OutlinePoint[], distance: number): { readonly outline: OutlinePoint[]; readonly fitted: boolean } {
   const inset = insetConvexOutline(outline, distance);
   if (keepsShape(outline, inset)) return { outline: inset, fitted: true };
-  return { outline: insetConvexOutline(outline, 0.002), fitted: false };
+  const minimal = insetConvexOutline(outline, 0.002);
+  return { outline: keepsShape(outline, minimal) ? minimal : [...outline], fitted: false };
 }
 
 /** Moves every edge of a convex CCW polygon inward by `distance`. */
@@ -289,12 +310,15 @@ export function buildGlazing(context: BuildContext, apertures: readonly Aperture
     if ((aperture.role === 'windshield' || aperture.role === 'rear') && aperture.corners.length >= 6 && buildCurvedAperture(aperture, isFlush, trimWidth, group)) {
       continue;
     }
-    const { frame, outline } = apertureFrame(aperture);
+    const apertureLayout = apertureFrame(aperture);
+    const frame = apertureLayout.frame;
+    const outline = pruneShortEdges(apertureLayout.outline, MIN_OUTLINE_EDGE_METERS);
     const isCanopy = aperture.role === 'canopy';
     const baseOffset = isCanopy ? 0.002 : -0.003;
     if (aperture.darkBacking) group.backing.push(buildExtrudedOutlineMesh({ outline, frame, depth: 0, backOffset: baseOffset }));
     const pane = safeInset(outline, isFlush ? 0.002 : frameWidth * 0.45);
-    group.glass.push(buildExtrudedOutlineMesh({ outline: pane.outline, frame, depth: 0.004, backOffset: baseOffset }));
+    // The pane pairs with nothing, so it may drop edges the inset collapsed (the frame below keeps its pairing).
+    group.glass.push(buildExtrudedOutlineMesh({ outline: pruneShortEdges(pane.outline, MIN_OUTLINE_EDGE_METERS), frame, depth: 0.004, backOffset: baseOffset }));
     const innerFit = safeInset(outline, trimWidth);
     if (trimWidth > 0 && innerFit.fitted) {
       const inner = innerFit.outline;
