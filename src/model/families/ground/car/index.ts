@@ -20,7 +20,7 @@ export * from './layout';
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 5;
+export const CAR_GENERATOR_VERSION = 6;
 
 const COMPOSED: ComposedSchema = composeVehicleSchema(
   { module: BASE_MODULE, overrides: { 'base.paintFinish': { randomWeightsWhen: archetypeWeights.finish } } },
@@ -33,6 +33,8 @@ const COMPOSED: ComposedSchema = composeVehicleSchema(
         'wheels.tireWidthMm': { min: 135, max: 275, defaultValue: 175, randomRangeWhen: archetypeRange.tireWidth, randomOrder: -9 },
         'wheels.tireAspectPercent': { min: 30, max: 80, defaultValue: 65, randomRangeWhen: archetypeRange.aspect, randomOrder: -8 },
         'wheels.boltCount': { min: 3, max: 6, defaultValue: 4 },
+        // The random draw stays within factory fitment (no poke); lower ET is a deliberate stance choice.
+        'wheels.offsetEtMm': { randomRangeWhen: () => ({ min: 28, max: 45, mode: 35 }) },
       },
     },
     {
@@ -209,11 +211,22 @@ export function validateCarSemantics(parameters: ParameterRecord): readonly Diag
       ['car.lengthMeters', 'car.wheelbaseMeters', 'car.frontOverhangRatio', ...wheelSize]));
   }
 
-  const innerWell = layout.halfTrack - layout.wheel.tireWidth / 2 - 0.04;
+  const innerWell = layout.wheelInnerFaceX - 0.04;
   if (innerWell < 0.45) {
     diagnostics.push(error('CAR_TIRES_TOO_WIDE', 'parameters.wheels.tireWidthMm',
-      `Os pneus de ${Math.round(layout.wheel.tireWidth * 1000)} mm deixam só ${fmt(innerWell * 2)} m de assoalho entre as caixas de roda (mínimo 0,90 m).`,
-      'Use pneus mais estreitos ou aumente a largura do carro.', ['wheels.tireWidthMm', 'car.widthMeters']));
+      `Os pneus de ${Math.round(layout.rearWheel.tireWidth * 1000)} mm deixam só ${fmt(innerWell * 2)} m de assoalho entre as caixas de roda (mínimo 0,90 m).`,
+      'Use pneus mais estreitos, menos diferença no pneu traseiro, um offset (ET) menor ou aumente a largura do carro.',
+      ['wheels.tireWidthMm', 'wheels.staggerMm', 'wheels.offsetEtMm', 'car.widthMeters']));
+  }
+
+  const poke = layout.wheelOuterFaceX - layout.halfWidth;
+  if (poke > 0.003) {
+    diagnostics.push({
+      code: 'CAR_WHEEL_POKE', severity: 'warning', path: 'parameters.wheels.offsetEtMm',
+      message: `Os pneus saem ${Math.round(poke * 1000)} mm para fora da lataria: offset (ET) baixo empurra a roda para fora.`,
+      hint: 'É o visual "stance". Para a roda ficar dentro do para-lama, aumente o ET (35 é a posição de fábrica) ou reduza a diferença do pneu traseiro.',
+      relatedPaths: ['wheels.offsetEtMm', 'wheels.staggerMm', 'wheels.tireWidthMm', 'car.widthMeters'],
+    });
   }
 
   const roofLength = layout.zRoofFront - layout.zRoofRear;

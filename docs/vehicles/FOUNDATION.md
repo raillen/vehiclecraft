@@ -76,7 +76,7 @@ A família **oferece** sockets tipados; o módulo **consome** e devolve os ids o
 
 | Tipo | Interface (arquivo) | Campos essenciais |
 | --- | --- | --- |
-| Eixo | `AxleSocket` (`model/modules/wheel-set.ts`) | `id`, `positionZ`, `halfTrack` (0 = roda central), `steerable`, `maxSteerDegrees` |
+| Eixo | `AxleSocket` (`model/modules/wheel-set.ts`) | `id`, `positionZ`, `halfTrack` (0 = roda central; plano do cubo, o módulo soma o deslocamento do ET), `steerable`, `maxSteerDegrees`, `tireSet` (`rear` = pneu traseiro mais largo) |
 | Lâmpada | `LampSocket` (`model/modules/lights.ts`) | `id`, `role` (headlamp/taillamp/fog), `side`, `position`, `normal` (para fora), `up`, `maxWidth`, `maxHeight` |
 | Abertura de vidro | `ApertureSocket` (`model/modules/glazing.ts`) | `id`, `role`, 4 `corners` coplanares em volta do perímetro, `normal` para fora |
 | Escapamento | `ExhaustSocket` (`model/modules/powertrain.ts`) | `id`, `slot` (left/center/right), `position`, `direction` do fluxo |

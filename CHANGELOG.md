@@ -4,7 +4,7 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 5; `lights` v4; `wheel-set`, `glazing` e `powertrain` v3.
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 6; `lights` v4; `wheel-set` v4; `glazing` e `powertrain` v3.
 
 ### Alterado — modelagem
 
@@ -22,6 +22,15 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - **Migração de receitas:** receitas de versões anteriores da mesma família são atualizadas na importação com o aviso `RECIPE_MIGRATED` (parâmetros novos recebem o padrão); versões futuras continuam rejeitadas.
 - **Verificação WebGL versionada:** `tools/capture/` + `scripts/capture.mjs` (Chrome + SwiftShader, sem dependências), com vistas ortográficas e `--hide` para isolar peças.
 - `docs/research/dossie-pesquisa.md` (markdown do dossiê) e `docs/IMPLEMENTATION_PLAN.md`.
+
+### Alterado — rodas (`wheel-set` v4, `generatorVersion` 6)
+
+- **Offset (`wheels.offsetEtMm`, −20…45 mm, padrão 35):** ET menor empurra a roda para fora; o módulo desloca pneu, aro, freio, pivôs e contatos com o chão. Aviso didático `CAR_WHEEL_POKE` quando o pneu sai da lataria; o sorteio fica em ET 28–45 (sem "stance" acidental).
+- **Pneu traseiro mais largo (`wheels.staggerMm`, 0–60 mm):** mesmo diâmetro (o flanco mantém a altura em mm); a família calcula a bitola traseira para o pneu largo ficar alinhado ao dianteiro, e as caixas de roda e o assoalho seguem a face interna mais interna. `CAR_TIRES_TOO_WIDE` passa a considerar stagger e ET.
+- **Aro `eight-spoke`** (8 raios largos estilo Minilite), com card e ícone `rim-eight`.
+- **Disco de freio a 68 % do aro** (era 82 %, dossiê B.3); a pinça acompanha a borda do disco.
+- Com os padrões, só discos e pinças mudaram de forma (golden: 152 + 152 peças); sementes de textura mudam com as versões.
+- Evidência: `tests/wheels.test.ts` (7 casos; dois comprovados por mutação: sem o deslocamento do ET e sem a bitola traseira, cada um reprova).
 
 ### Alterado — perfil do teto (ADR-13, `generatorVersion` 5)
 

@@ -1,4 +1,6 @@
-# Módulo `wheel-set` (v3)
+# Módulo `wheel-set` (v4)
+
+**v4 (v0.4, plano 3.1):** offset `wheels.offsetEtMm` (o módulo desloca a roda (35 − ET) mm para fora do plano do cubo; famílias usam `wheelOutboardShift` para validar), pneu traseiro mais largo `wheels.staggerMm` (mesmo diâmetro; `computeWheelDimensions(p, 'rear')`, `AxleSocket.tireSet: 'rear'`), aro `eight-spoke` (Minilite) e disco de freio a 68 % do raio do aro (era 82 %; dossiê B.3), com a pinça na borda do disco. Teste: `tests/wheels.test.ts`.
 
 **v3 (v0.4):** disco de freio em ferro fundido (variante `cast-iron` do material `metal-dark`, porte de GLSL Studies metals/05). Geometria igual à v2.
 
@@ -23,11 +25,13 @@ Pneu + aro + cubo + porcas em cada lado de cada eixo oferecido. Pivôs de giro e
 
 | Chave | Tipo | Limites módulo | Default | Random | Notas |
 | --- | --- | --- | --- | --- | --- |
-| `wheels.rimStyle` | part | steel-plain, steel-hubcap, five-spoke, multi-spoke, mesh | steel-hubcap | weighted | Cards com vista `wheel`, tags `wheel`. |
+| `wheels.rimStyle` | part | steel-plain, steel-hubcap, five-spoke, split-spoke, deep-dish, eight-spoke, multi-spoke, mesh, aero-turbofan, wire-classic | steel-hubcap | weighted | Cards com vista `wheel`, tags `wheel`. |
 | `wheels.spokeCount` | int | 6–12 | 8 | uniform | Visível só para multi-spoke e mesh. |
 | `wheels.rimDiameterInches` | int | 10–24 | 14 | triangular | ground.car estreita para 12–20. |
 | `wheels.tireWidthMm` | int | 25–395 (passo 5) | 175 | triangular | ground.car: 135–265. |
 | `wheels.tireAspectPercent` | int | 25–100 (passo 5) | 65 | triangular | ground.car: 30–80. |
+| `wheels.offsetEtMm` | int | −20–45 mm | 35 | triangular | ground.car sorteia 28–45. |
+| `wheels.staggerMm` | int | 0–60 mm (passo 5) | 0 | fixed | Pneu traseiro mais largo, mesmo diâmetro. |
 | `wheels.treadPattern` | part | street, all-terrain, slick | street | weighted | Só textura (variante da receita `rubber-tread`). |
 | `wheels.rimFinish` | enum | painted, chrome, machined | painted | weighted | |
 | `wheels.rimColor` | color | — | #9aa1a8 | weighted | Visível com `painted`. |
@@ -35,11 +39,11 @@ Pneu + aro + cubo + porcas em cada lado de cada eixo oferecido. Pivôs de giro e
 
 ## Socket consumido: `AxleSocket`
 
-`{ id, positionZ, halfTrack, steerable, maxSteerDegrees }`. `halfTrack > 0` → rodas `left` (+X) e `right` (−X); `0` → roda `center` (moto, bicicleta). A altura do cubo é sempre o raio do pneu (roda apoiada em y = 0).
+`{ id, positionZ, halfTrack, steerable, maxSteerDegrees, tireSet? }`. `halfTrack` é o plano do cubo (o módulo soma o deslocamento do ET); `tireSet: 'rear'` monta o pneu do stagger. `halfTrack > 0` → rodas `left` (+X) e `right` (−X); `0` → roda `center` (moto, bicicleta). A altura do cubo é sempre o raio do pneu (roda apoiada em y = 0).
 
 ## Derivados
 
-`computeWheelDimensions(parameters) → { rimRadius, tireRadius, tireWidth, sidewallHeight }` em metros. Famílias **devem** usar isso para dimensionar caixas de roda e validar folgas.
+`computeWheelDimensions(parameters, tireSet = 'front') → { rimRadius, tireRadius, tireWidth, sidewallHeight }` em metros; `wheelOutboardShift(parameters)` = deslocamento do ET em metros. Famílias **devem** usar isso para dimensionar caixas de roda e validar folgas.
 
 ## Geometria
 

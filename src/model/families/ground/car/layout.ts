@@ -2,7 +2,7 @@
 // +Y up, +Z forward, +X left, origin on the ground at the wheelbase center). ADR-08, ADR-11.
 import type { ParameterRecord } from '../../../assets/contract';
 import { readNumber, readString } from '../../../assets/parameter-schema';
-import { computeWheelDimensions, type WheelDimensions } from '../../../modules/wheel-set';
+import { computeWheelDimensions, wheelOutboardShift, type WheelDimensions } from '../../../modules/wheel-set';
 import type { CarBodyStyle, CarEra } from './archetypes';
 import { ROOF_PROFILE, roofApexZ, roofRearDropRatio, type RearShape } from './profile';
 import { hasRearHatch } from './schema';
@@ -33,6 +33,16 @@ export interface CarLayout {
   readonly wheel: WheelDimensions;
   readonly halfWidth: number;
   readonly halfTrack: number;
+  /** Staggered rear tire (same diameter as `wheel`, possibly wider). */
+  readonly rearWheel: WheelDimensions;
+  /** Rear hub plane: the wider rear tire keeps the same 12 mm inset from the body side as the front. */
+  readonly rearHalfTrack: number;
+  /** Outboard shift of both wheels from the hub planes, from the offset (ET); negative = tucked in. */
+  readonly wheelShift: number;
+  /** Innermost tire face of either axle (m from the centerline): wheel tubs and floors stay inboard of it. */
+  readonly wheelInnerFaceX: number;
+  /** Outermost tire face of either axle: past `halfWidth` the tire pokes out of the arch. */
+  readonly wheelOuterFaceX: number;
   readonly archRadius: number;
   readonly zNose: number;
   readonly zTail: number;
@@ -208,6 +218,10 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   const zRoofFront = zCowl - cabinHeight * Math.tan(rake);
   const archRadius = wheel.tireRadius + ARCH_CLEARANCE_METERS;
   const halfWidth = width / 2;
+  const rearWheel = computeWheelDimensions(parameters, 'rear');
+  const wheelShift = wheelOutboardShift(parameters);
+  const frontHalfTrack = halfWidth - wheel.tireWidth / 2 - 0.012;
+  const rearHalfTrack = halfWidth - rearWheel.tireWidth / 2 - 0.012;
 
   // Side doors live between the arches; tighter clearance brings the A-pillar seam forward like real hatchbacks.
   const zDoorFront = Math.min(zCowl - 0.02, zFrontAxle - archRadius - 0.02);
@@ -270,7 +284,12 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     era,
     wheel,
     halfWidth,
-    halfTrack: halfWidth - wheel.tireWidth / 2 - 0.012,
+    halfTrack: frontHalfTrack,
+    rearWheel,
+    rearHalfTrack,
+    wheelShift,
+    wheelInnerFaceX: Math.min(frontHalfTrack - wheel.tireWidth / 2, rearHalfTrack - rearWheel.tireWidth / 2) + wheelShift,
+    wheelOuterFaceX: Math.max(frontHalfTrack + wheel.tireWidth / 2, rearHalfTrack + rearWheel.tireWidth / 2) + wheelShift,
     archRadius,
     zNose,
     zTail,

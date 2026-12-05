@@ -61,6 +61,7 @@ export type PartIconId =
   | 'rim-deep'
   | 'rim-turbofan'
   | 'rim-wire'
+  | 'rim-eight'
   | 'tread-street'
   | 'tread-terrain'
   | 'tread-semislick'

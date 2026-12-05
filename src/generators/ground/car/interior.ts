@@ -506,7 +506,7 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
   const screenPieces: MeshData[] = [];
 
   // ---- Contoured carpet floor pan (notched cleanly around front & rear wheel arches!) + front floor mats ----
-  const wheelTubFloorHalf = Math.max(0.22, layout.halfTrack - layout.wheel.tireWidth * 0.5 - 0.034);
+  const wheelTubFloorHalf = Math.max(0.22, layout.wheelInnerFaceX - 0.034);
   const archFloorClear = layout.archRadius + 0.018;
   const wideZRear = Math.max(cabinRear, layout.zRearAxle + archFloorClear);
   const wideZFront = Math.min(layout.zCowl - 0.01, layout.zFrontAxle - archFloorClear);
@@ -970,7 +970,7 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
     return Math.max(baseY, layout.wheel.tireRadius + Math.sqrt(Math.max(0, archClearR * archClearR - dz * dz)));
   };
   const engineZs = sampleApronZ(bayZRear, bayZFront, layout.zFrontAxle, archClearR, apronSteps, detailed);
-  const wheelTubInboardX = Math.max(0.24, layout.halfTrack - layout.wheel.tireWidth * 0.5 - 0.032);
+  const wheelTubInboardX = Math.max(0.24, layout.wheelInnerFaceX - 0.032);
   const tubSegs = lod === 0 ? 10 : lod === 1 ? 3 : 2;
 
   // The pan and the lower bulkhead reach the bowed nose: keep them inside its narrowest skin at their own height.

@@ -24,6 +24,7 @@ const PATHS: Readonly<Record<PartIconId, string>> = {
   'rim-deep': `${WHEEL}M24 9a7 7 0 1 0 .01 0ZM24 16V9M18 19l6-3 6 3`,
   'rim-turbofan': `${WHEEL}M24 10a6 6 0 1 0 .01 0ZM24 4v6M34 10l-5 3M34 22l-5-3M24 28v-6M14 22l5-3M14 10l5 3`,
   'rim-wire': `${WHEEL}M24 4v24M12 16h24M15 7l18 18M33 7 15 25M20 4l8 24M28 4l-8 24`,
+  'rim-eight': `${WHEEL}M24 12a4 4 0 1 0 .01 0ZM24 12V5M24 20v7M20 16h-7M28 16h7M21 13l-5-5M27 13l5-5M21 19l-5 5M27 19l5 5`,
   'tread-street': 'M10 4h28v24H10ZM19 4v24M24 4v24M29 4v24',
   'tread-terrain': 'M10 4h28v24H10ZM10 10h10v6H10ZM28 10h10v6H28ZM18 20h12v6H18Z',
   'tread-semislick': 'M10 4h28v24H10ZM14 8l6 4M34 8l-6 4M14 18l6 4M34 18l-6 4',

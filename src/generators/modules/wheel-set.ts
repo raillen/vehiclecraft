@@ -5,9 +5,11 @@ import type { MeshData, NamedPivot, VectorTuple } from '../../model/assets/contr
 import { readBoolean, readNumber, readString } from '../../model/assets/parameter-schema';
 import {
   computeWheelDimensions,
+  wheelOutboardShift,
   WHEEL_SET_MODULE_ID,
   WHEEL_SET_MODULE_VERSION,
   type AxleSocket,
+  type TireSet,
   type WheelDimensions,
 } from '../../model/modules/wheel-set';
 import type { AddPartInput } from '../shared/assembly';
@@ -103,6 +105,9 @@ function buildLugNuts(faceX: number, dims: WheelDimensions, count: number): Mesh
   return meshes;
 }
 
+/** Rotor outer radius as a fraction of the rim radius: real rotors are ~68–72 % of the rim (dossier B.3). */
+const DISC_RADIUS_RATIO = 0.68;
+
 /** Ventilated disc + hat, behind the spokes; spins with the wheel. */
 function buildBrakeDiscMesh(dims: WheelDimensions, faceX: number, segments: number): MeshData {
   const r = dims.rimRadius;
@@ -111,8 +116,8 @@ function buildBrakeDiscMesh(dims: WheelDimensions, faceX: number, segments: numb
   return buildLatheMesh({
     profile: [
       [x1, r * 0.28],
-      [x1, r * 0.82],
-      [x0, r * 0.82],
+      [x1, r * DISC_RADIUS_RATIO],
+      [x0, r * DISC_RADIUS_RATIO],
       [x0, r * 0.36],
       [x0 + 0.028, r * 0.31],
       [x0 + 0.028, 0],
@@ -126,14 +131,17 @@ function buildCaliperMesh(dims: WheelDimensions, faceX: number): MeshData {
   const r = dims.rimRadius;
   const x0 = faceX - 0.048 + 0.016;
   const x1 = x0 - 0.054;
+  // Clamps the rotor edge: from 18 % of the rim radius inside the rotor to 7 % beyond it.
+  const inner = r * (DISC_RADIUS_RATIO - 0.18);
+  const outer = r * (DISC_RADIUS_RATIO + 0.07);
   return buildLatheMesh({
     profile: [
-      [x1, r * 0.64],
-      [x1, r * 0.91],
-      [x0, r * 0.91],
-      [x0 + 0.005, r * 0.82],
-      [x0, r * 0.64],
-      [x1, r * 0.64],
+      [x1, inner],
+      [x1, outer],
+      [x0, outer],
+      [x0 + 0.005, r * DISC_RADIUS_RATIO],
+      [x0, inner],
+      [x1, inner],
     ],
     segments: 6,
     startAngle: -Math.PI * 0.64,
@@ -143,6 +151,7 @@ function buildCaliperMesh(dims: WheelDimensions, faceX: number): MeshData {
 
 /** Rim facing +X (vehicle left side); the right side mirrors it. */
 function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: number): MeshData {
+  // Sized from the tire width: a staggered rear set gets a wider rim and lip automatically.
   const style = readString(context.parameters, 'wheels.rimStyle');
   const r = dims.rimRadius;
   const hw = dims.tireWidth / 2;
@@ -234,6 +243,10 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
       pieces.push(...buildSpokes(recessedX, dims, 6, 0.26, 0.83, r * 0.18, r * 0.24, 0, spokeDepth));
       break;
     }
+    case 'eight-spoke':
+      // Minilite-style: eight broad spokes widening toward the rim, windows about as wide as the spokes.
+      pieces.push(...buildSpokes(faceX, dims, 8, 0.3, 0.9, r * 0.2, r * 0.36, 0, spokeDepth));
+      break;
     case 'multi-spoke': {
       const count = readNumber(context.parameters, 'wheels.spokeCount');
       // Sleek tapered turbine/multi-spoke alloy blades
@@ -309,18 +322,28 @@ function rimMaterial(context: BuildContext, textureSeed: number) {
 }
 
 export function buildWheelSet(context: BuildContext, axles: readonly AxleSocket[]): ModuleBuildOutput {
-  const dims = computeWheelDimensions(context.parameters);
   const segments = resolveSegments(context, 48, 8);
-  const faceX = dims.tireWidth * 0.28 - readNumber(context.parameters, 'wheels.rimDepth') * 0.048;
-  const tireLeft = buildTireMesh(dims, segments, context.lod < 2);
-  const rimLeft = buildRimMesh(context, dims, segments);
-  const brakeLeft = buildBrakeDiscMesh(dims, faceX, resolveSegments(context, 32, 8));
-  const caliperLeft = buildCaliperMesh(dims, faceX);
-  const tireRight = mirrorMeshX(tireLeft);
-  const rimRight = mirrorMeshX(rimLeft);
-  const brakeRight = mirrorMeshX(brakeLeft);
-  const caliperRight = mirrorMeshX(caliperLeft);
+  const depthShift = readNumber(context.parameters, 'wheels.rimDepth') * 0.048;
   const showBrakes = context.lod < 2;
+  /** Left-side meshes per tire set; the right side mirrors them. Built once per set actually used. */
+  interface WheelMeshes { readonly dims: WheelDimensions; readonly left: readonly MeshData[]; readonly right: readonly MeshData[] }
+  const meshSets = new Map<TireSet, WheelMeshes>();
+  const meshesFor = (tireSet: TireSet): WheelMeshes => {
+    const cached = meshSets.get(tireSet);
+    if (cached) return cached;
+    const dims = computeWheelDimensions(context.parameters, tireSet);
+    const faceX = dims.tireWidth * 0.28 - depthShift;
+    const left = [
+      buildTireMesh(dims, segments, context.lod < 2),
+      buildRimMesh(context, dims, segments),
+      buildBrakeDiscMesh(dims, faceX, resolveSegments(context, 32, 8)),
+      buildCaliperMesh(dims, faceX),
+    ];
+    const built = { dims, left, right: left.map(mirrorMeshX) };
+    meshSets.set(tireSet, built);
+    return built;
+  };
+  const outboard = wheelOutboardShift(context.parameters);
   const seed = (component: string): number => deriveComponentSeed(context, WHEEL_SET_MODULE_ID, WHEEL_SET_MODULE_VERSION, component);
   const tireMaterial = createMaterial(context, {
     preset: 'rubber-tire',
@@ -337,8 +360,14 @@ export function buildWheelSet(context: BuildContext, axles: readonly AxleSocket[
   const contacts: VectorTuple[] = [];
   for (const axle of axles) {
     const sides: readonly ('left' | 'right' | 'center')[] = axle.halfTrack > 0 ? ['left', 'right'] : ['center'];
+    const { dims, left, right } = meshesFor(axle.tireSet ?? 'front');
+    const [tireLeft, rimLeft, brakeLeft, caliperLeft] = left;
+    const [tireRight, rimRight, brakeRight, caliperRight] = right;
+    if (!tireLeft || !rimLeft || !brakeLeft || !caliperLeft || !tireRight || !rimRight || !brakeRight || !caliperRight) throw new Error('wheel meshes missing');
     for (const side of sides) {
-      const x = side === 'left' ? axle.halfTrack : side === 'right' ? -axle.halfTrack : 0;
+      // A centered wheel has no outboard side, so the offset does not move it.
+      const track = axle.halfTrack + outboard;
+      const x = side === 'left' ? track : side === 'right' ? -track : 0;
       const origin: VectorTuple = [x, dims.tireRadius, axle.positionZ];
       const baseId = `wheel.${axle.id}.${side}`;
       const mirrored = side === 'right';

@@ -995,7 +995,7 @@ export function buildCladding(layout: CarLayout, flare: number, style: string, s
 
 /** Dark wheel-well liners: sealed half-cylinder barrel + inner bulkhead disk so zero daylight leaks behind tires. */
 export function buildWheelLiners(layout: CarLayout, segments: number): MeshData {
-  const inner = Math.max(0.18, Math.min(layout.halfTrack - layout.wheel.tireWidth / 2 - 0.14, layout.halfWidth - 0.34));
+  const inner = Math.max(0.18, Math.min(layout.wheelInnerFaceX - 0.14, layout.halfWidth - 0.34));
   const outer = layout.halfWidth - 0.008;
   const radius = layout.archRadius + 0.014;
   const left = buildLatheMesh({ profile: [[outer, radius], [inner, radius], [inner, 0.01]], segments, startAngle: -Math.PI / 2, endAngle: Math.PI / 2 });

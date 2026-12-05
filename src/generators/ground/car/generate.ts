@@ -166,7 +166,7 @@ function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop
   return {
     axles: [
       { id: 'front', positionZ: layout.zFrontAxle, halfTrack: layout.halfTrack, steerable: true, maxSteerDegrees: 35 },
-      { id: 'rear', positionZ: layout.zRearAxle, halfTrack: layout.halfTrack, steerable: false, maxSteerDegrees: 0 },
+      { id: 'rear', positionZ: layout.zRearAxle, halfTrack: layout.rearHalfTrack, steerable: false, maxSteerDegrees: 0, tireSet: 'rear' },
     ],
     lamps,
     exhausts: [

@@ -6,7 +6,7 @@ import type { ParameterRecord } from '../assets/contract';
 import { readNumber, type ParameterDefinition } from '../assets/parameter-schema';
 
 export const WHEEL_SET_MODULE_ID = 'wheel-set';
-export const WHEEL_SET_MODULE_VERSION = 3;
+export const WHEEL_SET_MODULE_VERSION = 4;
 
 /** Socket offered by a family: one axle with a wheel on each side (or one centered wheel). */
 export interface AxleSocket {
@@ -17,7 +17,14 @@ export interface AxleSocket {
   readonly halfTrack: number;
   readonly steerable: boolean;
   readonly maxSteerDegrees: number;
+  /** `rear` mounts the staggered (wider) tire; default `front`. */
+  readonly tireSet?: TireSet;
 }
+
+export type TireSet = 'front' | 'rear';
+
+/** Offset (ET) at which the rim sits exactly where the family's hub plane puts it, mm. */
+export const REFERENCE_OFFSET_ET_MM = 35;
 
 export interface WheelDimensions {
   readonly rimRadius: number;
@@ -32,18 +39,25 @@ const INCH_TO_METERS = 0.0254;
  * ISO metric tire code (e.g. 175/65 R14): overall diameter = 2 × width × aspect/100 + rim × 25.4 mm.
  * Source: ETRTO/ISO 4000-1 sizing as summarized in docs/vehicles/modules/wheel-set.md.
  */
-export function computeWheelDimensions(parameters: ParameterRecord): WheelDimensions {
+export function computeWheelDimensions(parameters: ParameterRecord, tireSet: TireSet = 'front'): WheelDimensions {
   const rimInches = readNumber(parameters, 'wheels.rimDiameterInches');
   const widthMm = readNumber(parameters, 'wheels.tireWidthMm');
   const aspect = readNumber(parameters, 'wheels.tireAspectPercent');
+  // The staggered rear tire keeps the front sidewall height (a lower aspect), so both axles share one diameter.
   const sidewallHeight = (widthMm * aspect) / 100 / 1000;
   const rimRadius = (rimInches * INCH_TO_METERS) / 2;
+  const stagger = tireSet === 'rear' ? readNumber(parameters, 'wheels.staggerMm') : 0;
   return {
     rimRadius,
     tireRadius: rimRadius + sidewallHeight,
-    tireWidth: widthMm / 1000,
+    tireWidth: (widthMm + stagger) / 1000,
     sidewallHeight,
   };
+}
+
+/** How far (m) the wheel center plane sits outboard of the hub plane: lower ET pushes the wheel out. */
+export function wheelOutboardShift(parameters: ParameterRecord): number {
+  return (REFERENCE_OFFSET_ET_MM - readNumber(parameters, 'wheels.offsetEtMm')) / 1000;
 }
 
 const isSpokedRim = (parameters: ParameterRecord): boolean =>
@@ -65,6 +79,7 @@ const WHEEL_SET_SCHEMA: readonly ParameterDefinition[] = [
       { value: 'five-spoke', label: '5 raios', description: 'Liga leve com cinco raios largos.', icon: 'rim-five' },
       { value: 'split-spoke', label: 'Raios duplos', description: 'Cinco pares de raios finos esportivos.', icon: 'rim-split' },
       { value: 'deep-dish', label: 'Borda profunda', description: 'Lábio largo polido e centro recuado estilo tuner (NFS / Juiced).', icon: 'rim-deep' },
+      { value: 'eight-spoke', label: '8 raios', description: 'Oito raios largos e retos de liga leve clássica (estilo Minilite).', icon: 'rim-eight', weight: 0.6 },
       { value: 'multi-spoke', label: 'Multirraios', description: 'Raios finos em número ajustável.', icon: 'rim-multi' },
       { value: 'mesh', label: 'Colmeia', description: 'Raios cruzados formando malha.', icon: 'rim-mesh', weight: 0.6 },
       { value: 'aero-turbofan', label: 'Turbofan Aero', description: 'Disco aerodinâmico aletado de competição.', icon: 'rim-turbofan', weight: 0.4 },
@@ -140,6 +155,38 @@ const WHEEL_SET_SCHEMA: readonly ParameterDefinition[] = [
     affects: 'geometry',
     randomPolicy: 'triangular',
     subSeedComponent: 'wheel-set:size',
+  },
+  {
+    key: 'wheels.offsetEtMm',
+    type: 'int',
+    owner: WHEEL_SET_MODULE_ID,
+    label: 'Offset da roda (ET)',
+    description: 'Distância entre o centro do aro e a face de montagem. ET menor empurra a roda para fora (35 = posição de fábrica).',
+    unit: 'mm',
+    min: -20,
+    max: 45,
+    step: 1,
+    defaultValue: REFERENCE_OFFSET_ET_MM,
+    group: 'wheels',
+    affects: 'geometry',
+    randomPolicy: 'triangular',
+    subSeedComponent: 'wheel-set:fitment',
+  },
+  {
+    key: 'wheels.staggerMm',
+    type: 'int',
+    owner: WHEEL_SET_MODULE_ID,
+    label: 'Pneu traseiro mais largo',
+    description: 'Quanto o pneu traseiro é mais largo que o dianteiro (stagger), mantendo o mesmo diâmetro. 0 = iguais.',
+    unit: 'mm',
+    min: 0,
+    max: 60,
+    step: 5,
+    defaultValue: 0,
+    group: 'wheels',
+    affects: 'geometry',
+    randomPolicy: 'fixed',
+    subSeedComponent: 'wheel-set:fitment',
   },
   {
     key: 'wheels.treadPattern',
