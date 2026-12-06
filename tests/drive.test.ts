@@ -1,4 +1,4 @@
-// Drive clip (ADR-15): one full circle, nose first, back at home; wheels steer into the turn and roll without slipping.
+// Drive clip (ADR-17): one full circle, nose first, back at home; wheels steer into the turn and roll without slipping.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createStudioAgent } from '../src/agent/commands';

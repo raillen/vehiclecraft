@@ -20,8 +20,8 @@ Registro canônico das decisões difíceis de reverter. O código e as fichas ci
 | [ADR-12](adr-12-encaixe-acessorios.md) | Encaixe de acessórios: recorte em prisma, sonda de superfície e detector | aceita | recorte não convexo ou custo acima do orçamento de LOD |
 | [ADR-13](adr-13-perfil-lateral.md) | Perfil lateral do teto por pontos de controle (ápice, queda traseira, filetes C¹) | aceita | blueprint medido por carroceria ou para-brisa curvo |
 | [ADR-14](adr-14-deformacoes-carroceria.md) | Deformações da carroceria no estilo DrivAerNet (para-lama, colunas, difusor, rampa, tampa, para-choque) | aceita | deformação que não caiba numa função de seção |
-| [ADR-16](adr-16-modo-dirigir.md) | Modo Dirigir: circuito traçado do desenho, física arcade pura, lombadas e câmera de perseguição com mola | provisória | várias pistas, adversários, desempenho por carro, toque/gamepad |
-| [ADR-15](adr-15-movimento-raiz.md) | Reprodução de clipes com loop, movimento do veículo inteiro (`drive`) e câmera que acompanha | provisória | trajetória não circular, movimento fora do chão ou combinação de clipes |
+| [ADR-17](adr-17-movimento-raiz.md) | Reprodução de clipes com loop, movimento do veículo inteiro (`drive`) e câmera que acompanha | provisória | trajetória não circular, movimento fora do chão ou combinação de clipes |
+| [ADR-18](adr-18-modo-dirigir.md) | Modo Dirigir: circuito traçado do desenho, física arcade pura, lombadas e câmera de perseguição com mola | provisória | várias pistas, adversários, desempenho por carro, toque/gamepad |
 
 ## Quando criar um ADR
 

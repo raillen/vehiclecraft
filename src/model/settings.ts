@@ -13,7 +13,7 @@ export interface ViewportSettings {
   readonly autoRotate: boolean;
   /** While an animation drives the vehicle: the camera turns with its heading (off = it only follows). */
   readonly cameraFollowsHeading: boolean;
-  /** Driving on the circuit instead of the studio (ADR-16). */
+  /** Driving on the circuit instead of the studio (ADR-18). */
   readonly playMode: boolean;
   readonly background: ViewportBackgroundId;
 }

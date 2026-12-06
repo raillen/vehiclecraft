@@ -1,4 +1,4 @@
-// The play circuit as simple primitives (ADR-16): grass, asphalt, barrier blocks, speed bumps and a chequered line,
+// The play circuit as simple primitives (ADR-18): grass, asphalt, barrier blocks, speed bumps and a chequered line,
 // with ground textures ported from GLSL Studies (core/materials/track-textures.ts).
 import * as THREE from 'three';
 import { bakeTrackTexture, type TrackTextureKind } from '../../core/materials/track-textures';

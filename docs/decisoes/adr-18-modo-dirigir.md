@@ -1,4 +1,4 @@
-# ADR-16 — Modo "Dirigir": circuito, física arcade, lombadas e câmera de perseguição
+# ADR-18 — Modo "Dirigir": circuito, física arcade, lombadas e câmera de perseguição
 
 - **Status:** provisória (testes em `tests/play.test.ts` e capturas Chrome + SwiftShader; falta o mantenedor dirigir em GPU real e julgar a sensação)
 - **Data:** 05/12/2026

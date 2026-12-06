@@ -1,4 +1,4 @@
-// The play circuit (ADR-16), traced from docs/research/pista/circuito-referencia.png at 0,2 m per pixel.
+// The play circuit (ADR-18), traced from docs/research/pista/circuito-referencia.png at 0,2 m per pixel.
 // Generated data: world X = image right, world Z = image down. The asphalt is inside TRACK_OUTER and outside
 // the other two; between the infield curl and the island there is a second way round.
 

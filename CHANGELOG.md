@@ -4,7 +4,7 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-### Adicionado — modo Dirigir (ADR-16)
+### Adicionado — modo Dirigir (ADR-18)
 
 - Botão **"Dirigir"** na viewport: circuito traçado do desenho do mantenedor, barreiras que seguram o carro e **5 lombadas** que o inclinam e o freiam.
 - **Controles:** W/↑, S/↓ (freia; parado, ré), A D/← →, Espaço/Shift (freio de mão), Esc.
@@ -16,7 +16,7 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 7; `lights` v5; `seating` v2; `wheel-set` v4; `glazing` e `powertrain` v3.
 
-### Adicionado — animações: volta em círculo, menu, loop e câmera (ADR-15)
+### Adicionado — animações: volta em círculo, menu, loop e câmera (ADR-17)
 
 - **Clipe `drive` ("Dar uma volta", 8 s):** círculo completo de frente, raio de 2 entre-eixos, rodas esterçadas e girando cada uma no seu raio. Exportado no GLB como translação e rotação do nó raiz (`AnimationTarget` `root`).
 - **Menu no botão ▶ da viewport:** só as animações prontas ("Dar uma volta" e "Vitrine: portas e rodas"), cada uma com botão de **loop** e de **play/pause**; mais "Câmera gira com o carro" e "Parar e voltar ao início". A vitrine virou clipe (`showcase`), também no GLB.

@@ -1,5 +1,5 @@
 // Session pose of a generated vehicle (ADR-09): how far each pivot is moved, which light channels are on,
-// whether the wheels spin and which animation clip is playing (ADR-15). It never enters the recipe, so posing never changes geometry, seeds or exports.
+// whether the wheels spin and which animation clip is playing (ADR-17). It never enters the recipe, so posing never changes geometry, seeds or exports.
 import type { AnimationClip, AnimationTrack, AssetMetadata, Diagnostic } from './assets/contract';
 import { isPlainObject } from './assets/validation';
 

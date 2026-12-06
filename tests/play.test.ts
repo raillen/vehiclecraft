@@ -1,4 +1,4 @@
-// Play mode (ADR-16): the traced circuit, the driving physics and its walls.
+// Play mode (ADR-18): the traced circuit, the driving physics and its walls.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createStudioAgent } from '../src/agent/commands';

@@ -1,4 +1,4 @@
-# ADR-15 — Reprodução de clipes, movimento do veículo inteiro e câmera que acompanha
+# ADR-17 — Reprodução de clipes, movimento do veículo inteiro e câmera que acompanha
 
 - **Status:** provisória (testes em `tests/drive.test.ts` e capturas Chrome + SwiftShader; falta a revisão do mantenedor sobre raio, curva de aceleração e comportamento da câmera)
 - **Data:** 05/12/2026

@@ -37,7 +37,7 @@ flowchart LR
 
 ## Texturas do circuito
 
-O modo Dirigir assa quatro texturas repetíveis (asfalto, grama, concreto e lombada) em `core/materials/track-textures.ts`, fora do GLB ([ADR-16](../decisoes/adr-16-modo-dirigir.md)).
+O modo Dirigir assa quatro texturas repetíveis (asfalto, grama, concreto e lombada) em `core/materials/track-textures.ts`, fora do GLB ([ADR-18](../decisoes/adr-18-modo-dirigir.md)).
 
 ## Envelhecimento (`base.wear`, `base.dirt`, `base.rust`)
 

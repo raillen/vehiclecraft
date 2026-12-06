@@ -332,7 +332,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   dock.append(playButton, randomizeButton, fileWrap, customizeButton);
   viewportMain.appendChild(dock);
 
-  // ---- play mode HUD and keys (ADR-16) ----------------------------------------------------------------------
+  // ---- play mode HUD and keys (ADR-18) ----------------------------------------------------------------------
   const hud = createEl('div', `hidden absolute bottom-16 left-1/2 -translate-x-1/2 z-20 items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 ${FLOAT_CARD}`);
   const speed = createEl('span', 'font-mono text-sm font-bold tabular-nums text-[#0f6858] dark:text-teal-300 w-[76px] text-right', '0 km/h');
   const exitPlay = createEl('button', 'px-2 py-1 rounded-md text-[11px] font-semibold bg-[#0f6858] text-white dark:bg-teal-600 cursor-pointer whitespace-nowrap', 'Sair (Esc)');

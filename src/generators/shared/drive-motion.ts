@@ -1,4 +1,4 @@
-// Motion of the `drive` clip (ADR-15): the vehicle pulls away, drives a full circle and brakes back at home.
+// Motion of the `drive` clip (ADR-17): the vehicle pulls away, drives a full circle and brakes back at home.
 // Pure and deterministic: time in, fraction of the lap out.
 
 export const DRIVE_SECONDS = 8;

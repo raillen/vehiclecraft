@@ -146,7 +146,7 @@ Carro padrão (hatch 5 portas):
 | `wheel.front.{left,right}.steer` → `.spin` | `wheel-steer` (pai) → `wheel-spin` | ±35° / giro contínuo |
 | `wheel.rear.{left,right}.spin` | `wheel-spin` | giro contínuo |
 
-Canais de luz: `low-beam`, `high-beam`, `tail`, `brake`, `reverse`, `indicator-left`, `indicator-right` e, com neblina, `fog`. Clipes padrão: `doors_open`, `hood_open`, `rear_open`, `sunroof_open`, `wheels_spin`, `steer_sweep`, `lights_low`, `lights_high`, `lights_brake`, `lights_reverse`, `lights_fog`, `indicator_left`, `indicator_right`, `hazard` e `drive` (volta completa em círculo de 8 s, de frente, com as rodas dianteiras esterçadas). `showcase` (portas e rodas, 3,6 s). Qualquer clipe toca por `pose.set { clip, paused, loops }`; o botão ▶ lista só `drive` e `showcase` ([ADR-15](../../decisoes/adr-15-movimento-raiz.md)).
+Canais de luz: `low-beam`, `high-beam`, `tail`, `brake`, `reverse`, `indicator-left`, `indicator-right` e, com neblina, `fog`. Clipes padrão: `doors_open`, `hood_open`, `rear_open`, `sunroof_open`, `wheels_spin`, `steer_sweep`, `lights_low`, `lights_high`, `lights_brake`, `lights_reverse`, `lights_fog`, `indicator_left`, `indicator_right`, `hazard` e `drive` (volta completa em círculo de 8 s, de frente, com as rodas dianteiras esterçadas). `showcase` (portas e rodas, 3,6 s). Qualquer clipe toca por `pose.set { clip, paused, loops }`; o botão ▶ lista só `drive` e `showcase` ([ADR-17](../../decisoes/adr-17-movimento-raiz.md)).
 
 Sockets: eixos (wheel-set), lâmpadas (lights), aberturas de vidro com `attachGroup` do painel (glazing), escapamento/recarga/combustível/cofre (powertrain), bancos (seating).
 

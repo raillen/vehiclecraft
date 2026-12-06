@@ -1,4 +1,4 @@
-// Arcade driving on the play circuit (ADR-16). Pure and deterministic: state + input + time step → state.
+// Arcade driving on the play circuit (ADR-18). Pure and deterministic: state + input + time step → state.
 import type { AssetMetadata, AxisConvention } from '../assets/contract';
 import { TRACK_BUMPS, type TrackBump, type TrackPoint } from './track';
 

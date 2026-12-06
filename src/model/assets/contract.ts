@@ -342,7 +342,7 @@ export interface LightChannel {
 export type AnimationTarget =
   | { readonly kind: 'pivot'; readonly id: string }
   | { readonly kind: 'light'; readonly id: LightChannelId }
-  /** The whole vehicle (ADR-15): `translation` holds x, y, z meters per key; `yaw` degrees about +Y. */
+  /** The whole vehicle (ADR-17): `translation` holds x, y, z meters per key; `yaw` degrees about +Y. */
   | { readonly kind: 'root'; readonly path: 'translation' | 'yaw' };
 
 /** Keyframes: pivot values in degrees/meters, root values per its path, light values 0 (off) or 1 (on). */

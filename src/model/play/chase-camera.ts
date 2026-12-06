@@ -1,4 +1,4 @@
-// Racing-game chase camera (ADR-16): a critically damped spring on the heading, looking where the car is going,
+// Racing-game chase camera (ADR-18): a critically damped spring on the heading, looking where the car is going,
 // pulling back and widening with speed, with free look that recentres. Pure: previous state + car + dt → camera.
 
 export interface ChaseCar {
