@@ -1,7 +1,7 @@
 # Ficha de família — `ground.car`
 
 - **Prioridade:** P0 (fatia vertical)
-- **Estado:** implementada — `generatorVersion` 8 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
+- **Estado:** implementada — `generatorVersion` 9 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
 - **Módulos compostos:** [wheel-set](../modules/wheel-set.md) v3, [lights](../modules/lights.md) v3, [glazing](../modules/glazing.md) v3, [powertrain](../modules/powertrain.md) v3, [seating](../modules/seating.md) v1
 - **Código:** `src/model/families/ground/car/{index,schema,layout,archetypes}.ts`, `src/generators/ground/car/{sections,body,details,interior,generate}.ts`
 - **Decisões:** [ADR-08](../../decisoes/adr-08-carroceria-loft.md), [ADR-09](../../decisoes/adr-09-animacao-pivos-luzes.md), [ADR-10](../../decisoes/adr-10-aleatoriedade-coerente.md), [ADR-11](../../decisoes/adr-11-estilos-portas-paineis.md); pesquisa em [vehicle-references](../../research/vehicle-references.md)
@@ -70,7 +70,7 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 | `car.moldingStyle` | Frisos laterais | part | `era-default`, `none`, `chrome-spear`, `black-rub`, `sport-blade` |
 | `car.spoiler` | Aerofólio | part | `none`, `roof-lip`, `ducktail`, `wing`, `gt-wing`, `formula-wing` |
 | `car.sunroof` | Teto solar | part | `none`, `sliding`, `panoramic` |
-| `car.archFlareMeters` | Alargador de para-lama | float | 0–0,05 m |
+| `car.archFlareMeters` | Alargador de para-lama | float | −0,025…+0,055 m (flange cheio até a ponta) |
 | `car.twoToneRoof` | Teto em dois tons | bool | sim/não |
 | `car.roofRails` | Rack de teto | bool | sim/não |
 | `car.mirrors` | Retrovisores | bool | sim/não |
@@ -81,7 +81,7 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 ### 4.2 Herdados
 
 - Base universal: 12 chaves `base.*`, incluindo **acabamento da pintura** (brilhante, metálica, perolizada, acetinada, fosca, cromo, camaleão) e **envelopamento** (liso, faixas, faixa lateral, duas cores, degradê, fibra de carbono, camuflado) — [Fundação §1](../FOUNDATION.md), [materiais](../../materials/README.md).
-- `wheel-set` v4 (10 estilos de aro incluindo raios duplos, borda profunda, turbofan aero, raiados clássicos e 8 raios estilo Minilite; ISO do pneu; offset ET e pneu traseiro mais largo (stagger) com bitola traseira própria; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v6 (barra de luz dianteira `lightBarFront`; largura, altura e altura do centro do farol limitadas pela fáscia; largura da lanterna; DRL `eyebrow`, `four-point` e `light-bar`; LED fino abaixo de 75 mm; 6 formatos de farol incluindo escamoteável `popup` estilo RX-7 com bolsão recortado no bico, tampa rente e pivô `headlamps`; DRL; neblina), `glazing` v2, `powertrain` v2 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque), `seating` v2 (altura do ponto H com avisos de teto e de faixa por carroceria) e v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
+- `wheel-set` v5 (pneu fechado com talão no flange do aro; 10 estilos de aro incluindo raios duplos, borda profunda, turbofan aero, raiados clássicos e 8 raios estilo Minilite; ISO do pneu; offset ET e pneu traseiro mais largo (stagger) com bitola traseira própria; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v6 (barra de luz dianteira `lightBarFront`; largura, altura e altura do centro do farol limitadas pela fáscia; largura da lanterna; DRL `eyebrow`, `four-point` e `light-bar`; LED fino abaixo de 75 mm; 6 formatos de farol incluindo escamoteável `popup` estilo RX-7 com bolsão recortado no bico, tampa rente e pivô `headlamps`; DRL; neblina), `glazing` v2, `powertrain` v2 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque), `seating` v2 (altura do ponto H com avisos de teto e de faixa por carroceria) e v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
 
 Total: 98 parâmetros (51 próprios + 47 herdados), medidos por `family.describe`.
 
