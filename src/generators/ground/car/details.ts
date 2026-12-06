@@ -1,7 +1,7 @@
 // Family-owned details of ground.car: sculpted multi-profile wrap-around bumpers with recessed intakes/diffusers,
 // 3D hollow-framed grilles with angled louvers & layered emblem, era-aware side moldings (frisos), plates,
 // aerodynamic mirrors with turn repeaters, contoured door handles, cladding, liners, wipers, antenna and roof extras.
-import { mergeMeshes, mirrorMeshX, rotateMeshEulerXYZ, translateMesh } from '../../../core/geometry/mesh-math';
+import { createMeshBuilder, finalizeMesh, mergeMeshes, mirrorMeshX, pushQuad, pushVertex, rotateMeshEulerXYZ, translateMesh } from '../../../core/geometry/mesh-math';
 import type { MeshData, VectorTuple } from '../../../model/assets/contract';
 import { frontSeatBackZ, TARGA_ARCH_HALF_WIDTH, targaArchZ, type CarLayout, type DoorSpan } from '../../../model/families/ground/car';
 import type { RetractMount } from '../../../model/modules/lights';
@@ -18,6 +18,7 @@ import {
   type OutlinePoint,
   type SurfaceFrame,
 } from '../../shared/panel';
+import { createHeightField, type ShellMesh } from '../../shared/surface-probe';
 import { buildPathSweepMesh, type SweepFrame } from '../../shared/sweep';
 import {
   BUMPER_BOTTOM_OFFSET,
@@ -967,6 +968,86 @@ function swingAboutY(mesh: MeshData, angle: number, pivotX: number, pivotZ: numb
   return translateMesh(rotateMeshEulerXYZ(translateMesh(mesh, -pivotX, 0, -pivotZ), 0, angle, 0), pivotX, 0, pivotZ);
 }
 
+/** How far the mirror's foot stands off the glass plane, meters: a hair of overlap with the sill trim, a hair of gap over the skin. */
+const MIRROR_FOOT_STANDOFF = 0.001;
+/** How far the foot's bottom edge stands over the belt (the door's top lip): it rests on it. */
+const MIRROR_FOOT_LIFT = 0.0005;
+/** Thickness of the foot along the glass plane's normal, meters (the arm's root is buried in it). */
+const MIRROR_FOOT_DEPTH = 0.024;
+/** Height of the pad an open car's mirror stands on, meters (the arm's root starts 13 mm over the belt). */
+const MIRROR_FOOT_PAD_HEIGHT = 0.02;
+
+/**
+ * The mirror's foot (sail): a plate lying on the glass plane (tilted with the tumblehome, `greenhouseSideX`), standing
+ * on the belt at the front of the front door. Where the windshield rakes back the cabin side ends: a foot that kept its
+ * full outline would hang in the air ahead of the glass, so its front edge follows the pillar (`cabin` are the door,
+ * pillar and greenhouse shells the body built, probed for where the side exists) and its top drops until it fits.
+ */
+function buildMirrorFoot(layout: CarLayout, tumblehome: number, door: DoorSpan, cabin: readonly ShellMesh[]): MeshData {
+  const side = door.side;
+  const plane = (yy: number): number => greenhouseSideX(layout, tumblehome, yy);
+  const field = cabin.length === 0
+    ? null
+    : createHeightField(cabin, createSurfaceFrame([0, 0, 0], [side, 0, 0], [0, 1, 0]), {
+        uMin: -side * door.zFront - 0.3, uMax: -side * door.zFront + 0.3, vMin: layout.yBelt - 0.02, vMax: layout.yBelt + 0.12, wMin: 0.3, wMax: 1.3,
+      });
+  const covered = (z: number, yy: number): boolean => field === null || field(-side * z, yy) !== null;
+  const yBottom = layout.yBelt + MIRROR_FOOT_LIFT;
+  const zRear = door.zFront - 0.095;
+  /** Frontmost z up to which the cabin side is unbroken from the rear edge at height yy, 16 mm short of its end (the pillar rounds off there). */
+  const frontLimit = (yy: number, nominal: number): number => {
+    let zz = zRear;
+    while (zz + 0.002 <= nominal && covered(zz + 0.002, yy)) zz += 0.002;
+    return zz - 0.016;
+  };
+  const zA = Math.max(zRear + 0.03, frontLimit(yBottom + 0.002, door.zFront + 0.005));
+  let top = 0;
+  let zD = zRear + 0.035;
+  for (const candidate of [0.054, 0.042, 0.03, 0.02]) {
+    const limit = frontLimit(yBottom + candidate - 0.002, door.zFront - 0.011);
+    if (covered(zRear, yBottom + candidate - 0.002) && limit - zRear >= 0.035) {
+      top = candidate;
+      zD = limit;
+      break;
+    }
+  }
+  if (top === 0) {
+    // An open car (pioneer, open cockpit): no glass or pillar stands there, so the foot is a pad on the door's top lip.
+    const [xIn, xOut] = [plane(yBottom) + MIRROR_FOOT_STANDOFF, plane(yBottom) + MIRROR_FOOT_DEPTH];
+    // Frame facing up: u runs against world x, v along z.
+    const pad = createSurfaceFrame([0, yBottom, 0], [0, 1, 0], [0, 0, 1]);
+    const outline = counterClockwise([[xIn, zA], [xIn, zRear], [xOut, zRear], [xOut, zA]].map(([xx, zz]): OutlinePoint => [-side * (xx as number), zz as number]));
+    return buildExtrudedOutlineMesh({ outline, frame: pad, depth: MIRROR_FOOT_PAD_HEIGHT });
+  }
+  const zC = Math.min(zD - 0.03, door.zFront - 0.081);
+  // Front-bottom, rear-bottom, rear-top, front-top. Each inner corner lands on what is really there (trim stands proud of the
+  // glass plane, pillars round off, the coarse LODs facet it); the outer face is the glass plane pushed out by the depth.
+  const corners: readonly (readonly [number, number])[] = [[zA, yBottom], [zRear, yBottom], [zC, yBottom + top], [zD, yBottom + top]];
+  const inner = corners.map(([zz, yy]): VectorTuple => {
+    // The bottom corners stand on the belt's lip: read the cabin side just above it.
+    const found = field?.(-side * zz, yy + (yy === yBottom ? 0.006 : 0)) ?? null;
+    return [side * (found !== null && Math.abs(found - plane(yy)) < 0.01 ? found + MIRROR_FOOT_STANDOFF / 3 : plane(yy) + MIRROR_FOOT_STANDOFF), yy, zz];
+  });
+  const outer = corners.map(([zz, yy]): VectorTuple => [side * (plane(yy) + MIRROR_FOOT_DEPTH), yy, zz]);
+  const center = inner.reduce<VectorTuple>((sum, point) => [sum[0] + point[0] / 4, sum[1] + point[1] / 4, sum[2] + point[2] / 4], [0, 0, 0]);
+  const builder = createMeshBuilder();
+  /** A flat-shaded quad whose normal faces away from the foot's middle (the foot is convex): vertices first, then two triangles. */
+  const face = (ring: readonly VectorTuple[]): void => {
+    const [p0, p1, p2, p3] = ring as readonly [VectorTuple, VectorTuple, VectorTuple, VectorTuple];
+    const [d1, d2] = [[p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]], [p3[0] - p1[0], p3[1] - p1[1], p3[2] - p1[2]]] as const;
+    const n: VectorTuple = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
+    const outward = n[0] * (p0[0] - center[0]) + n[1] * (p0[1] - center[1]) + n[2] * (p0[2] - center[2]) >= 0 ? 1 : -1;
+    const ids = ring.map((point, k) => pushVertex(builder, point[0], point[1], point[2], n[0] * outward, n[1] * outward, n[2] * outward, k === 1 || k === 2 ? 1 : 0, k >= 2 ? 1 : 0));
+    const [i0, i1, i2, i3] = ids as [number, number, number, number];
+    if (outward > 0) pushQuad(builder, i0, i1, i2, i3);
+    else pushQuad(builder, i0, i3, i2, i1);
+  };
+  // The outer face first, then one wall per edge; the inner face stays against the cabin, unseen.
+  face(outer);
+  for (let k = 0; k < 4; k += 1) face([inner[k], inner[(k + 1) % 4], outer[(k + 1) % 4], outer[k]] as VectorTuple[]);
+  return finalizeMesh(builder);
+}
+
 /**
  * Sculpted wing mirror with tapered housing, subtle LED turn-signal repeater strip, and swept stalk (DrivAerNet++ group C,
  * ADR-17). The base plate stays on the glass where it was drawn; the head and its arm are what the pose moves: the whole
@@ -979,6 +1060,7 @@ export function buildMirror(
   style: string,
   lod: 0 | 1 | 2 = 0,
   pose: MirrorPose = NEUTRAL_MIRROR_POSE,
+  cabin: readonly ShellMesh[] = [],
 ): { housing: MeshData; glass: MeshData; stalk: MeshData; repeater: MeshData | null } {
   const side = door.side;
   const baseX = greenhouseSideX(layout, tumblehome, layout.yBelt);
@@ -1024,9 +1106,7 @@ export function buildMirror(
   const glass = buildExtrudedOutlineMesh({ outline: roundedRectOutline(width * 0.86, height * 0.76, 0.014, cornerSegs), frame: glassFrame, depth: 0.003 });
 
   // Sculpted sail-mount base triangle + tapered diagonal swept arm + dark lower skirt
-  const sailOutline: OutlinePoint[] = [[-0.048, -0.032], [0.052, -0.028], [0.038, 0.04], [-0.032, 0.022]];
-  const sailFrame = createSurfaceFrame([side * (baseX + 0.002), y - 0.036, z + 0.032], [side, 0, 0], [0, 1, 0]);
-  const sail = buildExtrudedOutlineMesh({ outline: sailOutline, frame: sailFrame, depth: 0.02 });
+  const sail = buildMirrorFoot(layout, tumblehome, door, cabin);
   const armFrames: SweepFrame[] = [
     { point: [side * (baseX + 0.016), y - 0.044, z + 0.024], outward: [0, 0, 1], up: [0, 1, 0] },
     { point: [side * (baseX + reach * 0.72), y - height * 0.34 + pose.up * armShare, z + 0.008 + pose.forward * armShare], outward: [0, 0, 1], up: [0, 1, 0] },
@@ -1085,40 +1165,87 @@ export interface HandlePose {
 
 export const NEUTRAL_HANDLE_POSE: HandlePose = { thickness: 0, forward: 0, up: 0 };
 
-/** Highest `up` that keeps the recess's top edge on the flat of the door, below where the shoulder arc starts. */
-export function handleUpLimit(layout: CarLayout): number {
-  const z = layout.doors[0] ? layout.doors[0].zRear + HANDLE_FROM_REAR : layout.zCowl;
-  // Never negative: the rest pose is always allowed, so a zero shift reproduces the original geometry.
-  return Math.max(0, shoulderStartAt(layout, z) - HANDLE_HALF_HEIGHT - (layout.yBelt - HANDLE_BELOW_BELT));
-}
-
-/** Roll and yaw (radians, left-side convention) of the best-fit plane of the skin under a handle footprint at (z, y). */
-function skinTilt(layout: CarLayout, z: number, y: number): { readonly roll: number; readonly yaw: number } {
-  const half = (zz: number, yy: number): number => skinHalfWidthAt(layout, zz, yy);
-  const slopeUp = (half(z, y + HANDLE_HALF_HEIGHT) - half(z, y - HANDLE_HALF_HEIGHT)) / (2 * HANDLE_HALF_HEIGHT);
-  const slopeForward = (half(z + HANDLE_HALF_LENGTH, y) - half(z - HANDLE_HALF_LENGTH, y)) / (2 * HANDLE_HALF_LENGTH);
-  return { roll: Math.atan(-slopeUp), yaw: Math.atan(slopeForward) };
-}
-
-/** Slide (meters) over which a moved handle goes from the rest pose's orientation to the skin's own. */
-const HANDLE_FIT_RAMP = 0.008;
+/** Farthest the schema lets a handle slide along its door (`car.handleShiftForwardMm`), meters. */
+const HANDLE_MAX_SLIDE = 0.05;
 
 /**
- * Slides finished handle meshes along the door from their rest spot to (z1, y1) as one rigid piece. The center keeps
- * its rest stand-off from the skin (golden fingerprints pin the rest pose, so the handle is never less seated than
- * it was); the piece turns toward the skin's best-fit plane there, fully after `HANDLE_FIT_RAMP` of travel, so the
- * barrel-shaped side and the shoulder never lift one edge off the door. With `yawRest` the rest pose already lies at the
- * skin's own heading (the fender offset fades out along the doors, so the skin runs at an angle to the car there).
+ * Highest `up` that keeps the recess's top edge on the flat of the door, below where the shoulder arc starts, measured
+ * over everywhere that door's handle can stand (its rest spot, its footprint and the whole slide). Without a door it is
+ * the lowest limit of all of them, so every handle rises by the same amount and the row stays level.
  */
-function carryAlongSkin(layout: CarLayout, side: 1 | -1, meshes: readonly MeshData[], rest: VectorTuple, z1: number, y1: number, yawRest = false): MeshData[] {
+export function handleUpLimit(layout: CarLayout, door?: DoorSpan): number {
+  const limitOf = (own: DoorSpan): number => {
+    const reach = HANDLE_HALF_LENGTH + HANDLE_MAX_SLIDE;
+    const center = own.zRear + HANDLE_FROM_REAR;
+    let shoulder = Infinity;
+    for (const dz of [-reach, -reach / 2, 0, reach / 2, reach]) shoulder = Math.min(shoulder, shoulderStartAt(layout, center + dz));
+    // Never negative: the rest pose is always allowed.
+    return Math.max(0, shoulder - HANDLE_HALF_HEIGHT - (layout.yBelt - HANDLE_BELOW_BELT));
+  };
+  if (door) return limitOf(door);
+  return layout.doors.length > 0 ? Math.min(...layout.doors.map(limitOf)) : 0;
+}
+
+/** Half width (m) of the door's outer skin at (z, y). */
+type SkinReader = (z: number, y: number) => number;
+
+/**
+ * Reads the door's real skin: the mesh the body built (the loft only follows the analytic section at its stations, and
+ * between them, along a door where the fender offset fades, it runs a few millimeters off it). Where the mesh does not
+ * cover a point, or the body did not hand it over, it falls back to the section (`skinHalfWidthAt`).
+ */
+function doorSkinReader(layout: CarLayout, door: DoorSpan, skin: ShellMesh | undefined, z: number, y: number): SkinReader {
+  const section: SkinReader = (zz, yy) => skinHalfWidthAt(layout, zz, yy);
+  if (!skin) return section;
+  const reach = HANDLE_HALF_LENGTH + 0.06;
+  const frame = createSurfaceFrame([0, 0, 0], [door.side, 0, 0], [0, 1, 0]);
+  const field = createHeightField([skin], frame, {
+    uMin: -door.side * z - reach, uMax: -door.side * z + reach, vMin: y - HANDLE_HALF_HEIGHT - 0.04, vMax: y + HANDLE_HALF_HEIGHT + 0.04, wMin: 0.3, wMax: 1.3,
+  });
+  return (zz, yy) => field(-door.side * zz, yy) ?? section(zz, yy);
+}
+
+/** Least and most the middle of the recess's back may sink behind the skin, meters. */
+const HANDLE_MIN_SINK = 0.0005;
+const HANDLE_MAX_SINK = 0.0015;
+
+/**
+ * Best-fit plane of the skin under a handle footprint centered at (z, y), left-side convention: the roll and yaw
+ * (radians) that lay a flat plate on it, and how deep (m) the middle of the plate sinks. The skin is not flat under the
+ * recess (the door's crease runs through its middle and the fender offset bends it along the car), so a plate touching
+ * at the middle would float at its edges: the sink splits the difference between the highest and the lowest sample.
+ */
+function skinPlane(half: SkinReader, z: number, y: number): { readonly roll: number; readonly yaw: number; readonly sink: number } {
+  const middle = half(z, y);
+  const samples: { dz: number; dy: number; rise: number }[] = [];
+  for (const dz of [-HANDLE_HALF_LENGTH, -HANDLE_HALF_LENGTH / 2, 0, HANDLE_HALF_LENGTH / 2, HANDLE_HALF_LENGTH]) {
+    for (const dy of [-HANDLE_HALF_HEIGHT, 0, HANDLE_HALF_HEIGHT]) samples.push({ dz, dy, rise: half(z + dz, y + dy) - middle });
+  }
+  // Least-squares slopes of the skin under the footprint (the grid is symmetric, so each axis fits on its own).
+  const slopeForward = samples.reduce((sum, s) => sum + s.dz * s.rise, 0) / samples.reduce((sum, s) => sum + s.dz * s.dz, 0);
+  const slopeUp = samples.reduce((sum, s) => sum + s.dy * s.rise, 0) / samples.reduce((sum, s) => sum + s.dy * s.dy, 0);
+  let floatMost = 0;
+  let sinkMost = 0;
+  for (const s of samples) {
+    const apart = slopeForward * s.dz + slopeUp * s.dy - s.rise;
+    floatMost = Math.max(floatMost, apart);
+    sinkMost = Math.min(sinkMost, apart);
+  }
+  const sink = Math.min(HANDLE_MAX_SINK, Math.max(HANDLE_MIN_SINK, (floatMost + sinkMost) / 2));
+  return { roll: Math.atan(-slopeUp), yaw: Math.atan(slopeForward), sink };
+}
+
+/**
+ * Seats finished handle meshes on the door skin at (z1, y1) as one rigid piece: the middle of the recess's back lands
+ * a little behind the real skin there (`skinHalfWidthAt` reads the barrel, the crease and the fender offset) and the
+ * piece turns to the skin's best-fit plane (`skinPlane`), so no edge lifts off the door. The rest pose goes through here
+ * too: the old fixed stand-off left the handle floating wherever the skin curves away (2000s and modern shoulders).
+ */
+function seatOnSkin(half: SkinReader, side: 1 | -1, meshes: readonly MeshData[], rest: VectorTuple, z1: number, y1: number): MeshData[] {
   const [x0, y0, z0] = rest;
-  const dx = skinHalfWidthAt(layout, z1, y1) - skinHalfWidthAt(layout, z0, y0);
-  const from = skinTilt(layout, z0, y0);
-  const to = skinTilt(layout, z1, y1);
-  const fit = Math.min(1, Math.hypot(z1 - z0, y1 - y0) / HANDLE_FIT_RAMP);
-  const roll = side * (to.roll - (1 - fit) * from.roll);
-  const yaw = side * (to.yaw - (yawRest ? 0 : (1 - fit) * from.yaw));
-  return meshes.map((mesh) => translateMesh(rotateMeshEulerXYZ(translateMesh(mesh, -x0, -y0, -z0), 0, yaw, roll), x0 + side * dx, y1, z1));
+  const { roll, yaw, sink } = skinPlane(half, z1, y1);
+  const x1 = side * (half(z1, y1) - sink);
+  return meshes.map((mesh) => translateMesh(rotateMeshEulerXYZ(translateMesh(mesh, -x0, -y0, -z0), 0, side * yaw, side * roll), x1, y1, z1));
 }
 
 /** Sculpted ergonomic pull-grip or flush door handle with contoured recessed pocket. */
@@ -1128,6 +1255,7 @@ export function buildDoorHandle(
   style: string,
   lod: 0 | 1 | 2 = 0,
   pose: HandlePose = NEUTRAL_HANDLE_POSE,
+  skin?: ShellMesh,
 ): { handle: MeshData; recess: MeshData; upApplied: number } {
   const z = door.zRear + HANDLE_FROM_REAR;
   const y = layout.yBelt - HANDLE_BELOW_BELT;
@@ -1162,10 +1290,8 @@ export function buildDoorHandle(
     });
   }
   const upApplied = Math.min(pose.up, handleUpLimit(layout));
-  // Only the rest pose of a car without a fender offset is pinned flat (golden); with one the skin is sloped along the doors.
-  const yawRest = layout.archFlare !== 0;
-  if (pose.forward === 0 && upApplied === 0 && !yawRest) return { handle, recess, upApplied };
-  const [movedHandle, movedRecess] = carryAlongSkin(layout, door.side, [handle, recess], [x, y, z], z + pose.forward, y + upApplied, yawRest);
+  const [z1, y1] = [z + pose.forward, y + upApplied];
+  const [movedHandle, movedRecess] = seatOnSkin(doorSkinReader(layout, door, skin, z1, y1), door.side, [handle, recess], [x, y, z], z1, y1);
   return { handle: movedHandle as MeshData, recess: movedRecess as MeshData, upApplied };
 }
 

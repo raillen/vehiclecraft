@@ -177,7 +177,9 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
   pieces.push(buildLatheMesh({ profile: [[faceX - 0.01, r * 0.97], barrelEnd], segments }));
   // Own mesh: smoothing the short steep flange face into the long barrel would flip its normals (GEOM_WINDING_MISMATCH).
   if (context.lod < 2) pieces.push(buildLatheMesh({ profile: [barrelEnd, [-lipX, flangeTop]], segments }));
-  // Stepped machined outer lip & recessed drop-center barrel shoulder
+  // Stepped machined outer lip & recessed drop-center barrel shoulder. The profile must keep walking inboard (x never
+  // turns back): on a flat face (rimDepth ~ 0) `faceX + 0.004` would pass the lip's `lipX - 0.002` and fold the step.
+  const stepX = Math.min(faceX + 0.004, lipX - 0.004);
   pieces.push(
     buildLatheMesh({
       profile: [
@@ -185,8 +187,8 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
         [lipX + FLANGE_THICKNESS, r * 1.005],
         [lipX + FLANGE_THICKNESS, r * 0.945],
         [lipX - 0.002, r * 0.91],
-        [faceX + 0.004, r * 0.88],
-        [faceX - 0.012, r * 0.85],
+        [stepX, r * 0.88],
+        [Math.min(faceX - 0.012, stepX - 0.008), r * 0.85],
       ],
       segments,
     }),
@@ -214,24 +216,27 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
         pieces.push(...buildSpokes(faceX - 0.006, dims, 8, 0.5, 0.82, r * 0.14, r * 0.18, 0, 0.012));
       }
       break;
-    case 'steel-hubcap':
-      // Sculpted OEM wheel cover: recessed dish + outer bezel ring + 7 radial sculptural spokes + domed center cap
+    case 'steel-hubcap': {
+      // Sculpted OEM wheel cover: recessed dish + outer bezel ring + 7 radial sculptural spokes + domed center cap.
+      // On a narrow tire with a flat face the 28 mm dome would stand past the sidewall: its rise shrinks to leave 2 mm of rubber.
+      const rise = Math.max(0, Math.min(1, (dims.tireWidth / 2 - 0.002 - faceX) / 0.028));
       pieces.push(
         buildLatheMesh({
           profile: [
             [faceX - 0.004, r * 0.92],
-            [faceX + 0.016, r * 0.86],
-            [faceX + 0.006, r * 0.72],
-            [faceX + 0.002, r * 0.38],
-            [faceX + 0.02, r * 0.3],
-            [faceX + 0.026, r * 0.12],
-            [faceX + 0.028, 0],
+            [faceX + 0.016 * rise, r * 0.86],
+            [faceX + 0.006 * rise, r * 0.72],
+            [faceX + 0.002 * rise, r * 0.38],
+            [faceX + 0.02 * rise, r * 0.3],
+            [faceX + 0.026 * rise, r * 0.12],
+            [faceX + 0.028 * rise, 0],
           ],
           segments,
         }),
       );
-      pieces.push(...buildSpokes(faceX + 0.02, dims, 7, 0.28, 0.86, r * 0.16, r * 0.2, 0, 0.014));
+      pieces.push(...buildSpokes(faceX + 0.02 * rise, dims, 7, 0.28, 0.86, r * 0.16, r * 0.2, 0, 0.014));
       break;
+    }
     case 'five-spoke':
       // Sculpted sport 5-spoke alloy: beveled primary blades + subtle raised center spine
       pieces.push(...buildSpokes(faceX, dims, 5, 0.27, 0.91, r * 0.22, r * 0.32, 0, spokeDepth));

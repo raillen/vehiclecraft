@@ -227,9 +227,7 @@ describe('tire seated on the rim', () => {
     for (const combo of COMBOS) {
       const asset = assetOf(combo);
       for (const wheel of WHEELS) assert.deepEqual(edgeReport(part(asset, `wheel.${wheel}.tire`).mesh), { open: 0, misoriented: 0 }, `${combo.label} ${wheel}`);
-      // The geometry inspector (inverted faces, degenerate triangles) stays quiet on every wheel part. Skipped at rimDepth 0:
-      // the stepped shoulder already folds there on a 12" rim (GEOM_WINDING_MISMATCH at HEAD too), unrelated to the bead.
-      if (combo.parameters['wheels.rimDepth'] === 0) continue;
+      // The geometry inspector (inverted faces, degenerate triangles) stays quiet on every wheel part, flat face included.
       assert.deepEqual(asset.diagnostics.filter((diagnostic) => diagnostic.code.startsWith('GEOM_') && diagnostic.path.includes('.wheel.')).map((diagnostic) => `${diagnostic.code}@${diagnostic.path}`), [], combo.label);
     }
   });
@@ -300,5 +298,75 @@ describe('tire seated on the rim', () => {
         assert.ok(!asset.diagnostics.some((diagnostic) => diagnostic.code === 'BUDGET_TRIANGLES_EXCEEDED'), `${preset.id} lod${lod}: budget diagnostic`);
       }
     }
+  });
+});
+
+/** Valid asset for the parameters, or null when the car rejects them (a tall tire in a small arch, say). */
+function tryAsset(parameters: Record<string, unknown>, lod: 0 | 1 | 2): AssetResult | null {
+  const recipe = recipeWith(parameters as never, { lod });
+  const validation = car.validateRecipe(recipe);
+  return validation.normalizedRecipe ? car.generate(validation.normalizedRecipe, validation.diagnostics) : null;
+}
+
+const geomDiagnostics = (asset: AssetResult): string[] =>
+  asset.diagnostics.filter((diagnostic) => diagnostic.code.startsWith('GEOM_') && diagnostic.path.includes('.wheel.')).map((diagnostic) => `${diagnostic.code}@${diagnostic.path}`);
+
+describe('rim parts never stand past the tire', () => {
+  it('the steel hubcap stays inside the outer face of the sidewall: tire widths 135–265, profiles 30–80 %, rims 12–19", rimDepth 0 and 1, LOD 0 and 2', () => {
+    let checked = 0;
+    let tightest = Infinity;
+    for (const width of [135, 155, 175, 265]) {
+      for (const aspect of [30, 80]) {
+        for (const inches of [12, 16, 19]) {
+          for (const depth of [0, 1]) {
+            for (const lod of [0, 2] as const) {
+              const asset = tryAsset({ 'wheels.rimStyle': 'steel-hubcap', 'wheels.tireWidthMm': width, 'wheels.tireAspectPercent': aspect, 'wheels.rimDiameterInches': inches, 'wheels.rimDepth': depth }, lod);
+              if (!asset) continue;
+              for (const wheel of WHEELS) {
+                const tireX = Math.max(...crossSection(part(asset, `wheel.${wheel}.tire`).mesh).map((point) => Math.abs(point.x)));
+                const rimX = Math.max(...crossSection(part(asset, `wheel.${wheel}.rim`).mesh).map((point) => Math.abs(point.x)));
+                assert.ok(rimX <= tireX, `${width}/${aspect} R${inches} depth ${depth} L${lod} ${wheel}: the cap stands ${((rimX - tireX) / MM).toFixed(1)} mm past the sidewall`);
+                tightest = Math.min(tightest, tireX - rimX);
+                checked += 1;
+              }
+            }
+          }
+        }
+      }
+    }
+    assert.ok(checked >= 150, `${checked} wheels checked`);
+    assert.ok(tightest < 0.01, 'the grid does include cases where the cap is limited by the sidewall');
+  });
+
+  it('no rim style stands past the sidewall on the narrowest tire with a flat face (the worst case), at every LOD', () => {
+    for (const style of STYLES) {
+      for (const lod of LODS) {
+        const asset = tryAsset({ 'wheels.rimStyle': style, 'wheels.tireWidthMm': 135, 'wheels.tireAspectPercent': 80, 'wheels.rimDiameterInches': 12, 'wheels.rimDepth': 0 }, lod);
+        assert.ok(asset, `${style} L${lod}: builds`);
+        const tireX = Math.max(...crossSection(part(asset, 'wheel.front.left.tire').mesh).map((point) => point.x));
+        const rimX = Math.max(...crossSection(part(asset, 'wheel.front.left.rim').mesh).map((point) => point.x));
+        assert.ok(rimX <= tireX, `${style} L${lod}: ${((rimX - tireX) / MM).toFixed(1)} mm past the sidewall`);
+      }
+    }
+  });
+});
+
+describe('rim geometry stays well-formed (GEOM_WINDING_MISMATCH on small rims with a flat face)', () => {
+  it('the geometry inspector is quiet on every wheel part: rims 12–20" × rimDepth 0 / 0.1 / 1 × LOD 0/1/2 × every style', () => {
+    let checked = 0;
+    for (const style of STYLES) {
+      for (const inches of [12, 13, 14, 16, 20]) {
+        for (const depth of [0, 0.1, 1]) {
+          for (const lod of LODS) {
+            // A 20" rim needs a low profile to fit the arch.
+            const asset = tryAsset({ 'wheels.rimStyle': style, 'wheels.rimDiameterInches': inches, 'wheels.rimDepth': depth, ...(inches >= 20 ? { 'wheels.tireAspectPercent': 35 } : {}) }, lod);
+            if (!asset) continue;
+            assert.deepEqual(geomDiagnostics(asset), [], `${style} R${inches} depth ${depth} L${lod}`);
+            checked += 1;
+          }
+        }
+      }
+    }
+    assert.ok(checked >= 400, `${checked} combinations checked`);
   });
 });

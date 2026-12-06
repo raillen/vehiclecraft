@@ -428,7 +428,8 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   };
   let handleUpApplied = handlePose.up;
   for (const door of layout.doors) {
-    const handle = buildDoorHandle(layout, door, handleStyle, context.lod, handlePose);
+    const skinPart = body.parts.find((part) => part.partId === `${door.id}.skin`);
+    const handle = buildDoorHandle(layout, door, handleStyle, context.lod, handlePose, skinPart ? { mesh: skinPart.mesh, position: skinPart.position ?? [0, 0, 0] } : undefined);
     handleUpApplied = handle.upApplied;
     const handleMat = handleStyle === 'flush' ? glossBlack : layout.era === 'eighties' ? brightChrome : detailPaint;
     add(attachTo(door.id, { partId: `${door.id}.handle`, label: 'Maçaneta', ownerModule: OWNER, tags: ['door', 'handle'], materialSlot: 'handle', material: handleMat, mesh: handle.handle }));
@@ -454,7 +455,11 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
       }
     }
     if (mirrorsOn && door.row === 'front') {
-      const mirror = buildMirror(layout, tumblehome, door, readString(p, 'car.mirrorStyle'), context.lod, mirrorPose);
+      // The foot stands on what the body built there: this door, its pillar trim and the greenhouse.
+      const cabin = body.parts
+        .filter((part) => part.partId === 'body.greenhouse' || part.partId === 'body.greenhouse-trim' || (part.partId.startsWith(`${door.id}.`) && /\.(skin|skin-1|pillar-trim)$/.test(part.partId)))
+        .map((part): ShellMesh => ({ mesh: part.mesh, position: part.position ?? [0, 0, 0] }));
+      const mirror = buildMirror(layout, tumblehome, door, readString(p, 'car.mirrorStyle'), context.lod, mirrorPose, cabin);
       add(attachTo(door.id, { partId: `${door.id}.mirror`, label: 'Retrovisor', ownerModule: OWNER, tags: ['mirror'], materialSlot: 'paint', material: detailPaint, mesh: mirror.housing }));
       add(attachTo(door.id, { partId: `${door.id}.mirror-glass`, label: 'Espelho', ownerModule: OWNER, tags: ['mirror'], materialSlot: 'mirror-glass', material: createMaterial(context, { preset: 'chrome', textureSeed: seed('mirror-glass'), agingScale: 0.2 }), mesh: mirror.glass }));
       add(attachTo(door.id, { partId: `${door.id}.mirror-stalk`, label: 'Base do retrovisor', ownerModule: OWNER, tags: ['mirror'], materialSlot: 'trim', material: glossBlack, mesh: mirror.stalk }));

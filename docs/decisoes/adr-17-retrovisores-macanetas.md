@@ -1,8 +1,8 @@
 # ADR-17 — Retrovisores e maçanetas no estilo DrivAerNet (grupos C e F)
 
-- **Status:** aceita (evidência: `tests/mirrors-handles.test.ts` — 28 casos: giro e deslocamento exatos, base imóvel, cabeça fora do vidro e acima da porta, maçaneta assentada na pele real da porta e dentro do painel em todos os extremos, todas as carrocerias × LOD 0/1/2)
+- **Status:** aceita (evidência: `tests/mirrors-handles.test.ts` — 33 casos: giro e deslocamento exatos, pé imóvel e apoiado na pele nos 19 presets e nos extremos de pose, cabeça fora do vidro e acima da porta, concha assentada na pele real da porta e dentro do painel em todos os extremos, limite de subida medido em todas as portas, todas as carrocerias × LOD 0/1/2)
 - **Complementa:** [ADR-12](adr-12-encaixe-acessorios.md) (peças leem a pele real) e [ADR-14](adr-14-deformacoes-carroceria.md) (que deixou C e F de fora).
-- **Revisar se:** o DrivAerNet publicar a definição geométrica exata dos parâmetros C/F, ou se a maçaneta da forma-base for reassentada na pele (ver "Dívida" abaixo).
+- **Revisar se:** o DrivAerNet publicar a definição geométrica exata dos parâmetros C/F.
 
 ## Contexto
 
@@ -23,21 +23,22 @@ Seis parâmetros `car.*` (grupo `details`, `fixed`, padrão 0 = a geometria ante
 
 As faixas de avanço e altura do retrovisor foram **ampliadas** em relação ao CFD (−10…+20 / −5…+10 mm) para dar curso num estúdio de criação; a do CFD cabe dentro das nossas. O sentido positivo (frente, cima, ponta para trás) é nosso: a tabela não diz qual é o sinal de X.
 
-1. **A base do retrovisor não se move.** Só a cabeça e o braço andam; a placa de fixação fica onde estava, apoiada na cintura e no plano do vidro. Assim ela não pode flutuar nem atravessar a lataria em nenhum valor (o teste exige os mesmos vértices da base com qualquer pose). A cabeça é verificada contra o plano do vidro (`greenhouseSideX`) e contra a porta (`skinTopAt`) em todos os extremos.
-2. **A maçaneta anda como uma peça rígida sobre a pele** (`carryAlongSkin`): o centro mantém a folga que tinha em repouso em relação à pele real (`skinHalfWidthAt`, que enxerga o barril, o vinco e o alargador) e o conjunto gira para o plano médio da pele sob a concha (rolagem pela inclinação em y, guinada pela inclinação em z). A rotação é a da pele aplicada de forma gradual nos primeiros 8 mm de curso: em repouso continua vertical, como o golden exige.
-3. **Limite para cima:** a borda de cima da concha para onde o arco do ombro começa (`shoulderStartAt`); acima disso a porta curva para dentro e a peça ficaria solta. Passou do limite, o valor é reduzido e o diagnóstico `CAR_HANDLE_UP_LIMITED` (aviso, com `message`, `hint`, `path`, `relatedPaths`) diz quanto sobrou. Curso: ~42 mm nos anos 80, ~20 mm nos 90, ~14 mm nos 2000, ~8 mm no ombro cheio da época atual.
+1. **O pé do retrovisor não se move e apoia no que existe.** Só a cabeça e o braço andam; o pé (a "vela" de fixação, `buildMirrorFoot`) fica onde foi desenhado e nenhuma pose o toca (o teste exige os mesmos vértices com qualquer pose). Ele assenta na cintura (a base sobe 0,5 mm da borda da porta) e acompanha o plano do vidro inclinado pelo caimento (`greenhouseSideX`). Onde o para-brisa inclina para trás o lado da cabine acaba: antes o pé mantinha o contorno inteiro e pairava no ar à frente do vidro (em 14 dos 19 presets). Agora a aresta da frente segue a coluna e o topo desce até caber (`frontLimit`, lido nas cascas que o corpo construiu: porta, acabamento da coluna e estufa), e cada canto interno pousa na superfície real, a no máximo 1,5 mm (medido 0,3–0,7 mm; LOD 0 e 2). A face externa é o plano do vidro a 24 mm; a raiz do braço fica enterrada nele. Carro aberto (pioneiro, sem vidro nem coluna ali) leva um calço de 20 mm sobre a borda de cima da porta. O vidro nunca é invadido (nenhum vértice a mais de 1,5 mm atrás dele). A cabeça é verificada contra o plano do vidro (`greenhouseSideX`) e contra a porta (`skinTopAt`) em todos os extremos.
+2. **A maçaneta é assentada na pele em repouso e anda como uma peça rígida sobre a pele** (`seatOnSkin`): o meio da concha pousa de 0,5 a 1,5 mm atrás da pele real, lida da malha da porta (`doorSkinReader`; sem a malha, da seção, `skinHalfWidthAt`, que enxerga o barril, o vinco e o alargador) e o conjunto gira para o plano de melhor ajuste da pele sob a concha (rolagem pela inclinação em y, guinada pela inclinação em z, mínimos quadrados em 5 × 3 pontos). O vinco da porta passa pelo meio da concha, então uma placa plana não encosta nas bordas: o afundamento do meio (0,5–1,5 mm) divide a diferença entre o ponto mais alto e o mais baixo da amostra. Valem as mesmas regras em repouso e deslizada; antes o repouso era vertical e a 4 mm da lataria, e o conjunto flutuava de 4 a 22 mm nas épocas dos anos 2000 e atual.
+3. **Limite para cima:** a borda de cima da concha para onde o arco do ombro começa (`shoulderStartAt`); acima disso a porta curva para dentro e a peça ficaria solta. O limite é medido em **cada porta**, ao longo de todo o alcance da maçaneta (centro, comprimento da concha e curso de ±50 mm), e `handleUpLimit(layout)` devolve o menor deles, de modo que todas as maçanetas sobem a mesma quantidade e a fileira fica nivelada (`handleUpLimit(layout, porta)` dá o de uma porta). Hoje o ombro tem a mesma altura em todas as portas de qualquer receita alcançável (0,00 mm de diferença em 400 receitas sorteadas), mas isso era coincidência de forma: antes o limite lia só `layout.doors[0]`. Passou do limite, o valor é reduzido e o diagnóstico `CAR_HANDLE_UP_LIMITED` (aviso, com `message`, `hint`, `path`, `relatedPaths`) diz quanto sobrou. Curso: ~42 mm nos anos 80, ~20 mm nos 90, ~14 mm nos 2000, ~8 mm no ombro cheio da época atual.
 4. A espessura mexe só na alça/barra (a concha não muda) e não cria triângulos: o número de triângulos de qualquer pose é igual ao do padrão.
 5. Tudo continua preso ao pivô da porta (`attachGroup`): abrir a porta leva maçaneta, concha e retrovisor juntos.
 
-## Dívida registrada (não resolvida aqui)
+## Limites conhecidos
 
-A maçaneta da forma-base é posta em `halfWidthAt(z) − 6 mm`, sem olhar o barril nem o vinco: nas épocas com vinco forte (2000s e atual, ou `characterLine: sculpted`) ela fica de 4 a 22 mm fora da pele. O golden fixa essa pose, então este ADR a preserva (folga de repouso mantida) em vez de corrigi-la. Reassentar o repouso na pele (`skinHalfWidthAt` no lugar da constante) é uma linha, mas muda o golden de todas as maçanetas.
+- **A concha é uma placa plana sobre uma pele dobrada.** O vinco da porta (`creaseTop`) passa exatamente pelo meio da concha, e perto do arco traseiro com para-lama a pele também curva ao longo do carro. O meio da concha pousa a ≤ 1,5 mm (medido de −1,2 a −0,2 mm); o vértice mais próximo da pele fica entre 1,0 mm de folga e 2,5 mm de afundamento no LOD 0 e as bordas da placa (com a face da frente de 2,5 mm) a até 7,3 mm. Nos LOD 1 e 2 a pele da porta é mais grossa e a folga do vértice mais próximo chega a 2,6 mm. Acompanhar a dobra de verdade pede uma concha com vértices no meio, o que muda o orçamento de triângulos.
+- A alça (`handle`) assenta na concha, não na pele: a base da alça `flush` fica 2 mm sobre a face de trás da concha.
 
 ## Consequências
 
-- Com os padrões nada muda (golden verde, sem regravação). Receitas antigas ganham os seis parâmetros com valor 0 pela migração de parâmetros ausentes.
+- Com os padrões a geometria de maçaneta e pé do retrovisor mudou (assentamento na pele): no golden mudam só as 162 alças, 162 conchas e 114 bases/braços de retrovisor (a cabeça, o vidro e a seta não mudam). Receitas antigas ganham os seis parâmetros com valor 0 pela migração de parâmetros ausentes.
 - Dependente de `shoulderStartAt` (novo, em `sections.ts`) e do contrato das sondas de pele do ADR-12.
 
 ## Reversão
 
-Zerar os seis parâmetros reproduz a geometria anterior; remover `carryAlongSkin` e a pose do retrovisor volta ao desenho fixo.
+Zerar os seis parâmetros reproduz a pose neutra; remover `seatOnSkin` e `buildMirrorFoot` volta ao desenho fixo (maçaneta vertical a 4 mm da lataria, pé do retrovisor vertical com o contorno inteiro).
