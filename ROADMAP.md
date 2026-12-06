@@ -28,7 +28,8 @@ Estado: **F0 + P0 (`ground.car`: 5 carrocerias, 2–5 portas, animação e pintu
 - [x] Customização estilo Need for Speed / Juiced 2: capôs (`car.hoodStyle`), saias laterais (`car.sideSkirtStyle`), frisos laterais (`car.moldingStyle`), linhas de caráter esculpidas/canal, grades duplo rim e latão vintage, para-choques tuner com splitter e recessos embutidos para os escapamentos, aerofólios ducktail, GT-wing e asa F1, faróis escamoteáveis (`popup` estilo RX-7), aros raios duplos, borda profunda, turbofan aero e raiados clássicos, escapes quádruplos GT e canhão JDM, e banco dianteiro inteiriço de 6 lugares (`3+3`).
 - [x] Portas, capô, porta-malas/tampa/caçamba e teto solar como painéis com pivô; interior e bancos visíveis e assoalho/caixas de roda 100% vedados sem vãos (ADR-09, ADR-11).
 - [x] Botão Play/Pause na barra inferior do viewport para animação demonstrativa (portas abrindo/fechando e pneus/rodas girando) + filtros de modelos prontos estilo PropCraft.
-- [x] 7 canais de luz (+ neblina) e 14 clipes padrão; aba "Animação" e comandos `pose.*`.
+- [x] 7 canais de luz (+ neblina) e 16 clipes padrão; aba "Animação" e comandos `pose.*`.
+- [x] Animações: o botão ▶ lista as animações prontas (volta e vitrine), cada uma com loop e play/pause, e "câmera gira com o carro"; clipe `drive` (volta em círculo, 8 s, rodas esterçadas) no viewport e no GLB; câmera acompanha e aceita rotação manual (ADR-15) — `tests/drive.test.ts`; [volta](docs/research/capturas/arrancada-2026-12-05.png), [menu e câmera](docs/research/capturas/animacoes-2026-12-05.png). Falta: luzes de freio/seta durante a volta, curva de aceleração e raio revisados pelo mantenedor.
 - [x] 7 acabamentos de pintura e 7 envelopamentos; mapas de cor, normal e metallicRoughness no viewport e no GLB.
 - [x] Sorteio coerente por carroceria e época (ADR-10): 200 receitas × 3 LODs sem erro de geometria.
 - [x] Uso real de `wheel-set`, `lights`, `glazing`, `powertrain`, `seating`.
@@ -47,6 +48,24 @@ Plano completo, critérios de aceite e decisões pendentes: [docs/IMPLEMENTATION
 - [ ] **Fase 3 — módulos v3:** feito em 05/12: `lights` v3 com lâmpadas embutidas (recorte da lataria + alojamento) e `lights` v4 com farol escamoteável real (bolsão recortado no bico, tampa rente, pivô `headlamps` com abertura calculada, clipe `headlamps_open`; `tests/popup.test.ts`). `wheel-set` v4: offset ET, pneu traseiro mais largo com bitola por eixo, aro de 8 raios, disco a 68 % (`tests/wheels.test.ts`). `lights` v5 (gramática de farol e lanterna, DRL `eyebrow`/`four-point`/`light-bar`, LED fino < 75 mm) e `seating` v2 (ponto H com avisos). Falta: `lights.lightBarFront` (barra de ponta a ponta) · quarter com furo exato · aviso de ET fora do padrão de fábrica.
 - [ ] **Fase 4 — materiais:** feito em 05/12: poeira com canais de chuva (wear/09), disco em ferro fundido (metals/05), ponteira com óxido (thermal/02), cromo e couro calibrados; ferrugem física já existia. Falta: ADR-16 (convenção PBR) · IOR do vidro · bake ≤ 150 ms · PS1 completo no viewport.
 - [ ] **Fase 5 — fechamento:** verificação WebGL dos 19 presets, fichas, ADRs, CHANGELOG 0.4.0.
+
+## Modo Dirigir (ADR-16)
+
+- [x] Circuito traçado do desenho do mantenedor, barreiras, 5 lombadas, física arcade, WASD/setas e freio de mão, câmera de perseguição, texturas do GLSL Studies — `tests/play.test.ts`; [capturas](docs/research/capturas/play-2026-12-05.png), [mapa](docs/research/pista/circuito-3d.png).
+- [ ] Revisão da sensação de direção e da câmera pelo mantenedor em GPU real.
+- [ ] Toque e gamepad · som de motor e pneus · cronômetro de volta · suspensão visível · desempenho por carro · marcas de pneu.
+
+## Proposta — Catálogo de peças, carrocerias e interiores
+
+Referência: [catálogo de 99 entradas](docs/research/catalogo-pecas/README.md) · [análise](docs/research/catalogo-pecas/ANALISE.md) · [matriz por entrada](docs/research/catalogo-pecas/MATRIZ.md). **Ordem proposta, aguardando o mantenedor.** Cada onda precisa de ficha atualizada antes de implementar.
+
+- [ ] **Onda 1 — modularidade:** a Fase 1 acima, mais vocabulário de época como tabela de dados.
+- [ ] **Onda 2 — arquétipos e presets** que já cabem no schema (região × época × carroceria como dados).
+- [ ] **Onda 3 — épocas e silhueta:** anos 1950–1970 em `car.era`; cupê, fastback, notchback e SUV cupê.
+- [ ] **Onda 4 — frente:** disposição da grade (separada ou contendo os faróis), contorno e quantidade de lâmpadas; barra de teto.
+- [ ] **Onda 5 — peças externas:** medidas contínuas de aerofólio, capô, para-choque, retrovisor, teto solar e faixa branca.
+- [ ] **Onda 6 — cabine:** módulo `cockpit` (decisão pendente: exige ADR e ficha).
+- [ ] **Onda 7 — topologia nova:** tipos de porta, chassi, minivan, microcarro e limites de dimensão maiores.
 
 ## Planejamento Futuro — Edição Profunda de Interiores (`seating` v2 + `cockpit` v1)
 

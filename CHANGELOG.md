@@ -4,7 +4,28 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
+### Adicionado — modo Dirigir (ADR-16)
+
+- Botão **"Dirigir"** na viewport: circuito traçado do desenho do mantenedor, barreiras que seguram o carro e **5 lombadas** que o inclinam e o freiam.
+- **Controles:** W/↑, S/↓ (freia; parado, ré), A D/← →, Espaço/Shift (freio de mão), Esc.
+- **Câmera de corrida:** mola criticamente amortecida, olha para onde o carro vai, recua e abre o campo de visão com a velocidade, olhar livre com o mouse que volta sozinho.
+- **Materiais** portados do GLSL Studies: asfalto, grama, concreto e pintura de lombada ([registro de porte](docs/materials/porting-log.md)).
+- **Ajustes pedidos durante o desenvolvimento:** pista alargada de 10,9 para 15,6 m; a câmera presa ao rumo (que "chicoteava") foi substituída.
+- **Evidência:** `tests/play.test.ts` (física, 400 s de teclas aleatórias sem sair da pista, lombadas, câmera a 30 e 120 qps, texturas sem emenda); Chrome + SwiftShader dirigindo com teclas e mouse, sem erros no console: [capturas](docs/research/capturas/play-2026-12-05.png).
+- **Não verificado:** GPU real, fluidez e sensação de direção; Firefox/Safari; tela de toque; carros muito escalados.
+
 Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 7; `lights` v5; `seating` v2; `wheel-set` v4; `glazing` e `powertrain` v3.
+
+### Adicionado — animações: volta em círculo, menu, loop e câmera (ADR-15)
+
+- **Clipe `drive` ("Dar uma volta", 8 s):** círculo completo de frente, raio de 2 entre-eixos, rodas esterçadas e girando cada uma no seu raio. Exportado no GLB como translação e rotação do nó raiz (`AnimationTarget` `root`).
+- **Menu no botão ▶ da viewport:** só as animações prontas ("Dar uma volta" e "Vitrine: portas e rodas"), cada uma com botão de **loop** e de **play/pause**; mais "Câmera gira com o carro" e "Parar e voltar ao início". A vitrine virou clipe (`showcase`), também no GLB.
+- **Reprodução genérica:** `pose.set { "pose": { "clip": "drive", "paused": false, "loops": { "drive": true } } }`; clipes de abrir seguram o último quadro, ou vão e voltam em loop.
+- **Câmera:** acompanha o carro e aceita arraste e zoom durante a animação; novo ajuste `cameraFollowsHeading`.
+- **Corrigido durante o desenvolvimento:** a câmera parava no meio do retorno por falta de um último quadro.
+- **Histórico do pedido:** a primeira versão era ida e volta em linha reta; foi invertida e depois substituída pela volta em círculo, a pedido do mantenedor.
+- **Evidência:** `tests/drive.test.ts`; Chrome + SwiftShader pelos botões do menu e com arraste de mouse (em pausa, 0 % de pixels mudam em 2 s), sem erros no console: [volta](docs/research/capturas/arrancada-2026-12-05.png), [menu e câmera](docs/research/capturas/animacoes-2026-12-05.png).
+- **Não verificado:** GLB em leitor externo (Blender, Godot); GPU real e fluidez; `prefers-reduced-motion` no navegador; aparência dos clipes de luz tocados por `pose.set`; interruptores de volta e loop na aba "Animação"; telas estreitas.
 
 ### Alterado — modelagem
 

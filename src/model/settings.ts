@@ -11,6 +11,10 @@ export interface ViewportSettings {
   readonly showPivots: boolean;
   readonly showSockets: boolean;
   readonly autoRotate: boolean;
+  /** While an animation drives the vehicle: the camera turns with its heading (off = it only follows). */
+  readonly cameraFollowsHeading: boolean;
+  /** Driving on the circuit instead of the studio (ADR-16). */
+  readonly playMode: boolean;
   readonly background: ViewportBackgroundId;
 }
 
@@ -22,6 +26,8 @@ export const DEFAULT_VIEWPORT_SETTINGS: ViewportSettings = {
   showPivots: false,
   showSockets: false,
   autoRotate: false,
+  cameraFollowsHeading: true,
+  playMode: false,
   background: 'light-cyclorama',
 };
 
@@ -51,7 +57,7 @@ export const CAMERA_PRESETS: readonly { readonly id: CameraPresetId; readonly la
   { id: 'top', label: 'Topo', direction: [0, 1, 0.001] },
 ];
 
-const BOOLEAN_KEYS = ['showPreviewPane', 'showGrid', 'showWireframe', 'showBounds', 'showPivots', 'showSockets', 'autoRotate'] as const;
+const BOOLEAN_KEYS = ['showPreviewPane', 'showGrid', 'showWireframe', 'showBounds', 'showPivots', 'showSockets', 'autoRotate', 'cameraFollowsHeading', 'playMode'] as const;
 
 /** Validates a partial patch at the command boundary; returns an error string or the merged settings. */
 export function mergeViewportSettings(current: ViewportSettings, patch: Record<string, unknown>): ViewportSettings | string {

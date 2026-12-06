@@ -35,6 +35,10 @@ flowchart LR
 | `leather` | seat-leather | poros de couro | original |
 | `flat` | lamp-emitter, interior-dark | cor sólida 4 px | — |
 
+## Texturas do circuito
+
+O modo Dirigir assa quatro texturas repetíveis (asfalto, grama, concreto e lombada) em `core/materials/track-textures.ts`, fora do GLB ([ADR-16](../decisoes/adr-16-modo-dirigir.md)).
+
 ## Envelhecimento (`base.wear`, `base.dirt`, `base.rust`)
 
 - **Desgaste:** riscos direcionais e lascas nas bordas (wear/01).

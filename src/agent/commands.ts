@@ -552,7 +552,7 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
 
   registry.register({
     name: 'session.setViewport',
-    summary: 'Altera configurações de exibição (grade, wireframe, giro automático, overlays, fundo, painel 3D). Não entra no histórico nem na receita.',
+    summary: 'Altera configurações de exibição (grade, wireframe, giro automático, câmera que gira com o carro, modo de dirigir (playMode), overlays, fundo, painel 3D). Não entra no histórico nem na receita.',
     inputSchema: { description: 'Objeto parcial em "viewport".', fields: [{ name: 'viewport', type: 'object', required: true, description: 'Ex.: { showGrid: false, background: "studio-dark" }.' }] },
     execute: (raw) => {
       const patch = input(raw)['viewport'];
@@ -585,10 +585,10 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
 
   registry.register({
     name: 'pose.set',
-    summary: 'Altera parte da pose: graus/metros por pivô, luzes acesas e giro das rodas. Não muda a receita nem o histórico.',
+    summary: 'Altera parte da pose: graus/metros por pivô, luzes acesas, giro das rodas e a animação em reprodução (clip, paused, loops). Não muda a receita nem o histórico.',
     inputSchema: {
       description: 'Objeto parcial em "pose".',
-      fields: [{ name: 'pose', type: 'object', required: true, description: 'Ex.: { pivots: { "door.front.left": 60 }, lights: { "low-beam": true }, wheelsSpinning: true }.' }],
+      fields: [{ name: 'pose', type: 'object', required: true, description: 'Ex.: { pivots: { "door.front.left": 60 }, lights: { "low-beam": true }, wheelsSpinning: true } ou { clip: "drive", paused: false, loops: { drive: true } }.' }],
     },
     execute: (raw) => {
       const result = applyPosePatch(pose, input(raw)['pose'], asset.metadata);

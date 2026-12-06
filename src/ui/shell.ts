@@ -2,7 +2,7 @@
 // style, theme), camera toolbar bottom-left, action dock bottom-right (Aleatório + Arquivo), single
 // "Personalização" panel on the right. Every action is a registry command.
 import {
-  Box, ChevronDown, CircleHelp, Download, Eye, EyeOff, FileCode, Focus, FolderOpen, Grid3x3, Layers, Moon, Pause, Play, Redo2, RotateCw, Shuffle, SlidersHorizontal,
+  Box, ChevronDown, CircleHelp, Download, Eye, EyeOff, FileCode, Focus, FolderOpen, Gamepad2, Grid3x3, Layers, Moon, Pause, Play, Redo2, Repeat, RotateCw, Shuffle, SlidersHorizontal,
   Sparkles, Sun, Triangle, Undo2, Upload, X, ZoomIn, ZoomOut,
 } from 'lucide';
 import type { ExportPayload, PartPreview, SessionSnapshot, StudioAgent } from '../agent/commands';
@@ -10,6 +10,7 @@ import { APP_NAME, APP_VERSION } from '../app-version';
 import { ARTISTIC_STYLES, type AssetPart, type Diagnostic } from '../model/assets/contract';
 import { CAMERA_PRESETS, VIEWPORT_BACKGROUNDS, type ViewportSettings } from '../model/settings';
 import { createThumbnailRenderer, type ThumbnailRenderer } from '../rendering/thumbnails/part-thumbnails';
+import { NO_DRIVE_INPUT, type DriveInput } from '../model/play/drive-physics';
 import { createViewport, type ViewportController } from '../rendering/viewport/viewport';
 import { focusTargetForParameter, focusTargetForPivot } from './camera-focus';
 import { createEl, createIcon, downloadBlob, FLOAT_BUTTON, FLOAT_CARD, ICON_BUTTON, MENU_ITEM } from './dom';
@@ -24,14 +25,14 @@ function meshBytes(parts: readonly AssetPart[]): number {
 }
 
 /** Without WebGL the studio keeps working headless: panel, commands and export stay available. */
-function createViewportOrFallback(host: HTMLElement): ViewportController {
+function createViewportOrFallback(host: HTMLElement, onClipEnd: () => void, onSpeed: (metersPerSecond: number) => void): ViewportController {
   try {
-    return createViewport(host);
+    return createViewport(host, onClipEnd, onSpeed);
   } catch {
     const message = createEl('div', 'flex h-full items-center justify-center p-6 text-center text-sm text-slate-500 dark:text-slate-300', 'O navegador não liberou WebGL, então a prévia 3D está desligada. Edição, validação e exportação GLB continuam funcionando.');
     message.setAttribute('role', 'status');
     host.append(message);
-    return { setAsset: () => undefined, setPose: () => undefined, applySettings: () => undefined, setVisible: () => undefined, zoomIn: () => undefined, zoomOut: () => undefined, reframe: () => undefined, setCameraPreset: () => undefined, focusRegion: () => undefined, dispose: () => message.remove() };
+    return { setAsset: () => undefined, setPose: () => undefined, applySettings: () => undefined, setVisible: () => undefined, zoomIn: () => undefined, zoomOut: () => undefined, reframe: () => undefined, setCameraPreset: () => undefined, focusRegion: () => undefined, setDriveInput: () => undefined, dispose: () => message.remove() };
   }
 }
 
@@ -225,67 +226,33 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   toolbarButton('Afastar zoom', ZoomOut, () => viewport?.zoomOut());
   toolbarButton('Enquadrar modelo (F)', Focus, () => viewport?.reframe());
 
-  // Showcase Play/Pause button: smoothly animates doors opening/closing and spins the tires/wheels.
-  let showcasePlaying = false;
-  let showcaseRaf = 0;
-  let showcaseStartTime = 0;
-  const playShowcaseButton = createEl('button', ICON_BUTTON);
-  playShowcaseButton.type = 'button';
-  playShowcaseButton.dataset['action'] = 'showcase-play';
-  const syncShowcaseButton = (): void => {
-    const label = showcasePlaying ? 'Pausar animação (portas e rodas)' : 'Reproduzir animação (portas abrindo e rodas girando)';
-    playShowcaseButton.title = label;
-    playShowcaseButton.setAttribute('aria-label', label);
-    playShowcaseButton.setAttribute('aria-pressed', String(showcasePlaying));
+  // Animation button: lists the featured clips, each with its loop and play/pause buttons.
+  const animationWrap = createEl('div', 'relative');
+  const animationButton = createEl('button', ICON_BUTTON);
+  animationButton.type = 'button';
+  animationButton.dataset['action'] = 'animation-menu';
+  animationButton.setAttribute('aria-haspopup', 'true');
+  animationButton.setAttribute('aria-expanded', 'false');
+  const animationPopover = createEl('div', 'hidden absolute bottom-11 left-0 w-72 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-1.5 z-30');
+  animationPopover.setAttribute('role', 'group');
+  animationPopover.setAttribute('aria-label', 'Animações');
+  // Its buttons re-render it, so clicks inside must not reach the "click outside" handler.
+  animationPopover.addEventListener('click', (event) => event.stopPropagation());
+  const syncAnimationButton = (): void => {
+    const { clip, paused } = agent.getSnapshot().pose;
+    const playing = clip !== null && !paused;
+    const label = playing ? 'Animações (reproduzindo)' : 'Animações';
+    animationButton.title = label;
+    animationButton.setAttribute('aria-label', label);
+    animationButton.setAttribute('aria-pressed', String(playing));
     for (const token of ['bg-[#e6f4f0]', 'dark:bg-teal-950/70', 'text-[#0f6858]', 'dark:text-teal-300']) {
-      playShowcaseButton.classList.toggle(token, showcasePlaying);
+      animationButton.classList.toggle(token, playing);
     }
-    playShowcaseButton.replaceChildren(createIcon(showcasePlaying ? Pause : Play, 15));
+    animationButton.replaceChildren(createIcon(playing ? Pause : Play, 15));
   };
-  const stepShowcase = (now: number): void => {
-    if (!showcasePlaying) return;
-    const elapsedSec = (now - showcaseStartTime) / 1000;
-    // Smooth sinusoidal door opening/closing wave (0 -> 1 -> 0 over a 3.6s cycle)
-    const phase = 0.5 - 0.5 * Math.cos((elapsedSec * Math.PI * 2) / 3.6);
-    const snap = agent.getSnapshot();
-    const doorPivots = snap.asset.metadata.pivots.filter((p) => p.role === 'door-hinge');
-    const pivotPatch: Record<string, number> = {};
-    for (const pivot of doorPivots) {
-      pivotPatch[pivot.id] = Math.round(pivot.limits[1] * phase * 10) / 10;
-    }
-    registry.dispatch('pose.set', {
-      pose: {
-        wheelsSpinning: true,
-        pivots: pivotPatch,
-      },
-    });
-    showcaseRaf = window.requestAnimationFrame(stepShowcase);
-  };
-  const toggleShowcase = (): void => {
-    showcasePlaying = !showcasePlaying;
-    syncShowcaseButton();
-    if (showcasePlaying) {
-      showcaseStartTime = performance.now();
-      const snap = agent.getSnapshot();
-      const doorPivots = snap.asset.metadata.pivots.filter((p) => p.role === 'door-hinge');
-      const openHalf: Record<string, number> = {};
-      for (const pivot of doorPivots) openHalf[pivot.id] = pivot.limits[1];
-      registry.dispatch('pose.set', { pose: { wheelsSpinning: true, pivots: openHalf } });
-      showcaseRaf = window.requestAnimationFrame(stepShowcase);
-      showToast('Animação iniciada: portas e rodas');
-    } else {
-      window.cancelAnimationFrame(showcaseRaf);
-      const snap = agent.getSnapshot();
-      const doorPivots = snap.asset.metadata.pivots.filter((p) => p.role === 'door-hinge');
-      const closedPivots: Record<string, number> = {};
-      for (const pivot of doorPivots) closedPivots[pivot.id] = 0;
-      registry.dispatch('pose.set', { pose: { wheelsSpinning: false, pivots: closedPivots } });
-      showToast('Animação pausada');
-    }
-  };
-  syncShowcaseButton();
-  playShowcaseButton.addEventListener('click', toggleShowcase);
-  bottomLeft.appendChild(playShowcaseButton);
+  syncAnimationButton();
+  animationWrap.append(animationButton, animationPopover);
+  bottomLeft.appendChild(animationWrap);
 
   const autoRotateButton = toolbarButton('Rotação automática', RotateCw, () => setViewport({ autoRotate: !agent.getSnapshot().viewport.autoRotate }));
   const gridButton = toolbarButton('Alternar grade do piso', Grid3x3, () => setViewport({ showGrid: !agent.getSnapshot().viewport.showGrid }));
@@ -357,8 +324,72 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   const customizeButton = createEl('button', `lg:hidden ${dockButton} ${FLOAT_CARD} hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100`);
   customizeButton.type = 'button';
   customizeButton.append(createIcon(SlidersHorizontal, 14), createEl('span', '', 'Personalizar'));
-  dock.append(randomizeButton, fileWrap, customizeButton);
+  const playButton = createEl('button', `${dockButton} ${FLOAT_CARD} hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100`);
+  playButton.type = 'button';
+  playButton.dataset['action'] = 'play-mode';
+  playButton.title = 'Dirigir o carro no circuito';
+  playButton.append(createIcon(Gamepad2, 14), createEl('span', '', 'Dirigir'));
+  dock.append(playButton, randomizeButton, fileWrap, customizeButton);
   viewportMain.appendChild(dock);
+
+  // ---- play mode HUD and keys (ADR-16) ----------------------------------------------------------------------
+  const hud = createEl('div', `hidden absolute bottom-16 left-1/2 -translate-x-1/2 z-20 items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 ${FLOAT_CARD}`);
+  const speed = createEl('span', 'font-mono text-sm font-bold tabular-nums text-[#0f6858] dark:text-teal-300 w-[76px] text-right', '0 km/h');
+  const exitPlay = createEl('button', 'px-2 py-1 rounded-md text-[11px] font-semibold bg-[#0f6858] text-white dark:bg-teal-600 cursor-pointer whitespace-nowrap', 'Sair (Esc)');
+  exitPlay.type = 'button';
+  hud.append(speed, createEl('span', 'hidden sm:inline whitespace-nowrap', 'W/↑ acelera · S/↓ freia e dá ré · A D/← → viram · Espaço/Shift freio de mão'), exitPlay);
+  viewportMain.appendChild(hud);
+
+  // Physical keys, so WASD works on any keyboard layout.
+  const DRIVE_KEYS: Readonly<Record<string, keyof DriveInput>> = {
+    KeyW: 'throttle', ArrowUp: 'throttle', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left',
+    KeyD: 'right', ArrowRight: 'right', Space: 'handbrake', ShiftLeft: 'handbrake', ShiftRight: 'handbrake',
+  };
+  const held = new Set<string>();
+  const sendDriveInput = (): void => {
+    const input = { ...NO_DRIVE_INPUT } as Record<keyof DriveInput, boolean>;
+    for (const code of held) {
+      const key = DRIVE_KEYS[code];
+      if (key) input[key] = true;
+    }
+    viewport?.setDriveInput(input);
+  };
+  const releaseKeys = (): void => {
+    held.clear();
+    sendDriveInput();
+  };
+  const onDriveKeyUp = (event: KeyboardEvent): void => {
+    if (!held.delete(event.code)) return;
+    event.preventDefault();
+    sendDriveInput();
+  };
+  window.addEventListener('keyup', onDriveKeyUp);
+  window.addEventListener('blur', releaseKeys);
+
+  const setPlayMode = (playMode: boolean): void => {
+    // The car leaves for the circuit shut and without an animation running.
+    if (playMode) {
+      const shut = Object.fromEntries(agent.getSnapshot().asset.metadata.pivots.filter((pivot) => pivot.role !== 'wheel-spin').map((pivot) => [pivot.id, 0]));
+      registry.dispatch('pose.set', { pose: { clip: null, wheelsSpinning: false, pivots: shut } });
+    }
+    closePopovers();
+    registry.dispatch('session.setViewport', { viewport: { playMode } });
+    // A focused button would swallow Space.
+    (document.activeElement as HTMLElement | null)?.blur();
+  };
+  playButton.addEventListener('click', () => setPlayMode(!agent.getSnapshot().viewport.playMode));
+  exitPlay.addEventListener('click', () => setPlayMode(false));
+  let wasPlaying = false;
+  const syncPlayMode = (playMode: boolean): void => {
+    playButton.setAttribute('aria-pressed', String(playMode));
+    for (const token of ['!bg-[#e6f4f0]', 'dark:!bg-teal-950/70', '!text-[#0f6858]', 'dark:!text-teal-300']) playButton.classList.toggle(token, playMode);
+    hud.classList.toggle('hidden', !playMode);
+    hud.classList.toggle('flex', playMode);
+    // Studio framing and animations do not apply on the circuit.
+    bottomLeft.classList.toggle('hidden', playMode);
+    if (wasPlaying && !playMode) releaseKeys();
+    wasPlaying = playMode;
+  };
 
   // ---- right panel (+ drawer on narrow screens, + "3D hidden" bar) -----------------------------------------
   let drawerOpen = false;
@@ -432,6 +463,8 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     stylePopover.classList.add('hidden');
     inspectPopover.classList.add('hidden');
     filePopover.classList.add('hidden');
+    animationPopover.classList.add('hidden');
+    animationButton.setAttribute('aria-expanded', 'false');
     styleTrigger.setAttribute('aria-expanded', 'false');
     fileTrigger.setAttribute('aria-expanded', 'false');
   }
@@ -447,6 +480,58 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     else if (active) button.appendChild(createIcon(Sparkles, 11));
     button.addEventListener('click', onClick);
     return button;
+  };
+  /** Plays, pauses or resumes a clip; a new one starts from a closed, parked car. */
+  const toggleClip = (name: string): void => {
+    const { asset, pose } = agent.getSnapshot();
+    if (pose.clip === name) {
+      registry.dispatch('pose.set', { pose: { paused: !pose.paused } });
+      return;
+    }
+    const shut = Object.fromEntries(asset.metadata.pivots.filter((pivot) => pivot.role !== 'wheel-spin').map((pivot) => [pivot.id, 0]));
+    registry.dispatch('pose.set', { pose: { clip: name, paused: false, wheelsSpinning: false, pivots: shut } });
+  };
+  const renderAnimationPopover = (): void => {
+    const { asset, pose, viewport: settings } = agent.getSnapshot();
+    // Re-rendering destroys the focused button: keep keyboard users where they were.
+    const focused = (document.activeElement as HTMLElement | null)?.dataset['key'];
+    const rowButton = (key: string, label: string, icon: typeof Play, pressed: boolean, onClick: () => void): HTMLButtonElement => {
+      const button = createEl('button', `${ICON_BUTTON.replace('w-8 h-8', 'w-7 h-7')} shrink-0 ${pressed ? 'bg-[#e6f4f0] dark:bg-teal-950/70 text-[#0f6858] dark:text-teal-300' : ''}`);
+      button.type = 'button';
+      button.dataset['key'] = key;
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-pressed', String(pressed));
+      button.appendChild(createIcon(icon, 14));
+      button.addEventListener('click', onClick);
+      return button;
+    };
+    animationPopover.replaceChildren(sectionTitle('Animações'));
+    for (const clip of asset.metadata.animations.filter((candidate) => candidate.featured)) {
+      const current = pose.clip === clip.name;
+      const playing = current && !pose.paused;
+      const looping = pose.loops[clip.name] === true;
+      const row = createEl('div', 'flex items-center gap-1 pl-1');
+      row.append(
+        createEl('span', `flex-1 min-w-0 truncate text-xs font-medium ${current ? 'text-[#0f6858] dark:text-teal-300' : 'text-slate-700 dark:text-slate-200'}`, clip.label),
+        rowButton(`loop-${clip.name}`, `Repetir em loop: ${clip.label}`, Repeat, looping, () => registry.dispatch('pose.set', { pose: { loops: { [clip.name]: !looping } } })),
+        rowButton(`play-${clip.name}`, `${playing ? 'Pausar' : 'Reproduzir'}: ${clip.label}`, playing ? Pause : Play, playing, () => toggleClip(clip.name)),
+      );
+      animationPopover.appendChild(row);
+    }
+    animationPopover.appendChild(createEl('div', 'border-t border-slate-100 dark:border-slate-800'));
+    const follows = optionButton('Câmera gira com o carro', settings.cameraFollowsHeading, () => setViewport({ cameraFollowsHeading: !settings.cameraFollowsHeading }));
+    follows.setAttribute('role', 'checkbox');
+    follows.dataset['key'] = 'follow';
+    animationPopover.appendChild(follows);
+    if (pose.clip !== null) {
+      const stop = optionButton('Parar e voltar ao início', false, () => registry.dispatch('pose.set', { pose: { clip: null } }));
+      stop.setAttribute('role', 'button');
+      stop.removeAttribute('aria-checked');
+      stop.dataset['key'] = 'stop';
+      animationPopover.appendChild(stop);
+    }
+    if (focused) animationPopover.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();
   };
   const renderStylePopover = (snapshot: SessionSnapshot): void => {
     stylePopover.replaceChildren(sectionTitle('Estilo artístico'));
@@ -495,6 +580,10 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     popover.classList.remove('hidden');
     trigger?.setAttribute('aria-expanded', 'true');
   };
+  animationButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    toggleMenu(animationPopover, renderAnimationPopover, animationButton);
+  });
   styleTrigger.addEventListener('click', (event) => {
     event.stopPropagation();
     toggleMenu(stylePopover, () => renderStylePopover(agent.getSnapshot()), styleTrigger);
@@ -509,12 +598,18 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   });
   const onDocumentClick = (event: MouseEvent): void => {
     const target = event.target as Node | null;
-    if (target && !styleWrap.contains(target) && !inspectWrap.contains(target) && !fileWrap.contains(target)) closePopovers();
+    if (target && !styleWrap.contains(target) && !inspectWrap.contains(target) && !fileWrap.contains(target) && !animationWrap.contains(target)) closePopovers();
   };
   document.addEventListener('click', onDocumentClick);
 
   // ---- viewport, thumbnails and state sync ------------------------------------------------------------------
-  viewport = createViewportOrFallback(canvasHost);
+  viewport = createViewportOrFallback(
+    canvasHost,
+    () => void registry.dispatch('pose.set', { pose: { clip: null } }),
+    (metersPerSecond) => {
+      speed.textContent = `${Math.round(Math.abs(metersPerSecond) * 3.6)} km/h`;
+    },
+  );
   thumbnails = createThumbnailsOrNull();
 
   const presetsRendered = new Set<string>();
@@ -590,6 +685,9 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     }
     viewport?.applySettings(snapshot.viewport);
     viewport?.setPose(snapshot.pose);
+    syncPlayMode(snapshot.viewport.playMode);
+    syncAnimationButton();
+    if (!animationPopover.classList.contains('hidden')) renderAnimationPopover();
     const asset = snapshot.asset;
     triMetric.value.textContent = asset.metrics.triangleCount.toLocaleString('pt-BR');
     partsMetric.value.textContent = String(asset.metrics.partCount);
@@ -626,10 +724,18 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {
       closePopovers();
+      if (agent.getSnapshot().viewport.playMode) setPlayMode(false);
       return;
     }
     const target = event.target as HTMLElement | null;
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+    if (agent.getSnapshot().viewport.playMode && DRIVE_KEYS[event.code] && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      // Also stops arrows from scrolling and Space from pressing buttons.
+      event.preventDefault();
+      held.add(event.code);
+      sendDriveInput();
+      return;
+    }
     const mod = event.metaKey || event.ctrlKey;
     if (mod && event.key.toLowerCase() === 'z') {
       event.preventDefault();
@@ -646,13 +752,13 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   window.addEventListener('keydown', onKeyDown);
 
   return () => {
-    showcasePlaying = false;
-    window.cancelAnimationFrame(showcaseRaf);
     window.clearTimeout(toastTimer);
     window.clearTimeout(queueTimer);
     document.removeEventListener('click', onDocumentClick);
     window.removeEventListener('resize', syncLayout);
     window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('keyup', onDriveKeyUp);
+    window.removeEventListener('blur', releaseKeys);
     stopObserving();
     unsubscribe();
     thumbnails?.dispose();

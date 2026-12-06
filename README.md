@@ -5,7 +5,8 @@ Estúdio web para gerar veículos 3D procedurais, modulares, determinísticos e 
 ## Estado (v0.2.0)
 
 - **Família implementada:** `ground.car` — hatch, sedã/cupê, perua, SUV e picape, com 2, 3, 4 ou 5 portas; 89 parâmetros, 19 presets, LOD0–2, 3 estilos (PBR realista, Estilizado HQ, Retrô PS1).
-- **Animação:** portas, capô, porta-malas/tampa/caçamba, teto solar, esterço, giro das rodas e luzes (baixo, alto, freio, ré, setas, pisca-alerta, neblina) — aba "Animação" e comandos `pose.*`; 14 clipes padrão no GLB.
+- **Dirigir:** botão "Dirigir" leva o carro a um circuito com barreiras e lombadas (W/↑ acelera, S/↓ freia e dá ré, A D/← → viram, Espaço/Shift freio de mão, Esc sai), com câmera de perseguição e olhar livre pelo mouse.
+- **Animação:** portas, capô, porta-malas/tampa/caçamba, teto solar, esterço, giro das rodas e luzes (baixo, alto, freio, ré, setas, pisca-alerta, neblina) e uma volta em círculo de 8 s com a câmera acompanhando — botão ▶ (volta e vitrine, com loop e play/pause), aba "Animação" e comandos `pose.*`; 16 clipes padrão no GLB.
 - **Pintura:** brilhante, metálica, perolizada, acetinada, fosca, cromo e camaleão, mais envelopamentos (faixas, degradê, carbono, camuflado).
 - **Módulos compartilhados:** `wheel-set`, `lights`, `glazing`, `powertrain`, `seating`.
 - **Exportação:** GLB 2.0 com hierarquia de pivôs, animações, mapas de cor/normal/metalicidade e extensões de clearcoat, iridescência e emissão + receita JSON reimportável.

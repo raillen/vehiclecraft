@@ -2,7 +2,7 @@
 
 ## GLSL Studies — MIT
 
-Algoritmos adaptados para TypeScript em `src/core/materials/noise.ts` e `src/core/materials/texture-recipes.ts` (detalhes em [docs/materials/porting-log.md](docs/materials/porting-log.md)). Estudos usados: wear/01, wear/09, wear/12, metals/01, metals/03, metals/05, metals/06, materials/15, textiles/10, thermal/02, optics/01, optics/04. Fonte: https://github.com/gokayfem/glsl-studies
+Algoritmos adaptados para TypeScript em `src/core/materials/noise.ts` e `src/core/materials/texture-recipes.ts` (detalhes em [docs/materials/porting-log.md](docs/materials/porting-log.md)). Estudos usados: wear/01, wear/09, wear/12, metals/01, metals/03, metals/05, metals/06, materials/15, textiles/10, thermal/02, optics/01, optics/04, urban/01, urban/02, urban/03, fungi_marine/04 (estes quatro em `src/core/materials/track-textures.ts`). Fonte: https://github.com/gokayfem/glsl-studies
 
 ```text
 MIT License
