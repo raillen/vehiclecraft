@@ -88,7 +88,7 @@ A família transforma cada oferta em `SocketRecord` (`provider`, `consumer`, `po
 
 `NamedPivot` em `src/model/assets/contract.ts` (ADR-05, ADR-09): `kind`, `role`, `origin`, `axis`, `limits`, `partIds` e `parentPivotId` (esterço → giro). Peças presas ao pivô por `attachGroup`; o GLB nomeia a hierarquia raiz → pivô → peça. Canais de luz (`LightChannel`) e clipes padrão (`buildStandardAnimations`) saem de pivôs e emissores. Papéis: `wheel-spin`, `wheel-steer`, `door-hinge`, `hood-hinge`, `headlamp-hinge` (faróis escamoteáveis), `trunk-hinge`, `hatch-hinge`, `tailgate-hinge`, `sunroof-slide`; previstos: `propeller-spin`, `rotor-spin`, `rudder`, `aileron`, `landing-gear`, `handlebar-steer`. Limites em graus (rotação) ou metros (translação); ±360 significa sem batente. Só declare pivô de peça que existe como nó próprio. Peças de um pivô têm origem no pivô, exceto emissores de canal de luz (origem no próprio centro, nó filho deslocado).
 
-Um clipe também pode mover o veículo inteiro (`AnimationTarget` `root`: translação em metros e rumo em graus; no GLB, translação e rotação do nó raiz). O clipe `drive` (volta em círculo) sai de graça para quem tem rodas em dois eixos ([ADR-17](../decisoes/adr-17-movimento-raiz.md)).
+Um clipe também pode mover o veículo inteiro (`AnimationTarget` `root`: translação em metros e rumo em graus; no GLB, translação e rotação do nó raiz). O clipe `drive` (manobra com zigue-zague, drift e retorno) sai de graça para quem tem rodas em dois eixos ([ADR-17](../decisoes/adr-17-movimento-raiz.md)).
 
 ## 6. Peças, materiais e assembly
 

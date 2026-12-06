@@ -320,6 +320,8 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   floor.position.y = -0.003;
   floor.receiveShadow = !isSoftwareGl;
   scene.add(floor);
+  /** Size in meters of one grid cell (16 m over 64 divisions). */
+  const GRID_CELL = 16 / 64;
   let grid = new THREE.GridHelper(16, 64, 0xcfd9e5, 0xdde6f0);
   grid.position.y = -0.001;
   scene.add(grid);
@@ -516,6 +518,10 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       }
     }
     current.root.rotation.y = yaw;
+    // The studio floor travels with the car so a long route never leaves it; the grid moves in whole cells to not slide.
+    const { x: carX, z: carZ } = current.root.position;
+    floor.position.set(carX, floor.position.y, carZ);
+    grid.position.set(Math.round(carX / GRID_CELL) * GRID_CELL, grid.position.y, Math.round(carZ / GRID_CELL) * GRID_CELL);
     contactShadow.position.copy(shadowHome).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw).add(current.root.position);
     contactShadow.rotation.z = yaw;
     keyLight.position.copy(keyHome).add(current.root.position);

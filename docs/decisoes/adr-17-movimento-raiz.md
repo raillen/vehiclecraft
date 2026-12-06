@@ -3,7 +3,7 @@
 - **Status:** provisória (testes em `tests/drive.test.ts` e capturas Chrome + SwiftShader; falta a revisão do mantenedor sobre raio, curva de aceleração e comportamento da câmera)
 - **Data:** 05/12/2026
 - **Complementa:** [ADR-09](adr-09-animacao-pivos-luzes.md)
-- **Revisar se:** uma família precisar de trajetória não circular, de movimento fora do plano do chão (barco, avião) ou de combinar clipes.
+- **Revisar se:** uma família precisar de rota diferente da fixa do `drive` (por exemplo, em função de parâmetros do carro), de movimento fora do plano do chão (barco, avião) ou de combinar clipes.
 
 ## Contexto
 
@@ -12,7 +12,7 @@ O mantenedor pediu, em sequência no mesmo dia: o carro acelerar até o fundo da
 ## Decisão
 
 1. **`AnimationTarget` ganha `{ kind: 'root', path: 'translation' | 'yaw' }`**: deslocamento (x, y, z em metros por chave) e rumo (graus em torno de +Y). No GLB são translação e rotação do nó raiz.
-2. **Clipe `drive` ("Dar uma volta")**, 8 s: **um círculo completo à esquerda, de frente**, terminando onde começou. O carro é um corpo rígido girando em torno de um ponto ao lado do eixo traseiro; um único ângulo por chave gera posição, rumo, giro de cada roda (cada uma no seu raio, sem patinar) e esterço das dianteiras.
+2. **Clipe `drive` ("Dar uma volta")**, 16,1 s, uma **manobra**: arranca, **guia para um lado e para o outro**, segue **em frente**, faz um **drift em meia-volta** e retorna para **estacionar na posição e no rumo iniciais**. O planejador puro `planDrive` (`generators/shared/drive-motion.ts`) integra a rota (entre-eixos de referência de 2,65 m, escalada pelo carro) com aceleração e frenagem e grava 30 chaves/s de posição, rumo, derrapagem, esterço e rolagem das rodas dianteiras e traseiras; o clipe converte isso em translação do nó raiz (mantendo o ponto do meio do entre-eixos sobre a rota, pois o rumo gira em torno da origem), rumo, giro de cada roda e esterço. No drift o corpo fica até 38° além do rumo da trajetória, o esterço inverte (contra-esterço) e as traseiras giram mais rápido. O viewport leva o piso e a grade junto, porque a rota passa dos 40 m. Uma primeira versão (um círculo rígido de 8 s) foi substituída a pedido do mantenedor: "não está muito boa, pode estendê-la o quanto for preciso". Mapa da rota: [drive-route.svg](../research/capturas/drive-route.svg).
 3. **Raio = 2 entre-eixos** (≈ 5 m num hatch): acompanha `base.scaleMultiplier` e mantém o esterço dentro de ±35°.
 4. **Curva** em `src/generators/shared/drive-motion.ts` (`launchCurve`), pura e determinística.
 5. **Pose de sessão** ganha `clip` (nome ou `null`), `paused` e `loops` (por animação), por `pose.set`. Fora da receita e do histórico.
@@ -28,7 +28,7 @@ O mantenedor pediu, em sequência no mesmo dia: o carro acelerar até o fundo da
 - **Pivô falso envolvendo todas as peças:** mudaria a hierarquia do GLB.
 - **Animar só no viewport:** o GLB exportado ficaria sem a animação.
 - **Câmera posicionada por cima a cada quadro** (primeira versão): impedia o usuário de girar.
-- **Ida e volta em linha reta** (primeiras versões): substituída pelo pedido de trajetória circular.
+- **Ida e volta em linha reta** (primeiras versões) e **círculo rígido de 8 s**: substituídos pelo pedido de uma manobra com zigue-zague, drift e retorno.
 
 ## Consequências
 

@@ -588,14 +588,14 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     }
 
     const motion = section('Movimento');
-    const driveSwitch = createSwitch('Dar uma volta (8 segundos)', view.pose.clip === 'drive', () => {
+    const driveSwitch = createSwitch('Dar uma volta', view.pose.clip === 'drive', () => {
       const curView = registry.dispatch<PoseView>('pose.get').data;
       if (curView?.pose.clip === 'drive') return setPose({ clip: null });
       // Everything shuts before the car pulls away.
       const shut = Object.fromEntries((curView?.pivots ?? []).map((pivot) => [pivot.id, 0]));
       setPose({ clip: 'drive', wheelsSpinning: false, pivots: shut });
     });
-    motion.appendChild(line('Dar uma volta (8 s)', driveSwitch.element).row);
+    motion.appendChild(line('Dar uma volta', driveSwitch.element).row);
     liveUpdaters.push((snap) => driveSwitch.setChecked(snap.pose.clip === 'drive'));
     const loopSwitch = createSwitch('Repetir a volta em loop', view.pose.loops['drive'] === true, () => {
       const curView = registry.dispatch<PoseView>('pose.get').data;

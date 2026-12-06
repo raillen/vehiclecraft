@@ -1,7 +1,7 @@
 // Standard animation clips derived from pivots and light channels (ADR-09). Every family gets the same
 // vocabulary for free: open/close per opening type, wheels spinning, steering sweep and light functions.
 import type { AnimationClip, AnimationTrack, LightChannel, NamedPivot, PivotRole, VectorTuple } from '../../model/assets/contract';
-import { driveProgress, DRIVE_SECONDS } from './drive-motion';
+import { DRIVE_PLAN, DRIVE_REFERENCE_WHEELBASE, DRIVE_KEY_RATE } from './drive-motion';
 
 /** Where the vehicle faces and where the ground is, both already in asset space. */
 export interface DriveFrame {
@@ -9,16 +9,10 @@ export interface DriveFrame {
   readonly groundY: number;
 }
 
-/** Keys per second of the drive clip: dense enough that no wheel turns half a revolution between two keys. */
-const DRIVE_KEY_RATE = 30;
-/** Turn radius in wheelbases (≈ 5 m on a hatch), so it follows base.scaleMultiplier and stays within ±35° of steering. */
-const DRIVE_RADIUS_WHEELBASES = 2;
-/** Seconds the front wheels take to turn in at the start and straighten at the end. */
-const STEER_RAMP_SECONDS = 0.6;
-
 /**
- * One full left-hand circle, nose first, ending where it started. The car is a rigid body rotating about a point
- * beside its rear axle, so one angle per key gives the body, every wheel's own path (no slip) and the steering.
+ * Weaves left and right, runs straight, drifts through a half turn, comes back and turns round to park where it
+ * started (route in drive-motion.ts, in meters for a 2.65 m wheelbase, scaled to this car). The body yaws about the
+ * model origin, so the translation keeps the car's mid-wheelbase point on the planned path.
  */
 function driveClip(pivots: readonly NamedPivot[], frame: DriveFrame): AnimationClip | null {
   const [fx, , fz] = frame.forward;
@@ -26,36 +20,33 @@ function driveClip(pivots: readonly NamedPivot[], frame: DriveFrame): AnimationC
   const leftward = (pivot: NamedPivot): number => pivot.origin[0] * fz - pivot.origin[2] * fx;
   const spin = pivots.filter((pivot) => pivot.role === 'wheel-spin');
   const rear = Math.min(...spin.map(along));
-  const wheelbase = Math.max(...spin.map(along)) - rear;
-  if (!(wheelbase > 0)) return null;
-  const radius = wheelbase * DRIVE_RADIUS_WHEELBASES;
-  const midline = (Math.max(...spin.map(leftward)) + Math.min(...spin.map(leftward))) / 2;
-  const centerX = rear * fx + (midline + radius) * fz;
-  const centerZ = rear * fz - (midline + radius) * fx;
-  /** Distance of a wheel from the turn center, sideways and lengthwise. */
-  const arm = (pivot: NamedPivot): readonly [number, number] => [radius - (leftward(pivot) - midline), along(pivot) - rear];
+  const front = Math.max(...spin.map(along));
+  if (!(front > rear)) return null;
+  const scale = (front - rear) / DRIVE_REFERENCE_WHEELBASE;
+  const midAlong = (front + rear) / 2;
+  const midLeft = (Math.max(...spin.map(leftward)) + Math.min(...spin.map(leftward))) / 2;
+  // The car's pivot point (mid-wheelbase) in the XZ plane, and the unit vectors ahead and to the left.
+  const [cx, cz] = [midAlong * fx + midLeft * fz, midAlong * fz - midLeft * fx];
+  const [lx, lz] = [fz, -fx];
 
-  const times = Array.from({ length: DRIVE_SECONDS * DRIVE_KEY_RATE + 1 }, (_, index) => index / DRIVE_KEY_RATE);
-  const turns = times.map((time) => driveProgress(time) * Math.PI * 2);
+  const { samples } = DRIVE_PLAN;
+  const times = samples.map((_, index) => index / DRIVE_KEY_RATE);
   const degrees = (radians: number): number => (radians * 180) / Math.PI;
   const track = (target: AnimationTrack['target'], values: readonly number[]): AnimationTrack => ({ target, times, values, interpolation: 'LINEAR' });
-  const translation = turns.flatMap((turn) => [
-    centerX - (centerX * Math.cos(turn) + centerZ * Math.sin(turn)),
-    0,
-    centerZ - (centerZ * Math.cos(turn) - centerX * Math.sin(turn)),
-  ]);
+  const translation = samples.flatMap(({ x, y, yaw }) => {
+    const [ox, oz] = [(x * fx + y * lx) * scale, (x * fz + y * lz) * scale];
+    // Rotating about the origin moves the pivot point; move it back onto the path.
+    return [ox + cx - (cx * Math.cos(yaw) + cz * Math.sin(yaw)), 0, oz + cz - (cz * Math.cos(yaw) - cx * Math.sin(yaw))];
+  });
   const wheels = spin.map((pivot) => {
-    const path = Math.hypot(...arm(pivot)) / (pivot.origin[1] - frame.groundY);
-    return track({ kind: 'pivot', id: pivot.id }, turns.map((turn) => degrees(turn * path)));
+    const roll = along(pivot) > midAlong ? 'rollFront' : 'rollRear';
+    return track({ kind: 'pivot', id: pivot.id }, samples.map((sample) => degrees((sample[roll] * scale) / (pivot.origin[1] - frame.groundY))));
   });
-  const steering = pivots.filter((pivot) => pivot.role === 'wheel-steer').map((pivot) => {
-    const [side, ahead] = arm(pivot);
-    const angle = degrees(Math.atan2(ahead, side));
-    return track({ kind: 'pivot', id: pivot.id }, times.map((time) => angle * Math.min(1, time / STEER_RAMP_SECONDS, (DRIVE_SECONDS - time) / STEER_RAMP_SECONDS)));
-  });
-  const body = [track({ kind: 'root', path: 'translation' }, translation), track({ kind: 'root', path: 'yaw' }, turns.map(degrees))];
+  const steering = pivots.filter((pivot) => pivot.role === 'wheel-steer').map((pivot) => track({ kind: 'pivot', id: pivot.id }, samples.map((sample) => degrees(sample.steer))));
+  const body = [track({ kind: 'root', path: 'translation' }, translation), track({ kind: 'root', path: 'yaw' }, samples.map((sample) => degrees(sample.yaw)))];
   return { name: 'drive', label: 'Dar uma volta', loop: false, featured: true, tracks: [...body, ...wheels, ...steering] };
 }
+
 
 interface OpeningClip {
   readonly name: string;

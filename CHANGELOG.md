@@ -4,6 +4,15 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
+### Alterado — clipe "Dar uma volta" vira uma manobra (ADR-17)
+
+- **Nova coreografia, 16,1 s:** o carro arranca, **guia um pouco para um lado e para o outro** (zigue-zague de ±2 m, 36 m), segue **em frente**, faz um **drift em meia-volta** (corpo até 38° além do rumo, contra-esterço, traseiras girando mais rápido), volta pela reta e **faz a segunda meia-volta para estacionar onde começou, de frente para onde começou** (posição e rumo fecham em zero). Antes era um círculo rígido de 8 s.
+- **Planejador puro** (`planDrive` em `generators/shared/drive-motion.ts`): rota em metros para um entre-eixos de 2,65 m, escalada pelo carro; velocidades, aceleração e frenagem integradas a 240 Hz e gravadas a 30 chaves/s (posição, rumo, derrapagem, esterço, rolagem das rodas dianteiras e traseiras). `launchCurve` e `driveProgress` foram removidos.
+- **Piso e grade acompanham o carro** durante clipes com movimento (a grade anda em células inteiras para não "deslizar"), já que a rota passa dos 40 m.
+- **Interface:** o interruptor e a linha na aba "Movimento" perderam o "(8 s)" do rótulo.
+- **Evidência:** `tests/drive.test.ts` reescrito (plano fecha em casa, passa pelos dois lados, derrapa com contra-esterço, sem saltos entre quadros; clipe com rodas sempre para a frente, esterço dentro dos limites, escala e eixo); 223/223 testes, typecheck e build verdes; Chrome + SwiftShader tocando o clipe sem erros no console (quadros em 3,6 s, 4,6 s, 6,2 s e o retorno ao ponto inicial). Mapa da rota: [drive-route.svg](docs/research/capturas/drive-route.svg).
+- **Não verificado:** fluidez em GPU real (SwiftShader leva até 10 s para entregar uma captura no meio do clipe, o relógio segue em tempo real); drift visto de lado por muitos quadros; GLB em leitor externo; as rodas internas e externas usam a mesma rolagem na curva.
+
 ### Alterado — carro inicial
 
 - **O estúdio abre no "Sedã esportivo (Lancer Evolution)"** (`car.evo-sedan`, `INITIAL_PRESET_ID`): sedã de 4 portas nas proporções do Mitsubishi Lancer Evolution X (4,51 × 1,81 × 1,48 m, entre-eixos 2,65 m), capô ventilado, saias, asa GT, aro 18 de raios duplos com pinças vermelhas, banco esportivo e **pintura limpa** (`base.wear`, `base.dirt` e `base.rust` em 0). Antes abria no padrão do esquema (um hatch com desgaste 0,1 e sujeira 0,15).
@@ -26,7 +35,7 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 
 ### Adicionado — animações: volta em círculo, menu, loop e câmera (ADR-17)
 
-- **Clipe `drive` ("Dar uma volta", 8 s):** círculo completo de frente, raio de 2 entre-eixos, rodas esterçadas e girando cada uma no seu raio. Exportado no GLB como translação e rotação do nó raiz (`AnimationTarget` `root`).
+- **Clipe `drive` ("Dar uma volta"):** na primeira versão, um círculo completo de 8 s (hoje uma manobra de 16 s, veja acima). Exportado no GLB como translação e rotação do nó raiz (`AnimationTarget` `root`).
 - **Menu no botão ▶ da viewport:** só as animações prontas ("Dar uma volta" e "Vitrine: portas e rodas"), cada uma com botão de **loop** e de **play/pause**; mais "Câmera gira com o carro" e "Parar e voltar ao início". A vitrine virou clipe (`showcase`), também no GLB.
 - **Reprodução genérica:** `pose.set { "pose": { "clip": "drive", "paused": false, "loops": { "drive": true } } }`; clipes de abrir seguram o último quadro, ou vão e voltam em loop.
 - **Câmera:** acompanha o carro e aceita arraste e zoom durante a animação; novo ajuste `cameraFollowsHeading`.

@@ -1,9 +1,9 @@
-// Drive clip (ADR-17): one full circle, nose first, back at home; wheels steer into the turn and roll without slipping.
+// Drive clip (ADR-17): weaves, runs straight, drifts through a half turn and comes back to park where it started.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createStudioAgent } from '../src/agent/commands';
 import { exportAssetToGlb } from '../src/export/glb';
-import { DRIVE_SECONDS, launchCurve } from '../src/generators/shared/drive-motion';
+import { DRIVE_PLAN, DRIVE_SECONDS } from '../src/generators/shared/drive-motion';
 import type { AnimationTrack } from '../src/model/assets/contract';
 import { clipTime, sampleTrack } from '../src/model/pose';
 import { generateValid, recipeWith } from './helpers';
@@ -21,14 +21,48 @@ const driveOf = (parameters: Record<string, unknown> = {}) => {
 };
 const at = (track: AnimationTrack, seconds: number): [number, number] => [sampleTrack(track, seconds, 0), sampleTrack(track, seconds, 2)];
 
-describe('drive clip', () => {
-  it('has a launch curve that starts at 0, ends at 1 and never goes back', () => {
-    const samples = Array.from({ length: 101 }, (_, index) => launchCurve(index / 100));
-    assert.ok(Math.abs(samples[0] ?? 1) < 1e-9 && Math.abs((samples.at(-1) ?? 0) - 1) < 1e-9);
-    samples.slice(1).forEach((value, index) => assert.ok(value >= (samples[index] ?? 0) - 1e-9, `goes back at ${index}%`));
+describe('drive plan', () => {
+  const { samples, seconds } = DRIVE_PLAN;
+  const deg = (radians: number): number => (radians * 180) / Math.PI;
+
+  it('starts and ends parked at home, facing the way it started, and lasts well over 8 s', () => {
+    const [first, last] = [samples[0], samples.at(-1)];
+    assert.ok(first && last);
+    assert.deepEqual([first.x, first.y, first.yaw, first.speed], [0, 0, 0, 0]);
+    assert.deepEqual([last.x, last.y, last.speed], [0, 0, 0]);
+    assert.ok(Math.abs(deg(last.yaw) - 360) < 1e-9);
+    assert.equal(seconds, DRIVE_SECONDS);
+    assert.ok(seconds > 12 && seconds < 30, `duration ${seconds}`);
   });
 
-  it('lasts 8 s, turns exactly one lap and ends where it started', () => {
+  it('weaves to both sides, then runs straight ahead before the turn', () => {
+    const weave = samples.filter((sample) => sample.heading < 0.6 && sample.x < 30);
+    assert.ok(Math.max(...weave.map((sample) => sample.y)) > 1.5, 'reaches left');
+    assert.ok(Math.min(...weave.map((sample) => sample.y)) < -1.5, 'reaches right');
+    assert.ok(samples.some((sample) => Math.abs(sample.y) < 1e-9 && sample.x > 36 && sample.speed > 8), 'straight leg');
+  });
+
+  it('drifts: the nose points further into the turn than the motion, with opposite lock', () => {
+    const drift = samples.reduce((best, sample) => (sample.slip > best.slip ? sample : best));
+    assert.ok(deg(drift.slip) > 30, `slip ${deg(drift.slip)}`);
+    assert.ok(drift.steer < 0, 'counter-steer');
+    assert.ok(drift.rollRear > drift.rollFront * 0.99);
+    assert.ok(deg(Math.max(...samples.map((sample) => Math.abs(sample.steer)))) <= 34 + 1e-9);
+  });
+
+  it('drives smoothly: no jump in position, heading or wheel roll between two frames', () => {
+    samples.slice(1).forEach((sample, index) => {
+      const before = samples[index];
+      assert.ok(before);
+      assert.ok(Math.hypot(sample.x - before.x, sample.y - before.y) < 0.6, `jump at ${index}`);
+      assert.ok(Math.abs(sample.yaw - before.yaw) < 0.2, `turn at ${index}`);
+      assert.ok(sample.rollFront >= before.rollFront && sample.rollRear >= before.rollRear);
+    });
+  });
+});
+
+describe('drive clip', () => {
+  it('lasts as long as the plan and ends where it started, turned a full lap', () => {
     const { clip, move, yaw } = driveOf();
     assert.equal(clip.loop, false);
     assert.equal(move.times.at(-1), DRIVE_SECONDS);
@@ -37,22 +71,10 @@ describe('drive clip', () => {
     assert.ok(Math.abs(sampleTrack(yaw, DRIVE_SECONDS) - 360) < 1e-9);
   });
 
-  it('follows a circle: half a lap is a diameter away, and every key is on it', () => {
-    const { move } = driveOf();
-    const far = at(move, DRIVE_SECONDS / 2);
-    const diameter = Math.hypot(...far);
-    assert.ok(diameter > 8, `diameter ${diameter}`);
-    // Origin and half-lap are opposite points (the car rotates rigidly), so their midpoint is the center.
-    for (const time of move.times) {
-      const [x, z] = at(move, time);
-      assert.ok(Math.abs(Math.hypot(x - far[0] / 2, z - far[1] / 2) - diameter / 2) < 1e-6);
-    }
-  });
-
-  it('steers the front wheels into the turn and rolls every wheel by its own path', () => {
-    const { asset, clip, move, yaw } = driveOf();
-    const [farX, farZ] = at(move, DRIVE_SECONDS / 2);
+  it('rolls every wheel forward without half-turn jumps, and steers within the pivot limits', () => {
+    const { asset, clip } = driveOf();
     let steered = 0;
+    let spun = 0;
     for (const track of clip.tracks) {
       if (track.target.kind !== 'pivot') continue;
       const { id } = track.target;
@@ -60,26 +82,24 @@ describe('drive clip', () => {
       assert.ok(pivot);
       if (pivot.role === 'wheel-steer') {
         steered += 1;
-        const angle = sampleTrack(track, DRIVE_SECONDS / 2);
-        assert.ok(angle > 15 && angle <= pivot.limits[1], `steer ${angle}`);
-        assert.ok(Math.abs(sampleTrack(track, DRIVE_SECONDS)) < 1e-9);
-        continue;
+        assert.ok(track.values.every((angle) => angle >= pivot.limits[0] - 1e-9 && angle <= pivot.limits[1] + 1e-9));
+        assert.ok(Math.abs(track.values.at(-1) ?? 1) < 1e-9);
+      } else if (pivot.role === 'wheel-spin') {
+        spun += 1;
+        track.values.slice(1).forEach((degrees, index) => {
+          const step = degrees - (track.values[index] ?? degrees);
+          assert.ok(step >= 0 && step < 180, `wheel step ${step}`);
+        });
       }
-      const path = Math.hypot(pivot.origin[0] - farX / 2, pivot.origin[2] - farZ / 2);
-      const radius = pivot.origin[1];
-      track.values.forEach((degrees, index) => {
-        assert.ok(Math.abs(degrees * radius - (yaw.values[index] ?? 0) * path) < 1e-6);
-        assert.ok(Math.abs(degrees - (track.values[index - 1] ?? degrees)) < 180);
-      });
     }
-    assert.equal(steered, 2);
+    assert.deepEqual([steered, spun], [2, 4]);
   });
 
   it('follows the forward axis and the scale of the asset', () => {
     const normal = driveOf();
     const turned = driveOf({ 'base.forwardAxis': '+x', 'base.scaleMultiplier': 2 });
-    const half = DRIVE_SECONDS / 2;
-    assert.ok(Math.abs(Math.hypot(...at(turned.move, half)) - 2 * Math.hypot(...at(normal.move, half))) < 1e-6);
+    const third = DRIVE_SECONDS / 3;
+    assert.ok(Math.abs(Math.hypot(...at(turned.move, third)) - 2 * Math.hypot(...at(normal.move, third))) < 1e-6);
     assert.ok(at(turned.move, 1)[0] > 0, 'starts along +x');
   });
 
@@ -127,9 +147,9 @@ describe('clip playback time', () => {
     return clip;
   };
 
-  it('ends the lap after 8 s, or restarts it when looping', () => {
-    assert.deepEqual(clipTime(named('drive'), 9, false), { time: DRIVE_SECONDS, done: true });
-    assert.deepEqual(clipTime(named('drive'), 9, true), { time: 1, done: false });
+  it('ends the route when played once, or restarts it when looping', () => {
+    assert.deepEqual(clipTime(named('drive'), DRIVE_SECONDS + 1, false), { time: DRIVE_SECONDS, done: true });
+    assert.deepEqual(clipTime(named('drive'), DRIVE_SECONDS + 1, true), { time: 1, done: false });
   });
 
   it('ends the showcase after one wave, or repeats it without a jump', () => {
