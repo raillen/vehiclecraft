@@ -23,38 +23,50 @@ import {
 import { buildLatheMesh, type LatheProfilePoint } from '../shared/lathe';
 import { buildExtrudedOutlineMesh, createSurfaceFrame, ellipseOutline, type OutlinePoint } from '../shared/panel';
 
+/** Half the distance between the rim flanges' inner faces, as a share of the tire half-width (175 mm tire on a 5J rim ≈ 0.73). */
+const BEAD_X_RATIO = 0.72;
+/** Flange outer-lip thickness along x (the stepped lip of `buildRimMesh`). */
+const FLANGE_THICKNESS = 0.012;
+
+/**
+ * Where the tire bead rests on the rim: x of each flange's inner face and radius of its top edge.
+ * Tire and rim both read it, so the sidewall starts exactly on the flange edge and no gap shows from any angle.
+ */
+function rimSeat(dims: WheelDimensions): { readonly beadX: number; readonly flangeTop: number } {
+  return {
+    beadX: (dims.tireWidth / 2) * BEAD_X_RATIO,
+    // Capped at 40 % of the sidewall so a very low profile still leaves rubber above the flange.
+    flangeTop: dims.rimRadius + Math.min(dims.rimRadius * 0.045, dims.sidewallHeight * 0.4),
+  };
+}
+
+/** Closed tire: the visible sidewall/tread (UV v spans only this part, as the tread texture expects) plus a hidden liner between the beads. */
 function buildTireMesh(dims: WheelDimensions, segments: number, detailed: boolean): MeshData {
   const hw = dims.tireWidth / 2;
   const s = dims.sidewallHeight;
-  const r0 = dims.rimRadius;
   const R = dims.tireRadius;
-  // Clockwise in (x right, r up): left sidewall with rim protector bead, curved shoulder, flat tread, right sidewall.
-  const profile: LatheProfilePoint[] = detailed
+  const { beadX, flangeTop } = rimSeat(dims);
+  const u = R - flangeTop;
+  // Clockwise in (x right, r up): left bead on the flange edge, rim protector flare, bulge, curved shoulder, flat tread, right sidewall.
+  const left: LatheProfilePoint[] = detailed
     ? [
-        [-hw * 0.84, r0],
-        [-hw * 0.94, r0 + s * 0.14],
-        [-hw * 0.99, r0 + s * 0.42],
-        [-hw, r0 + s * 0.68],
+        [-beadX, flangeTop],
+        [-hw * 0.93, flangeTop + u * 0.22],
+        [-hw, flangeTop + u * 0.6],
         [-hw * 0.93, R - s * 0.14],
         [-hw * 0.8, R - s * 0.02],
         [-hw * 0.68, R],
-        [hw * 0.68, R],
-        [hw * 0.8, R - s * 0.02],
-        [hw * 0.93, R - s * 0.14],
-        [hw, r0 + s * 0.68],
-        [hw * 0.99, r0 + s * 0.42],
-        [hw * 0.94, r0 + s * 0.14],
-        [hw * 0.84, r0],
       ]
     : [
-        [-hw * 0.85, r0],
-        [-hw, r0 + s * 0.56],
+        [-beadX, flangeTop],
+        [-hw, flangeTop + u * 0.55],
         [-hw * 0.78, R],
-        [hw * 0.78, R],
-        [hw, r0 + s * 0.56],
-        [hw * 0.85, r0],
       ];
-  return buildLatheMesh({ profile, segments });
+  const right = left.map(([x, radius]): LatheProfilePoint => [-x, radius]).reverse();
+  const sidewalls = buildLatheMesh({ profile: [...left, ...right], segments });
+  // Inner face of the tire (faces the axis): closes the torus so it cannot be seen through; hidden behind the rim barrel.
+  const liner = buildLatheMesh({ profile: [[beadX, flangeTop], [-beadX, flangeTop]], segments });
+  return mergeMeshes([sidewalls, liner]);
 }
 
 function spokeOutline(innerRadius: number, outerRadius: number, innerWidth: number, outerWidth: number, skew: number): OutlinePoint[] {
@@ -154,21 +166,24 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
   // Sized from the tire width: a staggered rear set gets a wider rim and lip automatically.
   const style = readString(context.parameters, 'wheels.rimStyle');
   const r = dims.rimRadius;
-  const hw = dims.tireWidth / 2;
-  const lipX = hw * 0.56;
+  // The flanges hold the tire bead: the outer lip's top-inner edge and the inboard flange's edge are the tire's start points.
+  const { beadX: lipX, flangeTop } = rimSeat(dims);
   // Concave rims: spokes, hub and dish sit behind the outer stepped lip.
   const faceX = lipX - readNumber(context.parameters, 'wheels.rimDepth') * 0.048;
   const pieces: MeshData[] = [];
 
-  // Inner barrel seen through the spokes
-  pieces.push(buildLatheMesh({ profile: [[faceX - 0.01, r * 0.97], [-hw * 0.82, r * 0.97]], segments }));
+  // Inner barrel seen through the spokes, ending in the inboard flange (LOD2: one cone from face to flange, to save triangles)
+  const barrelEnd: LatheProfilePoint = context.lod < 2 ? [-lipX - FLANGE_THICKNESS, r * 0.97] : [-lipX, flangeTop];
+  pieces.push(buildLatheMesh({ profile: [[faceX - 0.01, r * 0.97], barrelEnd], segments }));
+  // Own mesh: smoothing the short steep flange face into the long barrel would flip its normals (GEOM_WINDING_MISMATCH).
+  if (context.lod < 2) pieces.push(buildLatheMesh({ profile: [barrelEnd, [-lipX, flangeTop]], segments }));
   // Stepped machined outer lip & recessed drop-center barrel shoulder
   pieces.push(
     buildLatheMesh({
       profile: [
-        [lipX, r * 1.045],
-        [lipX + 0.012, r * 1.005],
-        [lipX + 0.012, r * 0.945],
+        [lipX, flangeTop],
+        [lipX + FLANGE_THICKNESS, r * 1.005],
+        [lipX + FLANGE_THICKNESS, r * 0.945],
         [lipX - 0.002, r * 0.91],
         [faceX + 0.004, r * 0.88],
         [faceX - 0.012, r * 0.85],
@@ -332,7 +347,7 @@ export function buildWheelSet(context: BuildContext, axles: readonly AxleSocket[
     const cached = meshSets.get(tireSet);
     if (cached) return cached;
     const dims = computeWheelDimensions(context.parameters, tireSet);
-    const faceX = dims.tireWidth * 0.28 - depthShift;
+    const faceX = rimSeat(dims).beadX - depthShift;
     const left = [
       buildTireMesh(dims, segments, context.lod < 2),
       buildRimMesh(context, dims, segments),
