@@ -378,7 +378,7 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
     inputSchema: {
       description: 'Opções de randomização.',
       fields: [
-        { name: 'seed', type: 'string', required: false, description: 'Semente explícita; se omitida, deriva a próxima.' },
+        { name: 'seed', type: 'string', required: false, description: 'Semente explícita: mesma semente, mesmo sorteio. Se omitida, deriva a próxima da sessão (reinicia a cada sessão; a interface sempre envia uma semente nova).' },
         { name: 'group', type: 'string', required: false, description: 'Grupo de parâmetros.' },
         { name: 'owner', type: 'string', required: false, description: 'Camada: base, wheel-set, lights, glazing, powertrain ou a família.' },
       ],

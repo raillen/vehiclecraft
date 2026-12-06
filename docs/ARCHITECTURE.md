@@ -29,7 +29,7 @@ src/
   export/                  glb (com texturas), serialize
   agent/commands.ts        handlers dos comandos (sessão transacional, undo/redo)
   rendering/               material-factory, mesh-adapter, viewport, thumbnails
-  ui/                      shell, inspector, part-card-grid, part-icons, dom
+  ui/                      shell, inspector, part-card-grid, part-icons, dom, random-seed (semente nova do "Aleatório")
 tests/                     *.test.ts (node --test via tsx)
 ```
 
@@ -75,7 +75,7 @@ Referência: demo do PropCraft (https://raillen.com/propcraft/) e `src/ui/` do r
 | Viewport em tela cheia | `rendering/viewport/viewport.ts` | ciclorama + névoa, grade, sombra de contato, 3 luzes; zoom, enquadrar, giro automático, wireframe, ângulos, overlays (bounds, pivôs, sockets) |
 | Pílulas superiores | `ui/shell.ts` | marca + métricas (tris, peças, malha), Ocultar 3D, desfazer/refazer, estilo + fundo, tema claro/escuro |
 | Barra inferior esquerda | `ui/shell.ts` | câmera e visualização |
-| Dock inferior direita | `ui/shell.ts` | Aleatório e menu Arquivo (GLB, receita JSON, importar) |
+| Dock inferior direita | `ui/shell.ts` | Aleatório (semente nova a cada clique, `ui/random-seed.ts`) e menu Arquivo (GLB, receita JSON, importar) |
 | Painel "Personalização" | `ui/inspector.ts` | abas Modelos / Geometria / Estrutura / Aparência; seções colapsáveis com sortear e travar; linhas com travar e restaurar; banner de erros com "Como resolver"; inspeção técnica |
 | Cards de parte | `ui/part-card-grid.ts` | mesmo desenho dos "Modelos prontos"; teclado e rótulos (ADR-07) |
 
