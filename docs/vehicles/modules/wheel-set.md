@@ -1,4 +1,6 @@
-# Módulo `wheel-set` (v5)
+# Módulo `wheel-set` (v6)
+
+**v6 (v0.4, 06/12):** a cúpula e os raios da calota `steel-hubcap` encolhem para sobrar 2 mm de borracha (antes saíam até 9 mm em pneu 135 com `rimDepth` 0), e o degrau do lábio do aro não volta mais em x com a face rente (`GEOM_WINDING_MISMATCH` em 12"/13"). Os presets não mudam.
 
 **v5 (v0.4, 06/12):** pneu fechado e talão assentado no flange do aro (ver "Assentamento do talão" abaixo). A versão subiu porque a geometria mudou em todos os presets e as sub-sementes dependem dela.
 

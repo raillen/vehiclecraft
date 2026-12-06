@@ -4,7 +4,7 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 10; `lights` v7; `seating` v2; `wheel-set` v5; `glazing` e `powertrain` v3.
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 11; `lights` v7; `seating` v2; `wheel-set` v6; `glazing` e `powertrain` v3.
 
 ### Alterado — modelagem
 
@@ -22,6 +22,37 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - **Migração de receitas:** receitas de versões anteriores da mesma família são atualizadas na importação com o aviso `RECIPE_MIGRATED` (parâmetros novos recebem o padrão); versões futuras continuam rejeitadas.
 - **Verificação WebGL versionada:** `tools/capture/` + `scripts/capture.mjs` (Chrome + SwiftShader, sem dependências), com vistas ortográficas e `--hide` para isolar peças.
 - `docs/research/dossie-pesquisa.md` (markdown do dossiê) e `docs/IMPLEMENTATION_PLAN.md`.
+
+### Corrigido — superfície sem "lata soldada" e peças assentadas (`generatorVersion` 11, `wheel-set` v6)
+
+Pedido do mantenedor em 06/12: "dá a impressão que o carro é um monte de lata soldada… quando você altera a linha de caráter fica pior ainda". Um subagente fez a análise só lendo o código, com medições. Outros dois implementaram, cada um numa branch isolada. O revisor conferiu o diff, rodou `tsc` e os testes, refez uma mutação em cada entrega, conferiu o golden com um script independente e comparou capturas WebGL de antes e depois.
+
+- **Normais ponderadas por ângulo** (`recomputeSmoothNormals`, emenda ao [ADR-08](docs/decisoes/adr-08-carroceria-loft.md)). Antes, a média ponderada por área deixava uma fatia fina do loft com a normal de um lado só, e isso aparecia como faixas no capô e no teto. Desvio da normal em relação à geometria: capô de 0,56° para 0,28°; teto de 1,12° para 0,55°.
+- **Normais soldadas nas emendas** (`src/generators/shared/seam-normals.ts`). Cada painel calculava a sombra só com as próprias faces, então porta, capô e tampa pareciam chapas soldadas. Degraus de sombreamento, máximo antes → depois:
+  - porta×soleira: 12,6° → 0;
+  - porta×porta: 7,6° → 0;
+  - capô×corpo: 16,3° → 1,1°;
+  - tampa×corpo: 22,1° → 2,5°;
+  - pontas dos arcos de roda: 23,6° → 0,1°.
+
+  As tampas planas e o cinturão ficam de fora da solda, porque a aresta deles é intencional. As cascas internas acompanham as normais novas (até 8,6 mm no forro).
+- **Vinco sem degrau sobre o farol.** Onde o capô ou a tampa caem, o vinco era espremido numa folga de 4 mm e virava um degrau quase horizontal (até 77° da vertical), que crescia com a linha de caráter. Agora ele acompanha o ombro: folga ≥ 20 mm e no máximo 39° da vertical, em 5 carrocerias × 4 linhas × 4 épocas × 3 narizes × para-lama −25/0/+55 mm. A profundidade do vinco por época fica dentro da margem da estufa (`eraCrease` ≤ 18 mm).
+- **Fresta única no pilar B:** 4,4 → 2,2 mm, igual à fresta entre porta e corpo.
+- **Maçaneta assentada** ([ADR-17](docs/decisoes/adr-17-retrovisores-macanetas.md)). A concha pousa 0,5–1,5 mm atrás da pele real da porta, inclinada para o plano dela; antes flutuava 4–22 mm nas épocas 2000 e atual. O limite de subida passa a ser medido em todas as portas.
+- **Pé do retrovisor assentado.** Antes pairava à frente do para-brisa em 15 dos 19 presets. Agora segue a coluna e apoia na cabine, a 0,3–0,7 mm, sem invadir o vidro, nas poses extremas do ADR-17.
+- **Calota `steel-hubcap` dentro do pneu.** Saía até 9 mm em pneu 135 com `rimDepth` 0.
+- **Lábio do aro sem dobra.** O erro `GEOM_WINDING_MISMATCH` em aros de 12" e 13" com face rente foi corrigido (`wheel-set` v6).
+- **Testes novos:**
+  - `tests/seam-shading.test.ts`, `tests/crease-profile.test.ts`, `tests/shading-metrics.ts`;
+  - casos novos em `tests/mirrors-handles.test.ts` e `tests/wheels.test.ts`.
+- **Golden:** a geometria mudou em 1766 entradas, todas em carroceria, portas, faróis, grade, vidros e interior. Nenhuma peça de roda mudou, porque nenhum preset usa a combinação de calota e aro corrigida.
+- **Pendente:**
+  - ondulações curtas na borda do capô, perto do nariz;
+  - teto ainda a 0,55° (a meta era 0,3°): exige deduplicar as estações;
+  - estações de canto da planta;
+  - filete no tuck do ombro;
+  - base da cabine acompanhando a carroceria no fim da cauda (sobra de até 6,6 mm);
+  - concha da maçaneta plana sobre a pele dobrada: as bordas ficam até 7,3 mm.
 
 ### Corrigido — lanternas traseiras, conversível, targa e monoposto (`generatorVersion` 10, `lights` v7)
 

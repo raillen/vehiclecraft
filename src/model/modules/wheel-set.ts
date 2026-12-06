@@ -6,7 +6,7 @@ import type { ParameterRecord } from '../assets/contract';
 import { readNumber, type ParameterDefinition } from '../assets/parameter-schema';
 
 export const WHEEL_SET_MODULE_ID = 'wheel-set';
-export const WHEEL_SET_MODULE_VERSION = 5;
+export const WHEEL_SET_MODULE_VERSION = 6;
 
 /** Socket offered by a family: one axle with a wheel on each side (or one centered wheel). */
 export interface AxleSocket {
