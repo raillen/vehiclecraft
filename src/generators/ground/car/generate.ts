@@ -52,6 +52,8 @@ import {
   buildWheelLiners,
   computeFascia,
   popupPocketMount,
+  type HandlePose,
+  type MirrorPose,
 } from './details';
 import { buildDoorCard, buildInterior } from './interior';
 import { bumperTopY, greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth, underbodyRiseAt } from './sections';
@@ -349,8 +351,20 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   const doorSoftTrim = createMaterial(context, { preset: 'seat-leather', textureSeed: seed('door-pad'), color: readString(p, 'seating.color'), textureScaleMeters: 0.36, agingScale: 0.15, variant: 'leather' });
   const mirrorRepeaterMat = createMaterial(context, { preset: 'lamp-lens', variant: 'headlamp', textureSeed: seed('mirror-repeater'), color: '#f3f7fc', opacity: 0.92, agingScale: 0.1 });
 
+  const handlePose: HandlePose = {
+    thickness: readNumber(p, 'car.handleThicknessMm') / 1000,
+    forward: readNumber(p, 'car.handleShiftForwardMm') / 1000,
+    up: readNumber(p, 'car.handleShiftUpMm') / 1000,
+  };
+  const mirrorPose: MirrorPose = {
+    yaw: (readNumber(p, 'car.mirrorYawDegrees') * Math.PI) / 180,
+    forward: readNumber(p, 'car.mirrorShiftForwardMm') / 1000,
+    up: readNumber(p, 'car.mirrorShiftUpMm') / 1000,
+  };
+  let handleUpApplied = handlePose.up;
   for (const door of layout.doors) {
-    const handle = buildDoorHandle(layout, door, handleStyle, context.lod);
+    const handle = buildDoorHandle(layout, door, handleStyle, context.lod, handlePose);
+    handleUpApplied = handle.upApplied;
     const handleMat = handleStyle === 'flush' ? glossBlack : layout.era === 'eighties' ? brightChrome : detailPaint;
     add(attachTo(door.id, { partId: `${door.id}.handle`, label: 'Maçaneta', ownerModule: OWNER, tags: ['door', 'handle'], materialSlot: 'handle', material: handleMat, mesh: handle.handle }));
     add(attachTo(door.id, { partId: `${door.id}.handle-recess`, label: 'Concha da maçaneta', ownerModule: OWNER, tags: ['door'], materialSlot: 'trim', material: trim, mesh: handle.recess }));
@@ -375,7 +389,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
       }
     }
     if (mirrorsOn && door.row === 'front') {
-      const mirror = buildMirror(layout, tumblehome, door, readString(p, 'car.mirrorStyle'), context.lod);
+      const mirror = buildMirror(layout, tumblehome, door, readString(p, 'car.mirrorStyle'), context.lod, mirrorPose);
       add(attachTo(door.id, { partId: `${door.id}.mirror`, label: 'Retrovisor', ownerModule: OWNER, tags: ['mirror'], materialSlot: 'paint', material: detailPaint, mesh: mirror.housing }));
       add(attachTo(door.id, { partId: `${door.id}.mirror-glass`, label: 'Espelho', ownerModule: OWNER, tags: ['mirror'], materialSlot: 'mirror-glass', material: createMaterial(context, { preset: 'chrome', textureSeed: seed('mirror-glass'), agingScale: 0.2 }), mesh: mirror.glass }));
       add(attachTo(door.id, { partId: `${door.id}.mirror-stalk`, label: 'Base do retrovisor', ownerModule: OWNER, tags: ['mirror'], materialSlot: 'trim', material: glossBlack, mesh: mirror.stalk }));
@@ -383,6 +397,18 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
         add(attachTo(door.id, { partId: `${door.id}.mirror-repeater`, label: 'Seta do retrovisor', ownerModule: OWNER, tags: ['mirror'], materialSlot: 'mirror-repeater', material: mirrorRepeaterMat, mesh: mirror.repeater }));
       }
     }
+  }
+
+  // A handle shift that would take it off the flat of the door is shortened: say so.
+  const fixtureDiagnostics: Diagnostic[] = [];
+  const mm = (meters: number): string => String(Math.round(meters * 1000));
+  if (handleUpApplied < handlePose.up - 1e-9) {
+    fixtureDiagnostics.push({
+      code: 'CAR_HANDLE_UP_LIMITED', severity: 'warning', path: 'parameters.car.handleShiftUpMm',
+      message: `A maçaneta sobe só ${mm(handleUpApplied)} mm (pedido: ${mm(handlePose.up)} mm): acima disso a concha chega ao ombro da porta, onde a lataria curva para dentro e a peça ficaria solta no ar.`,
+      hint: 'Use um valor até esse limite. Ombros mais retos (anos 80) e uma linha de cintura mais alta dão mais curso.',
+      relatedPaths: ['car.handleShiftUpMm', 'car.era', 'car.beltLineRatio'],
+    });
   }
 
   // ---- Custom Hood details (attached to 'hood' pivot group), Side Skirts, Convertible/F1/Vintage details, Roof extras, Spoiler, Plates ----
@@ -528,7 +554,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
     : [];
   return assembly.finalize({
     recipe,
-    diagnostics: [...extraDiagnostics, ...noRoom],
+    diagnostics: [...extraDiagnostics, ...noRoom, ...fixtureDiagnostics],
     modules: CAR_MODULES.map((module) => ({ id: module.id, version: module.version })).concat({ id: CAR_FAMILY_ID, version: CAR_GENERATOR_VERSION }),
     triangleBudget: CAR_TRIANGLE_BUDGET[recipe.lod],
     pivotAnchors: { 'ground-center': [0, 0, 0], 'rear-axle': [0, 0, layout.zRearAxle] },

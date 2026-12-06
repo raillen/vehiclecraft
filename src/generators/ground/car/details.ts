@@ -34,6 +34,8 @@ import {
   noseZAtHalfWidth,
   ROOF_CROWN,
   roofFilletRadii,
+  shoulderStartAt,
+  skinHalfWidthAt,
   skinTopAt,
   underbodyRiseAt,
 } from './sections';
@@ -944,13 +946,33 @@ export function buildPlates(layout: CarLayout, rearCenter: VectorTuple): PlateMe
   };
 }
 
-/** Sculpted wing mirror with tapered housing, subtle LED turn-signal repeater strip, and swept stalk. */
+export interface MirrorPose {
+  /** Swing of the head about the vertical axis of its hinge, radians; positive = the tip folds toward the rear. */
+  readonly yaw: number;
+  /** Head shift along the car, meters; positive = forward. */
+  readonly forward: number;
+  /** Head shift up, meters (the schema's range keeps a lowered head clear of the door; tests pin it). */
+  readonly up: number;
+}
+
+export const NEUTRAL_MIRROR_POSE: MirrorPose = { yaw: 0, forward: 0, up: 0 };
+
+function swingAboutY(mesh: MeshData, angle: number, pivotX: number, pivotZ: number): MeshData {
+  return translateMesh(rotateMeshEulerXYZ(translateMesh(mesh, -pivotX, 0, -pivotZ), 0, angle, 0), pivotX, 0, pivotZ);
+}
+
+/**
+ * Sculpted wing mirror with tapered housing, subtle LED turn-signal repeater strip, and swept stalk (DrivAerNet++ group C,
+ * ADR-17). The base plate stays on the glass where it was drawn; the head and its arm are what the pose moves: the whole
+ * head shifts, then swings as one piece about a vertical hinge inside the base (the way a folding mirror does).
+ */
 export function buildMirror(
   layout: CarLayout,
   tumblehome: number,
   door: DoorSpan,
   style: string,
   lod: 0 | 1 | 2 = 0,
+  pose: MirrorPose = NEUTRAL_MIRROR_POSE,
 ): { housing: MeshData; glass: MeshData; stalk: MeshData; repeater: MeshData | null } {
   const side = door.side;
   const baseX = greenhouseSideX(layout, tumblehome, layout.yBelt);
@@ -963,7 +985,11 @@ export function buildMirror(
   const reach = classic ? 0.092 : 0.052;
   const centerX = side * (baseX + reach + width * 0.45);
   const cornerSegs = lod === 2 ? 0 : 2;
+  // The arm's middle frame moves by the share of the head shift that matches its place along the arm.
+  const armShare = (reach * 0.72 - 0.016) / (reach + width * 0.45 - 0.016);
 
+  const hy = y + pose.up;
+  const hz = z + pose.forward;
   const capOutline: OutlinePoint[] = classic || lod === 2
     ? roundedRectOutline(depth, height, 0.014, cornerSegs)
     : [
@@ -974,82 +1000,164 @@ export function buildMirror(
         [-depth * 0.44, height * 0.32],
         [-depth * 0.58, 0.02],
       ];
-  const capFrame = createSurfaceFrame([centerX - width / 2, y + (classic ? 0 : 0.008), z], [1, 0, 0], [0, 1, 0]);
+  const capFrame = createSurfaceFrame([centerX - width / 2, hy + (classic ? 0 : 0.008), hz], [1, 0, 0], [0, 1, 0]);
   const capMain = buildExtrudedOutlineMesh({ outline: capOutline, frame: capFrame, depth: width, includeBack: true });
   const housing =
     lod === 2
       ? capMain
       : (() => {
           const tipX = centerX + side * (width * 0.5);
-          const tipFrame = createSurfaceFrame([tipX - (side === 1 ? 0 : 0.02), y + (classic ? 0 : 0.005), z - 0.008], [1, 0, 0], [0, 1, 0]);
+          const tipFrame = createSurfaceFrame([tipX - (side === 1 ? 0 : 0.02), hy + (classic ? 0 : 0.005), hz - 0.008], [1, 0, 0], [0, 1, 0]);
           const tipOutline = capOutline.map(([u, v]): OutlinePoint => [u * 0.68, v * 0.72]);
           const tip = buildExtrudedOutlineMesh({ outline: tipOutline, frame: tipFrame, depth: 0.02, includeBack: true });
           return mergeMeshes([capMain, tip]);
         })();
 
   // Inset reflective mirror glass facing rearward inside housing rim
-  const glassFrame = createSurfaceFrame([centerX, y + 0.004, z - depth * 0.46], [0, 0, -1], [0, 1, 0]);
+  const glassFrame = createSurfaceFrame([centerX, hy + 0.004, hz - depth * 0.46], [0, 0, -1], [0, 1, 0]);
   const glass = buildExtrudedOutlineMesh({ outline: roundedRectOutline(width * 0.86, height * 0.76, 0.014, cornerSegs), frame: glassFrame, depth: 0.003 });
 
   // Sculpted sail-mount base triangle + tapered diagonal swept arm + dark lower skirt
   const sailOutline: OutlinePoint[] = [[-0.048, -0.032], [0.052, -0.028], [0.038, 0.04], [-0.032, 0.022]];
   const sailFrame = createSurfaceFrame([side * (baseX + 0.002), y - 0.036, z + 0.032], [side, 0, 0], [0, 1, 0]);
-  const sailBase = buildExtrudedOutlineMesh({ outline: sailOutline, frame: sailFrame, depth: 0.02 });
+  const sail = buildExtrudedOutlineMesh({ outline: sailOutline, frame: sailFrame, depth: 0.02 });
   const armFrames: SweepFrame[] = [
     { point: [side * (baseX + 0.016), y - 0.044, z + 0.024], outward: [0, 0, 1], up: [0, 1, 0] },
-    { point: [side * (baseX + reach * 0.72), y - height * 0.34, z + 0.008], outward: [0, 0, 1], up: [0, 1, 0] },
-    { point: [centerX, y - height * 0.36, z], outward: [0, 0, 1], up: [0, 1, 0] },
+    { point: [side * (baseX + reach * 0.72), y - height * 0.34 + pose.up * armShare, z + 0.008 + pose.forward * armShare], outward: [0, 0, 1], up: [0, 1, 0] },
+    { point: [centerX, hy - height * 0.36, hz], outward: [0, 0, 1], up: [0, 1, 0] },
   ];
   const arm = buildPathSweepMesh({ frames: armFrames, profile: roundedRectOutline(0.042, 0.022, 0.008, lod === 2 ? 0 : 1), capEnds: true });
-  const stalk =
+  const skirt =
     lod === 2
-      ? mergeMeshes([sailBase, arm])
-      : (() => {
-          const lowerSkirtFrame = createSurfaceFrame([centerX - width * 0.44, y - height * 0.35, z - 0.002], [1, 0, 0], [0, 1, 0]);
-          const lowerSkirt = buildExtrudedOutlineMesh({ outline: roundedRectOutline(depth * 0.78, 0.02, 0.007, 1), frame: lowerSkirtFrame, depth: width * 0.88, includeBack: true });
-          return mergeMeshes([sailBase, arm, lowerSkirt]);
-        })();
+      ? null
+      : buildExtrudedOutlineMesh({
+          outline: roundedRectOutline(depth * 0.78, 0.02, 0.007, 1),
+          frame: createSurfaceFrame([centerX - width * 0.44, hy - height * 0.35, hz - 0.002], [1, 0, 0], [0, 1, 0]),
+          depth: width * 0.88,
+          includeBack: true,
+        });
 
   // Integrated forward-facing LED turn-signal repeater strip on modern / 2000s aero mirrors
   let repeater: MeshData | null = null;
   if (!classic && (layout.era === 'modern' || layout.era === 'two-thousands')) {
-    const repFrame = createSurfaceFrame([centerX + side * 0.012, y - 0.002, z + depth * 0.49], [0, 0, 1], [0, 1, 0]);
+    const repFrame = createSurfaceFrame([centerX + side * 0.012, hy - 0.002, hz + depth * 0.49], [0, 0, 1], [0, 1, 0]);
     repeater = buildExtrudedOutlineMesh({ outline: roundedRectOutline(width * 0.62, 0.011, 0.004, 1), frame: repFrame, depth: 0.005 });
   }
-  return { housing, glass, stalk, repeater };
+  const hinge = { x: side * (baseX + 0.016), z: z + 0.024 };
+  const swing = (mesh: MeshData): MeshData => (pose.yaw === 0 ? mesh : swingAboutY(mesh, side * pose.yaw, hinge.x, hinge.z));
+  const stalk = mergeMeshes([sail, swing(arm), ...(skirt ? [swing(skirt)] : [])]);
+  return {
+    housing: swing(housing),
+    glass: swing(glass),
+    stalk,
+    repeater: repeater ? swing(repeater) : null,
+  };
+}
+
+/**
+ * Door handle placement (DrivAerNet++ group F, ADR-17). The rest pose is the original one: centered 0,16 m from the
+ * door's rear edge and 0,095 m under the belt, inside a 0,16 × 0,046 m recess. The three poses of `HandlePose` are
+ * measured from it, so zero reproduces the original geometry.
+ */
+const HANDLE_FROM_REAR = 0.16;
+const HANDLE_BELOW_BELT = 0.095;
+const HANDLE_HALF_LENGTH = 0.08;
+const HANDLE_HALF_HEIGHT = 0.023;
+/** Thinnest the handle may get above its recess floor, meters. */
+const HANDLE_MIN_PROJECTION = 0.0015;
+/** How far the pull grip's arch stands above its posts at rest (the posts sit at +0,002 from the frame). */
+const GRIP_ARCH_RISE = 0.019;
+
+export interface HandlePose {
+  /** Added to how far the handle projects from the door, meters (never below `HANDLE_MIN_PROJECTION`). */
+  readonly thickness: number;
+  /** Along the door, meters; positive = toward the front of the car. */
+  readonly forward: number;
+  /** Up the door, meters. Capped where the shoulder starts (`handleUpLimit`). */
+  readonly up: number;
+}
+
+export const NEUTRAL_HANDLE_POSE: HandlePose = { thickness: 0, forward: 0, up: 0 };
+
+/** Highest `up` that keeps the recess's top edge on the flat of the door, below where the shoulder arc starts. */
+export function handleUpLimit(layout: CarLayout): number {
+  const z = layout.doors[0] ? layout.doors[0].zRear + HANDLE_FROM_REAR : layout.zCowl;
+  // Never negative: the rest pose is always allowed, so a zero shift reproduces the original geometry.
+  return Math.max(0, shoulderStartAt(layout, z) - HANDLE_HALF_HEIGHT - (layout.yBelt - HANDLE_BELOW_BELT));
+}
+
+/** Roll and yaw (radians, left-side convention) of the best-fit plane of the skin under a handle footprint at (z, y). */
+function skinTilt(layout: CarLayout, z: number, y: number): { readonly roll: number; readonly yaw: number } {
+  const half = (zz: number, yy: number): number => skinHalfWidthAt(layout, zz, yy);
+  const slopeUp = (half(z, y + HANDLE_HALF_HEIGHT) - half(z, y - HANDLE_HALF_HEIGHT)) / (2 * HANDLE_HALF_HEIGHT);
+  const slopeForward = (half(z + HANDLE_HALF_LENGTH, y) - half(z - HANDLE_HALF_LENGTH, y)) / (2 * HANDLE_HALF_LENGTH);
+  return { roll: Math.atan(-slopeUp), yaw: Math.atan(slopeForward) };
+}
+
+/** Slide (meters) over which a moved handle goes from the rest pose's orientation to the skin's own. */
+const HANDLE_FIT_RAMP = 0.008;
+
+/**
+ * Slides finished handle meshes along the door from their rest spot to (z1, y1) as one rigid piece. The center keeps
+ * its rest stand-off from the skin (golden fingerprints pin the rest pose, so the handle is never less seated than
+ * it was); the piece turns toward the skin's best-fit plane there, fully after `HANDLE_FIT_RAMP` of travel, so the
+ * barrel-shaped side and the shoulder never lift one edge off the door.
+ */
+function carryAlongSkin(layout: CarLayout, side: 1 | -1, meshes: readonly MeshData[], rest: VectorTuple, z1: number, y1: number): MeshData[] {
+  const [x0, y0, z0] = rest;
+  const dx = skinHalfWidthAt(layout, z1, y1) - skinHalfWidthAt(layout, z0, y0);
+  const from = skinTilt(layout, z0, y0);
+  const to = skinTilt(layout, z1, y1);
+  const fit = Math.min(1, Math.hypot(z1 - z0, y1 - y0) / HANDLE_FIT_RAMP);
+  const roll = side * (to.roll - (1 - fit) * from.roll);
+  const yaw = side * (to.yaw - (1 - fit) * from.yaw);
+  return meshes.map((mesh) => translateMesh(rotateMeshEulerXYZ(translateMesh(mesh, -x0, -y0, -z0), 0, yaw, roll), x0 + side * dx, y1, z1));
 }
 
 /** Sculpted ergonomic pull-grip or flush door handle with contoured recessed pocket. */
-export function buildDoorHandle(layout: CarLayout, door: DoorSpan, style: string, lod: 0 | 1 | 2 = 0): { handle: MeshData; recess: MeshData } {
-  const z = door.zRear + 0.16;
-  const y = layout.yBelt - 0.095;
+export function buildDoorHandle(
+  layout: CarLayout,
+  door: DoorSpan,
+  style: string,
+  lod: 0 | 1 | 2 = 0,
+  pose: HandlePose = NEUTRAL_HANDLE_POSE,
+): { handle: MeshData; recess: MeshData; upApplied: number } {
+  const z = door.zRear + HANDLE_FROM_REAR;
+  const y = layout.yBelt - HANDLE_BELOW_BELT;
   const surfaceX = halfWidthAt(layout, z, 0) - 0.006;
   const x = door.side * (surfaceX + 0.002);
   const frame = createSurfaceFrame([x, y, z], [door.side, 0, 0], [0, 1, 0]);
   const recess = buildExtrudedOutlineMesh({ outline: roundedRectOutline(0.16, 0.046, 0.021, lod === 2 ? 0 : 2), frame, depth: 0.0025 });
+  const projection = (rest: number): number => Math.max(HANDLE_MIN_PROJECTION, rest + pose.thickness);
+  let handle: MeshData;
   if (style === 'flush' || lod === 2) {
-    const bar = buildExtrudedOutlineMesh({
+    handle = buildExtrudedOutlineMesh({
       outline: roundedRectOutline(0.138, 0.022, 0.01, lod === 2 ? 0 : 2),
       frame,
-      depth: style === 'flush' ? 0.0045 : 0.018,
+      depth: projection(style === 'flush' ? 0.0045 : 0.018),
       backOffset: 0.002,
     });
-    return { handle: bar, recess };
+  } else {
+    // Curved arched ergonomic pull handle swept smoothly from front pivot boss to rear key-lock cap; the arch rise scales.
+    const grow = projection(GRIP_ARCH_RISE) / GRIP_ARCH_RISE;
+    const out = (offset: number): number => door.side * (surfaceX + (grow === 1 ? offset : 0.002 + (offset - 0.002) * grow));
+    const gripFrames: SweepFrame[] = [
+      { point: [out(0.002), y, z - 0.068], outward: [door.side, 0, 0], up: [0, 1, 0] },
+      { point: [out(0.017), y, z - 0.048], outward: [door.side, 0, 0], up: [0, 1, 0] },
+      { point: [out(0.021), y, z], outward: [door.side, 0, 0], up: [0, 1, 0] },
+      { point: [out(0.017), y, z + 0.048], outward: [door.side, 0, 0], up: [0, 1, 0] },
+      { point: [out(0.002), y, z + 0.066], outward: [door.side, 0, 0], up: [0, 1, 0] },
+    ];
+    handle = buildPathSweepMesh({
+      frames: gripFrames,
+      profile: [[-0.005, -0.011], [0.006, -0.009], [0.008, 0], [0.006, 0.009], [-0.005, 0.011]],
+      capEnds: true,
+    });
   }
-  // Curved arched ergonomic pull handle swept smoothly from front pivot boss to rear key-lock cap
-  const gripFrames: SweepFrame[] = [
-    { point: [door.side * (surfaceX + 0.002), y, z - 0.068], outward: [door.side, 0, 0], up: [0, 1, 0] },
-    { point: [door.side * (surfaceX + 0.017), y, z - 0.048], outward: [door.side, 0, 0], up: [0, 1, 0] },
-    { point: [door.side * (surfaceX + 0.021), y, z], outward: [door.side, 0, 0], up: [0, 1, 0] },
-    { point: [door.side * (surfaceX + 0.017), y, z + 0.048], outward: [door.side, 0, 0], up: [0, 1, 0] },
-    { point: [door.side * (surfaceX + 0.002), y, z + 0.066], outward: [door.side, 0, 0], up: [0, 1, 0] },
-  ];
-  const handle = buildPathSweepMesh({
-    frames: gripFrames,
-    profile: [[-0.005, -0.011], [0.006, -0.009], [0.008, 0], [0.006, 0.009], [-0.005, 0.011]],
-    capEnds: true,
-  });
-  return { handle, recess };
+  const upApplied = Math.min(pose.up, handleUpLimit(layout));
+  if (pose.forward === 0 && upApplied === 0) return { handle, recess, upApplied };
+  const [movedHandle, movedRecess] = carryAlongSkin(layout, door.side, [handle, recess], [x, y, z], z + pose.forward, y + upApplied);
+  return { handle: movedHandle as MeshData, recess: movedRecess as MeshData, upApplied };
 }
 
 /** Black plastic cladding: contoured rockers along the sill and arched moldings around each wheel arch. */

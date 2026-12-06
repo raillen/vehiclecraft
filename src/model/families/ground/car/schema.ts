@@ -356,6 +356,47 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
     previewTags: ['door'], previewView: 'side',
     group: 'details', affects: 'geometry', randomPolicy: 'weighted', subSeedComponent: 'ground.car:handles', randomWeightsWhen: archetypeWeights.handleStyle,
   },
+  // ---- Mirrors and door handles (DrivAerNet++ groups C and F, ADR-17). Fixed (never randomized); 0 = the base shape. ----
+  // The CFD ranges (Table 5) are tiny for the mirror shifts (−10…+20 mm X, −5…+10 mm Z): the studio widens them.
+  {
+    key: 'car.mirrorYawDegrees', type: 'int', owner, label: 'Giro do retrovisor', unit: '°',
+    description: 'Gira a carcaça do retrovisor em torno do eixo vertical da sua base (DrivAerNet C "side mirrors rotation", −20…+20°): positivo vira a ponta para trás, como um retrovisor recolhendo; negativo, para a frente. A base continua presa à porta.',
+    min: -20, max: 20, step: 1, defaultValue: 0,
+    visibleWhen: (p) => p['car.mirrors'] === true,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:mirrors',
+  },
+  {
+    key: 'car.mirrorShiftForwardMm', type: 'int', owner, label: 'Retrovisor: avanço', unit: 'mm',
+    description: 'Avança (+) ou recua (−) a carcaça do retrovisor ao longo do carro (DrivAerNet C "side mirrors translate X", −10…+20 mm; aqui −40…+60 para dar mais curso). O braço acompanha e a base não sai do lugar.',
+    min: -40, max: 60, step: 1, defaultValue: 0,
+    visibleWhen: (p) => p['car.mirrors'] === true,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:mirrors',
+  },
+  {
+    key: 'car.mirrorShiftUpMm', type: 'int', owner, label: 'Retrovisor: altura', unit: 'mm',
+    description: 'Sobe (+) ou desce (−) a carcaça do retrovisor (DrivAerNet C "side mirrors translate Z", −5…+10 mm; aqui −10…+40). O curso para baixo deixa a carcaça sempre acima da porta.',
+    min: -10, max: 40, step: 1, defaultValue: 0,
+    visibleWhen: (p) => p['car.mirrors'] === true,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:mirrors',
+  },
+  {
+    key: 'car.handleThicknessMm', type: 'int', owner, label: 'Maçaneta: espessura', unit: 'mm',
+    description: 'Quanto a maçaneta se projeta da porta, somado ao desenho do estilo (DrivAerNet F "door handles thickness", −20…+30 mm). Negativo achata até uns 2 mm; positivo faz uma alça mais saliente.',
+    min: -20, max: 30, step: 1, defaultValue: 0,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:handles',
+  },
+  {
+    key: 'car.handleShiftForwardMm', type: 'int', owner, label: 'Maçaneta: posição na porta', unit: 'mm',
+    description: 'Avança (+) ou recua (−) a maçaneta ao longo da porta (DrivAerNet F "door handles X position", −50…+50 mm). A concha acompanha e o conjunto segue a curva da lataria.',
+    min: -50, max: 50, step: 1, defaultValue: 0,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:handles',
+  },
+  {
+    key: 'car.handleShiftUpMm', type: 'int', owner, label: 'Maçaneta: altura', unit: 'mm',
+    description: 'Sobe (+) ou desce (−) a maçaneta na porta (DrivAerNet F "door handles Z position", −30…+30 mm). Para cima ela para onde a porta começa a curvar para o ombro; o conjunto gira para acompanhar a lataria.',
+    min: -30, max: 30, step: 1, defaultValue: 0,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:handles',
+  },
   {
     key: 'car.licensePlates', type: 'bool', owner, label: 'Placas',
     description: 'Placas dianteira e traseira no formato Mercosul (400 × 130 mm).',
