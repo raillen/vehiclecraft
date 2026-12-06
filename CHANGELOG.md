@@ -4,7 +4,7 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 9; `lights` v6; `seating` v2; `wheel-set` v5; `glazing` e `powertrain` v3.
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 10; `lights` v7; `seating` v2; `wheel-set` v5; `glazing` e `powertrain` v3.
 
 ### Alterado — modelagem
 
@@ -23,13 +23,40 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - **Verificação WebGL versionada:** `tools/capture/` + `scripts/capture.mjs` (Chrome + SwiftShader, sem dependências), com vistas ortográficas e `--hide` para isolar peças.
 - `docs/research/dossie-pesquisa.md` (markdown do dossiê) e `docs/IMPLEMENTATION_PLAN.md`.
 
+### Corrigido — lanternas traseiras, conversível, targa e monoposto (`generatorVersion` 10, `lights` v7)
+
+Pedidos do mantenedor em 06/12. Cada entrega foi feita por um subagente numa branch isolada e revisada antes de integrar: diff, `tsc`, testes, uma mutação refeita pelo revisor e capturas WebGL de antes e depois. O revisor também conferiu o golden com um script independente.
+
+- **Lanternas traseiras com variedade real** (`lights.taillampShape`, de 4 para 12 cards). São 8 estilos novos, cada um com contorno e emissores próprios:
+  - bloco tricolor dos anos 80;
+  - vertical alta (perua, SUV, picape);
+  - célula em L;
+  - dupla e tripla redonda;
+  - três barras;
+  - faixa fina de LED;
+  - barra de ponta a ponta, que cruza a tampa traseira e abre com ela (soquete `lamp.bar.rear` com `attachGroup`; aviso `CAR_TAIL_BAR_NO_ROOM`).
+
+  A picape só aceita estilos que cabem na lateral da caçamba. O sorteio pondera por época e carroceria. Nove presets passaram a usar a lanterna do carro de referência: Uno, Golf, GR Yaris, RX-7, ID.3, perua, SUV e as duas picapes. A pesquisa e as fontes estão em [docs/research/lanternas.md](docs/research/lanternas.md); Uno, Strada, Hilux e o L do Golf ficaram marcados "a confirmar". Teste: `tests/taillamps.test.ts` (24).
+- **Conversível sem peças soltas e com a capota no lugar.**
+  - A barra preta que flutuava sobre a traseira era a vedação da abertura do hatch, que continuava sendo gerada sem teto.
+  - A cobertura da capota recolhida ficava presa à coluna B por um número fixo, por isso caía sobre o banco traseiro dos carros de 4 portas. Agora ela começa atrás dos encostos dianteiros (`frontSeatBackZ`) e vai até o porta-malas, com os arcos santantônio cravados nela.
+  - Conversível, capota de lona e targa passam a exigir 2 portas laterais (sedã de 2 portas, hatch e SUV de 3). Fora disso a validação devolve `PARAM_CHOICE_UNAVAILABLE` com o motivo, e a edição volta ao teto rígido.
+  - Fontes: Wikipedia (Convertible, Targa top, CR-X del Sol, Formula One car).
+- **Targa com sentido.** O arco estrutural fica logo atrás dos encostos dianteiros (`targaArchZ`). O painel removido termina nele, e a traseira segue fechada.
+- **Monoposto.** A cobertura do motor fica atrás do banco único. O airbox, com a boca na face dianteira, é o ponto mais alto, e a barbatana desce até a asa (antes o perfil fazia um serrote). O cockpit aberto passa a exigir a frente Monoposto F1 ou Radiador 1900.
+- **Testes:** `tests/roof-types.test.ts` (19) e o detector de peça solta `tests/mesh-detectors.ts`.
+- **Golden:** a geometria mudou em 309 entradas, todas esperadas: 294 em peças de lanterna e nos recortes da traseira dos 9 presets, e 15 em `body.special-*` do roadster e do F1. Os materiais foram regravados pela semente das versões novas.
+- **Fora desta entrega:**
+  - animação de dobra da capota (exige pivô articulado e ADR);
+  - lanterna em C, lanterna que sobe pela coluna, luz de chuva do F1 e terceira luz de freio.
+
 ### Corrigido — pneu, para-lama e Aleatório (`generatorVersion` 9, `wheel-set` v5)
 
 Pedidos do mantenedor em 06/12, implementados por subagentes em branches isoladas e revisados antes de integrar. A revisão incluiu diff, `tsc`, testes, uma mutação refeita pelo revisor, um diff independente do golden e capturas WebGL de antes e depois.
 
 - **Pneu fechado e aro assentado** (`wheel-set` v5). Antes, de lado, o pneu parecia incompleto e o aro parecia flutuar: havia um vão de 12,5 mm axial e 5,3 mm radial num 175/65 R14. Agora pneu e aro leem as mesmas medidas (`rimSeat`). O talão fica a 0,72 da meia-largura do pneu, encostado no flange do aro, e um forro interno fecha o pneu. A face do aro e o freio foram uns 0,16 da meia-largura para fora. No LOD2 cada pneu ganhou 24 triângulos. Teste: `tests/wheels.test.ts` (+6), com vão ≤ 1 mm em todos os estilos, larguras, perfis, aros e LODs.
 - **Para-lama como flange** (`car.archFlareMeters`, opção A). Antes, o alargador era um sino em volta de cada eixo e, visto de cima, formava bolhas. Agora fica cheio da roda até a ponta do carro e some ao longo de 0,6 m, rumo às portas, por smootherstep (C², sem quina). Para-choques, fáscia, lanternas, maçaneta e a parede da caçamba da picape leem a mesma largura. Com a saliência 0, nada muda: 100 de 100 receitas deram hash idêntico. No golden, mudaram só os 4 presets com alargador. Teste: `tests/body-morphs.test.ts` (grupo "fender flange"), mais 20 cenários de detector com −25 e +55 mm.
-- **"Aleatório" sorteia de verdade.** Antes, o contador de sementes voltava a 1 a cada recarga da página, então a sequência de sorteios se repetia: duas sessões davam `seed-32710744` no primeiro clique. Agora cada clique, no botão geral e no sorteio por grupo, usa uma semente nova de `crypto.getRandomValues` (`src/ui/random-seed.ts`). `recipe.randomize` com `seed` explícita continua determinístico. O carro novo e os presets mantêm a própria semente, para continuarem reproduzíveis. Medição: em 30 cliques em duas sessões, antes as duas sequências eram iguais em 30 de 30 posições; agora são iguais em 0 de 30. Testes: `tests/random-seed.test.ts` (8) e `tests/commands.test.ts` (+3).
+- **"Aleatório" sorteia de verdade.** Antes, o contador de sementes voltava a 1 a cada recarga da página, então a sequência de sorteios se repetia: duas sessões davam `seed-32710744` no primeiro clique. Agora cada clique, no botão geral e no sorteio por grupo, usa uma semente nova de `crypto.getRandomValues` (`src/ui/random-seed.ts`). `recipe.randomize` com `seed` explícita continua determinístico. O carro novo e os presets mantêm a própria semente, para continuarem reproduzíveis. Medição: em 30 cliques em duas sessões, antes as duas sequências eram iguais em 30 de 30 posições; agora são iguais em 0 de 30. No navegador, o primeiro clique após recarregar a página deu uma semente diferente. Testes: `tests/random-seed.test.ts` (8) e `tests/commands.test.ts` (+3).
 - **Golden:** a geometria mudou só em peças `wheel.*` (760 entradas, todos os presets) e nos 4 presets com alargador (650 entradas de carroceria). A conferência foi feita por script independente. Os materiais foram regravados pela semente das versões novas.
 
 ### Adicionado — barra de luz, planta em gota, retrovisores e maçanetas (`generatorVersion` 8, `lights` v6)
