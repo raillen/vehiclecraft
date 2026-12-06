@@ -10,7 +10,7 @@
 
 Carro de passeio em cinco carrocerias (`car.bodyStyle`): hatch (3/5 portas), sedã (2/4 — o cupê é o sedã de 2 portas), perua e SUV (3/5) e picape (cabine simples 2 / dupla 4, com caçamba). Quatro épocas de desenho (`car.era`) guiam o sorteio coerente. Exterior completo, interior básico (painel, volante, bancos, forro) visível pelos vidros e portas abertas, e partes animáveis: portas, capô, porta-malas/tampa/caçamba, teto solar, esterço e giro das rodas, luzes por função.
 
-Fora do escopo do v2: suspensão, limpadores, conversível, recortes não convexos nas janelas laterais fixas (ver §9).
+Fora do escopo do v2: suspensão, limpadores, capota dobrável animada (§4.6), recortes não convexos nas janelas laterais fixas (ver §9). Teto aberto (conversível, targa) e cockpit aberto têm regras próprias (§4.6).
 
 ## 2. Referências reais
 
@@ -130,6 +130,31 @@ Verificação visual: `node scripts/capture.mjs` (vistas ortográficas `side`/`f
 | `CAR_ELECTRIC_OPEN_GRILLE` (info) | elétrico com grade aberta |
 | `CAR_HANDLE_UP_LIMITED` (aviso, emitido na geração) | `handleShiftUpMm` acima de onde a porta é plana: a maçaneta sobe só até o começo do ombro |
 
+### 4.6 Teto aberto: conversível, targa e cockpit
+
+Regras tiradas de carros reais; o código as aplica em `roofAvailable` (`schema.ts`), em `normalizeCarParameters` e em `buildRearDeckCover`/`buildSpecialBodyDetails` (`details.ts`). Fontes: [Conversível](https://en.wikipedia.org/wiki/Convertible) (a capota dobrável se guarda atrás dos bancos; a cobertura tonneau esconde o mecanismo; o conversível de 4 portas é raro: Lincoln Continental 1961–67, Cadillac Série 62 1940–41, Jeep Wrangler Unlimited, Ford Bronco), [Targa](https://en.wikipedia.org/wiki/Targa_top) (arco de proteção de largura total atrás dos bancos; vidro traseiro normalmente fixo; o painel do teto sai inteiro: 911 Targa 1966, Honda CR-X del Sol), [Honda CR-X del Sol](https://en.wikipedia.org/wiki/Honda_CR-X_del_Sol) (2 portas, 2 lugares; painel de alumínio de ~11 kg que se guarda no porta-malas) e [Fórmula 1](https://en.wikipedia.org/wiki/Formula_One_car) (um lugar, cockpit aberto; o motor e o airbox ficam atrás do piloto).
+
+| Teto | Regra de carro real | Disponível quando |
+| --- | --- | --- |
+| `convertible-open` (capota recolhida) | A capota dobrada fica atrás dos últimos bancos, sob uma cobertura ao nível da cintura, até a linha do porta-malas; os arcos santantônio ficam logo atrás dos encostos. Nada fica sobre um banco ocupável. | Sedã, Hatch ou SUV com **2 portas laterais** (sedã 2, hatch/SUV 3) |
+| `convertible-soft` (capota de lona levantada) | Mesmo carro, capota fechada: mantém o banco traseiro | idem |
+| `targa` | Painel removível sobre os bancos dianteiros; o arco estrutural fica **atrás dos encostos** (largura de 14 cm, da cintura de um lado à do outro) e a traseira segue fixa | idem |
+| `open-cockpit` | Só o monoposto (frente `aero-formula`: um lugar, cobertura do motor, airbox atrás do capacete e nadadeira dorsal) e a réplica de 1900 (frente `vintage-brass`) | Sedã ou Hatch com 2 portas laterais **e** uma dessas duas frentes |
+
+Antes × depois da disponibilidade: antes, conversível, capota de lona e targa valiam para Sedã, Hatch e SUV com qualquer número de portas, e o cockpit aberto para Sedã e Hatch com qualquer frente. Um hatch de 5 portas conversível punha a cobertura sobre o banco traseiro, o targa deixava um painel solto entre as portas dianteiras e traseiras e a vedação do portal traseiro ficava no ar. Agora uma escolha fora da regra é erro de validação (`PARAM_CHOICE_UNAVAILABLE`, com a dica em português) e, em qualquer edição, `normalizeCarParameters` devolve o teto rígido (trocar para 4/5 portas, perua, picape ou outra frente tira o teto aberto). O conversível de 4 portas (Continental, Wrangler) **não é suportado**: exigiria uma fileira de bancos traseiros sob a cobertura; fica como candidato a um módulo próprio se um dia houver família de limusine ou utilitário aberto.
+
+Geometria (código = fonte das fórmulas):
+
+- **Atrás do último banco.** Os bancos dianteiros alcançam `FRONT_SEAT_BACK_REACH` (0,47 m) atrás do centro da almofada; `frontSeatBackZ(layout)` dá esse z. A cobertura (`buildRearDeckCover`) vai de 2 cm atrás disso até a linha do porta-malas (`zCabinRearBase`), apoiada nas paredes da cintura; nada da capota recolhida, do airbox ou dos arcos passa dali para a frente. Sem banco traseiro no conversível aberto (a cobertura ocupa o lugar dele).
+- **Santantônio** (dois arcos tubulares cromados) com as pernas cravadas na cobertura, 3,5 cm atrás da borda dianteira dela; os calombos (`body.special-paint`) assentam sobre a cobertura logo atrás dos encostos.
+- **Monoposto.** Cobertura do motor da cintura à cauda; airbox alto na frente (boca de admissão voltada para a frente, acima do capacete), nadadeira dorsal que cresce para trás; a asa dianteira pende de dois pilones sob o nariz e os braços de suspensão tocam a face interna do pneu.
+- **Targa.** `targaArchZ(layout)` = centro do arco, logo atrás dos encostos (e nunca atrás do fim do teto fixo); a borda traseira do painel removido é a borda dianteira do arco (estação própria no loft da cabine).
+- **Vedação do portal traseiro** (`interior.aperture-seals`): só existe com teto fixo atrás dela (em hatch/SUV, não no conversível aberto).
+
+**Lacuna registrada (animação).** A capota de lona não tem pivô nem clipe de dobra. Uma peça rígida não cabe recolhida em 0,5 m (a capota levantada tem 1,2–1,6 m); dobrar exige duas barras articuladas (pivôs com `parentPivotId`) e um `PivotRole` novo (`roof-fold`), ou seja, mudança de contrato e ADR próprio. Hoje o estado fechado e o aberto são as duas escolhas do parâmetro (`convertible-soft` e `convertible-open`).
+
+Testes: `tests/roof-types.test.ts` (disponibilidade e acoplamento, peça solta, recolhimento atrás do encosto, arco do targa, extremos × LOD).
+
 ## 5. Presets
 
 19 presets oficiais em `src/model/presets.ts`, categorizados em `base`, `urbano`, `esportivo`, `classico`, `utilitario` e `especial`:
@@ -179,7 +204,7 @@ Pintura em três zonas (`lower`, `upper`, `detail`) com o acabamento e o envelop
 
 ## 10. Testes
 
-`tests/car.test.ts`, `tests/determinism.test.ts`, `tests/schema-and-validation.test.ts`, `tests/export-and-materials.test.ts`, `tests/commands.test.ts` (inclui pose e acoplamentos).
+`tests/car.test.ts`, `tests/determinism.test.ts`, `tests/schema-and-validation.test.ts`, `tests/export-and-materials.test.ts`, `tests/commands.test.ts` (inclui pose e acoplamentos), `tests/roof-types.test.ts` (tetos abertos e cockpit, §4.6).
 
 ## 11. Planejamento Futuro: Edição de Interiores e Editor de Vinil em Camadas
 

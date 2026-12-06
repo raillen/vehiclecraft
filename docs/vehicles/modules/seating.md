@@ -37,6 +37,8 @@ Toda escolha de parte acima é `type: 'part'` (cards). Limites largos no módulo
 
 `SeatSocket { id, origin, forward, width, depth, maxHeight, kind: saddle | seat | bench }` — a família oferece o retângulo de piso livre; o módulo nunca invade fora dele.
 
+**Alcance do encosto.** O encosto e o apoio de cabeça de um banco dianteiro (concha, esportivo ou inteiriço) chegam até 0,47 m atrás do centro da almofada (`depth` 0,52). A família usa esse alcance (`FRONT_SEAT_BACK_REACH`) para guardar algo atrás dos bancos, como a capota recolhida do conversível ([ground.car §4.6](../families/ground.car.md)); `tests/roof-types.test.ts` confere o número contra a geometria real.
+
 ## Pivôs
 
 Sem pivôs no v1 (banco rebatível seria `translation`).

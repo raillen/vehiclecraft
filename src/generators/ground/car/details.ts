@@ -3,7 +3,7 @@
 // aerodynamic mirrors with turn repeaters, contoured door handles, cladding, liners, wipers, antenna and roof extras.
 import { mergeMeshes, mirrorMeshX, rotateMeshEulerXYZ, translateMesh } from '../../../core/geometry/mesh-math';
 import type { MeshData, VectorTuple } from '../../../model/assets/contract';
-import type { CarLayout, DoorSpan } from '../../../model/families/ground/car';
+import { frontSeatBackZ, TARGA_ARCH_HALF_WIDTH, targaArchZ, type CarLayout, type DoorSpan } from '../../../model/families/ground/car';
 import type { RetractMount } from '../../../model/modules/lights';
 import { buildLatheMesh, buildVerticalLatheMesh } from '../../shared/lathe';
 import { buildStationLoftMesh, type LoftStation, type ProfilePoint } from '../../shared/loft';
@@ -1627,6 +1627,29 @@ export function buildSideSkirts(
   };
 }
 
+/** Slab that covers everything behind the front seats: it rests on the belt walls, between the seat backs and the trunk line. */
+interface RearDeckCover {
+  readonly zFront: number;
+  readonly zRear: number;
+  /** Top face of the slab, where hoops, humps and the airbox stand. */
+  readonly topY: number;
+  readonly mesh: MeshData;
+}
+
+/**
+ * The stowed top of an open convertible (and the engine cover of the single-seater) lies behind the last seat, on the
+ * belt walls, up to the trunk line: nothing sits on a seat, and the opening behind the seats is not left hollow.
+ * Null when the cabin is too short to cover (no seat clearance left).
+ */
+export function buildRearDeckCover(layout: CarLayout, tumblehome: number): RearDeckCover | null {
+  const zFront = frontSeatBackZ(layout) - 0.02;
+  const zRear = layout.zCabinRearBase + 0.006;
+  if (zFront - zRear < 0.12) return null;
+  const half = greenhouseSideX(layout, tumblehome, layout.yBelt) + 0.04;
+  const topY = layout.yBelt + 0.02;
+  return { zFront, zRear, topY, mesh: buildBoxMesh([0, layout.yBelt + 0.005, (zFront + zRear) / 2], [half * 2, 0.03, zFront - zRear]) };
+}
+
 /**
  * Structural details for convertible roofs, targa bars, Formula 1 monoposto front wing / airbox, and 1900 pioneer horseless carriage.
  */
@@ -1641,49 +1664,46 @@ export function buildSpecialBodyDetails(
   const paintPieces: MeshData[] = [];
 
   const beltHalf = greenhouseSideX(layout, tumblehome, layout.yBelt) - 0.02;
+  const cover = roofType === 'convertible-open' || (roofType === 'open-cockpit' && noseShape === 'aero-formula') ? buildRearDeckCover(layout, tumblehome) : null;
 
   if (roofType === 'convertible-open') {
-    // Contoured rear tonneau cover deck behind the front seats + twin chrome roll-over protection hoops (santantônio)
-    const tonneauZ0 = Math.max(layout.zCabinRearBase + 0.01, layout.zBPillar - 0.56);
-    const tonneauZ1 = layout.zBPillar + 0.02;
-    if (tonneauZ1 > tonneauZ0 + 0.08) {
-      const tLen = tonneauZ1 - tonneauZ0;
-      const tMidZ = (tonneauZ0 + tonneauZ1) * 0.5;
-      trimPieces.push(buildBoxMesh([0, layout.yBelt + 0.012, tMidZ], [beltHalf * 1.94, 0.032, tLen]));
-      // Twin sculpted speedster cowling humps behind the front headrests
+    if (cover) {
+      const tLen = cover.zFront - cover.zRear;
+      trimPieces.push(cover.mesh);
+      // Twin sculpted speedster cowling humps right behind the headrests, standing on the cover
+      const humpLen = Math.min(0.5, tLen * 0.5);
       for (const side of [1, -1] as const) {
         const humpX = side * Math.min(0.34, beltHalf * 0.52);
-        const humpFrame = createSurfaceFrame([humpX - 0.13, layout.yBelt + 0.024, tMidZ], [1, 0, 0], [0, 1, 0]);
+        const humpFrame = createSurfaceFrame([humpX - 0.13, cover.topY - 0.004, cover.zFront], [1, 0, 0], [0, 1, 0]);
         paintPieces.push(
           buildExtrudedOutlineMesh({
-            outline: [[-tLen * 0.46, 0], [tLen * 0.44, 0], [tLen * 0.36, 0.055], [-tLen * 0.15, 0.042]],
+            outline: [[0, 0], [humpLen, 0], [humpLen * 0.85, 0.045], [humpLen * 0.1, 0.06]],
             frame: humpFrame,
             depth: 0.26,
             includeBack: true,
           }),
         );
       }
-    }
-    // Twin tubular chrome roll-over hoops behind front seats
-    const hoopZ = layout.zBPillar + 0.06;
-    const hoopY0 = layout.yBelt + 0.01;
-    const hoopTopY = Math.min(layout.yRoof - 0.06, layout.yBelt + 0.22);
-    for (const side of [1, -1] as const) {
-      const cx = side * Math.min(0.34, beltHalf * 0.52);
-      const hw = 0.13;
-      const hoopFrames: SweepFrame[] = [
-        { point: [cx - hw, hoopY0, hoopZ], outward: [0, 0, 1], up: [0, 1, 0] },
-        { point: [cx - hw * 0.86, hoopTopY - 0.03, hoopZ - 0.015], outward: [0, 0, 1], up: [0, 1, 0] },
-        { point: [cx, hoopTopY, hoopZ - 0.02], outward: [0, 0, 1], up: [0, 1, 0] },
-        { point: [cx + hw * 0.86, hoopTopY - 0.03, hoopZ - 0.015], outward: [0, 0, 1], up: [0, 1, 0] },
-        { point: [cx + hw, hoopY0, hoopZ], outward: [0, 0, 1], up: [0, 1, 0] },
-      ];
-      brightPieces.push(buildPathSweepMesh({ frames: hoopFrames, profile: ellipseOutline(0.016, 0.016, 8), capEnds: true }));
-      trimPieces.push(buildBoxMesh([cx, (hoopY0 + hoopTopY) * 0.5 - 0.01, hoopZ - 0.015], [hw * 1.15, (hoopTopY - hoopY0) * 0.55, 0.024]));
+      // Twin tubular chrome roll-over hoops (santantônio): legs planted in the cover, just behind the headrests
+      const hoopZ = cover.zFront - 0.035;
+      const hoopY0 = cover.topY - 0.008;
+      const hoopTopY = Math.min(layout.yRoof - 0.08, layout.yBelt + 0.28);
+      for (const side of [1, -1] as const) {
+        const cx = side * Math.min(0.34, beltHalf * 0.52);
+        const hw = 0.13;
+        const hoopFrames: SweepFrame[] = [
+          { point: [cx - hw, hoopY0, hoopZ], outward: [0, 0, 1], up: [0, 1, 0] },
+          { point: [cx - hw * 0.86, hoopTopY - 0.03, hoopZ - 0.015], outward: [0, 0, 1], up: [0, 1, 0] },
+          { point: [cx, hoopTopY, hoopZ - 0.02], outward: [0, 0, 1], up: [0, 1, 0] },
+          { point: [cx + hw * 0.86, hoopTopY - 0.03, hoopZ - 0.015], outward: [0, 0, 1], up: [0, 1, 0] },
+          { point: [cx + hw, hoopY0, hoopZ], outward: [0, 0, 1], up: [0, 1, 0] },
+        ];
+        brightPieces.push(buildPathSweepMesh({ frames: hoopFrames, profile: ellipseOutline(0.016, 0.016, 8), capEnds: true }));
+      }
     }
   } else if (roofType === 'targa') {
     // Structural brushed metallic Targa B/C-pillar roll-over arch behind the front seats
-    const barZ = Math.max(layout.zRoofRear + 0.06, layout.zBPillar - 0.06);
+    const barZ = targaArchZ(layout);
     const topY = cabinTopAt(layout, barZ) + 0.008;
     const topHalf = greenhouseSideX(layout, tumblehome, topY) - layout.roofCornerRadius;
     const archFrames: SweepFrame[] = [
@@ -1693,59 +1713,43 @@ export function buildSpecialBodyDetails(
       { point: [-(topHalf + 0.03), topY - 0.03, barZ], outward: [0, 0, 1], up: [-0.5, 0.86, 0] },
       { point: [-beltHalf, layout.yBelt, barZ], outward: [0, 0, 1], up: [-1, 0, 0] },
     ];
-    brightPieces.push(buildPathSweepMesh({ frames: archFrames, profile: roundedRectOutline(0.14, 0.022, 0.006, 1), capEnds: true }));
-  } else if (roofType === 'open-cockpit' && noseShape === 'aero-formula') {
-    // Single-seater Formula 1 rear engine airbox cowling & dorsal shark-fin spine behind cockpit
-    const cowlingZ0 = layout.zCabinRearBase;
-    const cowlingZ1 = layout.zBPillar + 0.08;
-    if (cowlingZ1 > cowlingZ0 + 0.06) {
-      const cLen = cowlingZ1 - cowlingZ0;
-      const cMidZ = (cowlingZ0 + cowlingZ1) * 0.5;
-      // Full-width cockpit rear deck cover
-      trimPieces.push(buildBoxMesh([0, layout.yBelt + 0.01, cMidZ], [beltHalf * 1.92, 0.028, cLen]));
-      if (noseShape === 'aero-formula') {
-        // Formula 1 overhead engine airbox intake scoop + dorsal shark-fin spine
-        const airboxTopY = Math.min(layout.yRoof + 0.04, layout.yBelt + 0.34);
-        const airboxFrame = createSurfaceFrame([-0.14, layout.yBelt + 0.02, cMidZ], [1, 0, 0], [0, 1, 0]);
-        paintPieces.push(
-          buildExtrudedOutlineMesh({
-            outline: [
-              [-cLen * 0.48, 0],
-              [cLen * 0.48, 0],
-              [cLen * 0.44, airboxTopY - layout.yBelt],
-              [-cLen * 0.46, (airboxTopY - layout.yBelt) * 0.45],
-            ],
-            frame: airboxFrame,
-            depth: 0.28,
-            includeBack: true,
-          }),
-        );
-        // Dorsal aerodynamic engine-cover shark fin
-        const finFrame = createSurfaceFrame([-0.01, layout.yBelt + 0.04, cMidZ - 0.04], [1, 0, 0], [0, 1, 0]);
-        paintPieces.push(
-          buildExtrudedOutlineMesh({
-            outline: [
-              [-cLen * 0.56, 0],
-              [cLen * 0.32, 0],
-              [cLen * 0.32, airboxTopY - layout.yBelt - 0.01],
-              [-cLen * 0.54, (airboxTopY - layout.yBelt) * 0.72],
-            ],
-            frame: finFrame,
-            depth: 0.02,
-            includeBack: true,
-          }),
-        );
-        // Dark airbox intake mouth above driver helmet
-        const intakeFrame = createSurfaceFrame([0, airboxTopY - 0.07, cowlingZ1 + 0.005], [0, 0, 1], [0, 1, 0]);
-        trimPieces.push(
-          buildExtrudedOutlineMesh({
-            outline: roundedRectOutline(0.18, 0.12, 0.04, 2),
-            frame: intakeFrame,
-            depth: 0.018,
-            includeBack: true,
-          }),
-        );
-      }
+    brightPieces.push(buildPathSweepMesh({ frames: archFrames, profile: roundedRectOutline(TARGA_ARCH_HALF_WIDTH * 2, 0.022, 0.006, 1), capEnds: true }));
+  } else if (cover) {
+    // Single-seater: the engine cover runs from the driver's seat back to the tail; the airbox rises right behind the
+    // helmet (tall, intake facing forward) and the dorsal fin grows toward the rear, both standing on the cover.
+    const coverLen = cover.zFront - cover.zRear;
+    trimPieces.push(cover.mesh);
+    const airLen = Math.min(0.5, coverLen * 0.4);
+    const airFrontZ = cover.zFront - 0.01;
+    const airH = Math.min(layout.yRoof + 0.04, layout.yBelt + 0.34) - cover.topY;
+    paintPieces.push(
+      buildExtrudedOutlineMesh({
+        outline: [[0, 0], [airLen, 0], [airLen * 0.9, airH * 0.3], [0, airH]],
+        frame: createSurfaceFrame([-0.14, cover.topY - 0.004, airFrontZ], [1, 0, 0], [0, 1, 0]),
+        depth: 0.28,
+        includeBack: true,
+      }),
+    );
+    // Dark intake mouth on the airbox front face, above the helmet
+    trimPieces.push(
+      buildExtrudedOutlineMesh({
+        outline: roundedRectOutline(0.18, 0.12, 0.04, 2),
+        frame: createSurfaceFrame([0, cover.topY + airH - 0.075, airFrontZ - 0.004], [0, 0, 1], [0, 1, 0]),
+        depth: 0.018,
+        includeBack: true,
+      }),
+    );
+    const finFrom = airLen * 0.8;
+    const finTo = coverLen - 0.12;
+    if (finTo > finFrom + 0.1) {
+      paintPieces.push(
+        buildExtrudedOutlineMesh({
+          outline: [[finFrom, 0], [finTo, 0], [finTo, 0.2], [finFrom, 0.05]],
+          frame: createSurfaceFrame([-0.01, cover.topY - 0.004, airFrontZ], [1, 0, 0], [0, 1, 0]),
+          depth: 0.02,
+          includeBack: true,
+        }),
+      );
     }
   }
 

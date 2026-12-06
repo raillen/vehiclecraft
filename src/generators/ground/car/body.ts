@@ -12,7 +12,7 @@ import {
   relativeToOrigin,
 } from '../../../core/geometry/mesh-math';
 import type { MeshData, NamedPivot, PartMaterialSpec, VectorTuple } from '../../../model/assets/contract';
-import { SHUT_LINE_GAP_METERS as GAP, type CarLayout, type DoorSpan } from '../../../model/families/ground/car';
+import { SHUT_LINE_GAP_METERS as GAP, TARGA_ARCH_HALF_WIDTH, targaArchZ, type CarLayout, type DoorSpan } from '../../../model/families/ground/car';
 import type { ApertureSocket } from '../../../model/modules/glazing';
 import type { AddPartInput } from '../../shared/assembly';
 import { buildStationLoftGroups, profileArcLength, trimProfile, type LoftStation, type ProfilePoint } from '../../shared/loft';
@@ -503,6 +503,12 @@ export function buildCarBody(
       if (z > layout.zCabinRearBase + 1e-4 && z < layout.zCowl - 1e-4) cabinZs.push(z);
     }
   }
+  // The targa panel is cut along exact stations: front edge under the header, rear edge where the arch begins.
+  if (isTarga) {
+    for (const z of [targaArchZ(layout) + TARGA_ARCH_HALF_WIDTH, layout.zRoofFront - 0.04]) {
+      if (z > layout.zCabinRearBase + 0.002 && z < layout.zCowl - 0.002) cabinZs.push(z);
+    }
+  }
   const cabinUnique = Array.from(new Set(cabinZs.map((z) => Math.round(z * 1e5) / 1e5))).sort((a, b) => a - b);
   const hasHatch = layout.rearOpening === 'hatch';
   const hatchInnerHalfWidth = rearPortalHalfWidth(layout);
@@ -642,7 +648,8 @@ export function buildCarBody(
   }
 
   // ---- Fixed greenhouse roof & continuous cant-rails (adapts for convertible, targa, and open-cockpit) ----
-  const targaOpenRearZ = Math.max(layout.zRoofRear + 0.08, layout.zBPillar);
+  // The removable panel ends where the arch begins: right behind the front seat backs (docs: ground.car.md §4.6).
+  const targaOpenRearZ = targaArchZ(layout) + TARGA_ARCH_HALF_WIDTH;
   const targaOpenFrontZ = layout.zRoofFront - 0.04;
   const greenhouseGroups = buildStationLoftGroups({
     stations: cabinStations,
@@ -903,8 +910,8 @@ export function buildCarBody(
       }
       apertureSeals.push(buildBoxMesh([0, layout.yBelt - 0.022, layout.zCabinRearBase - 0.015], [trunkEdgeX * 2, 0.016, 0.026]));
     }
-    if (hasHatch) {
-      // Continuous rear portal EPDM rubber weatherstrip flange along the roof header & C-pillar jambs
+    if (hasHatch && !isOpenRoof) {
+      // Continuous rear portal EPDM rubber weatherstrip flange along the roof header & C-pillar jambs (no roof, no header: it would hang in the air)
       const hdrY = cabinTopAt(layout, layout.zRoofRear) - ROOF_CROWN - 0.022;
       const hdrHalf = Math.max(0.24, greenhouseSideX(layout, tumblehome, hdrY) - layout.roofCornerRadius - 0.012);
       apertureSeals.push(buildBoxMesh([0, hdrY, layout.zRoofRear - 0.01], [hdrHalf * 2, 0.016, 0.022]));

@@ -13,7 +13,7 @@ import { SEATED_HEAD_CLEARANCE, SEATING_MODULE } from '../../../modules/seating'
 import { WHEEL_SET_MODULE } from '../../../modules/wheel-set';
 import { archetypeRange, archetypeWeights, type CarBodyStyle } from './archetypes';
 import { computeCarLayout, computeHoodHeightAt, lightBarAvailable, MIN_NOSE_TIP_HALF_WIDTH, STEERING_WHEEL_ABOVE_BELT, type CarLayout } from './layout';
-import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch } from './schema';
+import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch, roofAvailable } from './schema';
 
 export { CAR_FAMILY_ID } from './schema';
 export * from './layout';
@@ -101,7 +101,7 @@ export function createDefaultCarRecipe(lod: AssetLod = 0, seed: string = DEFAULT
 /**
  * Deterministic couplings applied before validation by editing commands (ADR-11): switching between a
  * tailgate body (3/5 doors) and a trunk body (2/4 doors) keeps the number of side doors, and enforces
- * coherent roof, seating (6-seat bench) and pop-up headlamp constraints.
+ * coherent roof (open tops only with two side doors), seating (6-seat bench) and pop-up headlamp constraints.
  */
 export function normalizeCarParameters(parameters: ParameterRecord): ParameterRecord {
   const next: Record<string, ParameterValue> = { ...parameters };
@@ -115,13 +115,9 @@ export function normalizeCarParameters(parameters: ParameterRecord): ParameterRe
   }
   const style = next['car.bodyStyle'];
   if (next['car.rearShape'] === 'kammback' && style !== 'hatch' && style !== 'suv') next['car.rearShape'] = 'upright';
-  const roof = next['car.roofType'] ?? 'hardtop';
-  if ((style === 'wagon' || style === 'pickup') && roof !== 'hardtop') {
-    next['car.roofType'] = 'hardtop';
-  }
-  if (style === 'suv' && roof === 'open-cockpit') {
-    next['car.roofType'] = 'convertible-open';
-  }
+  // Open tops need two side doors and a body that has them; the cockpit also needs its own nose (roofAvailable).
+  const roof = String(next['car.roofType'] ?? 'hardtop');
+  if (!roofAvailable(roof, next)) next['car.roofType'] = 'hardtop';
   if (next['car.roofType'] && next['car.roofType'] !== 'hardtop') {
     next['car.sunroof'] = 'none';
     next['car.roofRails'] = false;
