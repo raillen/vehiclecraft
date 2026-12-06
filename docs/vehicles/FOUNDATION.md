@@ -57,6 +57,7 @@ Arquivo: `src/model/assets/parameter-schema.ts`. Todo parâmetro tem:
 | `randomPolicy` | `fixed`, `uniform`, `triangular` (em torno do valor atual), `weighted` (pesos das choices). |
 | `subSeedComponent` | `<owner>:<componente>`; chaves que devem variar juntas podem compartilhar o componente. |
 | `choices` (`enum`/`part`) | `value`, `label`, `weight?`; em `part` também `description` e `icon` (`PartIconId`); `availableWhen?` e `unavailableHint?` desabilitam o card com explicação (ADR-11). |
+| `availableWhen`, `unavailableHint` (`bool`) | Mesma ideia para um interruptor: só pode ficar ligado quando a regra vale (ex.: sem barra de luz com farol escamoteável). O interruptor aparece desabilitado com o motivo, `family.describe` devolve `available`, a validação dá `PARAM_TOGGLE_UNAVAILABLE` e a família só restringe (`ParameterOverride.toggleAvailability`, combinada com E à do módulo). |
 | `randomOrder`, `randomRangeWhen`, `randomWeightsWhen` | Só por override da família: ordem do sorteio e faixas/pesos condicionados a valores já sorteados (ADR-10). |
 | `previewTags`, `previewView` (`part`) | Tags das peças mostradas na miniatura e vista da câmera (`front`, `rear`, `side`, `three-quarter`, `wheel`). |
 
@@ -77,7 +78,7 @@ A família **oferece** sockets tipados; o módulo **consome** e devolve os ids o
 | Tipo | Interface (arquivo) | Campos essenciais |
 | --- | --- | --- |
 | Eixo | `AxleSocket` (`model/modules/wheel-set.ts`) | `id`, `positionZ`, `halfTrack` (0 = roda central; plano do cubo, o módulo soma o deslocamento do ET), `steerable`, `maxSteerDegrees`, `tireSet` (`rear` = pneu traseiro mais largo) |
-| Lâmpada | `LampSocket` (`model/modules/lights.ts`) | `id`, `role` (headlamp/taillamp/fog), `side`, `position`, `normal` (para fora), `up`, `maxWidth`, `maxHeight` |
+| Lâmpada | `LampSocket` (`model/modules/lights.ts`) | `id`, `role` (headlamp/taillamp/fog/**light-bar**), `side` (a barra de luz dianteira é `center`, no plano de simetria; `maxWidth` = faixa entre as bordas externas dos faróis, que o módulo apara até o vão entre os faróis que monta), `position`, `normal` (para fora), `up`, `maxWidth`, `maxHeight`, `flush?`/`surface?`/`retract?` (encaixe, ADR-12) |
 | Abertura de vidro | `ApertureSocket` (`model/modules/glazing.ts`) | `id`, `role`, 4 `corners` coplanares em volta do perímetro, `normal` para fora |
 | Escapamento | `ExhaustSocket` (`model/modules/powertrain.ts`) | `id`, `slot` (left/center/right), `position`, `direction` do fluxo |
 | Tomada de recarga | `ChargePortSocket` (idem) | `id`, `position`, `normal`, `up` |

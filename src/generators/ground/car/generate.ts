@@ -136,6 +136,15 @@ function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop
       maxWidth: 0.088, maxHeight: 0.056,
     });
   }
+  // One strip across the fascia, level with the lamps' top edge; the grille already ceded that band (computeFascia).
+  if (fascia.lightBar) {
+    lamps.push({
+      id: 'lamp.bar.front', role: 'light-bar', side: 'center',
+      position: [0, fascia.lightBar.centerY, fascia.lightBar.centerZ], normal: [0, 0.02, 1], up: [0, 1, 0],
+      maxWidth: fascia.lightBar.maxWidth, maxHeight: fascia.lightBar.maxHeight,
+      flush: true,
+    });
+  }
   // Tips exit under the rear bumper, which a diffuser or ramp lifts (ADR-14).
   const exhaustY = layout.yFloor + 0.05 + underbodyRiseAt(layout, layout.zTail + 0.02);
   const exhaustZ = layout.zTail - 0.025;
@@ -235,7 +244,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   const grilleOpening = grilleOpenings(layout, computeFascia(layout), readString(p, 'car.grilleStyle'));
   const lampCuts: PrismCut[] = [
     ...sockets.lamps.flatMap((socket) =>
-      lampOpenings(context, socket).flatMap(({ frame, outlines, wMin, wMax }) => outlines.map((outline): PrismCut => ({ frame, outline, wMin, wMax }))),
+      lampOpenings(context, socket, sockets.lamps).flatMap(({ frame, outlines, wMin, wMax }) => outlines.map((outline): PrismCut => ({ frame, outline, wMin, wMax }))),
     ),
     ...grilleOpening.outlines.map((outline): PrismCut => ({ frame: grilleOpening.frame, outline, wMin: -0.06, wMax: 0.06 })),
   ];
@@ -508,9 +517,18 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   ];
   for (const record of records) assembly.addSocket(record);
 
+  // The bar is requested and allowed, but the fascia has no room to take it from the grille: say so instead of dropping it silently.
+  const noRoom: Diagnostic[] = layout.lightBarFront && !computeFascia(layout).lightBar
+    ? [{
+        code: 'CAR_LIGHT_BAR_NO_ROOM', severity: 'warning', path: 'parameters.lights.lightBarFront',
+        message: 'A barra de luz dianteira não coube: entre o para-choque e o capô sobra pouco espaço, e a grade ficaria com menos de 6 cm de altura.',
+        hint: 'Aumente a altura do carro ou o comprimento do capô, use um para-choque mais baixo, ou desligue a barra.',
+        relatedPaths: ['lights.lightBarFront', 'car.heightMeters', 'car.frontBumperLengthMm'],
+      }]
+    : [];
   return assembly.finalize({
     recipe,
-    diagnostics: extraDiagnostics,
+    diagnostics: [...extraDiagnostics, ...noRoom],
     modules: CAR_MODULES.map((module) => ({ id: module.id, version: module.version })).concat({ id: CAR_FAMILY_ID, version: CAR_GENERATOR_VERSION }),
     triangleBudget: CAR_TRIANGLE_BUDGET[recipe.lod],
     pivotAnchors: { 'ground-center': [0, 0, 0], 'rear-axle': [0, 0, layout.zRearAxle] },

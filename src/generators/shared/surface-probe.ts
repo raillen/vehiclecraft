@@ -94,6 +94,26 @@ export interface ConformalPatch {
 }
 
 /**
+ * A height field that always answers: a panel gap (hood shut line) has no skin, so it is bridged with the nearest hits
+ * along v; past the skin's edge it falls back to the median of the hits at `reference` points, never a jump to 0.
+ */
+export function bridgeSurfaceGaps(surface: HeightField, reference: readonly OutlinePoint[]): (u: number, v: number) => number {
+  const hits = reference.map(([u, v]) => surface(u, v)).filter((w): w is number => w !== null).sort((a, b) => a - b);
+  const fallback = hits.length > 0 ? (hits[Math.floor(hits.length / 2)] ?? 0) : 0;
+  return (u, v) => {
+    const direct = surface(u, v);
+    if (direct !== null) return direct;
+    for (let k = 1; k <= 4; k += 1) {
+      const before = surface(u, v - PROBE_STEP * k);
+      const after = surface(u, v + PROBE_STEP * k);
+      if (before !== null && after !== null) return (before + after) / 2;
+      if (before !== null || after !== null) return (before ?? after) as number;
+    }
+    return fallback;
+  };
+}
+
+/**
  * A sheet laid on the body inside `outline` (a lens, a lid): rings from the outline to its center, sampled from the
  * height field. Relaxing smooths a lens into one glass instead of copying every loft facet; a lid keeps the surface.
  */
@@ -105,21 +125,7 @@ export function buildConformalPatch(outline: readonly OutlinePoint[], frame: Sur
   const cv = (Math.min(...vs) + Math.max(...vs)) / 2;
   const width = Math.max(1e-6, Math.max(...us) - Math.min(...us));
   const height = Math.max(1e-6, Math.max(...vs) - Math.min(...vs));
-  // A panel gap (hood shut line) has no skin: bridge it with the nearest hits along v. Past the skin's edge use the
-  // median of the outline hits, never a jump to 0.
-  const hits = ring.map(([u, v]) => surface(u, v)).filter((w): w is number => w !== null).sort((a, b) => a - b);
-  const fallback = hits.length > 0 ? (hits[Math.floor(hits.length / 2)] ?? 0) : 0;
-  const heightAt = (u: number, v: number): number => {
-    const direct = surface(u, v);
-    if (direct !== null) return direct;
-    for (let k = 1; k <= 4; k += 1) {
-      const before = surface(u, v - PROBE_STEP * k);
-      const after = surface(u, v + PROBE_STEP * k);
-      if (before !== null && after !== null) return (before + after) / 2;
-      if (before !== null || after !== null) return (before ?? after) as number;
-    }
-    return fallback;
-  };
+  const heightAt = bridgeSurfaceGaps(surface, ring);
   const points = options.scales.map((s) => ring.map(([u, v]): [number, number] => [cu + (u - cu) * s, cv + (v - cv) * s]));
   const heights = points.map((row) => row.map(([u, v]) => heightAt(u, v) - options.sink));
   let centerHeight = heightAt(cu, cv) - options.sink;
@@ -176,4 +182,36 @@ export function buildConformalPatch(outline: readonly OutlinePoint[], frame: Sur
     });
   }
   return { mesh: finalizeMesh(builder), minW, heightAt };
+}
+
+/**
+ * Housing of a flush part: walls from `ring` (counter-clockwise, just outside the body opening) 2 mm under the surface
+ * straight back to a flat plate at depth `backW`, so whatever the curvature the opening closes up to its edge.
+ */
+export function buildConformalHousing(ring: readonly OutlinePoint[], frame: SurfaceFrame, heightAt: (u: number, v: number) => number, backW: number): MeshData {
+  const housing = createMeshBuilder();
+  const world = (u: number, v: number, w: number): VectorTuple => toWorld(frame, u, v, w);
+  const front = ring.map(([u, v]) => {
+    const [x, y, z] = world(u, v, heightAt(u, v) - 0.002);
+    return pushVertex(housing, x, y, z, 0, 0, 1, 0, 1);
+  });
+  const back = ring.map(([u, v]) => {
+    const [x, y, z] = world(u, v, backW);
+    return pushVertex(housing, x, y, z, 0, 0, 1, 0, 0);
+  });
+  for (let k = 0; k < ring.length; k += 1) {
+    const k1 = (k + 1) % ring.length;
+    housing.indices.push(front[k] ?? 0, front[k1] ?? 0, back[k1] ?? 0, front[k] ?? 0, back[k1] ?? 0, back[k] ?? 0);
+  }
+  const plate = ring.map(([u, v]) => {
+    const [x, y, z] = world(u, v, backW);
+    return pushVertex(housing, x, y, z, 0, 0, 1, 0, 0);
+  });
+  const us = ring.map(([u]) => u);
+  const vs = ring.map(([, v]) => v);
+  const [px, py, pz] = world((Math.min(...us) + Math.max(...us)) / 2, (Math.min(...vs) + Math.max(...vs)) / 2, backW);
+  const plateCenter = pushVertex(housing, px, py, pz, 0, 0, 1, 0.5, 0.5);
+  for (let k = 0; k < plate.length; k += 1) housing.indices.push(plateCenter, plate[k] ?? 0, plate[(k + 1) % plate.length] ?? 0);
+  recomputeSmoothNormals(housing);
+  return finalizeMesh(housing);
 }

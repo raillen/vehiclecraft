@@ -4,6 +4,7 @@
 import type { ParameterRecord } from './contract';
 import {
   isChoiceDefinition,
+  type BoolParameterDefinition,
   namespaceOf,
   type NumericRandomRange,
   type ParameterDefinition,
@@ -30,6 +31,8 @@ export interface ParameterOverride {
   readonly defaultValue?: number | string | boolean;
   readonly allowedChoices?: readonly string[];
   readonly choiceOverrides?: Readonly<Record<string, ChoiceAvailabilityOverride>>;
+  /** On/off options: a family rule that can only restrict when the option may be on (ANDed with the module's own rule). */
+  readonly toggleAvailability?: ChoiceAvailabilityOverride;
   /** Family archetype coherence (ADR-10): never widens limits, only shapes the random draw. */
   readonly randomRangeWhen?: (parameters: ParameterRecord) => NumericRandomRange;
   readonly randomWeightsWhen?: (parameters: ParameterRecord) => Readonly<Record<string, number>>;
@@ -86,6 +89,9 @@ function applyOverride(definition: ParameterDefinition, override: ParameterOverr
 }
 
 function applyLimitOverride(definition: ParameterDefinition, override: ParameterOverride): ParameterDefinition {
+  if (override.toggleAvailability && definition.type !== 'bool') {
+    throw new SchemaCompositionError(`"${definition.key}" is not an on/off option: toggleAvailability does not apply.`);
+  }
   if (definition.type === 'float' || definition.type === 'int') {
     const min = override.min ?? definition.min;
     const max = override.max ?? definition.max;
@@ -124,14 +130,26 @@ function applyLimitOverride(definition: ParameterDefinition, override: Parameter
       ? { ...definition, choices: choices as typeof definition.choices, defaultValue }
       : { ...definition, choices, defaultValue };
   }
-  if (override.min !== undefined || override.max !== undefined || override.allowedChoices !== undefined) {
+  if (override.min !== undefined || override.max !== undefined || override.allowedChoices !== undefined || override.choiceOverrides !== undefined) {
     throw new SchemaCompositionError(`Override of "${definition.key}" uses fields that its type does not support.`);
   }
-  if (override.defaultValue === undefined) return definition;
+  const toggled = definition.type === 'bool' && override.toggleAvailability ? withToggleAvailability(definition, override.toggleAvailability) : definition;
+  if (override.defaultValue === undefined) return toggled;
   if (typeof override.defaultValue !== typeof definition.defaultValue) {
     throw new SchemaCompositionError(`Override default of "${definition.key}" changes the parameter type.`);
   }
-  return { ...definition, defaultValue: override.defaultValue } as ParameterDefinition;
+  return { ...toggled, defaultValue: override.defaultValue } as ParameterDefinition;
+}
+
+function withToggleAvailability(definition: BoolParameterDefinition, rule: ChoiceAvailabilityOverride): BoolParameterDefinition {
+  const own = definition.availableWhen;
+  const extra = rule.availableWhen;
+  const hint = rule.unavailableHint ?? definition.unavailableHint;
+  return {
+    ...definition,
+    ...(own || extra ? { availableWhen: (parameters: ParameterRecord): boolean => (own ? own(parameters) : true) && (extra ? extra(parameters) : true) } : {}),
+    ...(hint ? { unavailableHint: hint } : {}),
+  };
 }
 
 export function composeVehicleSchema(

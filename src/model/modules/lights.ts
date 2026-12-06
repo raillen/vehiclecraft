@@ -7,7 +7,12 @@ import type { ParameterDefinition } from '../assets/parameter-schema';
 export const LIGHTS_MODULE_ID = 'lights';
 export const LIGHTS_MODULE_VERSION = 5;
 
-export type LampRole = 'headlamp' | 'taillamp' | 'fog';
+/**
+ * `light-bar` is the front LED strip between the headlamps (`lights.lightBarFront`): its socket sits on the vehicle's
+ * symmetry plane (`side: 'center'`) and `maxWidth` is the room between the lamps' outer edges; the module trims it to
+ * the gap between the headlamps it actually builds.
+ */
+export type LampRole = 'headlamp' | 'taillamp' | 'fog' | 'light-bar';
 
 export interface LampSocket {
   readonly id: string;
@@ -207,6 +212,20 @@ const LIGHTS_SCHEMA: readonly ParameterDefinition[] = [
     affects: 'geometry',
     randomPolicy: 'weighted',
     subSeedComponent: 'lights:fog',
+  },
+  {
+    key: 'lights.lightBarFront',
+    type: 'bool',
+    owner: LIGHTS_MODULE_ID,
+    label: 'Barra de luz dianteira',
+    description: 'Filete contínuo de LED que cruza a frente de um farol ao outro, embutido logo abaixo do capô (Taycan, Ioniq, ID). Acende junto com a luz diurna e faz a grade descer.',
+    defaultValue: false,
+    availableWhen: (parameters) => parameters['lights.headlampShape'] !== 'popup',
+    unavailableHint: 'A barra de luz dianteira não existe com faróis escamoteáveis: o bico guarda os faróis num bolsão, onde a barra passaria. Escolha outro formato de farol.',
+    group: 'lights',
+    affects: 'geometry',
+    randomPolicy: 'fixed',
+    subSeedComponent: 'lights:lightbar',
   },
   {
     key: 'lights.emissiveIntensity',

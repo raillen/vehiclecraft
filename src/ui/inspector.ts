@@ -92,6 +92,8 @@ interface PoseView {
 interface SwitchControl {
   readonly element: HTMLButtonElement;
   setChecked(checked: boolean): void;
+  /** Disables the switch with the reason (the family's `unavailableHint`), or re-enables it with null. */
+  setUnavailable(why: string | null): void;
 }
 
 /** Accessible on/off switch supporting zero-flicker in-place toggling. */
@@ -102,14 +104,30 @@ function createSwitch(label: string, initialChecked: boolean, onToggle: () => vo
   toggle.setAttribute('aria-label', label);
   const knob = createEl('span', '');
   toggle.appendChild(knob);
-  const setChecked = (checked: boolean): void => {
-    toggle.className = `relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${checked ? 'bg-[#0f6858] dark:bg-teal-500' : 'bg-slate-200 dark:bg-slate-700'}`;
+  let checked = initialChecked;
+  let unavailable = false;
+  const paint = (): void => {
+    toggle.className = `relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${unavailable ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${checked ? 'bg-[#0f6858] dark:bg-teal-500' : 'bg-slate-200 dark:bg-slate-700'}`;
     toggle.setAttribute('aria-checked', String(checked));
     knob.className = `inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${checked ? 'translate-x-4.5' : 'translate-x-1'}`;
   };
-  setChecked(initialChecked);
-  toggle.addEventListener('click', onToggle);
-  return { element: toggle, setChecked };
+  paint();
+  toggle.addEventListener('click', () => {
+    if (!unavailable) onToggle();
+  });
+  return {
+    element: toggle,
+    setChecked: (next) => {
+      checked = next;
+      paint();
+    },
+    setUnavailable: (why) => {
+      unavailable = why !== null;
+      toggle.setAttribute('aria-disabled', String(unavailable));
+      toggle.title = why ?? '';
+      paint();
+    },
+  };
 }
 
 function pathKey(path: string): string {
@@ -374,9 +392,22 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
           patch(definition.key, !currentVal);
         });
         toggle.element.id = inputId;
-        liveUpdaters.push((snap) => toggle.setChecked(snap.recipe.parameters[definition.key] === true));
+        // An option the current choices rule out stays visible but disabled, saying why (the family's unavailableHint).
+        const why = createEl('p', 'hidden text-[11px] font-medium text-amber-700 dark:text-amber-300', '');
+        const showAvailability = (next: DescribedParameter | undefined): void => {
+          const blocked = next?.type === 'bool' && (next as { readonly available?: boolean }).available === false;
+          const reason = blocked && next?.type === 'bool' ? (next.unavailableHint ?? 'Indisponível com a configuração atual.') : null;
+          toggle.setUnavailable(reason);
+          why.textContent = reason ?? '';
+          why.classList.toggle('hidden', reason === null);
+        };
+        showAvailability(definition);
+        liveUpdaters.push((snap, desc) => {
+          toggle.setChecked(snap.recipe.parameters[definition.key] === true);
+          showAvailability(desc.parameters.find((candidate) => candidate.key === definition.key));
+        });
         line.append(createEl('span', 'text-[11px] text-slate-500 dark:text-slate-400', definition.description), toggle.element);
-        row.appendChild(line);
+        row.append(line, why);
         break;
       }
       case 'color': {
