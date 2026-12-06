@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { greenhouseSideX, lowerIndices, lowerSection } from '../src/generators/ground/car/sections';
+import type { ProfilePoint } from '../src/generators/shared/loft';
 import type { AssetResult, ParameterRecord } from '../src/model/assets/contract';
 import { computeCarLayout, halfWidthAt, type CarLayout } from '../src/model/families/ground/car';
 import { BODY_DOORS, BODY_STYLES, car, FLARE_EXTREMES, generateValid, hashParts, recipeWith, TAPER_EXTREMES } from './helpers';
@@ -269,6 +270,9 @@ describe('plan taper — limits and their warnings', () => {
   });
 });
 
+/** Profile arcs per corner at LOD 0 (`resolveSegments(context, 4, 1)`), the LOD the recipes below use. */
+const CREASE_TEST_ARC_SEGMENTS = 4;
+
 describe('plan taper — the whole car follows', () => {
   const partOf = (asset: AssetResult, partId: string) => asset.parts.find((part) => part.partId === partId);
 
@@ -276,7 +280,10 @@ describe('plan taper — the whole car follows', () => {
     for (const taper of [{}, ...TAPER_EXTREMES, ...FLARE_EXTREMES.flatMap((flare) => TAPER_EXTREMES.map((extreme) => ({ ...flare, ...extreme })))]) {
       const asset = generateValid(recipeWith({ ...SEDAN, ...taper }));
       const layout = computeCarLayout(asset.recipe.parameters);
-      const creaseY = layout.yBelt - 0.16;
+      // The crease vertex of the section at z (the profile point at the crease index): the crease line follows the shoulder
+      // down at the nose and tail, so it no longer sits at one fixed height.
+      const creaseIndex = lowerIndices(CREASE_TEST_ARC_SEGMENTS).doorBottom + 1;
+      const creaseYAt = (z: number): number => (lowerSection(layout, z, { sideBottom: layout.yFloor, arcSegments: CREASE_TEST_ARC_SEGMENTS, bed: false, bedTubTop: null })[creaseIndex] as ProfilePoint)[1];
       const zones = { nose: 0, tail: 0 };
       // The loft is split into body.lower and the door skins; both carry the crease line.
       for (const part of asset.parts.filter((candidate) => candidate.partId === 'body.lower' || /^door\.[a-z]+\.[a-z]+\.skin$/.test(candidate.partId))) {
@@ -285,7 +292,7 @@ describe('plan taper — the whole car follows', () => {
           const y: number = (part.mesh.positions[i + 1] ?? 0) + part.transform.position[1];
           const z: number = (part.mesh.positions[i + 2] ?? 0) + part.transform.position[2];
           const inArch = [layout.zFrontAxle, layout.zRearAxle].some((axle) => Math.abs(z - axle) < layout.archRadius + 0.02);
-          if (x <= 0 || Math.abs(y - creaseY) > 1e-4 || inArch || z > layout.zNose - 0.01 || z < layout.zTail + 0.01) continue;
+          if (x <= 0 || inArch || z > layout.zNose - 0.01 || z < layout.zTail + 0.01 || Math.abs(y - creaseYAt(z)) > 1e-4) continue;
           assert.ok(Math.abs(x - halfWidthAt(layout, z, layout.archFlare)) < 1e-4, `${JSON.stringify(taper)}: ${part.partId} crease x ${x.toFixed(4)} vs outline ${halfWidthAt(layout, z, layout.archFlare).toFixed(4)} at z ${z.toFixed(3)}`);
           if (z > layout.zNoseTaperStart) zones.nose += 1;
           if (z < layout.zTailTaperStart) zones.tail += 1;
