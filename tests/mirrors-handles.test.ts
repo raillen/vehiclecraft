@@ -5,13 +5,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createStudioAgent } from '../src/agent/commands';
-import { buildMirror, handleUpLimit } from '../src/generators/ground/car/details';
+import { buildDoorHandle, buildMirror, handleUpLimit } from '../src/generators/ground/car/details';
 import { greenhouseSideX, shoulderStartAt, skinTopAt } from '../src/generators/ground/car/sections';
 import { createSurfaceFrame } from '../src/generators/shared/panel';
 import { createHeightField } from '../src/generators/shared/surface-probe';
 import type { AssetPart, AssetResult, MeshData, ParameterRecord } from '../src/model/assets/contract';
 import { computeCarLayout, SHUT_LINE_GAP_METERS, type CarLayout, type DoorSpan } from '../src/model/families/ground/car';
-import { car, FLARE_EXTREMES, generateValid, hashParts, recipeWith } from './helpers';
+import { car, FLARE_EXTREMES, generateValid, hashParts, PRESETS, presetRecipe, recipeWith } from './helpers';
 
 const STYLES = ['hatch', 'sedan', 'wagon', 'suv', 'pickup'] as const;
 const DOORS = { hatch: '5', sedan: '4', wagon: '5', suv: '5', pickup: '2' } as const;
@@ -187,7 +187,7 @@ describe('mirrors — yaw swings the head about its hinge, the base stays', () =
     });
   }
 
-  it('the base plate stays exactly where it was drawn for every yaw and shift, so it can neither float nor cross the body', () => {
+  it('the foot stays exactly where it was drawn for every yaw and shift, so it can neither float nor cross the body', () => {
     for (const lod of LODS) {
       const base = build({}, lod);
       const layout = layoutOf(base);
@@ -204,9 +204,11 @@ describe('mirrors — yaw swings the head about its hinge, the base stays', () =
       const sail = Math.min(...prefixes);
       assert.ok(sail >= 3 * 16, `LOD${lod}: only ${sail / 3} leading stalk vertices are shared`);
       const rest = vertices(partOf(base, `${frontDoor(layout, 1).id}.mirror-stalk`)).slice(0, sail / 3);
-      const [x0, x1] = [Math.min(...rest.map((p) => p[0])), Math.max(...rest.map((p) => p[0]))];
-      const plane = greenhouseSideX(layout, tumblehomeOf(base), layout.yBelt);
-      assert.ok(Math.abs(x0 - (plane + 0.002)) < 1e-6 && Math.abs(x1 - (plane + 0.022)) < 1e-6, 'the plate stands on the glass plane, 20 mm deep');
+      // The foot lies on the glass plane (tilted with the tumblehome): up to 26 mm outboard of it at every height, its inner face on the real surface (within 2 mm of the plane).
+      for (const p of rest) {
+        const outboard = p[0] - greenhouseSideX(layout, tumblehomeOf(base), p[1]);
+        assert.ok(outboard >= -0.002 && outboard <= 0.026, `LOD${lod}: foot vertex ${(outboard * 1000).toFixed(1)} mm outboard of the glass plane`);
+      }
       assert.ok(Math.min(...rest.map((p) => p[1])) >= layout.yBelt - 1e-6, 'and rests on the belt, never below it');
     }
   });
@@ -477,11 +479,15 @@ describe('handles — they stay seated on the door skin (barrel side) at every s
 });
 
 describe('handles — thickness is how far the handle projects, and only that', () => {
-  /** Outward reach (m) of the grip over its recess's back face, along the door normal, at rest. */
+  /** Outward reach (m) of the grip over its recess's back face, along the recess's own normal (the seated recess leans with the skin). */
   const reach = (asset: AssetResult, side: 1 | -1): number => {
     const door = `door.front.${side === 1 ? 'left' : 'right'}`;
-    const outward = (part: AssetPart, pick: 'max' | 'min'): number => Math[pick](...vertices(part).map((p) => side * p[0]));
-    return outward(partOf(asset, `${door}.handle`), 'max') - outward(partOf(asset, `${door}.handle-recess`), 'min');
+    const recess = partOf(asset, `${door}.handle-recess`);
+    // The recess's cap comes first: its normal is the plate's outward normal.
+    const [nx, ny, nz] = [recess.mesh.normals[0] ?? 0, recess.mesh.normals[1] ?? 0, recess.mesh.normals[2] ?? 0];
+    const along = (part: AssetPart, pick: 'max' | 'min'): number => Math[pick](...vertices(part).map((p) => p[0] * nx + p[1] * ny + p[2] * nz));
+    assert.ok(side * nx > 0.8, 'the recess faces outward');
+    return along(partOf(asset, `${door}.handle`), 'max') - along(recess, 'min');
   };
 
   for (const [handleStyle, lod, restMm] of [['pull', 0, 27], ['pull', 1, 27], ['flush', 0, 6.5], ['pull', 2, 20], ['flush', 2, 6.5]] as const) {
@@ -594,5 +600,189 @@ describe('mirrors and handles — isolation and robustness', () => {
         }
       }
     }
+  });
+});
+
+describe('handles — the base of the recess touches the real door skin at rest (every body, era, style, door, LOD, fender offset)', () => {
+  const RECESS_DEPTH = 0.0025;
+
+  // LOD 0 is the reference skin. LOD 1/2 are seated on their own coarser skin meshes (a kink of the loft can fall under the
+  // recess), so the closest vertex may float a little more there; the middle of the back always lands within 1,5 mm.
+  it('the back of the recess lands within 1,5 mm of the skin at its middle; at LOD 0 no vertex floats more than 1,5 mm or sinks more than 2,6 mm; the plate edges stay within 8,5 mm', () => {
+    let checked = 0;
+    for (const lod of LODS) {
+      for (const bodyStyle of STYLES) {
+        for (const era of ['eighties', 'nineties', 'two-thousands', 'modern']) {
+          for (const handleStyle of ['pull', 'flush']) {
+            for (const flare of [{}, ...FLARE_EXTREMES]) {
+              const asset = build(bodyOf(bodyStyle, { 'car.era': era, 'car.handleStyle': handleStyle, ...flare }), lod);
+              for (const door of asset.metadata.pivots.filter((pivot) => pivot.role === 'door-hinge')) {
+                const gap = gapToSkin(asset, door.id, partOf(asset, `${door.id}.handle-recess`));
+                const label = `L${lod} ${bodyStyle} ${era} ${handleStyle} ${JSON.stringify(flare)} ${door.id}`;
+                const middle = gap.center - RECESS_DEPTH / 2;
+                assert.ok(Math.abs(middle) <= 0.0015, `${label}: the back of the recess is ${(middle * 1000).toFixed(1)} mm from the skin at its middle`);
+                assert.ok(gap.min <= (lod === 0 ? 0.0015 : 0.003), `${label}: the closest vertex floats ${(gap.min * 1000).toFixed(1)} mm`);
+                assert.ok(gap.min >= (lod === 0 ? -0.0026 : -0.003), `${label}: sinks ${(-gap.min * 1000).toFixed(1)} mm`);
+                assert.ok(gap.max <= 0.0085, `${label}: the farthest vertex floats ${(gap.max * 1000).toFixed(1)} mm`);
+                checked += 1;
+              }
+            }
+          }
+        }
+      }
+    }
+    assert.ok(checked >= 1000, `${checked} doors checked`);
+  });
+});
+
+describe('handles — the up limit is measured on every door, not on the first one', () => {
+  it('every door (front and rear, both sides) stops under its own shoulder start; all handles rise by the same amount', () => {
+    let checked = 0;
+    for (const bodyStyle of STYLES) {
+      for (const era of ['eighties', 'nineties', 'two-thousands', 'modern']) {
+        const rest = build(bodyOf(bodyStyle, { 'car.era': era }));
+        const layout = layoutOf(rest);
+        const limit = handleUpLimit(layout);
+        for (const forward of [-50, 0, 50]) {
+          const asked = build(bodyOf(bodyStyle, { 'car.era': era, 'car.handleShiftUpMm': 30, 'car.handleShiftForwardMm': forward }));
+          for (const door of layout.doors) {
+            assert.ok(limit <= handleUpLimit(layout, door) + 1e-12, `${door.id}: the shared limit is the lowest of the doors`);
+            const before = vertices(partOf(rest, `${door.id}.handle-recess`));
+            const after = vertices(partOf(asked, `${door.id}.handle-recess`));
+            const lift = centroid(after)[1] - centroid(before)[1];
+            const wanted = Math.min(0.03, limit);
+            assert.ok(Math.abs(lift - wanted) < 1.5e-3, `${bodyStyle} ${era} ${door.id}: lifted ${(lift * 1000).toFixed(1)} mm, wanted ${(wanted * 1000).toFixed(1)} mm`);
+            // The recess's top edge stays under the shoulder start along its whole length.
+            const shoulder = Math.min(...after.map((p) => shoulderStartAt(layout, p[2])));
+            assert.ok(Math.max(...after.map((p) => p[1])) <= shoulder + 0.0005, `${bodyStyle} ${era} ${door.id} forward ${forward}: the recess pokes above the shoulder`);
+            checked += 1;
+          }
+        }
+      }
+    }
+    assert.ok(checked >= 150, `${checked} doors checked`);
+  });
+
+  it('a rear door whose shoulder starts lower (a trunk deck falling over it) lowers the limit for the whole row', () => {
+    const layout = layoutOf(build(bodyOf('sedan', { 'car.era': 'nineties' })));
+    const rear = layout.doors.find((door) => door.row === 'rear' && door.side === 1);
+    const front = layout.doors.find((door) => door.row === 'front' && door.side === 1);
+    assert.ok(rear && front);
+    // Same car, but the deck starts ahead of the rear door's handle and falls steeply there.
+    const dropped: CarLayout = { ...layout, zCabinRearBase: rear.zRear + 0.4, trunkLidSlope: 0.45 };
+    assert.equal(handleUpLimit(dropped, front), handleUpLimit(layout, front), 'the front door is unaffected');
+    assert.ok(handleUpLimit(dropped, rear) < handleUpLimit(layout, rear) - 0.01, 'the rear door loses travel');
+    assert.equal(handleUpLimit(dropped), handleUpLimit(dropped, rear), 'the shared limit follows the most restrictive door');
+    for (const door of [front, rear]) {
+      const built = buildDoorHandle(dropped, door, 'pull', 0, { thickness: 0, forward: 0, up: 0.03 });
+      assert.ok(built.upApplied <= handleUpLimit(dropped, rear) + 1e-12, `${door.id}: applied ${(built.upApplied * 1000).toFixed(1)} mm`);
+    }
+  });
+});
+
+/** Distance (m) from `p` to the closest triangle of the given parts (world space), brute force with a box reject. */
+function distanceToParts(p: Vertex, parts: readonly AssetPart[]): number {
+  let best = Infinity;
+  const dot = (a: Vertex, b: Vertex): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const sub = (a: Vertex, b: Vertex): Vertex => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const toTriangle = (a: Vertex, b: Vertex, c: Vertex): number => {
+    // Ericson, Real-Time Collision Detection 5.1.5: closest point on a triangle.
+    const [ab, ac, ap] = [sub(b, a), sub(c, a), sub(p, a)];
+    const [d1, d2] = [dot(ab, ap), dot(ac, ap)];
+    const at = (q: Vertex): number => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    if (d1 <= 0 && d2 <= 0) return at(a);
+    const bp = sub(p, b);
+    const [d3, d4] = [dot(ab, bp), dot(ac, bp)];
+    if (d3 >= 0 && d4 <= d3) return at(b);
+    const vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) return at([a[0] + (ab[0] * d1) / (d1 - d3), a[1] + (ab[1] * d1) / (d1 - d3), a[2] + (ab[2] * d1) / (d1 - d3)]);
+    const cp = sub(p, c);
+    const [d5, d6] = [dot(ab, cp), dot(ac, cp)];
+    if (d6 >= 0 && d5 <= d6) return at(c);
+    const vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) return at([a[0] + (ac[0] * d2) / (d2 - d6), a[1] + (ac[1] * d2) / (d2 - d6), a[2] + (ac[2] * d2) / (d2 - d6)]);
+    const va = d3 * d6 - d5 * d4;
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+      const t = (d4 - d3) / (d4 - d3 + (d5 - d6));
+      return at([b[0] + (c[0] - b[0]) * t, b[1] + (c[1] - b[1]) * t, b[2] + (c[2] - b[2]) * t]);
+    }
+    const denominator = 1 / (va + vb + vc);
+    const [v, w] = [vb * denominator, vc * denominator];
+    return at([a[0] + ab[0] * v + ac[0] * w, a[1] + ab[1] * v + ac[1] * w, a[2] + ab[2] * v + ac[2] * w]);
+  };
+  for (const part of parts) {
+    const [ox, oy, oz] = part.transform.position;
+    const { positions, indices } = part.mesh;
+    for (let t = 0; t < indices.length; t += 3) {
+      const corner = (k: number): Vertex => [(positions[(indices[t + k] ?? 0) * 3] ?? 0) + ox, (positions[(indices[t + k] ?? 0) * 3 + 1] ?? 0) + oy, (positions[(indices[t + k] ?? 0) * 3 + 2] ?? 0) + oz];
+      const [a, b, c] = [corner(0), corner(1), corner(2)];
+      if ([0, 1, 2].some((axis) => Math.min(a[axis] ?? 0, b[axis] ?? 0, c[axis] ?? 0) - best > (p[axis] ?? 0) || Math.max(a[axis] ?? 0, b[axis] ?? 0, c[axis] ?? 0) + best < (p[axis] ?? 0))) continue;
+      best = Math.min(best, toTriangle(a, b, c));
+    }
+  }
+  return best;
+}
+
+describe('mirrors — the foot rests on the door skin or the windshield corner (all 19 presets, ADR-17 extremes, both sides)', () => {
+  /** ADR-17 extremes of the head: the foot must not care. */
+  const POSES: readonly ParameterRecord[] = [
+    {},
+    { 'car.mirrorYawDegrees': 20, 'car.mirrorShiftForwardMm': 60, 'car.mirrorShiftUpMm': 40 },
+    { 'car.mirrorYawDegrees': -20, 'car.mirrorShiftForwardMm': -40, 'car.mirrorShiftUpMm': -10 },
+  ];
+  /** The foot is the extruded quad that leads the stalk: 4 cap vertices then 16 wall vertices. */
+  const FOOT_VERTICES = 20;
+
+  it('the vertices of the foot that touch the body are within 1,5 mm of it, the glass is never invaded, and nothing floats ahead of the windshield', () => {
+    let checked = 0;
+    for (const preset of PRESETS) {
+      for (const lod of [0, 2] as const) {
+        const rest = presetRecipe(preset, lod);
+        if (rest.parameters['car.mirrors'] !== true) continue;
+        const assets = POSES.map((pose) => generateValid({ ...rest, parameters: { ...rest.parameters, ...pose } }));
+        const layout = layoutOf(assets[0] as AssetResult);
+        for (const side of [1, -1] as const) {
+          const door = frontDoor(layout, side);
+          const feet = assets.map((asset) => vertices(partOf(asset, `${door.id}.mirror-stalk`)).slice(0, FOOT_VERTICES));
+          const label = `${preset.id} L${lod} ${door.id}`;
+          // The pose never moves the foot.
+          feet.forEach((foot, index) => foot.forEach((p, k) => assert.deepEqual(p, (feet[0] as Vertex[])[k], `${label}: pose #${index} moved the foot`)));
+          const foot = feet[0] as Vertex[];
+          const asset = assets[0] as AssetResult;
+          const bodyNames = new Set(['body.lower', 'body.greenhouse', 'body.greenhouse-trim', `${door.id}.skin`, `${door.id}.skin-1`, `${door.id}.pillar-trim`, 'glazing.fixed.glass', 'glazing.fixed.frame', `glazing.${door.id}.glass`, `glazing.${door.id}.frame`]);
+          const body = asset.parts.filter((part) => bodyNames.has(part.partId));
+          const glass = asset.parts.filter((part) => part.partId === 'glazing.fixed.glass' || part.partId === `glazing.${door.id}.glass`);
+          // Contact vertices: the foot's own vertices that are not on its outer cap (the first four).
+          const cap = foot.slice(0, 4);
+          const contact = [...new Map(foot.slice(4).filter((p) => !cap.some((c) => Math.hypot(c[0] - p[0], c[1] - p[1], c[2] - p[2]) < 1e-9)).map((p) => [p.map((v) => v.toFixed(6)).join(','), p] as const)).values()];
+          assert.ok(contact.length >= 4, `${label}: ${contact.length} contact vertices`);
+          // The cabin side behind a vertex: does the body (not the glass) cover (z, y) there?
+          const frame = createSurfaceFrame([0, 0, 0], [side, 0, 0], [0, 1, 0]);
+          const sideShells = body.filter((part) => !part.partId.startsWith('glazing.')).map((part) => ({ mesh: part.mesh, position: part.transform.position }));
+          const us = foot.map((p) => -side * p[2]);
+          const ys = foot.map((p) => p[1]);
+          const cabin = createHeightField(sideShells, frame, { uMin: Math.min(...us) - 0.05, uMax: Math.max(...us) + 0.05, vMin: Math.min(...ys) - 0.05, vMax: Math.max(...ys) + 0.05, wMin: 0.3, wMax: 1.3 });
+          for (const p of contact) {
+            const distance = distanceToParts(p, body);
+            const height = p[1] - layout.yBelt;
+            const standsOnCabin = cabin(-side * p[2], p[1]) !== null;
+            if (height <= 0.003 || standsOnCabin) assert.ok(distance <= 0.0015, `${label}: a contact vertex ${(height * 1000).toFixed(0)} mm over the belt floats ${(distance * 1000).toFixed(1)} mm off the body`);
+            // Open cars (no glass or pillar there): the foot is a low pad standing on the door's top.
+            else assert.ok(height <= 0.02, `${label}: ${(height * 1000).toFixed(0)} mm of foot over the belt with no cabin side behind it`);
+          }
+          // The glass: nothing of the foot is behind the glass plane.
+          const glassField = glass.length > 0
+            ? createHeightField(glass.map((part) => ({ mesh: part.mesh, position: part.transform.position })), frame, { uMin: Math.min(...us) - 0.05, uMax: Math.max(...us) + 0.05, vMin: Math.min(...ys) - 0.05, vMax: Math.max(...ys) + 0.05, wMin: 0.3, wMax: 1.3 })
+            : null;
+          for (const p of foot) {
+            const w = glassField?.(-side * p[2], p[1]) ?? null;
+            if (w !== null) assert.ok(side * p[0] >= w - 0.0015, `${label}: the foot is ${((w - side * p[0]) * 1000).toFixed(1)} mm inside the glass`);
+          }
+          assert.ok(Math.min(...foot.map((p) => p[1])) >= layout.yBelt - 1e-6, `${label}: the foot rests on the belt, never below it`);
+          checked += 1;
+        }
+      }
+    }
+    assert.ok(checked >= 60, `${checked} feet checked`);
   });
 });
