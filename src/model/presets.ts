@@ -36,6 +36,23 @@ const car = (
 
 export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
   car('base', 'Carro base', 'Modelo neutro de referência com todas as opções no padrão para iniciar sua customização.', 'realistic-pbr', {}, 'base'),
+  // Initial car of the studio (INITIAL_PRESET_ID). Proportions of the Mitsubishi Lancer Evolution X (4.51 × 1.81 × 1.48 m,
+  // wheelbase 2.65 m); clean paint: no wear, dirt or rust.
+  car('evo-sedan', 'Sedã esportivo (Lancer Evolution)', 'Sedã 4 portas esportivo de tração integral: capô ventilado, saias, asa alta, aro 18 de raios duplos e pinças vermelhas, pintura limpa.', 'realistic-pbr', {
+    'car.bodyStyle': 'sedan', 'car.era': 'modern', 'car.doorCount': '4',
+    'car.lengthMeters': 4.51, 'car.widthMeters': 1.81, 'car.heightMeters': 1.48, 'car.wheelbaseMeters': 2.65,
+    'car.frontOverhangRatio': 0.5, 'car.groundClearanceMeters': 0.13, 'car.deckLengthMeters': 0.7, 'car.dashToAxleMeters': 0.42,
+    'car.noseShape': 'wedge', 'car.rearShape': 'upright', 'car.windshieldRakeDegrees': 60, 'car.beltLineRatio': 0.64, 'car.characterLine': 'sculpted',
+    'car.hoodStyle': 'vented-tuner', 'car.sideSkirtStyle': 'sport-blade', 'car.bumperStyle': 'tuner-splitter', 'car.spoiler': 'gt-wing',
+    'car.grilleStyle': 'mesh', 'car.archFlareMeters': 0.02, 'car.mirrorStyle': 'aero', 'car.handleStyle': 'pull', 'car.moldingStyle': 'none',
+    'wheels.rimStyle': 'split-spoke', 'wheels.rimFinish': 'painted', 'wheels.rimColor': '#2b2e33', 'wheels.caliperColor': '#d62828',
+    'wheels.rimDiameterInches': 18, 'wheels.tireWidthMm': 245, 'wheels.tireAspectPercent': 40, 'wheels.boltCount': 5, 'wheels.offsetEtMm': 32,
+    'lights.headlampShape': 'swept', 'lights.taillampShape': 'wraparound', 'lights.fogLamps': true,
+    'powertrain.exhaustLayout': 'center-twin', 'powertrain.exhaustTipDiameterMm': 90,
+    'seating.frontStyle': 'sport', 'seating.upholstery': 'fabric', 'seating.color': '#23262b',
+    'base.palette': 'custom', 'base.primaryColor': '#c8102e', 'base.secondaryColor': '#15171a', 'base.trimColor': '#15171a',
+    'base.paintFinish': 'metallic', 'base.wear': 0, 'base.dirt': 0, 'base.rust': 0,
+  }, 'esportivo'),
   car('popular-classico', 'Popular clássico', 'Hatch quadrado dos anos 80, 3 portas, calotas e aro 13 (proporções do Fiat Uno).', 'realistic-pbr', {
     'car.bodyStyle': 'hatch', 'car.era': 'eighties', 'car.doorCount': '3',
     'car.lengthMeters': 3.65, 'car.widthMeters': 1.55, 'car.heightMeters': 1.42, 'car.wheelbaseMeters': 2.36,
@@ -223,6 +240,9 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
 export function listPresetsForFamily(familyId: string): readonly VehiclePreset[] {
   return VEHICLE_PRESETS.filter((preset) => preset.familyId === familyId);
 }
+
+/** The car the studio opens with. Its family must be the one the agent starts in. */
+export const INITIAL_PRESET_ID = 'car.evo-sedan';
 
 export function findPreset(presetId: string): VehiclePreset | undefined {
   return VEHICLE_PRESETS.find((preset) => preset.id === presetId);

@@ -129,8 +129,8 @@ Verificação visual: `node scripts/capture.mjs` (vistas ortográficas `side`/`f
 
 ## 5. Presets
 
-19 presets oficiais em `src/model/presets.ts`, categorizados em `base`, `urbano`, `esportivo`, `classico`, `utilitario` e `especial`:
-- `car.base` (Carro base)
+20 presets oficiais em `src/model/presets.ts` (o estúdio abre em `car.evo-sedan`, `INITIAL_PRESET_ID`), categorizados em `base`, `urbano`, `esportivo`, `classico`, `utilitario` e `especial`:
+- `car.base` (Carro base), `car.evo-sedan` (Sedã esportivo, proporções do Mitsubishi Lancer Evolution X, pintura limpa; carro inicial)
 - `car.popular-classico`, `car.compacto-moderno`, `car.hot-hatch`, `car.tuner-rx7` (Tuner Pop-Up RX-7), `car.conversivel-roadster` (Roadster conversível), `car.eletrico-urbano`, `car.aventureiro`, `car.sedan-familiar`, `car.cupe-classico`, `car.perua` (Perua 6 lugares), `car.suv-urbano`, `car.picape-cabine-dupla`, `car.picape-trabalho`, `car.envelopado`, `car.formula-1` (Fórmula 1 Monoposto), `car.pioneiro-1900` (Pioneiro clássico 1900), `car.retro-ps1`, `car.abandonado`.
 
 ## 6. Pivôs, canais de luz e sockets

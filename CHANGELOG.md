@@ -4,6 +4,14 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
+### Alterado — carro inicial
+
+- **O estúdio abre no "Sedã esportivo (Lancer Evolution)"** (`car.evo-sedan`, `INITIAL_PRESET_ID`): sedã de 4 portas nas proporções do Mitsubishi Lancer Evolution X (4,51 × 1,81 × 1,48 m, entre-eixos 2,65 m), capô ventilado, saias, asa GT, aro 18 de raios duplos com pinças vermelhas, banco esportivo e **pintura limpa** (`base.wear`, `base.dirt` e `base.rust` em 0). Antes abria no padrão do esquema (um hatch com desgaste 0,1 e sujeira 0,15).
+- O padrão do esquema e o preset `Carro base` não mudaram: os outros 19 presets seguem idênticos (golden só ganhou o preset novo).
+- **Evidência:** `tests/initial-car.test.ts`; 220/220 testes, typecheck e build verdes; app aberto em Chrome + SwiftShader sem erros no console ([captura](docs/research/capturas/carro-inicial-evo-2026-12-06.png)). Dois testes de `tests/commands.test.ts` passaram a partir do `Carro base`, porque dependiam do hatch inicial.
+- **Limites:** a silhueta vem do gerador atual; os para-lamas ainda saem como "pontões" (tema da planta em gota, em outro branch).
+- **"Restaurar"** (`session.resetParameters`) volta ao Evolution, mantendo semente, estilo, LOD e parâmetros travados; antes voltava ao padrão do esquema (hatch).
+
 ### Adicionado — modo Dirigir (ADR-18)
 
 - Botão **"Dirigir"** na viewport: circuito traçado do desenho do mantenedor, barreiras que seguram o carro e **5 lombadas** que o inclinam e o freiam.

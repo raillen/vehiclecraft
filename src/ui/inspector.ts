@@ -149,7 +149,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
   const headerActions = createEl('div', 'flex items-center gap-1 shrink-0');
   const resetAll = createEl('button', 'px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0f6858] dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-1.5 transition-colors cursor-pointer');
   resetAll.type = 'button';
-  resetAll.title = 'Restaurar parâmetros destravados para o padrão';
+  resetAll.title = 'Restaurar parâmetros destravados para o carro inicial';
   resetAll.append(createIcon(RotateCcw, 13), createEl('span', '', 'Restaurar'));
   resetAll.addEventListener('click', () => {
     if (registry.dispatch('session.resetParameters').ok) callbacks.onFeedback('Parâmetros restaurados');
