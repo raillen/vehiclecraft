@@ -3,7 +3,7 @@
 import { RECIPE_SCHEMA_VERSION } from '../../../../app-version';
 import { composeVehicleSchema, type ComposedSchema } from '../../../assets/composition';
 import type { AssetLod, AssetRecipe, Diagnostic, ParameterRecord, ParameterValue } from '../../../assets/contract';
-import { readString } from '../../../assets/parameter-schema';
+import { readNumber, readString } from '../../../assets/parameter-schema';
 import { DEFAULT_SEED } from '../../../assets/seed';
 import { BASE_MODULE } from '../../../modules/base';
 import { GLAZING_MODULE } from '../../../modules/glazing';
@@ -12,7 +12,7 @@ import { describePowertrainFeatures, POWERTRAIN_MODULE } from '../../../modules/
 import { SEATED_HEAD_CLEARANCE, SEATING_MODULE } from '../../../modules/seating';
 import { WHEEL_SET_MODULE } from '../../../modules/wheel-set';
 import { archetypeRange, archetypeWeights, type CarBodyStyle } from './archetypes';
-import { computeCarLayout, computeHoodHeightAt, STEERING_WHEEL_ABOVE_BELT, type CarLayout } from './layout';
+import { computeCarLayout, computeHoodHeightAt, MIN_NOSE_TIP_HALF_WIDTH, STEERING_WHEEL_ABOVE_BELT, type CarLayout } from './layout';
 import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch } from './schema';
 
 export { CAR_FAMILY_ID } from './schema';
@@ -270,6 +270,32 @@ export function validateCarSemantics(parameters: ParameterRecord): readonly Diag
       message: `Os pneus saem ${Math.round(poke * 1000)} mm para fora da lataria: offset (ET) baixo empurra a roda para fora.`,
       hint: 'É o visual "stance". Para a roda ficar dentro do para-lama, aumente o ET (35 é a posição de fábrica) ou reduza a diferença do pneu traseiro.',
       relatedPaths: ['wheels.offsetEtMm', 'wheels.staggerMm', 'wheels.tireWidthMm', 'car.widthMeters'],
+    });
+  }
+
+  // The plan teardrop (ADR-14) starts past the arches, so it never narrows the body over a tire. It is capped where the
+  // outline would turn past 45°, where the nose tip would lose the flat center for the plate and lamps, and where a cabin
+  // that runs to the tail would overhang the lower body; a request past the cap still builds, with this warning.
+  const askedNose = (Math.max(0, readNumber(parameters, 'car.noseTaperPct')) / 100) * layout.halfWidth;
+  if (askedNose - layout.noseTaper > 0.001) {
+    const steep = layout.noseTaper >= (layout.zNose - layout.zNoseTaperStart) / 2 - 1e-9;
+    diagnostics.push({
+      code: 'CAR_NOSE_TAPER_LIMITED', severity: 'warning', path: 'parameters.car.noseTaperPct',
+      message: `O afinamento pedido do nariz (${fmt(askedNose * 100)} cm por lado) foi limitado a ${fmt(layout.noseTaper * 100)} cm: ${steep ? 'entre a caixa de roda e a ponta falta comprimento para a curva não passar de 45°' : `a ponta do nariz precisa de pelo menos ${fmt(MIN_NOSE_TIP_HALF_WIDTH * 2)} m de largura para a placa e os faróis`}.`,
+      hint: steep ? 'Aumente o balanço dianteiro ou o comprimento do carro, ou peça menos afinamento.' : 'Diminua a curvatura do para-choque dianteiro, aumente a largura do carro ou peça menos afinamento.',
+      relatedPaths: ['car.noseTaperPct', 'car.frontBumperCurvature', 'car.widthMeters', 'car.frontOverhangRatio', 'car.lengthMeters'],
+    });
+  }
+  const askedTail = (Math.max(0, readNumber(parameters, 'car.tailTaperPct')) / 100) * layout.halfWidth;
+  if (askedTail - layout.tailTaper > 0.001) {
+    const steep = layout.tailTaper >= (layout.zTailTaperStart - layout.zTail) / 2 - 1e-9;
+    diagnostics.push({
+      code: 'CAR_TAIL_TAPER_LIMITED', severity: 'warning', path: 'parameters.car.tailTaperPct',
+      message: `O afinamento pedido da traseira (${fmt(askedTail * 100)} cm por lado) foi limitado a ${fmt(layout.tailTaper * 100)} cm: ${steep ? 'entre a caixa de roda e a ponta falta comprimento para a curva não passar de 45°' : 'nesta carroceria a cabine vai até a traseira e o teto ficaria para fora da lataria'}.`,
+      hint: steep
+        ? 'Aumente o balanço traseiro ou o comprimento do carro, ou peça menos afinamento.'
+        : 'Para um boat tail mais forte use um sedã ou uma picape (a cabine termina antes da traseira); em hatch, perua e SUV, linha de caráter Lisa e uma época de vinco suave dão mais folga.',
+      relatedPaths: ['car.tailTaperPct', 'car.bodyStyle', 'car.era', 'car.characterLine', 'car.lengthMeters'],
     });
   }
 

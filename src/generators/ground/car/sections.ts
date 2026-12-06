@@ -2,12 +2,16 @@
 // doors, hood, trunk and bed are index ranges of one surface:
 //   floor center, floor at well, well top, sill arc, door bottom, crease, crease top, shoulder arc,
 //   T1 (greenhouse base / bed rail inner), T2 (crown / bed wall bottom), T3 (crown / bed floor mid), T4 (center top).
-import { computeHoodHeightAt, ellipseRollAt, rollAt, SHOULDER_TUCK_METERS, type CarLayout } from '../../../model/families/ground/car';
+import { computeHoodHeightAt, effectiveCreaseDepth, ellipseRollAt, halfWidthAt, rollAt, SHOULDER_TUCK_METERS, type CarLayout } from '../../../model/families/ground/car';
 import type { ProfilePoint } from '../../shared/loft';
 
 export const SILL_RADIUS = 0.048;
 export const ROOF_CROWN = 0.02;
 const HOOD_CROWN = 0.034;
+
+// The plan outline lives with the layout (ADR-14: validation reads it too); consumers keep importing it from here.
+export { halfWidthAt };
+
 /** Height of the bumper's lower edge above the floor line (meters). */
 export const BUMPER_BOTTOM_OFFSET = 0.055;
 
@@ -22,44 +26,6 @@ export function lowerIndices(arcSegments: number): LowerIndices {
   const doorBottom = 4 + arcSegments;
   const shoulderEnd = doorBottom + 3 + arcSegments;
   return { doorBottom, shoulderEnd, greenhouseBase: shoulderEnd + 1, last: shoulderEnd + 4 };
-}
-
-export function halfWidthAt(layout: CarLayout, z: number, flare: number): number {
-  let width = layout.halfWidth;
-  // Automotive plan-view taper: nose narrows gracefully forward, tail tapers subtly without undercutting greenhouse.
-  const noseTaperFactor =
-    layout.noseShape === 'aero-formula'
-      ? 0.24
-      : layout.noseShape === 'wedge'
-        ? 0.052
-        : layout.noseShape === 'boxy' || layout.noseShape === 'vintage-brass'
-          ? 0.012
-          : 0.034;
-  if (z > layout.zCowl) {
-    const t = Math.min(1, (z - layout.zCowl) / Math.max(0.2, layout.zNose - layout.zCowl));
-    width -= layout.halfWidth * noseTaperFactor * t * t;
-  }
-  const tailTaperFactor = layout.bodyStyle === 'pickup' || layout.noseShape === 'boxy' ? 0.008 : 0.012;
-  if (z < layout.zRearAxle) {
-    const t = Math.min(1, (layout.zRearAxle - z) / Math.max(0.2, layout.zRearAxle - layout.zTail));
-    width -= layout.halfWidth * tailTaperFactor * t * t;
-  }
-  const rf = layout.noseCornerRadius;
-  const rr = layout.tailCornerRadius;
-  if (z > layout.zNose - rf) {
-    // Quarter ellipse in plan: reach rf along z, width noseCornerWidth across x (bowed front, see layout.ts).
-    const d = Math.min(1, (z - (layout.zNose - rf)) / rf);
-    width -= layout.noseCornerWidth * (1 - Math.sqrt(Math.max(0, 1 - d * d)));
-  } else if (z < layout.zTail + rr) {
-    const d = layout.zTail + rr - z;
-    width -= rr - Math.sqrt(Math.max(0, rr * rr - d * d));
-  }
-  for (const axle of [layout.zFrontAxle, layout.zRearAxle]) {
-    const reach = layout.archRadius * 1.32;
-    const d = Math.abs(z - axle);
-    if (d < reach) width += flare * (0.5 + 0.5 * Math.cos((Math.PI * d) / reach));
-  }
-  return Math.max(0.24, width);
 }
 
 /** z where the plan outline at the nose reaches half width `x` (inverse of halfWidthAt over the nose corner). */
@@ -280,7 +246,7 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   const sillHw = Math.max(0.18, hw - (isChannel ? 0.05 : 0.042) * barrel * tuckScale);
   const lowerDoorHw = Math.max(0.18, hw - (isChannel ? 0.03 : 0.022) * barrel * tuckScale);
   const creaseOutX = hw;
-  const effectiveCrease = isChannel ? 0.018 : layout.creaseDepth > 0 ? layout.creaseDepth : 0.003;
+  const effectiveCrease = effectiveCreaseDepth(layout.creaseDepth);
   const midInX = Math.max(0.18, hw - effectiveCrease * barrel);
   const shoulderHw = Math.max(0.18, midInX - SHOULDER_TUCK_METERS * barrel);
 

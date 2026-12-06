@@ -416,6 +416,18 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
     group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
   },
   {
+    key: 'car.noseTaperPct', type: 'float', owner, label: 'Afinamento do nariz (planta em gota)', unit: '%',
+    description: 'Quanto a frente afina em planta, em % da meia-largura, a partir de 4 cm depois da caixa de roda dianteira: o nariz fica mais estreito que o meio do carro e os ombros ficam largos sobre as rodas (DrivAer, DrivAerNet). Positivo afina além do padrão (3,4 % no arredondado, 5,2 % na cunha); negativo alivia o afinamento de série até a lateral reta. Não mexe entre os eixos.',
+    min: -2, max: 10, step: 0.5, defaultValue: 0,
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
+  },
+  {
+    key: 'car.tailTaperPct', type: 'float', owner, label: 'Afinamento da traseira (boat tail)', unit: '%',
+    description: 'Quanto a traseira afina em planta, em % da meia-largura, a partir de 4 cm depois da caixa de roda traseira (boat tail do DrivAer). Positivo afina além do padrão (1,2 %); negativo alivia o afinamento de série. Em hatch, perua e SUV a cabine vai até a traseira: o afinamento é limitado para o teto não ficar para fora da lataria (aviso CAR_TAIL_TAPER_LIMITED).',
+    min: -1, max: 10, step: 0.5, defaultValue: 0,
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
+  },
+  {
     key: 'car.diffuserAngleDegrees', type: 'int', owner, label: 'Ângulo do difusor', unit: '°',
     description: 'O assoalho entre as rodas traseiras sobe em ângulo até a traseira, com aletas embaixo (DrivAerNet B, até 15°). 0 = assoalho plano.',
     min: 0, max: 15, step: 1, defaultValue: 0,
