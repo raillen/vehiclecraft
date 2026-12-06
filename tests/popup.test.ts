@@ -8,14 +8,17 @@ import { skinTopAt } from '../src/generators/ground/car/sections';
 import { createSurfaceFrame } from '../src/generators/shared/panel';
 import type { AssetPart, AssetResult, NamedPivot, ParameterRecord, VectorTuple } from '../src/model/assets/contract';
 import { computeCarLayout } from '../src/model/families/ground/car';
-import { generateValid, PRESETS, presetRecipe, recipeWith, TAPER_EXTREMES } from './helpers';
+import { FLARE_EXTREMES, generateValid, PRESETS, presetRecipe, recipeWith, TAPER_EXTREMES } from './helpers';
 
 const rx7 = (extra: ParameterRecord = {}): AssetResult => {
   const recipe = presetRecipe(PRESETS.find((preset) => preset.id === 'car.tuner-rx7') ?? PRESETS[0]!, 0);
   return generateValid({ ...recipe, parameters: { ...recipe.parameters, ...extra } });
 };
-/** The preset and the same car at both plan-taper extremes (ADR-14): the pocket follows the narrower or straighter nose. */
-const rx7Variants = (): AssetResult[] => [rx7(), ...TAPER_EXTREMES.map((extreme) => rx7(extreme))];
+/**
+ * The preset and the same car at both plan-taper extremes and both fender-offset extremes (ADR-14): the pocket follows
+ * the narrower or straighter nose, and the wider or tucked fender that now reaches the tip.
+ */
+const rx7Variants = (): AssetResult[] => [rx7(), ...[...TAPER_EXTREMES, ...FLARE_EXTREMES].map((extreme) => rx7(extreme))];
 
 const POD_PARTS = ['lights.popup.lid', 'lights.popup.bezel', 'lights.popup.reflector', 'lights.popup.lens'];
 
@@ -90,7 +93,7 @@ describe('pop-up headlamps', () => {
   it('swings without passing through the body: every pod point is in the pocket or above the skin', () => {
     for (const asset of [
       ...rx7Variants(),
-      ...[{}, ...TAPER_EXTREMES].map((extreme) => generateValid(recipeWith({ 'car.noseShape': 'rounded', 'lights.headlampShape': 'popup', ...extreme }))),
+      ...[{}, ...TAPER_EXTREMES, ...FLARE_EXTREMES].map((extreme) => generateValid(recipeWith({ 'car.noseShape': 'rounded', 'lights.headlampShape': 'popup', ...extreme }))),
     ]) {
       const pivot = popupPivot(asset);
       const layout = computeCarLayout(asset.recipe.parameters);

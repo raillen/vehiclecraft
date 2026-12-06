@@ -20,6 +20,7 @@ import { buildBoxMesh, buildExtrudedOutlineMesh, counterClockwise, createSurface
 import { clipPolygonHalfPlane, normalizePolygon, type Point2 } from '../../shared/polygon';
 import {
   archEdgeAt,
+  bedWallAt,
   bumperTopY,
   cabinSection,
   cabinSideTopY,
@@ -945,7 +946,7 @@ export function buildCarBody(
   const tailLoop = layout.bed
     ? normalizePolygon([...tailSection, ...tailSection.slice(1, -1).reverse().map(([x, y]): Point2 => [-x, y])])
     : toOuterLoop(tailSection);
-  const tailHalf = halfWidthAt(layout, layout.zTail, 0);
+  const tailHalf = halfWidthAt(layout, layout.zTail, layout.archFlare);
   const bumperTop = bumperTopY(layout, -1);
   const splitY = layout.bed ? layout.bed.yFloor : bumperTop + 0.018;
   const lowerFace = normalizePolygon(clipPolygonHalfPlane(tailLoop, 0, -1, splitY));
@@ -953,7 +954,7 @@ export function buildCarBody(
   const upperFace = clipPolygonHalfPlane(tailLoop, 0, 1, -splitY);
   if (layout.bed) {
     for (const sign of [1, -1]) {
-      const railEnd = normalizePolygon(clipPolygonHalfPlane(upperFace, sign, 0, -(tailHalf - layout.bed.wall + 0.001)));
+      const railEnd = normalizePolygon(clipPolygonHalfPlane(upperFace, sign, 0, -(tailHalf - bedWallAt(layout, layout.zTail) + 0.001)));
       if (railEnd.length >= 3) rearFaces.push(flatCap(railEnd, layout.zTail, -1));
     }
   } else if (hasHatch || hasTrunk) {
@@ -1037,7 +1038,7 @@ export function buildCarBody(
 
   // ---- Pickup tailgate ----
   if (layout.bed) {
-    const inner = tailHalf - layout.bed.wall;
+    const inner = tailHalf - bedWallAt(layout, layout.zTail);
     const frame = createSurfaceFrame([0, 0, layout.zTail], [0, 0, -1], [0, 1, 0]);
     const outline: OutlinePoint[] = [[-inner + GAP, layout.bed.yFloor + GAP], [inner - GAP, layout.bed.yFloor + GAP], [inner - GAP, layout.bed.yRail - GAP], [-inner + GAP, layout.bed.yRail - GAP]];
     const gate = buildExtrudedOutlineMesh({ outline, frame, depth: 0.05, backOffset: -0.05, includeBack: true });

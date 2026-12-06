@@ -130,7 +130,7 @@ export function rearPlateCenterY(layout: CarLayout): number | null {
 }
 
 export function computeFascia(layout: CarLayout): FasciaLayout {
-  const halfWidth = halfWidthAt(layout, layout.zNose, 0);
+  const halfWidth = halfWidthAt(layout, layout.zNose, layout.archFlare);
   const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, 1);
   // Headlamp chord on the bowed plan: from just inside the flat center out to ~82 % of the corner width.
   const outerX = halfWidth + layout.noseCornerWidth * 0.82;
@@ -243,12 +243,12 @@ function bumperFrames(layout: CarLayout, end: 1 | -1, cornerSteps: number): Swee
   const y = bumperBaseY(layout, end);
   // A constant 4 mm tuck keeps the path parallel to the body even around 3 cm vintage corners.
   const tuck = 0.004;
-  const half: [number, number][] = [[halfWidthAt(layout, wrapStart, 0) - tuck, wrapStart]];
+  const half: [number, number][] = [[halfWidthAt(layout, wrapStart, layout.archFlare) - tuck, wrapStart]];
   // Tight (vintage/boxy) corners get fewer samples: dense points on a 3 cm radius make sliver faces that flip.
   const steps = Math.max(2, Math.round(Math.max(4, cornerSteps) * Math.min(1, radius / 0.15)));
   for (let k = 0; k <= steps; k += 1) {
     const z = center + end * radius * Math.sin(((k / steps) * Math.PI) / 2);
-    half.push([halfWidthAt(layout, z, 0) - tuck, z]);
+    half.push([halfWidthAt(layout, z, layout.archFlare) - tuck, z]);
   }
   half.push([0, zEnd]);
   const outwardAt = (k: number): [number, number] => {
@@ -428,7 +428,7 @@ export function buildBumpers(
         const rod = rotateMeshEulerXYZ(buildVerticalLatheMesh([[0, 0.004], [0.068, 0.004], [0.072, 0.001]], 6), 0.35, 0, 0);
         accentPieces.push(translateMesh(rod, rodX, yBase - 0.006, frontZ + 0.024));
         const canardZ = frontZ - layout.noseCornerRadius * 0.45;
-        const canardX = side * (halfWidthAt(layout, canardZ, 0) + 0.008);
+        const canardX = side * (halfWidthAt(layout, canardZ, layout.archFlare) + 0.008);
         const canardFrame = createSurfaceFrame([canardX, yBase + 0.052, canardZ], [0, 1, 0], [0, 0, 1]);
         intakePieces.push(
           buildExtrudedOutlineMesh({
@@ -515,7 +515,7 @@ export function buildBumpers(
   }
 
   // ---- Rear sculpted aerodynamic diffuser valance + recessed exhaust cutout pockets + corner retroreflector strips ----
-  const tailHalf = halfWidthAt(layout, layout.zTail, 0);
+  const tailHalf = halfWidthAt(layout, layout.zTail, layout.archFlare);
   // Keep central diffuser valance strictly inside ±tailHalf * 0.42 so left & right exhaust cutout bays (±tailHalf * 0.55) flank it cleanly!
   const diffW = tailHalf * 0.84;
   const rearPlateY = rearPlateCenterY(layout);
@@ -1101,16 +1101,17 @@ const HANDLE_FIT_RAMP = 0.008;
  * Slides finished handle meshes along the door from their rest spot to (z1, y1) as one rigid piece. The center keeps
  * its rest stand-off from the skin (golden fingerprints pin the rest pose, so the handle is never less seated than
  * it was); the piece turns toward the skin's best-fit plane there, fully after `HANDLE_FIT_RAMP` of travel, so the
- * barrel-shaped side and the shoulder never lift one edge off the door.
+ * barrel-shaped side and the shoulder never lift one edge off the door. With `yawRest` the rest pose already lies at the
+ * skin's own heading (the fender offset fades out along the doors, so the skin runs at an angle to the car there).
  */
-function carryAlongSkin(layout: CarLayout, side: 1 | -1, meshes: readonly MeshData[], rest: VectorTuple, z1: number, y1: number): MeshData[] {
+function carryAlongSkin(layout: CarLayout, side: 1 | -1, meshes: readonly MeshData[], rest: VectorTuple, z1: number, y1: number, yawRest = false): MeshData[] {
   const [x0, y0, z0] = rest;
   const dx = skinHalfWidthAt(layout, z1, y1) - skinHalfWidthAt(layout, z0, y0);
   const from = skinTilt(layout, z0, y0);
   const to = skinTilt(layout, z1, y1);
   const fit = Math.min(1, Math.hypot(z1 - z0, y1 - y0) / HANDLE_FIT_RAMP);
   const roll = side * (to.roll - (1 - fit) * from.roll);
-  const yaw = side * (to.yaw - (1 - fit) * from.yaw);
+  const yaw = side * (to.yaw - (yawRest ? 0 : (1 - fit) * from.yaw));
   return meshes.map((mesh) => translateMesh(rotateMeshEulerXYZ(translateMesh(mesh, -x0, -y0, -z0), 0, yaw, roll), x0 + side * dx, y1, z1));
 }
 
@@ -1124,7 +1125,7 @@ export function buildDoorHandle(
 ): { handle: MeshData; recess: MeshData; upApplied: number } {
   const z = door.zRear + HANDLE_FROM_REAR;
   const y = layout.yBelt - HANDLE_BELOW_BELT;
-  const surfaceX = halfWidthAt(layout, z, 0) - 0.006;
+  const surfaceX = halfWidthAt(layout, z, layout.archFlare) - 0.006;
   const x = door.side * (surfaceX + 0.002);
   const frame = createSurfaceFrame([x, y, z], [door.side, 0, 0], [0, 1, 0]);
   const recess = buildExtrudedOutlineMesh({ outline: roundedRectOutline(0.16, 0.046, 0.021, lod === 2 ? 0 : 2), frame, depth: 0.0025 });
@@ -1155,8 +1156,10 @@ export function buildDoorHandle(
     });
   }
   const upApplied = Math.min(pose.up, handleUpLimit(layout));
-  if (pose.forward === 0 && upApplied === 0) return { handle, recess, upApplied };
-  const [movedHandle, movedRecess] = carryAlongSkin(layout, door.side, [handle, recess], [x, y, z], z + pose.forward, y + upApplied);
+  // Only the rest pose of a car without a fender offset is pinned flat (golden); with one the skin is sloped along the doors.
+  const yawRest = layout.archFlare !== 0;
+  if (pose.forward === 0 && upApplied === 0 && !yawRest) return { handle, recess, upApplied };
+  const [movedHandle, movedRecess] = carryAlongSkin(layout, door.side, [handle, recess], [x, y, z], z + pose.forward, y + upApplied, yawRest);
   return { handle: movedHandle as MeshData, recess: movedRecess as MeshData, upApplied };
 }
 

@@ -7,13 +7,17 @@ import {
   bumperHeightFor,
   deckDropAt,
   lowerFloorAt,
+  lowerIndices,
+  lowerSection,
   lowerTopAt,
+  noseZAtHalfWidth,
   skinHalfWidthAt,
   skinTopAt,
 } from '../src/generators/ground/car/sections';
 import type { AssetResult, ParameterRecord } from '../src/model/assets/contract';
-import { computeCarLayout, type CarLayout } from '../src/model/families/ground/car';
-import { car, generateValid, recipeWith, TAPER_EXTREMES } from './helpers';
+import { computeFascia } from '../src/generators/ground/car/details';
+import { archFlareProfile, computeCarLayout, halfWidthAt, type CarLayout } from '../src/model/families/ground/car';
+import { car, FLARE_EXTREMES, generateValid, recipeWith, TAPER_EXTREMES } from './helpers';
 
 const FIXED_KEYS = [
   'car.archClearanceMm', 'car.beltRiseMm', 'car.pillarThicknessPct', 'car.frontBumperLengthMm', 'car.frontBumperCurvature',
@@ -61,7 +65,7 @@ describe('body morphs — contract', () => {
 });
 
 describe('body morphs — shapes', () => {
-  it('fender arch offset bulges the side around each wheel, fades into the shoulder, and leaves the doors between the axles alone', () => {
+  it('fender arch offset is full over each arch, fades across the shoulder, and leaves the middle of the doors alone', () => {
     const base = layoutWith({});
     const wide = layoutWith({ 'car.archFlareMeters': 0.05 });
     const tucked = layoutWith({ 'car.archFlareMeters': -0.02 });
@@ -175,6 +179,256 @@ describe('body morphs — shapes', () => {
     const thin = glassArea(generateValid(recipeWith({ 'car.pillarThicknessPct': -15 })));
     const thick = glassArea(generateValid(recipeWith({ 'car.pillarThicknessPct': 30 })));
     assert.ok(thick < thin * 0.97, `thicker pillars, smaller glass (${thick.toFixed(4)} vs ${thin.toFixed(4)})`);
+  });
+});
+
+describe('body morphs — fender flange (ADR-14)', () => {
+  const FLARES = [0.055, 0.035, -0.025] as const;
+  const bodyOf = (style: (typeof STYLES)[number]): ParameterRecord => ({ 'car.bodyStyle': style, 'car.doorCount': DOORS[style] });
+  /** The fender offset alone at z: the same outline with and without it, so the taper and corner terms cancel. */
+  const flangeAt = (layout: CarLayout, z: number): number => halfWidthAt(layout, z, layout.archFlare) - halfWidthAt(layout, z, 0);
+  /** Samples from `from` toward `to` every `step` meters, `to` included. */
+  const walk = (from: number, to: number, step: number): number[] => {
+    const count = Math.max(1, Math.ceil(Math.abs(to - from) / step));
+    return Array.from({ length: count + 1 }, (_, k) => from + ((to - from) * k) / count);
+  };
+  /** Where the fade starts and ends (first z leaving the full plateau and first z reaching zero), found by bisection. */
+  const fadeEdges = (layout: CarLayout, axle: number): { start: number; end: number } => {
+    const middle = (layout.zFrontAxle + layout.zRearAxle) / 2;
+    const find = (reached: (share: number) => boolean): number => {
+      let near = axle;
+      let far = middle;
+      for (let k = 0; k < 60; k += 1) {
+        const mid = (near + far) / 2;
+        if (reached(archFlareProfile(layout, mid))) far = mid;
+        else near = mid;
+      }
+      return (near + far) / 2;
+    };
+    return { start: find((share) => share < 1 - 1e-12), end: find((share) => share < 1e-12) };
+  };
+  const axlesOf = (layout: CarLayout) => [
+    { name: 'front', axle: layout.zFrontAxle, inward: -1 },
+    { name: 'rear', axle: layout.zRearAxle, inward: 1 },
+  ];
+
+  it('outboard of each wheel the offset stays full all the way to the tip of the car: the bulge never closes in front of or behind the wheel', () => {
+    for (const style of STYLES) {
+      for (const taper of [{}, ...TAPER_EXTREMES]) {
+        for (const flare of FLARES) {
+          const layout = layoutWith({ ...bodyOf(style), ...taper, 'car.archFlareMeters': flare });
+          const tag = `${style} ${JSON.stringify(taper)} flare ${flare}`;
+          for (const z of walk(layout.zFrontAxle, layout.zNose, 0.01)) assert.ok(Math.abs(flangeAt(layout, z) - flare) < 1e-9, `${tag}: ${(flangeAt(layout, z) * 1000).toFixed(2)} mm at z ${z.toFixed(2)} ahead of the front wheel`);
+          for (const z of walk(layout.zRearAxle, layout.zTail, 0.01)) assert.ok(Math.abs(flangeAt(layout, z) - flare) < 1e-9, `${tag}: ${(flangeAt(layout, z) * 1000).toFixed(2)} mm at z ${z.toFixed(2)} behind the rear wheel`);
+        }
+      }
+    }
+  });
+
+  it('inboard it holds past the arch edge, then fades monotonically over at least half a meter and is zero between the doors', () => {
+    for (const style of STYLES) {
+      for (const flare of FLARES) {
+        const layout = layoutWith({ ...bodyOf(style), 'car.archFlareMeters': flare });
+        const middle = (layout.zFrontAxle + layout.zRearAxle) / 2;
+        for (const { name, axle, inward } of axlesOf(layout)) {
+          const tag = `${style} flare ${flare} ${name}`;
+          const share = (z: number): number => flangeAt(layout, z) / flare;
+          for (const d of walk(0, layout.archRadius + 0.03, 0.005)) assert.ok(Math.abs(share(axle + inward * d) - 1) < 1e-9, `${tag}: not full ${d.toFixed(3)} m inboard of the axle`);
+          let previous = 1;
+          for (const z of walk(axle, middle, 0.005)) {
+            assert.ok(share(z) <= previous + 1e-12 && share(z) >= -1e-12, `${tag}: the offset rises again at z ${z.toFixed(3)} (${share(z).toFixed(6)} after ${previous.toFixed(6)})`);
+            previous = share(z);
+          }
+          const { start, end } = fadeEdges(layout, axle);
+          assert.ok(Math.abs(start - axle) >= layout.archRadius + 0.03, `${tag}: the fade starts ${Math.abs(start - axle).toFixed(3)} m from the axle, inside the arch`);
+          assert.ok(Math.abs(end - start) >= 0.5, `${tag}: the fade is only ${Math.abs(end - start).toFixed(3)} m long`);
+          assert.ok(Math.abs(share(middle)) < 1e-12, `${tag}: ${(share(middle) * flare * 1000).toFixed(3)} mm left in the middle of the wheelbase`);
+        }
+      }
+    }
+  });
+
+  it('is never wider than asked or of the other sign, and a tuck is the exact mirror of a bulge', () => {
+    for (const style of STYLES) {
+      for (const taper of [{}, ...TAPER_EXTREMES]) {
+        const wide = layoutWith({ ...bodyOf(style), ...taper, 'car.archFlareMeters': 0.025 });
+        const tucked = layoutWith({ ...bodyOf(style), ...taper, 'car.archFlareMeters': -0.025 });
+        const widest = layoutWith({ ...bodyOf(style), ...taper, 'car.archFlareMeters': 0.055 });
+        for (const z of walk(wide.zTail, wide.zNose, 0.01)) {
+          assert.ok(Math.abs(flangeAt(wide, z) + flangeAt(tucked, z)) < 1e-12, `${style}: the tuck is not the mirror of the bulge at z ${z.toFixed(2)}`);
+          assert.ok(flangeAt(widest, z) >= -1e-12 && flangeAt(widest, z) <= 0.055 + 1e-12, `${style}: ${(flangeAt(widest, z) * 1000).toFixed(2)} mm at z ${z.toFixed(2)}`);
+        }
+      }
+    }
+  });
+
+  it('is C1 where the plateau gives way and where the fade ends (and C2: no jump of curvature), and never steeper than a gentle slope', () => {
+    for (const style of STYLES) {
+      const layout = layoutWith({ ...bodyOf(style), 'car.archFlareMeters': 0.055 });
+      const f = (z: number): number => flangeAt(layout, z);
+      for (const { name, axle } of axlesOf(layout)) {
+        const { start, end } = fadeEdges(layout, axle);
+        const fade = Math.abs(end - start);
+        const h = 1e-5;
+        const k = 2e-4;
+        for (const [joint, label] of [[start, 'plateau end'], [end, 'fade end']] as const) {
+          const left = (f(joint) - f(joint - h)) / h;
+          const right = (f(joint + h) - f(joint)) / h;
+          assert.ok(Math.abs(left - right) < 1e-4, `${style} ${name} ${label}: slope jumps ${left.toFixed(6)} → ${right.toFixed(6)}`);
+          const bendLeft = (f(joint) - 2 * f(joint - k) + f(joint - 2 * k)) / (k * k);
+          const bendRight = (f(joint + 2 * k) - 2 * f(joint + k) + f(joint)) / (k * k);
+          assert.ok(Math.abs(bendLeft - bendRight) < (0.1 * 0.055) / (fade * fade), `${style} ${name} ${label}: curvature jumps ${bendLeft.toFixed(4)} → ${bendRight.toFixed(4)}`);
+        }
+        let steepest = 0;
+        for (const z of walk(start, end, 0.002)) steepest = Math.max(steepest, Math.abs(slopeAt(f, z)));
+        assert.ok(steepest <= (2 * 0.055) / fade, `${style} ${name}: slope ${steepest.toFixed(4)} over a ${fade.toFixed(2)} m fade`);
+      }
+    }
+  });
+
+  it('with the arches close together the two fades meet in one point instead of overlapping: one minimum, symmetric, no valley', () => {
+    const base = layoutWith({});
+    for (const spacing of [0.5, 0.9, 1.2, 1.5, 1.8, 2.0, 2.2, 2.4, 2.6, 3.0, 3.4]) {
+      const layout: CarLayout = { ...base, zFrontAxle: spacing / 2, zRearAxle: -spacing / 2 };
+      const values = walk(layout.zFrontAxle, layout.zRearAxle, 0.002).map((z) => archFlareProfile(layout, z));
+      const tag = `spacing ${spacing} m`;
+      assert.ok(values.every((share) => share >= -1e-12 && share <= 1 + 1e-12), `${tag}: share out of 0…1`);
+      let rising = false;
+      values.forEach((share, index) => {
+        const before = values[index - 1] ?? share;
+        if (share > before + 1e-12) rising = true;
+        assert.ok(!(rising && share < before - 1e-12), `${tag}: the offset narrows again after widening (a valley) at sample ${index}`);
+      });
+      for (const z of walk(0, spacing / 2, 0.01)) assert.ok(Math.abs(archFlareProfile(layout, z) - archFlareProfile(layout, -z)) < 1e-12, `${tag}: not symmetric at ±${z.toFixed(2)}`);
+      if (spacing <= 2 * layout.archRadius) assert.ok(values.every((share) => share === 1), `${tag}: arches (nearly) touching must stay full all along`);
+      else if (spacing > 2 * layout.archRadius + 0.2) assert.ok(archFlareProfile(layout, 0) < 1e-9, `${tag}: the fades meet at zero in the middle`);
+      assert.ok(Math.abs(slopeAt((z) => archFlareProfile(layout, z), 0)) < 1e-3, `${tag}: kink at the middle`);
+    }
+  });
+
+  it('on the longest and shortest wheelbases, with small and large rims, the fades never overlap and there is a single minimum', () => {
+    for (const wheelbase of [2.2, 3.2]) {
+      for (const rim of [14, 22]) {
+        const layout = layoutWith({ 'car.wheelbaseMeters': wheelbase, 'wheels.rimDiameterInches': rim, 'car.archFlareMeters': 0.055 });
+        const middle = (layout.zFrontAxle + layout.zRearAxle) / 2;
+        let valleys = 0;
+        let previous = 1;
+        let falling = true;
+        for (const z of walk(layout.zFrontAxle, layout.zRearAxle, 0.005)) {
+          const share = flangeAt(layout, z) / 0.055;
+          if (falling && share > previous + 1e-12) falling = false;
+          else if (!falling && share < previous - 1e-12) valleys += 1;
+          previous = share;
+        }
+        assert.equal(valleys, 0, `wheelbase ${wheelbase} rim ${rim}: the offset narrows again after widening between the axles`);
+        assert.ok(Math.abs(flangeAt(layout, middle)) < 1e-12, `wheelbase ${wheelbase} rim ${rim}: not zero in the middle`);
+      }
+    }
+  });
+
+  it('pickup bed: the rail keeps its top width, and the tailgate fits between the rails, with either offset extreme (the offset now reaches the tail)', () => {
+    const railTop = (layout: CarLayout, z: number): number => {
+      const points = lowerSection(layout, z, { sideBottom: layout.yFloor, arcSegments: 4, bed: true, bedTubTop: null });
+      const { shoulderEnd, greenhouseBase } = lowerIndices(4);
+      return (points[shoulderEnd] as [number, number])[0] - (points[greenhouseBase] as [number, number])[0];
+    };
+    const innerWall = (layout: CarLayout, z: number): number => {
+      const points = lowerSection(layout, z, { sideBottom: layout.yFloor, arcSegments: 4, bed: true, bedTubTop: null });
+      return (points[lowerIndices(4).greenhouseBase] as [number, number])[0];
+    };
+    const gateHalf = (asset: AssetResult): number => {
+      const gate = partOf(asset, 'tailgate.skin');
+      assert.ok(gate, 'a pickup has a tailgate');
+      return Math.max(...Array.from({ length: gate.mesh.positions.length / 3 }, (_, k) => Math.abs(gate.mesh.positions[k * 3] ?? 0)));
+    };
+    for (const era of ['eighties', 'modern'] as const) {
+      for (const characterLine of ['smooth', 'channel'] as const) {
+        const plain = layoutWith({ ...bodyOf('pickup'), 'car.era': era, 'car.characterLine': characterLine });
+        if (!plain.bed) continue;
+        for (const extreme of FLARE_EXTREMES) {
+          const layout = layoutWith({ ...bodyOf('pickup'), 'car.era': era, 'car.characterLine': characterLine, ...extreme });
+          for (const z of walk(layout.zTail, (layout.bed as { zFront: number }).zFront - 0.01, 0.05)) {
+            assert.ok(Math.abs(railTop(layout, z) - railTop(plain, z)) < 1e-9, `${era}/${characterLine} ${JSON.stringify(extreme)}: rail top is ${(railTop(layout, z) * 1000).toFixed(1)} mm wide at z ${z.toFixed(2)}, ${(railTop(plain, z) * 1000).toFixed(1)} mm without the offset`);
+          }
+          const seam = innerWall(layout, layout.zTail) - gateHalf(generateValid(recipeWith({ ...bodyOf('pickup'), 'car.era': era, 'car.characterLine': characterLine, ...extreme })));
+          const plainSeam = innerWall(plain, plain.zTail) - gateHalf(generateValid(recipeWith({ ...bodyOf('pickup'), 'car.era': era, 'car.characterLine': characterLine })));
+          assert.ok(seam > 0 && Math.abs(seam - plainSeam) < 1e-4, `${era}/${characterLine} ${JSON.stringify(extreme)}: the tailgate leaves ${(seam * 1000).toFixed(1)} mm to the inner wall, ${(plainSeam * 1000).toFixed(1)} mm without the offset`);
+        }
+      }
+    }
+  });
+
+  it('the fascia and the bumpers read the same width as the fender: no step where the fender meets the bumper, with either offset extreme', () => {
+    const worldVertices = (asset: AssetResult, partId: string): [number, number, number][] => {
+      const part = partOf(asset, partId);
+      assert.ok(part, partId);
+      const out: [number, number, number][] = [];
+      for (let i = 0; i < part.mesh.positions.length; i += 3) {
+        out.push([(part.mesh.positions[i] ?? 0) + part.transform.position[0], (part.mesh.positions[i + 1] ?? 0) + part.transform.position[1], (part.mesh.positions[i + 2] ?? 0) + part.transform.position[2]]);
+      }
+      return out;
+    };
+    /** How far the widest point of each bumper stands outside the body shell at the same z (shell width interpolated between loft stations). */
+    const standOffs = (asset: AssetResult): { front: number; rear: number } => {
+      const widthByZ = new Map<string, [number, number]>();
+      for (const [x, , z] of worldVertices(asset, 'body.lower')) {
+        const key = z.toFixed(4);
+        widthByZ.set(key, [z, Math.max(widthByZ.get(key)?.[1] ?? 0, Math.abs(x))]);
+      }
+      const rows = [...widthByZ.values()].sort((a, b) => a[0] - b[0]);
+      const shellAt = (z: number): number => {
+        for (let k = 0; k + 1 < rows.length; k += 1) {
+          const [z0, x0] = rows[k] as [number, number];
+          const [z1, x1] = rows[k + 1] as [number, number];
+          if (z >= z0 && z <= z1) return z1 === z0 ? Math.max(x0, x1) : x0 + ((x1 - x0) * (z - z0)) / (z1 - z0);
+        }
+        return NaN;
+      };
+      const bumpers = worldVertices(asset, 'body.bumpers');
+      const standOff = (front: boolean): number => {
+        const widest = bumpers.filter(([, , z]) => (z > 0) === front).reduce((a, b) => (Math.abs(b[0]) > Math.abs(a[0]) ? b : a));
+        return Math.abs(widest[0]) - shellAt(widest[2]);
+      };
+      return { front: standOff(true), rear: standOff(false) };
+    };
+    for (const style of STYLES) {
+      const reference = standOffs(generateValid(recipeWith({ ...bodyOf(style) })));
+      assert.ok(reference.front > 0.005 && reference.rear > 0.005, `${style}: the bumper is meant to stand proud of the shell (${reference.front}, ${reference.rear})`);
+      for (const extreme of FLARE_EXTREMES) {
+        const measured = standOffs(generateValid(recipeWith({ ...bodyOf(style), ...extreme })));
+        assert.ok(Math.abs(measured.front - reference.front) < 0.0015, `${style} ${JSON.stringify(extreme)}: front bumper stands ${(measured.front * 1000).toFixed(1)} mm out, ${(reference.front * 1000).toFixed(1)} mm without the offset`);
+        assert.ok(Math.abs(measured.rear - reference.rear) < 0.0015, `${style} ${JSON.stringify(extreme)}: rear bumper stands ${(measured.rear * 1000).toFixed(1)} mm out, ${(reference.rear * 1000).toFixed(1)} mm without the offset`);
+      }
+    }
+    // The taillamps ride the widened (or tucked) tail: their distance to the tail corner is the one they have without the offset.
+    const lampGap = (asset: AssetResult): number => {
+      const layout = computeCarLayout(asset.recipe.parameters);
+      const widest = Math.max(...worldVertices(asset, 'lights.taillamp.bezel').filter(([, , z]) => z < 0).map(([x]) => Math.abs(x)));
+      return halfWidthAt(layout, layout.zTail, layout.archFlare) - widest;
+    };
+    for (const style of STYLES) {
+      const reference = lampGap(generateValid(recipeWith({ ...bodyOf(style) })));
+      for (const extreme of FLARE_EXTREMES) {
+        const gap = lampGap(generateValid(recipeWith({ ...bodyOf(style), ...extreme })));
+        assert.ok(Math.abs(gap - reference) < 0.015, `${style} ${JSON.stringify(extreme)}: the taillamp is ${(gap * 1000).toFixed(1)} mm from the tail corner, ${(reference * 1000).toFixed(1)} mm without the offset`);
+      }
+    }
+    // The lamp chord is placed by inverting the nose outline: it must invert the widened (or tucked) one.
+    for (const extreme of [{}, ...FLARE_EXTREMES]) {
+      const layout = layoutWith(extreme);
+      for (const x of walk(halfWidthAt(layout, layout.zNose, layout.archFlare) + 0.01, halfWidthAt(layout, layout.zNose - layout.noseCornerRadius, layout.archFlare) - 0.01, 0.02)) {
+        const z = noseZAtHalfWidth(layout, x);
+        assert.ok(Math.abs(halfWidthAt(layout, z, layout.archFlare) - x) < 1e-6, `${JSON.stringify(extreme)}: the outline at the nose z ${z.toFixed(3)} is ${halfWidthAt(layout, z, layout.archFlare).toFixed(4)} m, not ${x.toFixed(4)} m`);
+      }
+    }
+    // The headlamp chord and the grille are laid out on the same widened (or tucked) nose.
+    const plain = computeFascia(layoutWith({}));
+    for (const extreme of FLARE_EXTREMES) {
+      const flare = Number(extreme['car.archFlareMeters']);
+      const fascia = computeFascia(layoutWith(extreme));
+      assert.ok(Math.abs(fascia.halfWidth - plain.halfWidth - flare) < 1e-9, `fascia half width moves by the offset (${flare})`);
+      assert.equal(Math.sign(fascia.lampCenterX - plain.lampCenterX), Math.sign(flare), `the headlamps follow the nose (${flare})`);
+    }
   });
 });
 
