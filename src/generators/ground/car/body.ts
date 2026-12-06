@@ -18,6 +18,7 @@ import type { AddPartInput } from '../../shared/assembly';
 import { buildStationLoftGroups, profileArcLength, trimProfile, type LoftStation, type ProfilePoint } from '../../shared/loft';
 import { buildBoxMesh, buildExtrudedOutlineMesh, counterClockwise, createSurfaceFrame, normalize, type OutlinePoint } from '../../shared/panel';
 import { clipPolygonHalfPlane, normalizePolygon, type Point2 } from '../../shared/polygon';
+import { weldSeamNormals } from '../../shared/seam-normals';
 import {
   archEdgeAt,
   bedWallAt,
@@ -71,8 +72,20 @@ const OWNER = 'ground.car';
 const INNER_SHELL = 0.024;
 /** Outward offset (meters) for gloss-black beltline & pillar appliques so they never Z-fight with body paint. */
 const TRIM_NORMAL_OFFSET = 0.0045;
+/** Vertices of different body panels closer than this share one normal: a hair wider than the widest shut line (two door gaps). */
+const SEAM_WELD_DISTANCE_METERS = 2 * GAP + 0.0002;
+/** Neighbors turned more than this are a real edge (the belt, the wheel-well walls) and keep their own normals. */
+const SEAM_WELD_MAX_ANGLE_RADIANS = (25 * Math.PI) / 180;
 
 type Kind = 'regular' | 'outside' | 'inside' | 'key' | 'bed-start' | 'cab-start';
+
+/** A skin of a movable panel; `flat` ones (closure panels cut from a plane) keep their exact face normals at the seams. */
+interface PanelSkin {
+  readonly mesh: MeshData;
+  readonly material: PartMaterialSpec;
+  readonly slot: string;
+  readonly flat?: boolean;
+}
 
 interface StationEntry {
   readonly z: number;
@@ -427,6 +440,8 @@ export function buildCarBody(
   const pivots: { pivot: NamedPivot; groups: string[] }[] = [];
   const groupOrigins = new Map<string, VectorTuple>();
   const lowerFor = (z: number): ProfilePoint[] => sectionAt(layout, z, 'regular', resolution.arcSegments);
+  // Curved skins whose normals are welded across the shut lines at the end (weldSeamNormals).
+  const weldable = new Set<string>();
 
   // ---- Lower body with genuine cabin, hood, trunk & door openings (no solid tabletop cutting through interior!) ----
   const entries = lowerStations(layout, resolution);
@@ -457,7 +472,10 @@ export function buildCarBody(
     },
   });
   const lowerBody = lowerGroups.get('body');
-  if (lowerBody) parts.push({ partId: 'body.lower', label: 'Carroceria', ownerModule: OWNER, tags: ['body'], materialSlot: 'paint', material: materials.lower, mesh: lowerBody });
+  if (lowerBody) {
+    parts.push({ partId: 'body.lower', label: 'Carroceria', ownerModule: OWNER, tags: ['body'], materialSlot: 'paint', material: materials.lower, mesh: lowerBody });
+    weldable.add('body.lower');
+  }
 
   // ---- Greenhouse stations, smooth C1 roof header fillets, framed windshield & rear window openings ----
   const n = resolution.cabinStations;
@@ -671,6 +689,7 @@ export function buildCarBody(
   if (greenhouseParts.length > 0) {
     const greenhouse = mergeMeshes(greenhouseParts);
     parts.push({ partId: 'body.greenhouse', label: 'Cabine', ownerModule: OWNER, tags: ['body'], materialSlot: 'paint-upper', material: materials.upper, mesh: greenhouse });
+    weldable.add('body.greenhouse');
     parts.push({ partId: 'interior.headliner', label: 'Forro interno', ownerModule: OWNER, tags: ['interior'], materialSlot: 'interior', material: materials.inner, mesh: buildInnerShell(greenhouse, INNER_SHELL) });
   }
   if (fixedPillarTrimMeshes.length > 0) {
@@ -689,7 +708,7 @@ export function buildCarBody(
   const addPanel = (
     group: string,
     label: string,
-    skins: readonly { mesh: MeshData; material: PartMaterialSpec; slot: string }[],
+    skins: readonly PanelSkin[],
     origin: VectorTuple,
     tags: readonly string[],
     extraTrim?: MeshData | null,
@@ -697,10 +716,12 @@ export function buildCarBody(
   ): void => {
     groupOrigins.set(group, origin);
     skins.forEach((skin, index) => {
+      const partId = `${group}.skin${index === 0 ? '' : `-${index}`}`;
       parts.push({
-        partId: `${group}.skin${index === 0 ? '' : `-${index}`}`, label, ownerModule: OWNER, tags: ['body', ...tags], materialSlot: skin.slot, material: skin.material,
+        partId, label, ownerModule: OWNER, tags: ['body', ...tags], materialSlot: skin.slot, material: skin.material,
         mesh: relativeToOrigin(skin.mesh, origin), position: origin, attachGroup: group,
       });
+      if (!skin.flat) weldable.add(partId);
     });
     if (extraTrim) {
       parts.push({
@@ -795,7 +816,7 @@ export function buildCarBody(
       }
     }
 
-    const skins = [
+    const skins: PanelSkin[] = [
       ...(lowerSkin ? [{ mesh: lowerSkin, material: materials.lower, slot: 'paint' }] : []),
       ...(frameSkin ? [{ mesh: frameSkin, material: materials.upper, slot: 'paint-upper' }] : []),
     ];
@@ -986,9 +1007,9 @@ export function buildCarBody(
     const trunkZs = panelZs(layout.zTail, layout.zCabinRearBase - GAP, Math.max(4, Math.round(resolution.panelStations * 0.8)));
     const trunkDeck = buildStationLoftGroups({ stations: panelStations(trunkZs, lowerFor, ix.greenhouseBase + 1, ix.last, true, false), uScaleMeters: 2 }).get('main');
     const trunkRearPanel = buildRearLowerClosurePanel();
-    const trunkSkins = [
+    const trunkSkins: PanelSkin[] = [
       ...(trunkDeck ? [{ mesh: trunkDeck, material: materials.lower, slot: 'paint' }] : []),
-      ...(trunkRearPanel ? [{ mesh: trunkRearPanel, material: materials.lower, slot: 'paint' }] : []),
+      ...(trunkRearPanel ? [{ mesh: trunkRearPanel, material: materials.lower, slot: 'paint', flat: true }] : []),
     ];
     if (trunkSkins.length > 0) {
       const origin: VectorTuple = [0, layout.yBelt, layout.zCabinRearBase - GAP];
@@ -1031,10 +1052,10 @@ export function buildCarBody(
     const origin: VectorTuple = isOpenRoof
       ? [0, layout.yBelt, layout.zCabinRearBase - GAP]
       : [0, cabinTopAt(layout, layout.zRoofRear), layout.zRoofRear];
-    const skins = [
+    const skins: PanelSkin[] = [
       ...(hatchSkin ? [{ mesh: hatchSkin, material: materials.upper, slot: 'paint-upper' }] : []),
       ...(hatchDeck ? [{ mesh: hatchDeck, material: materials.lower, slot: 'paint' }] : []),
-      ...(panel ? [{ mesh: panel, material: materials.lower, slot: 'paint' }] : []),
+      ...(panel ? [{ mesh: panel, material: materials.lower, slot: 'paint', flat: true }] : []),
     ];
     addPanel('hatch', 'Tampa traseira', skins, origin, ['hatch']);
     pivots.push({
@@ -1168,5 +1189,10 @@ export function buildCarBody(
     }
   }
 
-  return { parts, pivots, apertures, groupOrigins, hatchInnerHalfWidth };
+  const weldedParts = weldSeamNormals(parts, {
+    includes: (partId) => weldable.has(partId),
+    maxDistanceMeters: SEAM_WELD_DISTANCE_METERS,
+    maxAngleRadians: SEAM_WELD_MAX_ANGLE_RADIANS,
+  });
+  return { parts: weldedParts, pivots, apertures, groupOrigins, hatchInnerHalfWidth };
 }
