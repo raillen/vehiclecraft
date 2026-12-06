@@ -11,8 +11,10 @@ export const LIGHTS_MODULE_VERSION = 6;
  * `light-bar` is the front LED strip between the headlamps (`lights.lightBarFront`): its socket sits on the vehicle's
  * symmetry plane (`side: 'center'`) and `maxWidth` is the room between the lamps' outer edges; the module trims it to
  * the gap between the headlamps it actually builds.
+ * `tail-bar` is its rear counterpart (`lights.taillampShape = 'full-bar'`): the strip that joins the two taillamps. It
+ * crosses the tailgate or trunk lid, so its socket names the lid's `attachGroup` and the lamp rides that pivot.
  */
-export type LampRole = 'headlamp' | 'taillamp' | 'fog' | 'light-bar';
+export type LampRole = 'headlamp' | 'taillamp' | 'fog' | 'light-bar' | 'tail-bar';
 
 export interface LampSocket {
   readonly id: string;
@@ -38,6 +40,33 @@ export interface LampSocket {
   readonly surface?: (u: number, v: number) => number | null;
   /** Pocket where a pop-up headlamp stows closed; offered by families whose nose can hold one. */
   readonly retract?: RetractMount;
+  /**
+   * A lamp on a movable panel (the rear bar on the liftgate or trunk lid) names the panel's group and its node origin
+   * (the hinge); the module builds the lamp parts in that node's frame, like a glazing aperture on a door.
+   */
+  readonly attachGroup?: string;
+  readonly attachOrigin?: VectorTuple;
+}
+
+/**
+ * What the rear of a body must offer for a taillamp shape. The module owns the shape, the family reads this table to
+ * offer the right place: `tall` shapes (a lamp that climbs the rear pillar) get the whole height between the bumper and
+ * the lower-body top; `connected` shapes (the full-width bar) also get a `tail-bar` socket across the lid.
+ */
+export interface TailLampProfile {
+  readonly tall: boolean;
+  readonly connected: boolean;
+}
+
+const COMPACT_TAIL: TailLampProfile = { tall: false, connected: false };
+
+export const TAIL_LAMP_PROFILES: Readonly<Record<string, TailLampProfile>> = {
+  pillar: { tall: true, connected: false },
+  'full-bar': { tall: false, connected: true },
+};
+
+export function tailLampProfile(shape: string): TailLampProfile {
+  return TAIL_LAMP_PROFILES[shape] ?? COMPACT_TAIL;
 }
 
 /**
@@ -154,6 +183,14 @@ const LIGHTS_SCHEMA: readonly ParameterDefinition[] = [
       { value: 'horizontal-bar', label: 'Horizontal', description: 'Bloco horizontal largo.', icon: 'tail-bar' },
       { value: 'round', label: 'Redonda', description: 'Lanterna circular.', icon: 'tail-round' },
       { value: 'wraparound', label: 'Envolvente', description: 'Bloco largo que domina o canto traseiro.', icon: 'tail-wrap' },
+      { value: 'tricolor-block', label: 'Bloco tricolor', description: 'Bloco retangular em faixas: seta âmbar, lanterna e freio vermelhos (a faixa maior) e ré branca, como nos populares dos anos 80.', icon: 'tail-block' },
+      { value: 'pillar', label: 'Vertical alta', description: 'Unidade alta e estreita no pilar traseiro, com células empilhadas: lanterna e freio, seta e ré (peruas, SUVs e picapes).', icon: 'tail-pillar' },
+      { value: 'l-cell', label: 'Célula em L', description: 'Duas células em L: coluna vertical no canto e pé horizontal embaixo, como nos hatches atuais de lanterna em duas peças.', icon: 'tail-l' },
+      { value: 'dual-round', label: 'Dupla redonda', description: 'Duas lanternas circulares por lado, a de dentro com seta e ré (esportivos japoneses e americanos).', icon: 'tail-dual' },
+      { value: 'triple-round', label: 'Tripla redonda', description: 'Três lanternas circulares por lado, a de dentro com seta e ré (clássicos americanos, RX-7).', icon: 'tail-triple' },
+      { value: 'tri-bar', label: 'Três barras', description: 'Três barras verticais por lado, com seta e ré na base das barras de fora e de dentro (cupês esportivos clássicos).', icon: 'tail-tribar' },
+      { value: 'slim-strip', label: 'Faixa de LED', description: 'Faixa fina e comprida de LED no canto da traseira, com seta e ré nas pontas.', icon: 'tail-slim' },
+      { value: 'full-bar', label: 'Barra de ponta a ponta', description: 'Barra de LED contínua que cruza a tampa traseira e liga as duas lanternas. Só existe em carrocerias com tampa ou porta-malas.', icon: 'tail-fullbar' },
     ],
     previewTags: ['taillamp'],
     previewView: 'rear',

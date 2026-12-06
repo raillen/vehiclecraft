@@ -4,8 +4,8 @@
 import { relativeToOrigin } from '../../../core/geometry/mesh-math';
 import type { AssetLod, AssetRecipe, AssetResult, Diagnostic, SocketKind, SocketRecord, VectorTuple } from '../../../model/assets/contract';
 import { readBoolean, readNumber, readString } from '../../../model/assets/parameter-schema';
-import { CAR_FAMILY_ID, CAR_GENERATOR_VERSION, CAR_MODULES, computeCarLayout, type CarLayout } from '../../../model/families/ground/car';
-import type { LampSocket } from '../../../model/modules/lights';
+import { CAR_FAMILY_ID, CAR_GENERATOR_VERSION, CAR_MODULES, computeCarLayout, SHUT_LINE_GAP_METERS, type CarLayout } from '../../../model/families/ground/car';
+import { tailLampProfile, type LampSocket } from '../../../model/modules/lights';
 import type { ChargePortSocket, EngineBaySocket, ExhaustSocket, FuelPortSocket } from '../../../model/modules/powertrain';
 import { seatFloorUnderRoof, type SeatSocket } from '../../../model/modules/seating';
 import type { AxleSocket } from '../../../model/modules/wheel-set';
@@ -51,7 +51,9 @@ import {
   buildSpoiler,
   buildWheelLiners,
   computeFascia,
+  PLATE_HEIGHT,
   popupPocketMount,
+  rearPlateY as rearPlateHeight,
   type HandlePose,
   type MirrorPose,
 } from './details';
@@ -66,6 +68,17 @@ const OWNER = CAR_FAMILY_ID;
 // Every opening also clears what lies inside it: the hood (pop-up pockets open its front corners, like the cutouts
 // of a real FD hood), its inner shell and seals, and the engine bay behind a lamp housing.
 const LAMP_CUT_PARTS: ReadonlySet<string> = new Set(['body.lower', 'body.front-face', 'body.rear-face', 'body.bumpers', 'hood.skin', 'hood.inner', 'interior.aperture-seals', 'interior.bays']);
+/**
+ * What the rear bar's opening cuts: the lid it crosses (skins and their inner shell), the cargo shells behind it. The corner
+ * lamps' openings never reach the lid, and the bar's never reaches the fixed body.
+ */
+const LID_CUT_PARTS = (partId: string): boolean => partId.startsWith('hatch.') || partId.startsWith('trunk.') || partId === 'interior.bays' || partId === 'interior.aperture-seals';
+
+/** A body opening and the parts it may cut (the default set is `LAMP_CUT_PARTS`). */
+interface LampCut extends PrismCut {
+  readonly parts?: (partId: string) => boolean;
+}
+
 /** Skins the surface probe reads (the bumper stands proud of them and would make a lens jump onto it). */
 const SHELL_PARTS: ReadonlySet<string> = new Set(['body.lower', 'body.front-face', 'body.rear-face', 'hood.skin']);
 
@@ -88,6 +101,41 @@ interface CarSockets {
   readonly fuelPort: FuelPortSocket;
   readonly engineBay: EngineBaySocket;
   readonly seats: readonly SeatSocket[];
+}
+
+/** Height a pillar-style taillamp may take (real SUV and wagon units run 25–35 cm). */
+const TALL_TAILLAMP_HEIGHT = 0.3;
+/** The rear bar's zone: an 18 mm lens, its 4 mm bezel on each side and 2 mm of clearance, like the front one. */
+const REAR_BAR_ZONE_HEIGHT = 0.028;
+/** Clear skin between the top of the rear plate and the bar's zone, meters. */
+const REAR_BAR_PLATE_GAP = 0.03;
+/** The bar stops this far inside the lid's edge so its opening never touches the shut line, meters. */
+const REAR_BAR_EDGE_CLEARANCE = 0.012;
+
+interface RearBarPlan {
+  /** Height of the bar's center line (also the corner units' center). */
+  readonly lineY: number;
+  readonly maxWidth: number;
+  /** Room the corner unit has above and below the line. */
+  readonly cornerHeight: number;
+  /** The lid the strip rides: its group (the pivot id); the family fills in the hinge once the body is built. */
+  readonly group: string;
+}
+
+/**
+ * Where the full-width bar crosses the lid: on the corner units' usual line, lifted clear of the rear plate; null when the
+ * body has no lid (pickups), the lid's group is unknown or the panel above the plate is too short for it (a warning says so).
+ */
+function planRearBar(layout: CarLayout): RearBarPlan | null {
+  if (layout.rearOpening === 'tailgate') return null;
+  const group = layout.rearOpening;
+  const tailTop = lowerTopAt(layout, layout.zTail);
+  const bumperTop = bumperTopY(layout, -1);
+  const usual = tailTop - Math.max(0.085, Math.min(0.2, tailTop - bumperTop - 0.04)) * 0.55 - 0.026;
+  const lineY = Math.max(usual, rearPlateHeight(layout) + PLATE_HEIGHT / 2 + REAR_BAR_PLATE_GAP + REAR_BAR_ZONE_HEIGHT / 2);
+  if (lineY + REAR_BAR_ZONE_HEIGHT / 2 + 0.02 > tailTop) return null;
+  const cornerHeight = Math.max(0.05, Math.min(0.2, 2 * (lineY - bumperTop - 0.02), 2 * (tailTop - lineY - 0.02)));
+  return { lineY, maxWidth: 2 * (rearPortalHalfWidth(layout) - SHUT_LINE_GAP_METERS - REAR_BAR_EDGE_CLEARANCE), cornerHeight, group };
 }
 
 function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop'): CarSockets {
@@ -120,13 +168,16 @@ function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop
       const maxWidth = Math.min(rearTaillampMaxWidth(layout), colSpan - 0.012);
       const centerX = portalHalf + colSpan * 0.52;
       const tailTop = lowerTopAt(layout, layout.zTail);
-      const maxHeight = Math.max(0.085, Math.min(0.2, tailTop - bumperTop - 0.04));
+      // A tall style (the pillar unit) takes the whole height between the bumper and the lower-body top.
+      const maxHeight = Math.max(0.085, Math.min(tailLampProfile(layout.taillampShape).tall ? TALL_TAILLAMP_HEIGHT : 0.2, tailTop - bumperTop - 0.04));
+      // The full-bar style centers its corner unit on the bar's line, so the strip and the unit read as one.
+      const bar = tailLampProfile(layout.taillampShape).connected ? planRearBar(layout) : null;
       lamps.push({
         id: `lamp.tail.${side}`, role: 'taillamp', side,
-        position: [sign * centerX, tailTop - maxHeight * 0.55 - 0.026, layout.zTail + 0.004],
+        position: [sign * centerX, bar ? bar.lineY : tailTop - maxHeight * 0.55 - 0.026, layout.zTail + 0.004],
         normal: [sign * 0.07, 0.01, -0.997],
         up: [0, 1, 0],
-        maxWidth, maxHeight,
+        maxWidth, maxHeight: bar ? bar.cornerHeight : maxHeight,
         flush: true,
       });
     }
@@ -136,6 +187,16 @@ function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop
       normal: [sign * 0.12, 0, 0.99],
       up: [0, 1, 0],
       maxWidth: 0.088, maxHeight: 0.056,
+    });
+  }
+  // The rear bar: one strip across the lid, on the line of the two corner units, clear of the plate.
+  const rearBar = !layout.bed && tailLampProfile(layout.taillampShape).connected ? planRearBar(layout) : null;
+  if (rearBar) {
+    lamps.push({
+      id: 'lamp.bar.rear', role: 'tail-bar', side: 'center',
+      position: [0, rearBar.lineY, layout.zTail], normal: [0, 0, -1], up: [0, 1, 0],
+      maxWidth: rearBar.maxWidth, maxHeight: REAR_BAR_ZONE_HEIGHT,
+      flush: true, attachGroup: rearBar.group,
     });
   }
   // One strip across the fascia, level with the lamps' top edge; the grille already ceded that band (computeFascia).
@@ -244,16 +305,19 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   const sockets = offerSockets(layout, tumblehome, roofType);
   // Every flush accessory (lamps, grille) declares its opening; the body shells are cut along all of them.
   const grilleOpening = grilleOpenings(layout, computeFascia(layout), readString(p, 'car.grilleStyle'));
-  const lampCuts: PrismCut[] = [
+  const lampCuts: LampCut[] = [
     ...sockets.lamps.flatMap((socket) =>
-      lampOpenings(context, socket, sockets.lamps).flatMap(({ frame, outlines, wMin, wMax }) => outlines.map((outline): PrismCut => ({ frame, outline, wMin, wMax }))),
+      lampOpenings(context, socket, sockets.lamps).flatMap(({ frame, outlines, wMin, wMax }) =>
+        outlines.map((outline): LampCut => ({ frame, outline, wMin, wMax, ...(socket.role === 'tail-bar' ? { parts: LID_CUT_PARTS } : {}) })),
+      ),
     ),
-    ...grilleOpening.outlines.map((outline): PrismCut => ({ frame: grilleOpening.frame, outline, wMin: -0.06, wMax: 0.06 })),
+    ...grilleOpening.outlines.map((outline): LampCut => ({ frame: grilleOpening.frame, outline, wMin: -0.06, wMax: 0.06 })),
   ];
   const cutForLamps = (part: AddPartInput): AddPartInput => {
-    if (lampCuts.length === 0 || !LAMP_CUT_PARTS.has(part.partId)) return part;
+    const cuts = lampCuts.filter((cut) => (cut.parts ? cut.parts(part.partId) : LAMP_CUT_PARTS.has(part.partId)));
+    if (cuts.length === 0) return part;
     const [px, py, pz] = part.position ?? [0, 0, 0];
-    const mesh = lampCuts.reduce(
+    const mesh = cuts.reduce(
       (current, cut) => cutMeshWithPrism(current, { ...cut, frame: { ...cut.frame, origin: [cut.frame.origin[0] - px, cut.frame.origin[1] - py, cut.frame.origin[2] - pz] } }),
       part.mesh,
     );
@@ -509,6 +573,8 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   // Flush lamps read the body around them so their lens and housing follow its curvature.
   const lampSockets = sockets.lamps.map((socket): LampSocket => {
     if (!socket.flush) return socket;
+    // The rear bar lies on the lid's flat rear panel (the plane of the tail): there is no curvature to probe.
+    if (socket.role === 'tail-bar') return { ...socket, surface: () => 0, ...(socket.attachGroup && body.groupOrigins.has(socket.attachGroup) ? { attachOrigin: body.groupOrigins.get(socket.attachGroup) as VectorTuple } : {}) };
     const frame = createSurfaceFrame(socket.position, socket.normal, socket.up);
     const reachU = socket.maxWidth / 2 + 0.06;
     const reachV = socket.maxHeight / 2 + 0.06;
@@ -552,9 +618,18 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
         relatedPaths: ['lights.lightBarFront', 'car.heightMeters', 'car.frontBumperLengthMm'],
       }]
     : [];
+  // The full-width bar was chosen and the body could carry it, but the panel above the rear plate is too short: say so.
+  const noTailBarRoom: Diagnostic[] = tailLampProfile(layout.taillampShape).connected && layout.rearOpening !== 'tailgate' && !sockets.lamps.some((socket) => socket.role === 'tail-bar')
+    ? [{
+        code: 'CAR_TAIL_BAR_NO_ROOM', severity: 'warning', path: 'parameters.lights.taillampShape',
+        message: 'A barra traseira não coube: entre a placa e o topo da traseira sobra menos de 7 cm, e a faixa de LED cruzaria a placa. Só as duas lanternas de canto foram desenhadas.',
+        hint: 'Escolha outro formato de lanterna, aumente a altura do carro ou use um para-choque mais baixo na traseira.',
+        relatedPaths: ['lights.taillampShape', 'car.heightMeters', 'car.licensePlates'],
+      }]
+    : [];
   return assembly.finalize({
     recipe,
-    diagnostics: [...extraDiagnostics, ...noRoom, ...fixtureDiagnostics],
+    diagnostics: [...extraDiagnostics, ...noRoom, ...noTailBarRoom, ...fixtureDiagnostics],
     modules: CAR_MODULES.map((module) => ({ id: module.id, version: module.version })).concat({ id: CAR_FAMILY_ID, version: CAR_GENERATOR_VERSION }),
     triangleBudget: CAR_TRIANGLE_BUDGET[recipe.lod],
     pivotAnchors: { 'ground-center': [0, 0, 0], 'rear-axle': [0, 0, layout.zRearAxle] },
