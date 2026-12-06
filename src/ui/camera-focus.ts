@@ -124,11 +124,12 @@ export function focusTargetForParameter(asset: AssetResult, key: string): Camera
     key === 'lights.headlampShape' ||
     key === 'lights.drl' ||
     key === 'lights.fogLamps' ||
+    key === 'lights.lightBarFront' ||
     key === 'lights.bezelStyle' ||
     key === 'lights.headlampColor'
   ) {
     const box =
-      boundsForParts(asset, (part) => part.partId.includes('headlamp') || part.partId.includes('drl') || part.partId.includes('fog') || part.partId.includes('grille'), 0.46) ??
+      boundsForParts(asset, (part) => part.partId.includes('headlamp') || part.partId.includes('drl') || part.partId.includes('light-bar') || part.partId.includes('fog') || part.partId.includes('grille'), 0.46) ??
       fallbackFront(asset);
     return makeTarget(box, [0.44, 0.16, 0.88], 1.16);
   }

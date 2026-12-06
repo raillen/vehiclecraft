@@ -7,7 +7,7 @@ import {
   type ParameterRecord,
   type ParameterValue,
 } from './contract';
-import { isChoiceAvailable, type ParameterDefinition } from './parameter-schema';
+import { isChoiceAvailable, isToggleAvailable, type ParameterDefinition } from './parameter-schema';
 import { validateSeed } from './seed';
 
 export interface ValidationResult {
@@ -282,8 +282,17 @@ export function validateRecipeEnvelope(
       }
     }
 
-    // Choice availability depends on other values, so it is checked once every value is known.
+    // Option availability depends on other values, so it is checked once every value is known.
     for (const def of schema) {
+      if (def.type === 'bool' && normalizedParams[def.key] === true && !isToggleAvailable(def, normalizedParams)) {
+        diagnostics.push({
+          code: 'PARAM_TOGGLE_UNAVAILABLE',
+          severity: 'error',
+          path: `parameters.${def.key}`,
+          message: `A opção "${def.label}" não combina com as outras escolhas atuais.`,
+          hint: def.unavailableHint ?? 'Desligue esta opção ou mude primeiro o parâmetro que a restringe.',
+        });
+      }
       if (def.type !== 'enum' && def.type !== 'part') continue;
       const choice = def.choices.find((entry) => entry.value === normalizedParams[def.key]);
       if (choice && !isChoiceAvailable(choice, normalizedParams)) {

@@ -221,6 +221,10 @@ export interface EnumParameterDefinition extends ParameterDefinitionBase<string>
 export interface BoolParameterDefinition extends ParameterDefinitionBase<boolean> {
   readonly type: 'bool';
   readonly trueWeight?: number;
+  /** Like a choice's rule: the option can only be on when this holds (e.g. no light bar with pop-up headlamps). */
+  readonly availableWhen?: ParameterCondition;
+  /** Shown beside the disabled switch and in the validation message. */
+  readonly unavailableHint?: string;
 }
 
 export interface ColorParameterDefinition extends ParameterDefinitionBase<string> {
@@ -300,4 +304,9 @@ export function readBoolean(parameters: ParameterRecord, key: string): boolean {
 
 export function isChoiceAvailable(choice: ParameterChoice, parameters: ParameterRecord): boolean {
   return choice.availableWhen ? choice.availableWhen(parameters) : true;
+}
+
+/** Whether an on/off option can be switched on with these parameters (off is always possible). */
+export function isToggleAvailable(definition: BoolParameterDefinition, parameters: ParameterRecord): boolean {
+  return definition.availableWhen ? definition.availableWhen(parameters) : true;
 }

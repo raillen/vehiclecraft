@@ -88,7 +88,25 @@ export interface FasciaLayout {
   /** Vertical band the grille must stay in: above the bumper (and plate), below the nose roll. */
   readonly grilleBottomY: number;
   readonly grilleTopY: number;
+  /** Zone of the front light bar (`light-bar` socket) between the headlamps, or null when there is none or no room. */
+  readonly lightBar: LightBarZone | null;
 }
+
+/** The strip across the fascia the light bar may occupy (a socket offer): centered on the car, top flush with the lamps'. */
+export interface LightBarZone {
+  readonly centerY: number;
+  readonly centerZ: number;
+  /** Between the outer edges of the headlamp sockets; the module trims it to the gap between the lamps it builds. */
+  readonly maxWidth: number;
+  readonly maxHeight: number;
+}
+
+/** Height of the bar's zone: a 18 mm lens, its 4 mm bezel on each side and 2 mm of clearance. */
+const LIGHT_BAR_ZONE_HEIGHT = 0.028;
+/** A grille band shorter than this (a 5 cm grille plus its lip) cannot cede its top to the bar: no bar then. */
+const GRILLE_MIN_HEIGHT = 0.06;
+/** Clear skin between the bar's zone and the grille box (the grille lip is allowed on top of it). */
+const LIGHT_BAR_GRILLE_GAP = 0.008;
 
 export const PLATE_WIDTH = 0.4;
 export const PLATE_HEIGHT = 0.13;
@@ -130,17 +148,32 @@ export function computeFascia(layout: CarLayout): FasciaLayout {
   // …and its outer end sits under the rounded shoulder, which is lower than the centerline top.
   const fasciaTop = Math.min(lowerTopAt(layout, zInner), skinTopAt(layout, zOuter, outerX), skinTopAt(layout, (zInner + zOuter) / 2, (innerX + outerX) / 2)) - 0.012;
   const lampMaxHeight = Math.max(0.075, Math.min(0.22, fasciaTop - bumperTop - 0.018));
+  const lampCenterY = fasciaTop - lampMaxHeight * 0.52 - 0.008;
+  const grilleBottomY = Math.max(bumperTop, frontPlateCenterY(layout) + PLATE_HEIGHT / 2) + FASCIA_GAP;
+  let grilleTopY = lowerTopAt(layout, layout.zNose) - 0.01;
+  // The bar runs along the top of the fascia, level with the lamps' top edge; the grille and whatever shares that band
+  // give way below it.
+  let lightBar: LightBarZone | null = null;
+  if (layout.lightBarFront) {
+    const barTop = lampCenterY + lampMaxHeight / 2;
+    const grilleTopBelowBar = barTop - LIGHT_BAR_ZONE_HEIGHT - LIGHT_BAR_GRILLE_GAP;
+    if (Math.min(grilleTopY, grilleTopBelowBar) - grilleBottomY >= GRILLE_MIN_HEIGHT) {
+      grilleTopY = Math.min(grilleTopY, grilleTopBelowBar);
+      lightBar = { centerY: barTop - LIGHT_BAR_ZONE_HEIGHT / 2, centerZ: layout.zNose, maxWidth: 2 * (lampCenterX + (chord * 0.96) / 2), maxHeight: LIGHT_BAR_ZONE_HEIGHT };
+    }
+  }
   return {
     halfWidth,
-    lampCenterY: fasciaTop - lampMaxHeight * 0.52 - 0.008,
+    lampCenterY,
     lampMaxWidth: chord * 0.96,
     lampMaxHeight,
     lampCenterX,
     lampCenterZ,
     lampNormal: normal,
     grilleHalfWidth: Math.max(0.11, Math.min(halfWidth, innerX - 0.035)),
-    grilleBottomY: Math.max(bumperTop, frontPlateCenterY(layout) + PLATE_HEIGHT / 2) + FASCIA_GAP,
-    grilleTopY: lowerTopAt(layout, layout.zNose) - 0.01,
+    grilleBottomY,
+    grilleTopY,
+    lightBar,
   };
 }
 
@@ -607,19 +640,34 @@ function grilleOutline(layout: CarLayout, width: number, height: number, inset =
 /** How far the grille sits back into its body opening (only the surround's lip stays proud, ~6–8 mm). */
 const GRILLE_RECESS = 0.016;
 
+/**
+ * How far the grille's surround overshoots its box: era lips are up to 8 mm; twin kidneys have no inset and are 4 % taller,
+ * so their 18 mm surround stands out. The room under a light bar is measured from the box top minus this.
+ */
+function grilleLipAllowance(style: string): number {
+  return style === 'twin-kidney' ? 0.028 : 0.01;
+}
+
 /** Grille size and height, shared by the grille builder and the body opening it sits in. */
 function grilleBox(layout: CarLayout, fascia: FasciaLayout, style: string): { readonly width: number; readonly height: number; readonly cy: number } {
   const widthScale = layout.era === 'modern' ? 2.12 : layout.era === 'eighties' ? 2.02 : 2.04;
   // Never wider than the space reserved between the headlamps (the surround adds ~2 cm around it).
   const width = Math.min(fascia.grilleHalfWidth * (style === 'vintage-vertical' ? 1.35 : widthScale), fascia.grilleHalfWidth * 2);
-  // The grille lives in the lamp band: it never reaches down into the bumper or over the plate.
-  const band = Math.max(0.05, fascia.grilleTopY - fascia.grilleBottomY);
+  // The grille lives in the lamp band: it never reaches down into the bumper or over the plate, nor up into the light bar.
+  const top = fascia.grilleTopY - (fascia.lightBar ? grilleLipAllowance(style) : 0);
+  const band = Math.max(0.05, top - fascia.grilleBottomY);
   const height = Math.min(
     band,
     Math.max(0.08, fascia.lampMaxHeight * (style === 'vintage-vertical' ? 1.28 : layout.era === 'modern' ? 1.02 : 0.92)),
   );
   const wanted = fascia.lampCenterY - (style === 'vintage-vertical' ? 0.016 : layout.era === 'modern' ? 0.008 : 0);
-  return { width, height, cy: Math.min(fascia.grilleTopY - height / 2, Math.max(fascia.grilleBottomY + height / 2, wanted)) };
+  return { width, height, cy: Math.min(top - height / 2, Math.max(fascia.grilleBottomY + height / 2, wanted)) };
+}
+
+/** Inner outline of the tall vintage grille: 10 cm at least, 4 cm when a light bar leaves less room. */
+function vintageInnerOutline(fascia: FasciaLayout, width: number, height: number): OutlinePoint[] {
+  const inner = Math.max(fascia.lightBar ? 0.04 : 0.1, height - 0.02);
+  return roundedRectOutline(Math.max(0.12, width - 0.02), inner, Math.min(0.022, inner * 0.4), 2);
 }
 
 /**
@@ -638,7 +686,7 @@ export function grilleOpenings(layout: CarLayout, fascia: FasciaLayout, style: s
   }
   const inner =
     style === 'vintage-vertical'
-      ? roundedRectOutline(Math.max(0.12, width - 0.02), Math.max(0.1, height - 0.02), 0.022, 2)
+      ? vintageInnerOutline(fascia, width, height)
       : grilleOutline(layout, width, height, 0.012);
   return { frame, outlines: [inner] };
 }
@@ -685,7 +733,7 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
   } else {
     const inner =
       style === 'vintage-vertical'
-        ? roundedRectOutline(Math.max(0.12, width - 0.02), Math.max(0.1, height - 0.02), 0.022, 2)
+        ? vintageInnerOutline(fascia, width, height)
         : grilleOutline(layout, width, height, 0.012);
     frameMesh =
       lod < 2
@@ -700,8 +748,10 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
   }
 
   // Layered automotive emblem medallion (outer beveled ring + crisp center bar)
-  const badgeR = Math.min(0.036, height * 0.34);
-  const emblemY = style === 'twin-kidney' ? cy + height * 0.58 : cy + height * 0.04;
+  // Under a light bar the twin-kidney emblem cannot ride above the inserts: it shrinks to fit the bridge between them.
+  const barBridge = fascia.lightBar !== null && style === 'twin-kidney';
+  const badgeR = Math.min(0.036, height * 0.34, barBridge ? 0.024 : Infinity);
+  const emblemY = style === 'twin-kidney' && !barBridge ? cy + height * 0.58 : cy + height * 0.04;
   const emblemCenter: VectorTuple = [0, emblemY, layout.zNose + 0.021];
   const emblemBarFrame = createSurfaceFrame([0, emblemY, layout.zNose + 0.022], [0, 0, 1], [0, 1, 0]);
   const emblemCore = buildExtrudedOutlineMesh({ outline: roundedRectOutline(badgeR * 1.55, badgeR * 0.36, 0.003, 1), frame: emblemBarFrame, depth: 0.006 });

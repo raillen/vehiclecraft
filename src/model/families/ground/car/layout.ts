@@ -1,7 +1,7 @@
 // Pure dimensional layout of ground.car shared by validation and geometry (meters, unscaled vehicle frame:
 // +Y up, +Z forward, +X left, origin on the ground at the wheelbase center). ADR-08, ADR-11.
 import type { ParameterRecord } from '../../../assets/contract';
-import { readNumber, readString } from '../../../assets/parameter-schema';
+import { readBoolean, readNumber, readString } from '../../../assets/parameter-schema';
 import { computeWheelDimensions, wheelOutboardShift, type WheelDimensions } from '../../../modules/wheel-set';
 import type { CarBodyStyle, CarEra } from './archetypes';
 import { ROOF_PROFILE, roofApexZ, roofRearDropRatio, type RearShape } from './profile';
@@ -50,6 +50,8 @@ export interface CarLayout {
   readonly seatHPoint: number;
   /** Fixed rear taillamp width relative to the default (`lights.taillampWidthFrac`). */
   readonly taillampWidthFrac: number;
+  /** A front light bar is requested (`lights.lightBarFront`) and this nose and headlamp can carry it. */
+  readonly lightBarFront: boolean;
   /** Body morphs (ADR-14, DrivAerNet groups B/E/G): 0 = the base shape. */
   /** tan of the sedan trunk-lid slope (down toward the tail). */
   readonly trunkLidSlope: number;
@@ -214,6 +216,18 @@ export const ARCH_CLEARANCE_METERS = 0.032;
 /** Realistic automotive shut-line gap (2.2 mm per panel edge, backed by dark recessed aperture seals). */
 export const SHUT_LINE_GAP_METERS = 0.0022;
 
+/**
+ * Noses with a fascia band between the headlamps wide enough for a light bar. The formula nose (a narrow cone) and the
+ * brass-era nose (a tall radiator) are geometrically able to carry one, but no such car ever wore a front LED strip.
+ */
+const LIGHT_BAR_NOSES: readonly string[] = ['rounded', 'wedge', 'boxy'];
+
+/** Whether the front light bar can exist with these parameters: not with pop-up headlamps, and only on a fitting nose. */
+export function lightBarAvailable(parameters: ParameterRecord): boolean {
+  const nose = parameters['car.noseShape'];
+  return parameters['lights.headlampShape'] !== 'popup' && typeof nose === 'string' && LIGHT_BAR_NOSES.includes(nose);
+}
+
 export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   const wheel = computeWheelDimensions(parameters);
   const bodyStyle = readString(parameters, 'car.bodyStyle') as CarBodyStyle;
@@ -325,6 +339,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     archClearance,
     seatHPoint: readNumber(parameters, 'seating.hPointHeightMm') / 1000,
     taillampWidthFrac: readNumber(parameters, 'lights.taillampWidthFrac'),
+    lightBarFront: readBoolean(parameters, 'lights.lightBarFront') && lightBarAvailable(parameters),
     trunkLidSlope: bodyStyle === 'sedan' ? Math.tan((readNumber(parameters, 'car.trunklidAngleDegrees') * Math.PI) / 180) : 0,
     trunkLidCurvature: bodyStyle === 'sedan' ? readNumber(parameters, 'car.trunklidCurvature') : 0,
     diffuserSlope: Math.tan((readNumber(parameters, 'car.diffuserAngleDegrees') * Math.PI) / 180),

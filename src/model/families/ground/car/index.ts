@@ -12,7 +12,7 @@ import { describePowertrainFeatures, POWERTRAIN_MODULE } from '../../../modules/
 import { SEATED_HEAD_CLEARANCE, SEATING_MODULE } from '../../../modules/seating';
 import { WHEEL_SET_MODULE } from '../../../modules/wheel-set';
 import { archetypeRange, archetypeWeights, type CarBodyStyle } from './archetypes';
-import { computeCarLayout, computeHoodHeightAt, STEERING_WHEEL_ABOVE_BELT, type CarLayout } from './layout';
+import { computeCarLayout, computeHoodHeightAt, lightBarAvailable, STEERING_WHEEL_ABOVE_BELT, type CarLayout } from './layout';
 import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch } from './schema';
 
 export { CAR_FAMILY_ID } from './schema';
@@ -51,6 +51,12 @@ const COMPOSED: ComposedSchema = composeVehicleSchema(
         },
         'lights.taillampShape': { randomWeightsWhen: archetypeWeights.taillamp },
         'lights.drlStyle': { randomWeightsWhen: archetypeWeights.drl },
+        'lights.lightBarFront': {
+          toggleAvailability: {
+            availableWhen: lightBarAvailable,
+            unavailableHint: 'A barra de luz dianteira não existe com faróis escamoteáveis (o bico guarda os faróis num bolsão) nem com as frentes de Fórmula e Clássica (sem faixa entre os faróis). Escolha outro farol ou outra frente.',
+          },
+        },
       },
     },
     { module: GLAZING_MODULE },
@@ -128,6 +134,8 @@ export function normalizeCarParameters(parameters: ParameterRecord): ParameterRe
   if (next['lights.headlampShape'] === 'popup' && nose !== 'wedge' && nose !== 'rounded') {
     next['lights.headlampShape'] = 'rectangular';
   }
+  // The bar gives way to a pop-up headlamp or a nose without a fascia band (the switch shows why it is unavailable).
+  if (next['lights.lightBarFront'] === true && !lightBarAvailable(next)) next['lights.lightBarFront'] = false;
   return next;
 }
 
