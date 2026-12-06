@@ -136,6 +136,12 @@ export function skinTopAt(layout: CarLayout, z: number, x: number): number {
   return Number.isFinite(top) ? top : lowerTopAt(layout, z);
 }
 
+/** Height where the door side stops being a wall and starts curling into the shoulder at z (start of the shoulder arc). */
+export function shoulderStartAt(layout: CarLayout, z: number): number {
+  const points = lowerSection(layout, z, { sideBottom: layout.yFloor, arcSegments: 4, bed: false, bedTubTop: null });
+  return (points[lowerIndices(4).doorBottom + 3] as ProfilePoint)[1];
+}
+
 /** Narrowest skin half width over a vertical span at z (for boxes that cover the whole span). */
 export function minSkinHalfWidth(layout: CarLayout, z: number, yLow: number, yHigh: number): number {
   let narrowest = Infinity;

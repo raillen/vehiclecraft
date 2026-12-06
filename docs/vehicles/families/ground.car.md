@@ -109,6 +109,7 @@ Regras de desenho da v3 (cada uma com a origem no comentário do código):
 | Fáscia em faixas | grade entre placa e nariz; placa no topo do para-choque; entrada de ar e difusor abaixo da placa | revisão do mantenedor |
 | Peças internas | vedações, pisos e anteparas seguem a pele real (`skinHalfWidthAt`) | `tests/fitment.test.ts` |
 | Deformações (ADR-14, DrivAerNet++) | `archFlareMeters` (para-lama, −25…+55 mm, some no ombro), `pillarThicknessPct` (colunas A/B/C), `diffuserAngleDegrees` (assoalho sobe entre as rodas traseiras, com aletas), `rampAngleDegrees` (base do para-choque traseiro sobe), `trunklidAngleDegrees` + `trunklidCurvature` (tampa do sedã), `frontBumperCurvature` + `frontBumperLengthMm`, `rearWindowLengthMm`; mais `archClearanceMm` e `beltRiseMm`. Todas `fixed` menos o para-lama; padrão 0 = forma anterior | [ADR-14](../../decisoes/adr-14-deformacoes-carroceria.md), `tests/body-morphs.test.ts` |
+| Retrovisores e maçanetas (ADR-15, DrivAerNet++ C/F) | `mirrorYawDegrees` (±20°: a cabeça gira inteira em torno da dobradiça da base; + = ponta para trás), `mirrorShiftForwardMm` (−40…+60) e `mirrorShiftUpMm` (−10…+40) movem só a cabeça e o braço, a base não sai do lugar; `handleThicknessMm` (−20…+30, projeção), `handleShiftForwardMm` (±50) e `handleShiftUpMm` (±30) deslizam a maçaneta e a concha sobre a pele real da porta (centro com a folga de repouso, giro para o plano da pele); para cima a maçaneta para onde o ombro começa. Todas `fixed`, padrão 0 = forma anterior | [ADR-15](../../decisoes/adr-15-retrovisores-macanetas.md), `tests/mirrors-handles.test.ts` |
 | Rodas | bitola por eixo: cada pneu fica 12 mm para dentro da lateral (o traseiro largo recua o cubo); caixas e assoalho usam a face interna mais interna (`wheelInnerFaceX`); `CAR_WHEEL_POKE` (aviso) quando o ET joga o pneu para fora da lataria; o sorteio usa ET 28–45 | `tests/wheels.test.ts` |
 
 Verificação visual: `node scripts/capture.mjs` (vistas ortográficas `side`/`front`/`back`/`top` comparáveis a blueprint).
@@ -126,6 +127,7 @@ Verificação visual: `node scripts/capture.mjs` (vistas ortográficas `side`/`f
 | `CAR_REAR_DOOR_TOO_SHORT` | porta traseira estreita demais entre a coluna B e a caixa de roda |
 | `CAR_BED_TOO_SHORT` | picape sem comprimento para caçamba atrás da cabine |
 | `CAR_ELECTRIC_OPEN_GRILLE` (info) | elétrico com grade aberta |
+| `CAR_HANDLE_UP_LIMITED` (aviso, emitido na geração) | `handleShiftUpMm` acima de onde a porta é plana: a maçaneta sobe só até o começo do ombro |
 
 ## 5. Presets
 

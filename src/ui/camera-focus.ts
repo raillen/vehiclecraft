@@ -166,14 +166,14 @@ export function focusTargetForParameter(asset: AssetResult, key: string): Camera
     return makeTarget(box, dir, key === 'car.cladding' || key === 'car.sideSkirtStyle' ? 1.48 : 1.24);
   }
 
-  if (key === 'car.mirrors' || key === 'car.mirrorStyle') {
+  if (key.startsWith('car.mirror')) {
     const box =
       boundsForParts(asset, (part) => part.partId.includes('door.front.left.mirror') || part.partId.includes('mirror'), 0.28) ??
       fallbackSide(asset);
     return makeTarget(box, [0.66, 0.22, 0.72], 1.35);
   }
 
-  if (key === 'car.handleStyle' || key === 'car.characterLine' || key === 'car.moldingStyle' || key === 'car.doorCount') {
+  if (key.startsWith('car.handle') || key === 'car.characterLine' || key === 'car.moldingStyle' || key === 'car.doorCount') {
     const box =
       boundsForParts(asset, (part) => part.partId.includes('door.front.left'), 0.62) ??
       fallbackSide(asset);
