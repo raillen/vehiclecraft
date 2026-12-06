@@ -37,6 +37,7 @@ import {
   shoulderStartAt,
   skinHalfWidthAt,
   skinTopAt,
+  bumperTopY,
   underbodyRiseAt,
 } from './sections';
 
@@ -127,6 +128,11 @@ export function rearPlateCenterY(layout: CarLayout): number | null {
   const height = bumperHeightFor(layout, -1);
   if (!layout.bed && height < 0.22) return null;
   return Math.max(base + PLATE_HEIGHT / 2 + 0.008, base + height - 0.014 - PLATE_HEIGHT / 2);
+}
+
+/** Rear plate center height: on the bumper when it is tall enough, otherwise on the panel above it (the lid). */
+export function rearPlateY(layout: CarLayout): number {
+  return rearPlateCenterY(layout) ?? bumperTopY(layout, -1) + 0.095;
 }
 
 export function computeFascia(layout: CarLayout): FasciaLayout {

@@ -50,6 +50,8 @@ export interface CarLayout {
   readonly seatHPoint: number;
   /** Fixed rear taillamp width relative to the default (`lights.taillampWidthFrac`). */
   readonly taillampWidthFrac: number;
+  /** Taillamp style (`lights.taillampShape`): tall and full-width styles ask the rear for a different place (TAIL_LAMP_PROFILES). */
+  readonly taillampShape: string;
   /** A front light bar is requested (`lights.lightBarFront`) and this nose and headlamp can carry it. */
   readonly lightBarFront: boolean;
   /** Body morphs (ADR-14, DrivAerNet groups B/E/G): 0 = the base shape. */
@@ -376,6 +378,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     archClearance,
     seatHPoint: readNumber(parameters, 'seating.hPointHeightMm') / 1000,
     taillampWidthFrac: readNumber(parameters, 'lights.taillampWidthFrac'),
+    taillampShape: readString(parameters, 'lights.taillampShape'),
     lightBarFront: readBoolean(parameters, 'lights.lightBarFront') && lightBarAvailable(parameters),
     trunkLidSlope: bodyStyle === 'sedan' ? Math.tan((readNumber(parameters, 'car.trunklidAngleDegrees') * Math.PI) / 180) : 0,
     trunkLidCurvature: bodyStyle === 'sedan' ? readNumber(parameters, 'car.trunklidCurvature') : 0,

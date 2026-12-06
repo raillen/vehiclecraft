@@ -22,6 +22,13 @@ export type { CarBodyStyle, CarEra } from './archetypes';
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
 export const CAR_GENERATOR_VERSION = 9;
 
+/**
+ * Taillamp styles that need a rear column wide enough for several cells or a lid for the bar. A pickup's lamp sits on the
+ * bed wall (5–8 cm), where only a tall narrow unit fits.
+ */
+const PICKUP_BLOCKED_TAIL_SHAPES: readonly string[] = ['tricolor-block', 'l-cell', 'dual-round', 'triple-round', 'tri-bar'];
+const PICKUP_TAIL_HINT = 'A lanterna da picape fica na parede da caçamba, estreita demais para este formato de várias células. Escolha Vertical alta ou Faixa de LED.';
+
 const COMPOSED: ComposedSchema = composeVehicleSchema(
   { module: BASE_MODULE, overrides: { 'base.paintFinish': { randomWeightsWhen: archetypeWeights.finish } } },
   [
@@ -49,7 +56,18 @@ const COMPOSED: ComposedSchema = composeVehicleSchema(
             },
           },
         },
-        'lights.taillampShape': { randomWeightsWhen: archetypeWeights.taillamp },
+        'lights.taillampShape': {
+          randomWeightsWhen: archetypeWeights.taillamp,
+          choiceOverrides: {
+            ...Object.fromEntries(
+              PICKUP_BLOCKED_TAIL_SHAPES.map((shape) => [shape, { availableWhen: (p: ParameterRecord) => p['car.bodyStyle'] !== 'pickup', unavailableHint: PICKUP_TAIL_HINT }]),
+            ),
+            'full-bar': {
+              availableWhen: (p) => p['car.bodyStyle'] !== 'pickup',
+              unavailableHint: 'A barra traseira de ponta a ponta cruza a tampa traseira; a picape tem caçamba e não tem tampa nem porta-malas de carroceria. Escolha Vertical alta ou Faixa de LED.',
+            },
+          },
+        },
         'lights.drlStyle': { randomWeightsWhen: archetypeWeights.drl },
         'lights.lightBarFront': {
           toggleAvailability: {
@@ -134,6 +152,9 @@ export function normalizeCarParameters(parameters: ParameterRecord): ParameterRe
   if (next['lights.headlampShape'] === 'popup' && nose !== 'wedge' && nose !== 'rounded') {
     next['lights.headlampShape'] = 'rectangular';
   }
+  // A pickup bed holds only a tall narrow lamp: the multi-cell and full-width styles give way to the pillar unit.
+  const tail = next['lights.taillampShape'];
+  if (style === 'pickup' && typeof tail === 'string' && (tail === 'full-bar' || PICKUP_BLOCKED_TAIL_SHAPES.includes(tail))) next['lights.taillampShape'] = 'pillar';
   // The bar gives way to a pop-up headlamp or a nose without a fascia band (the switch shows why it is unavailable).
   if (next['lights.lightBarFront'] === true && !lightBarAvailable(next)) next['lights.lightBarFront'] = false;
   return next;
