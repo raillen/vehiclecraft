@@ -13,11 +13,12 @@ import {
 } from '../src/generators/ground/car/sections';
 import type { AssetResult, ParameterRecord } from '../src/model/assets/contract';
 import { computeCarLayout, type CarLayout } from '../src/model/families/ground/car';
-import { car, generateValid, recipeWith } from './helpers';
+import { car, generateValid, recipeWith, TAPER_EXTREMES } from './helpers';
 
 const FIXED_KEYS = [
   'car.archClearanceMm', 'car.beltRiseMm', 'car.pillarThicknessPct', 'car.frontBumperLengthMm', 'car.frontBumperCurvature',
   'car.rearWindowLengthMm', 'car.trunklidAngleDegrees', 'car.trunklidCurvature', 'car.diffuserAngleDegrees', 'car.rampAngleDegrees',
+  'car.noseTaperPct', 'car.tailTaperPct',
 ] as const;
 const MORPH_KEYS = [...FIXED_KEYS, 'car.archFlareMeters'] as const;
 const STYLES = ['hatch', 'sedan', 'wagon', 'suv', 'pickup'] as const;
@@ -125,7 +126,11 @@ describe('body morphs — shapes', () => {
   });
 
   it('nothing pokes above a tilted or crowned sedan deck (seals, rails, panels follow it)', () => {
-    for (const extra of [{ 'car.trunklidAngleDegrees': 8, 'car.trunklidCurvature': 0.6 }, { 'car.trunklidAngleDegrees': 20 }, { 'car.trunklidAngleDegrees': -8, 'car.trunklidCurvature': -0.4 }]) {
+    for (const extra of [
+      { 'car.trunklidAngleDegrees': 8, 'car.trunklidCurvature': 0.6 }, { 'car.trunklidAngleDegrees': 20 }, { 'car.trunklidAngleDegrees': -8, 'car.trunklidCurvature': -0.4 },
+      // The tail teardrop narrows the deck toward the tail: the parts on it follow (ADR-14).
+      { ...TAPER_EXTREMES[0], 'car.trunklidAngleDegrees': 8, 'car.trunklidCurvature': 0.6 }, { ...TAPER_EXTREMES[1], 'car.trunklidAngleDegrees': 20 },
+    ]) {
       const asset = generateValid(recipeWith({ ...SEDAN, ...extra }));
       const layout = computeCarLayout(asset.recipe.parameters);
       for (const part of asset.parts) {
@@ -249,8 +254,8 @@ describe('body morphs — robustness', () => {
 
   it('with a steep diffuser and ramp nothing hangs under the raised underbody (only wheels, strakes and exhaust tips)', () => {
     const ALLOWED = (partId: string): boolean => partId.startsWith('wheel.') || partId === 'body.diffuser-strakes' || partId === 'powertrain.exhaust';
-    for (const bodyStyle of STYLES) {
-      const asset = generateValid(recipeWith({ 'car.bodyStyle': bodyStyle, 'car.doorCount': DOORS[bodyStyle], 'car.diffuserAngleDegrees': 15, 'car.rampAngleDegrees': 15 }));
+    for (const [bodyStyle, taper] of STYLES.flatMap((style) => [...TAPER_EXTREMES, {}].map((extreme) => [style, extreme] as const))) {
+      const asset = generateValid(recipeWith({ 'car.bodyStyle': bodyStyle, 'car.doorCount': DOORS[bodyStyle], 'car.diffuserAngleDegrees': 15, 'car.rampAngleDegrees': 15, ...taper }));
       const layout = computeCarLayout(asset.recipe.parameters);
       for (const part of asset.parts) {
         if (ALLOWED(part.partId)) continue;
@@ -263,7 +268,7 @@ describe('body morphs — robustness', () => {
           const x = (part.mesh.positions[i] ?? 0) + px;
           if (Math.abs(x) > skinHalfWidthAt(layout, z, layout.yBelt - 0.16)) continue;
           const y = (part.mesh.positions[i + 1] ?? 0) + py;
-          assert.ok(y >= lowerFloorAt(layout, z) - tolerance, `${bodyStyle}: ${part.partId} hangs ${(lowerFloorAt(layout, z) - y).toFixed(3)} m under the underbody at z ${z.toFixed(2)}`);
+          assert.ok(y >= lowerFloorAt(layout, z) - tolerance, `${bodyStyle}: ${part.partId} hangs ${(lowerFloorAt(layout, z) - y).toFixed(3)} m under the underbody at z ${z.toFixed(2)} (${JSON.stringify(taper)})`);
         }
       }
     }

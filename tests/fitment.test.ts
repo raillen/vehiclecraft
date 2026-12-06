@@ -2,12 +2,13 @@
 // must not cover the plate, and interior parts (seals, bay walls) must stay behind the body skin.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { computeFascia } from '../src/generators/ground/car/details';
 import { lowerTopAt, skinHalfWidthAt, skinTopAt } from '../src/generators/ground/car/sections';
 import { createSurfaceFrame, triangulateOutline } from '../src/generators/shared/panel';
 import { cutMeshWithPrism } from '../src/generators/shared/mesh-cut';
 import type { AssetPart, MeshData } from '../src/model/assets/contract';
 import { computeCarLayout } from '../src/model/families/ground/car';
-import { generateValid, PRESETS, presetRecipe } from './helpers';
+import { DETECTOR_SCENARIOS, generateValid } from './helpers';
 
 /** Flat 1 × 1 m grid in the XY plane facing +Z, `n` × `n` cells. */
 function grid(n: number): MeshData {
@@ -96,22 +97,22 @@ const yRange = (part: AssetPart | undefined): [number, number] => {
 
 describe('fascia stacking', () => {
   it('keeps the grille above the front plate on every preset', () => {
-    for (const preset of PRESETS) {
-      const asset = generateValid(presetRecipe(preset, 0));
+    for (const { name, recipe } of DETECTOR_SCENARIOS) {
+      const asset = generateValid(recipe);
       const plate = asset.parts.find((part) => part.partId === 'body.plate-front');
       const grille = asset.parts.find((part) => part.partId === 'grille.frame');
       if (!plate || !grille) continue;
       const [, plateTop] = yRange(plate);
       const [grilleBottom] = yRange(grille);
-      assert.ok(grilleBottom >= plateTop - 0.002, `${preset.id}: grille bottom ${grilleBottom.toFixed(3)} under plate top ${plateTop.toFixed(3)}`);
+      assert.ok(grilleBottom >= plateTop - 0.002, `${name}: grille bottom ${grilleBottom.toFixed(3)} under plate top ${plateTop.toFixed(3)}`);
     }
   });
 });
 
 describe('interior parts stay behind the skin', () => {
   it('door seals and bay walls never poke through the barrel sides or the bowed nose', () => {
-    for (const preset of PRESETS) {
-      const asset = generateValid(presetRecipe(preset, 0));
+    for (const { name, recipe } of DETECTOR_SCENARIOS) {
+      const asset = generateValid(recipe);
       const layout = computeCarLayout(asset.recipe.parameters);
       for (const part of asset.parts.filter((candidate) => candidate.partId === 'interior.aperture-seals' || candidate.partId === 'interior.bays')) {
         const [px, py, pz] = part.transform.position;
@@ -123,7 +124,7 @@ describe('interior parts stay behind the skin', () => {
           const nearArch = [layout.zFrontAxle, layout.zRearAxle].some((axle) => Math.abs(z - axle) < layout.archRadius + 0.06);
           if (nearArch || y < layout.yFloor + 0.06 || y > layout.yBelt - 0.06 || z > layout.zNose - 0.02 || z < layout.zTail + 0.04) continue;
           const skin = skinHalfWidthAt(layout, z, y);
-          assert.ok(x <= skin + 0.003, `${preset.id} ${part.partId}: x ${x.toFixed(3)} outside skin ${skin.toFixed(3)} at y ${y.toFixed(2)} z ${z.toFixed(2)}`);
+          assert.ok(x <= skin + 0.003, `${name} ${part.partId}: x ${x.toFixed(3)} outside skin ${skin.toFixed(3)} at y ${y.toFixed(2)} z ${z.toFixed(2)}`);
         }
       }
     }
@@ -132,8 +133,8 @@ describe('interior parts stay behind the skin', () => {
 
 describe('detector: nothing pokes out of the body or into its neighbours', () => {
   it('fixed interior and engine parts stay under the real body top (shoulder included) and behind the nose', () => {
-    for (const preset of PRESETS) {
-      const asset = generateValid(presetRecipe(preset, 0));
+    for (const { name, recipe } of DETECTOR_SCENARIOS) {
+      const asset = generateValid(recipe);
       const layout = computeCarLayout(asset.recipe.parameters);
       const moving = new Set(asset.metadata.pivots.flatMap((pivot) => pivot.partIds));
       const hidden = asset.parts.filter((part) => (part.partId.startsWith('interior.') || part.partId.startsWith('powertrain.')) && !moving.has(part.partId));
@@ -145,9 +146,9 @@ describe('detector: nothing pokes out of the body or into its neighbours', () =>
           const z: number = (part.mesh.positions[i + 2] ?? 0) + pz;
           // Under the hood and nose only (z ahead of the cowl), inside the body's width at that height.
           if (z <= layout.zCowl + 0.02 || x > skinHalfWidthAt(layout, z, Math.min(y, lowerTopAt(layout, z) - 0.07))) continue;
-          assert.ok(z <= layout.zNose + 0.001, `${preset.id} ${part.partId}: ahead of the nose at z ${z.toFixed(3)}`);
+          assert.ok(z <= layout.zNose + 0.001, `${name} ${part.partId}: ahead of the nose at z ${z.toFixed(3)}`);
           const top = skinTopAt(layout, z, x);
-          assert.ok(y <= top + 0.003, `${preset.id} ${part.partId}: ${((y - top) * 1000).toFixed(0)} mm above the body at x ${x.toFixed(2)} z ${z.toFixed(2)}`);
+          assert.ok(y <= top + 0.003, `${name} ${part.partId}: ${((y - top) * 1000).toFixed(0)} mm above the body at x ${x.toFixed(2)} z ${z.toFixed(2)}`);
         }
       }
     }
@@ -165,15 +166,15 @@ describe('detector: nothing pokes out of the body or into its neighbours', () =>
       }
       return Number.isFinite(xMin) ? { xMin, xMax, yMin, yMax } : null;
     };
-    for (const preset of PRESETS) {
-      const asset = generateValid(presetRecipe(preset, 0));
+    for (const { name, recipe } of DETECTOR_SCENARIOS) {
+      const asset = generateValid(recipe);
       if (asset.recipe.parameters['lights.headlampShape'] === 'popup') continue;
       const lamp = leftBox(asset.parts.find((part) => part.partId === 'lights.headlamp.bezel'));
       if (!lamp) continue;
       for (const id of ['grille.frame', 'grille.bars', 'grille.insert']) {
         const grille = leftBox(asset.parts.find((part) => part.partId === id));
         if (!grille || grille.yMax < lamp.yMin || grille.yMin > lamp.yMax) continue;
-        assert.ok(grille.xMax <= lamp.xMin + 0.002, `${preset.id}: ${id} reaches x ${grille.xMax.toFixed(3)} over the headlamp starting at ${lamp.xMin.toFixed(3)}`);
+        assert.ok(grille.xMax <= lamp.xMin + 0.002, `${name}: ${id} reaches x ${grille.xMax.toFixed(3)} over the headlamp starting at ${lamp.xMin.toFixed(3)}`);
       }
     }
   });
@@ -185,24 +186,24 @@ describe('detector: nothing pokes out of the body or into its neighbours', () =>
       for (let i = 2; i < part.mesh.positions.length; i += 3) z = Math.max(z, (part.mesh.positions[i] ?? 0) + part.transform.position[2]);
       return z;
     };
-    for (const preset of PRESETS) {
-      const asset = generateValid(presetRecipe(preset, 0));
+    for (const { name, recipe } of DETECTOR_SCENARIOS) {
+      const asset = generateValid(recipe);
       if (asset.recipe.parameters['lights.headlampShape'] === 'popup') continue;
       const layout = computeCarLayout(asset.recipe.parameters);
       for (const id of ['lights.headlamp.lens', 'lights.headlamp.bezel']) {
-        assert.ok(frontmost(asset.parts.find((part) => part.partId === id)) <= layout.zNose + 0.002, `${preset.id}: ${id} stands proud of the nose`);
+        assert.ok(frontmost(asset.parts.find((part) => part.partId === id)) <= layout.zNose + 0.002, `${name}: ${id} stands proud of the nose`);
       }
       const grilleLip = frontmost(asset.parts.find((part) => part.partId === 'grille.frame')) - layout.zNose;
-      assert.ok(grilleLip <= 0.012, `${preset.id}: grille surround ${(grilleLip * 1000).toFixed(0)} mm proud`);
+      assert.ok(grilleLip <= 0.012, `${name}: grille surround ${(grilleLip * 1000).toFixed(0)} mm proud`);
     }
   });
 
   it('the loft meets its end caps: no open seam across the top of the nose or the tail', () => {
-    for (const preset of PRESETS) {
-      const asset = generateValid(presetRecipe(preset, 0));
+    for (const { name, recipe } of DETECTOR_SCENARIOS) {
+      const asset = generateValid(recipe);
       const layout = computeCarLayout(asset.recipe.parameters);
       const key = (x: number, y: number, z: number): string => `${x.toFixed(4)},${y.toFixed(4)},${z.toFixed(4)}`;
-      const edges = new Map<string, { count: number; mid: [number, number, number] }>();
+      const edges = new Map<string, { count: number; mid: [number, number, number]; ends: [number, number, number][] }>();
       for (const part of asset.parts.filter((candidate) => ['body.lower', 'body.front-face', 'body.rear-face'].includes(candidate.partId))) {
         const [px, py, pz] = part.transform.position;
         const corner = (i: number): [string, [number, number, number]] => {
@@ -215,7 +216,7 @@ describe('detector: nothing pokes out of the body or into its neighbours', () =>
             const [ka, ca] = vs[e] as [string, [number, number, number]];
             const [kb, cb] = vs[(e + 1) % 3] as [string, [number, number, number]];
             const id = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-            const entry = edges.get(id) ?? { count: 0, mid: [(ca[0] + cb[0]) / 2, (ca[1] + cb[1]) / 2, (ca[2] + cb[2]) / 2] as [number, number, number] };
+            const entry = edges.get(id) ?? { count: 0, mid: [(ca[0] + cb[0]) / 2, (ca[1] + cb[1]) / 2, (ca[2] + cb[2]) / 2] as [number, number, number], ends: [ca, cb] };
             entry.count += 1;
             edges.set(id, entry);
           }
@@ -223,12 +224,18 @@ describe('detector: nothing pokes out of the body or into its neighbours', () =>
       }
       const noseBand = lowerTopAt(layout, layout.zNose) - 0.008;
       const tailBand = lowerTopAt(layout, layout.zTail) - 0.008;
-      for (const { count, mid: [x, y, z] } of edges.values()) {
-        if (count !== 1 || Math.abs(x) > layout.halfWidth * 0.5) continue;
+      // Rim of a headlamp opening (ADR-12): the prism cut leaves open edges around the lamp. A teardrop nose pulls the
+      // lamp onto the corner behind the cap plane, so the rim is not a seam: skip edges touching the lamp's box.
+      const fascia = computeFascia(layout);
+      const lampX = fascia.lampCenterX - ((fascia.lampMaxWidth / 0.96) * Math.abs(fascia.lampNormal[1])) / 2 - 0.002;
+      const onLamp = ([x, y]: readonly number[]): boolean =>
+        Math.abs(x ?? 0) >= lampX && (y ?? 0) <= fascia.lampCenterY + fascia.lampMaxHeight / 2 + 0.025 && (y ?? 0) >= fascia.lampCenterY - fascia.lampMaxHeight / 2 - 0.025;
+      for (const { count, mid: [x, y, z], ends } of edges.values()) {
+        if (count !== 1 || Math.abs(x) > layout.halfWidth * 0.5 || ends.some(onLamp)) continue;
         // A loft that stops short of its cap leaves open edges *behind* the cap plane; edges on the cap plane itself
         // are collinear top points (zero area) and are not gaps.
-        if (z >= layout.zNose - 0.012 && z < layout.zNose - 0.001) assert.ok(y < noseBand, `${preset.id}: open seam across the nose top at x ${x.toFixed(3)} y ${y.toFixed(3)} z ${z.toFixed(3)} (band from ${noseBand.toFixed(3)})`);
-        if (!layout.bed && layout.rearOpening !== 'hatch' && z <= layout.zTail + 0.012 && z > layout.zTail + 0.001) assert.ok(y < tailBand, `${preset.id}: open seam across the tail top at y ${y.toFixed(3)}`);
+        if (z >= layout.zNose - 0.012 && z < layout.zNose - 0.001) assert.ok(y < noseBand, `${name}: open seam across the nose top at x ${x.toFixed(3)} y ${y.toFixed(3)} z ${z.toFixed(3)} (band from ${noseBand.toFixed(3)})`);
+        if (!layout.bed && layout.rearOpening !== 'hatch' && z <= layout.zTail + 0.012 && z > layout.zTail + 0.001) assert.ok(y < tailBand, `${name}: open seam across the tail top at y ${y.toFixed(3)}`);
       }
     }
   });
@@ -250,8 +257,8 @@ describe('detector: nothing pokes out of the body or into its neighbours', () =>
       }
       return hits;
     };
-    for (const preset of PRESETS) {
-      const asset = generateValid(presetRecipe(preset, 0));
+    for (const { name, recipe } of DETECTOR_SCENARIOS) {
+      const asset = generateValid(recipe);
       const lens = asset.parts.find((part) => part.partId === 'lights.headlamp.lens');
       const reflector = asset.parts.find((part) => part.partId === 'lights.headlamp.reflector');
       const bays = asset.parts.find((part) => part.partId === 'interior.bays');
@@ -265,7 +272,7 @@ describe('detector: nothing pokes out of the body or into its neighbours', () =>
         if (z < zNose - 0.25) continue;
         const front = Math.max(...depthsAt(lens, x, y));
         const back = Math.min(...depthsAt(reflector, x, y));
-        assert.ok(!(z < front - 0.002 && z > back + 0.002), `${preset.id}: engine-bay face between lens and reflector at x ${x.toFixed(2)} y ${y.toFixed(2)} z ${z.toFixed(2)}`);
+        assert.ok(!(z < front - 0.002 && z > back + 0.002), `${name}: engine-bay face between lens and reflector at x ${x.toFixed(2)} y ${y.toFixed(2)} z ${z.toFixed(2)}`);
       }
     }
   });

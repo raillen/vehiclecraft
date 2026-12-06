@@ -6,11 +6,16 @@ import { exportAssetToGlb } from '../src/export/glb';
 import { popupPocketMount } from '../src/generators/ground/car/details';
 import { skinTopAt } from '../src/generators/ground/car/sections';
 import { createSurfaceFrame } from '../src/generators/shared/panel';
-import type { AssetPart, AssetResult, NamedPivot, VectorTuple } from '../src/model/assets/contract';
+import type { AssetPart, AssetResult, NamedPivot, ParameterRecord, VectorTuple } from '../src/model/assets/contract';
 import { computeCarLayout } from '../src/model/families/ground/car';
-import { generateValid, PRESETS, presetRecipe, recipeWith } from './helpers';
+import { generateValid, PRESETS, presetRecipe, recipeWith, TAPER_EXTREMES } from './helpers';
 
-const rx7 = (): AssetResult => generateValid(presetRecipe(PRESETS.find((preset) => preset.id === 'car.tuner-rx7') ?? PRESETS[0]!, 0));
+const rx7 = (extra: ParameterRecord = {}): AssetResult => {
+  const recipe = presetRecipe(PRESETS.find((preset) => preset.id === 'car.tuner-rx7') ?? PRESETS[0]!, 0);
+  return generateValid({ ...recipe, parameters: { ...recipe.parameters, ...extra } });
+};
+/** The preset and the same car at both plan-taper extremes (ADR-14): the pocket follows the narrower or straighter nose. */
+const rx7Variants = (): AssetResult[] => [rx7(), ...TAPER_EXTREMES.map((extreme) => rx7(extreme))];
 
 const POD_PARTS = ['lights.popup.lid', 'lights.popup.bezel', 'lights.popup.reflector', 'lights.popup.lens'];
 
@@ -51,37 +56,42 @@ describe('pop-up headlamps', () => {
   });
 
   it('closed, every pod part lies flush or under the body skin', () => {
-    const asset = rx7();
-    const pivot = popupPivot(asset);
-    const layout = computeCarLayout(asset.recipe.parameters);
-    for (const partId of [...POD_PARTS, 'lights.emitter.low-beam', 'lights.emitter.high-beam']) {
-      const part = asset.parts.find((candidate) => candidate.partId === partId);
-      assert.ok(part, partId);
-      for (const [x, y, z] of posed(part, pivot, 0)) {
-        // 6 mm: the analytic section bulges over the loft's flat facets between stations.
-        assert.ok(y <= skinTopAt(layout, z, Math.abs(x)) + 0.006, `${partId} stands proud when closed at x ${x.toFixed(3)} z ${z.toFixed(3)}`);
+    for (const asset of rx7Variants()) {
+      const pivot = popupPivot(asset);
+      const layout = computeCarLayout(asset.recipe.parameters);
+      for (const partId of [...POD_PARTS, 'lights.emitter.low-beam', 'lights.emitter.high-beam']) {
+        const part = asset.parts.find((candidate) => candidate.partId === partId);
+        assert.ok(part, partId);
+        for (const [x, y, z] of posed(part, pivot, 0)) {
+          // 6 mm: the analytic section bulges over the loft's flat facets between stations.
+          assert.ok(y <= skinTopAt(layout, z, Math.abs(x)) + 0.006, `${partId} stands proud when closed at x ${x.toFixed(3)} z ${z.toFixed(3)}`);
+        }
       }
     }
   });
 
   it('open, the lens stands upright facing forward and clears the body', () => {
-    const asset = rx7();
-    const pivot = popupPivot(asset);
-    const layout = computeCarLayout(asset.recipe.parameters);
-    const lens = asset.parts.find((part) => part.partId === 'lights.popup.lens');
-    assert.ok(lens);
-    const open = posed(lens, pivot, pivot.limits[1]);
-    for (const side of [1, -1]) {
-      const own = open.filter(([x]) => Math.sign(x) === side);
-      const zs = own.map(([, , z]) => z);
-      // A vertical lens is only as deep as its glass (9 mm) plus rounding.
-      assert.ok(Math.max(...zs) - Math.min(...zs) < 0.02, `lens tilted when open: depth ${(Math.max(...zs) - Math.min(...zs)).toFixed(3)}`);
-      for (const [x, y, z] of own) assert.ok(y > skinTopAt(layout, z, Math.abs(x)) + 0.005, `open lens below the body at x ${x.toFixed(3)} z ${z.toFixed(3)}`);
+    for (const asset of rx7Variants()) {
+      const pivot = popupPivot(asset);
+      const layout = computeCarLayout(asset.recipe.parameters);
+      const lens = asset.parts.find((part) => part.partId === 'lights.popup.lens');
+      assert.ok(lens);
+      const open = posed(lens, pivot, pivot.limits[1]);
+      for (const side of [1, -1]) {
+        const own = open.filter(([x]) => Math.sign(x) === side);
+        const zs = own.map(([, , z]) => z);
+        // A vertical lens is only as deep as its glass (9 mm) plus rounding.
+        assert.ok(Math.max(...zs) - Math.min(...zs) < 0.02, `lens tilted when open: depth ${(Math.max(...zs) - Math.min(...zs)).toFixed(3)}`);
+        for (const [x, y, z] of own) assert.ok(y > skinTopAt(layout, z, Math.abs(x)) + 0.005, `open lens below the body at x ${x.toFixed(3)} z ${z.toFixed(3)}`);
+      }
     }
   });
 
   it('swings without passing through the body: every pod point is in the pocket or above the skin', () => {
-    for (const asset of [rx7(), generateValid(recipeWith({ 'car.noseShape': 'rounded', 'lights.headlampShape': 'popup' }))]) {
+    for (const asset of [
+      ...rx7Variants(),
+      ...[{}, ...TAPER_EXTREMES].map((extreme) => generateValid(recipeWith({ 'car.noseShape': 'rounded', 'lights.headlampShape': 'popup', ...extreme }))),
+    ]) {
       const pivot = popupPivot(asset);
       const layout = computeCarLayout(asset.recipe.parameters);
       const pockets = [1, -1].map((sign) => {
@@ -115,33 +125,34 @@ describe('pop-up headlamps', () => {
   });
 
   it('the pocket is empty: no other part reaches into it', () => {
-    const asset = rx7();
-    const layout = computeCarLayout(asset.recipe.parameters);
-    for (const sign of [1, -1] as const) {
-      const mount = popupPocketMount(layout, sign);
-      const frame = createSurfaceFrame(mount.position, mount.normal, mount.forward);
-      const insideBy = (u: number, v: number, margin: number): boolean => {
-        let turn = 0;
-        return mount.outline.every(([u0, v0], k) => {
-          const [u1, v1] = mount.outline[(k + 1) % mount.outline.length] ?? [u0, v0];
-          const length = Math.hypot(u1 - u0, v1 - v0);
-          if (length < 1e-6) return true;
-          const side = ((u1 - u0) * (v - v0) - (v1 - v0) * (u - u0)) / length;
-          if (Math.abs(side) < margin) return false;
-          turn ||= Math.sign(side);
-          return Math.sign(side) === turn;
-        });
-      };
-      for (const part of asset.parts) {
-        if (part.partId.startsWith('lights.')) continue;
-        const [px, py, pz] = part.transform.position;
-        const vertex = (index: number, axis: 0 | 1 | 2): number => (part.mesh.positions[index * 3 + axis] ?? 0) + ([px, py, pz][axis] ?? 0);
-        for (let t = 0; t < part.mesh.indices.length; t += 3) {
-          const corners = [part.mesh.indices[t] ?? 0, part.mesh.indices[t + 1] ?? 0, part.mesh.indices[t + 2] ?? 0];
-          const d = ([0, 1, 2] as const).map((axis) => corners.reduce((sum, index) => sum + vertex(index, axis), 0) / 3 - mount.position[axis]) as [number, number, number];
-          const dotWith = (axis: VectorTuple): number => d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
-          const w = dotWith(frame.normal);
-          assert.ok(!(insideBy(dotWith(frame.right), dotWith(frame.up), 0.006) && w > -0.14 && w < 0.05), `${part.partId} reaches into the ${sign > 0 ? 'left' : 'right'} pop-up pocket`);
+    for (const asset of rx7Variants()) {
+      const layout = computeCarLayout(asset.recipe.parameters);
+      for (const sign of [1, -1] as const) {
+        const mount = popupPocketMount(layout, sign);
+        const frame = createSurfaceFrame(mount.position, mount.normal, mount.forward);
+        const insideBy = (u: number, v: number, margin: number): boolean => {
+          let turn = 0;
+          return mount.outline.every(([u0, v0], k) => {
+            const [u1, v1] = mount.outline[(k + 1) % mount.outline.length] ?? [u0, v0];
+            const length = Math.hypot(u1 - u0, v1 - v0);
+            if (length < 1e-6) return true;
+            const side = ((u1 - u0) * (v - v0) - (v1 - v0) * (u - u0)) / length;
+            if (Math.abs(side) < margin) return false;
+            turn ||= Math.sign(side);
+            return Math.sign(side) === turn;
+          });
+        };
+        for (const part of asset.parts) {
+          if (part.partId.startsWith('lights.')) continue;
+          const [px, py, pz] = part.transform.position;
+          const vertex = (index: number, axis: 0 | 1 | 2): number => (part.mesh.positions[index * 3 + axis] ?? 0) + ([px, py, pz][axis] ?? 0);
+          for (let t = 0; t < part.mesh.indices.length; t += 3) {
+            const corners = [part.mesh.indices[t] ?? 0, part.mesh.indices[t + 1] ?? 0, part.mesh.indices[t + 2] ?? 0];
+            const d = ([0, 1, 2] as const).map((axis) => corners.reduce((sum, index) => sum + vertex(index, axis), 0) / 3 - mount.position[axis]) as [number, number, number];
+            const dotWith = (axis: VectorTuple): number => d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+            const w = dotWith(frame.normal);
+            assert.ok(!(insideBy(dotWith(frame.right), dotWith(frame.up), 0.006) && w > -0.14 && w < 0.05), `${part.partId} reaches into the ${sign > 0 ? 'left' : 'right'} pop-up pocket`);
+          }
         }
       }
     }

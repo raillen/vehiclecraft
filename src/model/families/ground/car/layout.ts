@@ -63,6 +63,18 @@ export interface CarLayout {
   readonly rampSlope: number;
   /** Fender arch offset (m): lateral bulge around each wheel, negative tucks it in. */
   readonly archFlare: number;
+  /**
+   * Plan-view teardrop (ADR-14, DrivAerNet "boat tail"). `*TaperFactor` is the standard taper (fraction of the half width
+   * lost at the end, quadratic from the cowl / rear axle), eased by a negative `car.noseTaperPct` / `car.tailTaperPct`.
+   * `*Taper` (m per side, ≥ 0) is the extra narrowing of a positive value: quadratic from `z*TaperStart`, which lies
+   * `TAPER_ARCH_MARGIN` past the arch, so no taper ever narrows the body over a tire.
+   */
+  readonly noseTaperFactor: number;
+  readonly noseTaper: number;
+  readonly zNoseTaperStart: number;
+  readonly tailTaperFactor: number;
+  readonly tailTaper: number;
+  readonly zTailTaperStart: number;
   /** Multiplier on the A, B and C pillar widths (1 = base). */
   readonly pillarScale: number;
   /** Hand adjustment (m) added to the era's beltline rise. */
@@ -190,6 +202,17 @@ export const SHOULDER_TUCK_METERS = 0.016;
 const MIN_PLAN_CURVATURE_METERS = 0.03;
 /** Deepest character crease/channel offset any section can apply (sections.ts), meters. */
 const MAX_CREASE_METERS = 0.018;
+/** Clear distance (m) between the outer edge of an arch and where the plan-view corner rounding or taper may begin. */
+export const TAPER_ARCH_MARGIN = 0.04;
+/**
+ * Standard plan-view taper of the nose: fraction of the half width lost at the tip, quadratic from the cowl. Wedges
+ * narrow the most, boxy and vintage fronts barely; the F1 nose is a long needle.
+ */
+const NOSE_TAPER: Readonly<Record<NoseShape, number>> = { rounded: 0.034, wedge: 0.052, boxy: 0.012, 'aero-formula': 0.24, 'vintage-brass': 0.012 };
+/** Steepest slope (Δx per Δz) the teardrop may reach at its end: 1 = 45°. A quadratic taper of amplitude A over length L ends at 2A/L. */
+const MAX_TAPER_SLOPE = 1;
+/** The nose tip keeps at least this half width (m) after a teardrop: the plate and lamps need a flat center above the outline floor (0,24). */
+export const MIN_NOSE_TIP_HALF_WIDTH = 0.3;
 
 const ERA_CORNER_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.45, nineties: 0.8, 'two-thousands': 0.95, modern: 1.0 };
 const ERA_ROLL_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.62, nineties: 1.0, 'two-thousands': 0.95, modern: 0.92 };
@@ -324,7 +347,17 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
             ? Math.max(baseCrease, 0.004)
             : baseCrease;
 
-  return {
+  // Plan-view teardrop (ADR-14). A negative value eases the standard taper (never past a straight side); a positive
+  // one adds narrowing that starts past the arch, so the body never thins over a tire.
+  const noseTaperPct = readNumber(parameters, 'car.noseTaperPct');
+  const tailTaperPct = readNumber(parameters, 'car.tailTaperPct');
+  const zNoseTaperStart = zFrontAxle + archRadius + TAPER_ARCH_MARGIN;
+  const zTailTaperStart = zRearAxle - archRadius - TAPER_ARCH_MARGIN;
+  const noseTaperFactor = Math.max(0, NOSE_TAPER[noseShape] + Math.min(0, noseTaperPct) / 100);
+  // The tail's standard taper is 1,2 % (0,8 % on pickups and boxy cars).
+  const tailTaperFactor = Math.max(0, (bodyStyle === 'pickup' || noseShape === 'boxy' ? 0.008 : 0.012) + Math.min(0, tailTaperPct) / 100);
+  const noseTipHalfWidth = halfWidth * (1 - noseTaperFactor) - noseCornerWidth;
+  const layout: CarLayout = {
     bodyStyle,
     era,
     wheel,
@@ -387,7 +420,82 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     zDoorsRear,
     bed,
     creaseDepth: eraCrease,
+    noseTaperFactor,
+    // Capped so the end of the taper keeps MAX_TAPER_SLOPE at most (the sweeps around the outline need room to turn)
+    // and the tip keeps MIN_NOSE_TIP_HALF_WIDTH (a nose already at the outline floor has nothing left to taper).
+    noseTaper: Math.max(0, Math.min((Math.max(0, noseTaperPct) / 100) * halfWidth, ((zNose - zNoseTaperStart) * MAX_TAPER_SLOPE) / 2, noseTipHalfWidth - MIN_NOSE_TIP_HALF_WIDTH)),
+    zNoseTaperStart,
+    tailTaperFactor,
+    tailTaper: Math.max(0, Math.min((Math.max(0, tailTaperPct) / 100) * halfWidth, ((zTailTaperStart - zTail) * MAX_TAPER_SLOPE) / 2)),
+    zTailTaperStart,
   };
+  return { ...layout, tailTaper: Math.min(layout.tailTaper, tailTaperCabinLimit(layout)) };
+}
+
+/**
+ * Deepest crease or channel the side section applies (m): the shoulder and greenhouse base shift inward by it, so it
+ * decides how much narrowing of the plan outline the glass still hides.
+ */
+export function effectiveCreaseDepth(creaseDepth: number): number {
+  return creaseDepth < 0 ? 0.018 : creaseDepth > 0 ? creaseDepth : 0.003;
+}
+
+/**
+ * Largest tail teardrop (m per side) that keeps the greenhouse from overhanging the lower body. Cabins that run to the
+ * tail (hatch, wagon, SUV) stand on the belt shelf of the last stations: the plan outline there may lose only what the
+ * section tucks leave (`greenhouseInset` less shoulder, crease, tuck and a 2 mm seam), and the standard taper and the
+ * tail rounding already took their share. Sedans and pickups end the cabin before the taper starts: no limit.
+ */
+function tailTaperCabinLimit(layout: CarLayout): number {
+  const zCabin = layout.zCabinRearBase;
+  const length = layout.zTailTaperStart - layout.zTail;
+  if (zCabin >= layout.zTailTaperStart || length <= 0) return Infinity;
+  const room = layout.greenhouseInset - layout.shoulderRadius - SHOULDER_TUCK_METERS - effectiveCreaseDepth(layout.creaseDepth) - 0.002;
+  const used = layout.halfWidth - halfWidthAt({ ...layout, tailTaper: 0 }, zCabin, 0);
+  const u = (layout.zTailTaperStart - zCabin) / length;
+  return Math.max(0, room - used) / (u * u);
+}
+
+/**
+ * Half width (m) of the plan outline at station z (its widest line, the crease), and `flare` the fender arch offset
+ * (DrivAerNet E). The nose and tail narrow by the standard taper (quadratic from the cowl / rear axle), the ADR-14
+ * teardrop (quadratic from past the arch) and the corner ellipse; the arches bulge by `flare`. Everything that reads
+ * the plan outline (loft, bumpers, lamps, interior, detectors) goes through here.
+ */
+export function halfWidthAt(layout: CarLayout, z: number, flare: number): number {
+  let width = layout.halfWidth;
+  if (z > layout.zCowl) {
+    const t = Math.min(1, (z - layout.zCowl) / Math.max(0.2, layout.zNose - layout.zCowl));
+    width -= layout.halfWidth * layout.noseTaperFactor * t * t;
+  }
+  if (layout.noseTaper > 0 && z > layout.zNoseTaperStart) {
+    const u = Math.min(1, (z - layout.zNoseTaperStart) / Math.max(0.05, layout.zNose - layout.zNoseTaperStart));
+    width -= layout.noseTaper * u * u;
+  }
+  if (z < layout.zRearAxle) {
+    const t = Math.min(1, (layout.zRearAxle - z) / Math.max(0.2, layout.zRearAxle - layout.zTail));
+    width -= layout.halfWidth * layout.tailTaperFactor * t * t;
+  }
+  if (layout.tailTaper > 0 && z < layout.zTailTaperStart) {
+    const u = Math.min(1, (layout.zTailTaperStart - z) / Math.max(0.05, layout.zTailTaperStart - layout.zTail));
+    width -= layout.tailTaper * u * u;
+  }
+  const rf = layout.noseCornerRadius;
+  const rr = layout.tailCornerRadius;
+  if (z > layout.zNose - rf) {
+    // Quarter ellipse in plan: reach rf along z, width noseCornerWidth across x (bowed front).
+    const d = Math.min(1, (z - (layout.zNose - rf)) / rf);
+    width -= layout.noseCornerWidth * (1 - Math.sqrt(Math.max(0, 1 - d * d)));
+  } else if (z < layout.zTail + rr) {
+    const d = layout.zTail + rr - z;
+    width -= rr - Math.sqrt(Math.max(0, rr * rr - d * d));
+  }
+  for (const axle of [layout.zFrontAxle, layout.zRearAxle]) {
+    const reach = layout.archRadius * 1.32;
+    const d = Math.abs(z - axle);
+    if (d < reach) width += flare * (0.5 + 0.5 * Math.cos((Math.PI * d) / reach));
+  }
+  return Math.max(0.24, width);
 }
 
 /** Top of the hood/deck centerline at a given z (lower body), before the nose/tail roll. */

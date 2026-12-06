@@ -43,3 +43,32 @@ export function hashParts(parts: readonly AssetPart[]): string {
 export function errorsOf(result: AssetResult): string[] {
   return result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error').map((diagnostic) => `${diagnostic.code}@${diagnostic.path}`);
 }
+
+/** Side doors per body style: tailgate bodies count the lid (3/5), trunk bodies do not (2/4). */
+export const BODY_DOORS = { hatch: '5', sedan: '4', wagon: '5', suv: '5', pickup: '2' } as const;
+export type BodyStyleId = keyof typeof BODY_DOORS;
+export const BODY_STYLES = Object.keys(BODY_DOORS) as BodyStyleId[];
+
+/** Plan-taper extremes (ADR-14): the deepest teardrop the parameters allow, and the straightest sides (standard taper eased). */
+export const TAPER_EXTREMES: readonly ParameterRecord[] = [
+  { 'car.noseTaperPct': 10, 'car.tailTaperPct': 10 },
+  { 'car.noseTaperPct': -2, 'car.tailTaperPct': -1 },
+];
+
+/**
+ * Recipes the fitment detectors run on: every preset, each preset with the deepest teardrop, and each of the five
+ * bodies at both taper extremes. Detectors written for presets therefore also cover the plan-taper parameters.
+ */
+export const DETECTOR_SCENARIOS: readonly { name: string; recipe: AssetRecipe }[] = [
+  ...PRESETS.map((preset) => ({ name: preset.id, recipe: presetRecipe(preset, 0) })),
+  ...PRESETS.map((preset) => {
+    const recipe = presetRecipe(preset, 0);
+    return { name: `${preset.id}+teardrop`, recipe: { ...recipe, parameters: { ...recipe.parameters, ...TAPER_EXTREMES[0] } } };
+  }),
+  ...BODY_STYLES.flatMap((style) =>
+    TAPER_EXTREMES.map((extreme, index) => ({
+      name: `${style}${index === 0 ? '+teardrop' : '+straight'}`,
+      recipe: recipeWith({ 'car.bodyStyle': style, 'car.doorCount': BODY_DOORS[style], ...extreme }),
+    })),
+  ),
+];
