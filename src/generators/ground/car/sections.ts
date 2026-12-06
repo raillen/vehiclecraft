@@ -193,7 +193,7 @@ function arcPoints(cx: number, cy: number, radius: number, from: number, to: num
   });
 }
 
-/** Ascending y values with at least `gap` between them, squeezed evenly when there is no room. */
+/** Ascending y values with at least `gap` between them, squeezed evenly when there is no room (last-resort guard of the upper profile). */
 function ascending(values: readonly number[], low: number, high: number, gap: number): number[] {
   const result: number[] = [];
   let previous = low;
@@ -205,6 +205,23 @@ function ascending(values: readonly number[], low: number, high: number, gap: nu
     previous = next;
   });
   return result;
+}
+
+/** Clear height (m) kept between the top of the crease band and where the shoulder starts: with the 16 mm shoulder tuck it keeps that segment under 45° from the vertical. */
+const MIN_CREASE_CLEARANCE_METERS = 0.02;
+/** Height (m) over which the crease band eases onto that clearance instead of meeting it at a kink; below every era's nominal clearance (31 mm and up), so the doors keep their line. */
+const CREASE_CLEARANCE_KNEE_METERS = 0.01;
+/** Nominal heights (m): the lower door edge above the floor, the crease under the belt and the crease band's height (crease to crease top). */
+const DOOR_BOTTOM_ABOVE_FLOOR_METERS = 0.13;
+const CREASE_BELOW_BELT_METERS = 0.16;
+const CREASE_BAND_METERS = 0.065;
+/** Shortest crease band (m): the segment across it turns inward by at most the 18 mm crease depth, so it stays within 45° of the vertical. */
+const MIN_CREASE_BAND_METERS = 0.022;
+
+/** `value` held under `ceiling` with a C1 knee: untouched up to `ceiling − knee`, then it eases in and never reaches the ceiling. */
+function easeUnderCeiling(value: number, ceiling: number, knee: number): number {
+  const over = value - (ceiling - knee);
+  return over <= 0 ? value : ceiling - knee + (over * knee) / (over + knee);
 }
 
 /**
@@ -266,8 +283,12 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   const shoulderHw = Math.max(0.18, midInX - SHOULDER_TUCK_METERS * barrel);
 
   const wellX = Math.min(layout.halfTrack - layout.wheel.tireWidth / 2 - 0.035, sillHw - sillR - 0.01);
-  const creaseY = layout.yBelt - 0.16;
-  const [doorBottom, crease, creaseTop] = ascending([layout.yFloor + 0.13, creaseY, creaseY + 0.065], sillTop, sideTop, 0.004) as [number, number, number];
+  // Where the hood or deck falls (fender, nose, tail) the shoulder drops below the nominal crease band: the band follows
+  // it down at a clear height instead of being squeezed flat against it, which used to leave a near-horizontal ledge.
+  const creaseNominalY = layout.yBelt - CREASE_BELOW_BELT_METERS;
+  const creaseTopY = easeUnderCeiling(creaseNominalY + CREASE_BAND_METERS, sideTop - MIN_CREASE_CLEARANCE_METERS, CREASE_CLEARANCE_KNEE_METERS);
+  const creaseY = easeUnderCeiling(creaseNominalY, creaseTopY - MIN_CREASE_BAND_METERS, CREASE_CLEARANCE_KNEE_METERS);
+  const [doorBottom, crease, creaseTop] = ascending([layout.yFloor + DOOR_BOTTOM_ABOVE_FLOOR_METERS, creaseY, creaseTopY], sillTop, sideTop, 0.004) as [number, number, number];
   const shoulderPull = fenderOffset * SHOULDER_FENDER_PULL;
   const shoulder = arcPoints(shoulderHw - shoulderR, sideTop, shoulderR, 0, Math.PI / 2, options.arcSegments).map(
     ([x, y], k): ProfilePoint => [x - shoulderPull * (k / Math.max(1, options.arcSegments)), Math.min(y, yShoulder)],

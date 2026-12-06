@@ -72,7 +72,7 @@ const OWNER = 'ground.car';
 const INNER_SHELL = 0.024;
 /** Outward offset (meters) for gloss-black beltline & pillar appliques so they never Z-fight with body paint. */
 const TRIM_NORMAL_OFFSET = 0.0045;
-/** Vertices of different body panels closer than this share one normal: a hair wider than the widest shut line (two door gaps). */
+/** Vertices of different body panels closer than this share one normal: wider than any shut line (one gap, up to 4,2 mm on the diagonal of the curved hood corner). */
 const SEAM_WELD_DISTANCE_METERS = 2 * GAP + 0.0002;
 /** Neighbors turned more than this are a real edge (the belt, the wheel-well walls) and keep their own normals. */
 const SEAM_WELD_MAX_ANGLE_RADIANS = (25 * Math.PI) / 180;
@@ -419,8 +419,16 @@ function buildSideFrameMesh(
   return builder.indices.length > 0 ? finalizeMesh(builder) : null;
 }
 
+/**
+ * Clear gap a door leaves at each of its edges: a full shut line against the body, half of it against the neighboring
+ * door (both doors give way), so the B-pillar seam is as wide as every other one instead of twice as wide.
+ */
+function doorEdgeGaps(layout: CarLayout, door: DoorSpan): { readonly rear: number; readonly front: number } {
+  return { rear: door.row === 'front' && layout.sideDoorCount === 4 ? GAP / 2 : GAP, front: door.row === 'rear' ? GAP / 2 : GAP };
+}
+
 export function doorHingeOrigin(layout: CarLayout, door: DoorSpan): VectorTuple {
-  return [door.side * (layout.halfWidth - 0.01), (layout.yFloor + layout.yBelt) / 2, door.zFront - GAP];
+  return [door.side * (layout.halfWidth - 0.01), (layout.yFloor + layout.yBelt) / 2, door.zFront - doorEdgeGaps(layout, door).front];
 }
 
 export function buildCarBody(
@@ -517,7 +525,8 @@ export function buildCarBody(
     }
   }
   for (const door of layout.doors) {
-    for (const z of [door.zRear, door.zRear + GAP, Math.min(door.zFront, layout.zCowl), Math.min(door.zFront, layout.zCowl) - GAP]) {
+    const gaps = doorEdgeGaps(layout, door);
+    for (const z of [door.zRear, door.zRear + gaps.rear, Math.min(door.zFront, layout.zCowl), Math.min(door.zFront, layout.zCowl) - gaps.front]) {
       if (z > layout.zCabinRearBase + 1e-4 && z < layout.zCowl - 1e-4) cabinZs.push(z);
     }
   }
@@ -747,13 +756,14 @@ export function buildCarBody(
   // ---- Doors (watertight cant-rail fit, arched DLO windows, frameless on convertibles/targa/open-cockpit) ----
   for (const door of layout.doors) {
     const sides = door.side === 1 ? 'positive' : 'negative';
-    const lowerZs = linspace(door.zRear + GAP, door.zFront - GAP, resolution.panelStations);
+    const gaps = doorEdgeGaps(layout, door);
+    const lowerZs = linspace(door.zRear + gaps.rear, door.zFront - gaps.front, resolution.panelStations);
     const lowerSkin = buildStationLoftGroups({
       stations: panelStations(lowerZs, lowerFor, ix.doorBottom, ix.greenhouseBase, true, false), uScaleMeters: 2, sides,
     }).get('main');
 
-    const frameStart = door.zRear + GAP;
-    const frameEnd = Math.min(door.zFront, layout.zCowl) - GAP;
+    const frameStart = door.zRear + gaps.rear;
+    const frameEnd = Math.min(door.zFront, layout.zCowl) - gaps.front;
     const doorOuter = buildSideSpanOuter(layout, frameStart, frameEnd, cabinUnique);
     const doorWin2D = isOpenRoof
       ? null

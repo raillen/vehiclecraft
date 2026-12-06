@@ -362,16 +362,21 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     bodyStyle === 'pickup' ? 0.07 : noseShape === 'boxy' && rearShape === 'upright' ? 0.09 : bodyStyle === 'sedan' ? 0.26 : 0.11;
   const charLine = readString(parameters, 'car.characterLine');
   const baseCrease = charLine === 'sculpted' ? 0.016 : charLine === 'channel' ? -0.011 : charLine === 'crease' ? 0.01 : 0;
+  // Capped at the depth the greenhouse inset is sized for: the modern era's extra 4 mm on a sculpted line would push the
+  // shoulder 2 mm further in than the glass base allows (the cabin overhung the body by up to 8,6 mm).
   const eraCrease =
     charLine === 'channel'
       ? baseCrease
-      : era === 'modern'
-        ? Math.max(baseCrease, 0.008) + 0.004
-        : era === 'eighties'
-          ? Math.max(baseCrease, 0.005)
-          : era === 'two-thousands'
-            ? Math.max(baseCrease, 0.004)
-            : baseCrease;
+      : Math.min(
+          MAX_CREASE_METERS,
+          era === 'modern'
+            ? Math.max(baseCrease, 0.008) + 0.004
+            : era === 'eighties'
+              ? Math.max(baseCrease, 0.005)
+              : era === 'two-thousands'
+                ? Math.max(baseCrease, 0.004)
+                : baseCrease,
+        );
 
   // Plan-view teardrop (ADR-14). A negative value eases the standard taper (never past a straight side); a positive
   // one adds narrowing that starts past the arch, so the body never thins over a tire.
