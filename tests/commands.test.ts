@@ -155,6 +155,44 @@ describe('command registry', () => {
     assert.equal(agent.getSnapshot().recipe.parameters['lights.headlampShape'], 'rectangular');
   });
 
+  it('recipe.randomize with an explicit seed is deterministic: same seed, same draw, in any session', () => {
+    const draw = (seed: string): { seed: string; parameters: unknown } => {
+      const agent = createStudioAgent();
+      assert.ok(agent.registry.dispatch('recipe.randomize', { seed }).ok);
+      const { recipe } = agent.getSnapshot();
+      return { seed: recipe.seed, parameters: recipe.parameters };
+    };
+    const first = draw('explicit-seed');
+    assert.equal(first.seed, 'explicit-seed');
+    assert.deepEqual(draw('explicit-seed'), first);
+    assert.notDeepEqual(draw('another-seed').parameters, first.parameters);
+  });
+
+  it('recipe.randomize without a seed derives the next one per session: reproducible after a reload, different on each call', () => {
+    const run = (): string[] => {
+      const agent = createStudioAgent();
+      return [1, 2].map(() => {
+        assert.ok(agent.registry.dispatch('recipe.randomize', {}).ok);
+        return agent.getSnapshot().recipe.seed;
+      });
+    };
+    const [first, second] = run();
+    assert.notEqual(first, second);
+    assert.deepEqual(run(), [first, second], 'documented: the derived sequence restarts with the session, which is why the UI sends its own seed');
+  });
+
+  it('recipe.randomize rejects an invalid explicit seed and keeps the last valid asset', () => {
+    for (const seed of ['', ' padded', 'x'.repeat(129)]) {
+      const agent = createStudioAgent();
+      const before = agent.getSnapshot();
+      const result = agent.registry.dispatch('recipe.randomize', { seed });
+      assert.equal(result.ok, false, JSON.stringify(seed));
+      assert.ok(result.diagnostics.every((d) => d.message.length > 0));
+      assert.equal(agent.getSnapshot().asset, before.asset);
+      assert.equal(agent.getSnapshot().recipe.seed, before.recipe.seed);
+    }
+  });
+
   it('part.preview returns only the parts tagged for the card and a key equal to part.previewKey', () => {
     const agent = createStudioAgent();
     const preview = agent.registry.dispatch<PartPreview>('part.preview', { key: 'wheels.rimStyle', value: 'mesh' });

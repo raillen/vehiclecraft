@@ -12,6 +12,7 @@ import { PARAMETER_GROUPS, type ParameterDefinition, type ParameterGroupId, type
 import type { VehiclePreset } from '../model/presets';
 import { createEl, createIcon } from './dom';
 import { createPartCardGrid, type PartCardGrid } from './part-card-grid';
+import { dispatchRandomize } from './random-seed';
 
 type Described<T> = T extends unknown ? Omit<T, 'visibleWhen'> & { readonly visible: boolean } : never;
 type DescribedParameter = Described<ParameterDefinition>;
@@ -516,7 +517,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       randomize.setAttribute('aria-label', `Aleatorizar grupo ${title}`);
       randomize.title = `Aleatorizar ${title}`;
       randomize.appendChild(createIcon(Shuffle, 12));
-      randomize.addEventListener('click', () => registry.dispatch('recipe.randomize', { group: groupId }));
+      randomize.addEventListener('click', () => dispatchRandomize(registry, { group: groupId }));
 
       const lockGroup = createEl('button', ROW_BUTTON);
       lockGroup.type = 'button';
