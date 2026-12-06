@@ -4,7 +4,7 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 6; `lights` v4; `wheel-set` v4; `glazing` e `powertrain` v3.
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 7; `lights` v5; `seating` v2; `wheel-set` v4; `glazing` e `powertrain` v3.
 
 ### Alterado — modelagem
 
@@ -22,6 +22,15 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - **Migração de receitas:** receitas de versões anteriores da mesma família são atualizadas na importação com o aviso `RECIPE_MIGRATED` (parâmetros novos recebem o padrão); versões futuras continuam rejeitadas.
 - **Verificação WebGL versionada:** `tools/capture/` + `scripts/capture.mjs` (Chrome + SwiftShader, sem dependências), com vistas ortográficas e `--hide` para isolar peças.
 - `docs/research/dossie-pesquisa.md` (markdown do dossiê) e `docs/IMPLEMENTATION_PLAN.md`.
+
+### Alterado — controles finos, luzes e ponto H (`generatorVersion` 7)
+
+- **Planos 2.4/2.5 refeitos como deformações no estilo DrivAerNet++** ([ADR-14](docs/decisoes/adr-14-deformacoes-carroceria.md)): a primeira versão somava constantes a heurísticas e foi reprovada pelo mantenedor. Agora cada parâmetro é uma deformação suave das funções de seção, com as faixas da tabela do DrivAerNet++: para-lama (`archFlareMeters`, −25…+55 mm, cheio até o vinco e sumindo no ombro, visto pelo interior e pelo detector), espessura das colunas A/B/C (`pillarThicknessPct`, substitui `cPillarInsetMm` e `windshieldInsetMm`), difusor no assoalho com início suave e aletas de 5–8 cm (`diffuserAngleDegrees`), rampa sob o para-choque traseiro com o para-choque, a placa e o escape acompanhando (`rampAngleDegrees`), tampa do sedã inclinada e abaulada (`trunklidAngleDegrees` + `trunklidCurvature`), abaulamento do nariz (`frontBumperCurvature`), mais `frontBumperLengthMm`, `rearWindowLengthMm`, `archClearanceMm` e `beltRiseMm`. O piso do porta-malas sobe em degraus sobre o difusor; vedações e aerofólio seguem a tampa.
+- **Plano 3.2 — `lights` v5:** `headlampWidthFrac`, `headlampHeightMm` e `headlampCenterHeightMm` (0 = automático) só encolhem/deslizam o farol dentro do que a fáscia oferece; um farol menor fica ancorado no canto do para-lama e na linha do capô (a grade ocupa o resto), como nos carros reais; `taillampWidthFrac` (0,6–1,5) escala o teto fixo da lanterna e estreita a tampa e o vidro traseiro; DRL `eyebrow`, `four-point` e `light-bar`; LED fino abaixo de 75 mm. **Não feito: `lightBarFront`** (barra de ponta a ponta atravessaria a grade; precisa de um socket próprio e de recorte da grade).
+- **Plano 3.4 — `seating` v2:** `seating.hPointHeightMm` (0 = automático), com o ponto H exato mesmo sob teto baixo (almofada e piso resolvidos juntos) e avisos `CAR_HEADROOM` (teto), `CAR_STEERING_REACH` (o volante, preso ao painel, fora do alcance: 280–620 mm acima do quadril) e `CAR_HPOINT_CLASS` (faixa da carroceria, dossiê B.4).
+- **Corrigido:** o rack de teto dobrava em cabines de picape com teto abaixo de 0,5 m (achado pelo sorteio de 40 receitas após a mudança de versão); com teto curto o rack usa só os três quadros principais.
+- Golden: mudaram de forma `hot-hatch` e `formula-1` (LED fino abaixo de 75 mm) e os 4 presets com alargador (`aventureiro`, `tuner-rx7`, `envelopado`, `hot-hatch`: o alargador some no ombro); sementes de textura mudam com as versões.
+- Evidência: `tests/body-morphs.test.ts` (14), `tests/lights-grammar.test.ts` (7), `tests/seating-hpoint.test.ts` (6); mutações comprovadas e reprovadas: ombro sem fase, difusor sem início suave, paredes do porta-malas sem subir, vedação da tampa reta, farol sem ancoragem, largura do farol ignorada, deslocamento do centro ignorado, conserto do rack removido.
 
 ### Alterado — rodas (`wheel-set` v4, `generatorVersion` 6)
 

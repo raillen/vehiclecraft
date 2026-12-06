@@ -1,4 +1,6 @@
-# Módulo `lights` (v4)
+# Módulo `lights` (v5)
+
+**v5 (plano 3.2): gramática de farol e lanterna.** `lights.headlampWidthFrac` (0,5–1), `lights.headlampHeightMm` (0 = automático) e `lights.headlampCenterHeightMm` (0 = automático; norma 500–1200 mm) só podem **encolher e deslizar** o farol dentro do `LampSocket` que a fáscia oferece; um farol menor fica ancorado no canto do para-lama (borda externa) e na linha do capô (borda de cima), como em carros reais, e a grade ocupa o resto: a fáscia é quem valida (altura máxima entre para-choque e capô; o centro desliza só pela folga que sobra). `lights.taillampWidthFrac` (0,6–1,5) escala o teto da lanterna fixa em `rearTaillampMaxWidth`; lanternas maiores estreitam a tampa traseira e o vidro. DRL novos: `eyebrow` (filete inclinado acima do projetor), `four-point` (quatro pontos nos cantos) e `light-bar` (barra de ponta a ponta do farol). LED fino (`slim-led`) < 75 mm. Teste: `tests/lights-grammar.test.ts`. Pendente: `lightBarFront` (barra de ponta a ponta do carro).
 
 **v4 (v0.4): farol escamoteável de verdade.** Com `headlampShape = popup` e um `LampSocket.retract` (bolsão oferecido pela família no topo do bico), o farol vira um conjunto móvel (`src/generators/modules/lights-popup.ts`):
 

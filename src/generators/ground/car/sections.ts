@@ -88,7 +88,9 @@ export function bumperHeightFor(layout: CarLayout, end: 1 | -1): number {
   const scale = Math.min(1.25, Math.max(0.9, layout.yRoof / 1.45));
   const top = end === 1 ? lowerTopAt(layout, layout.zNose) : lowerTopAt(layout, layout.zTail);
   const room = top - (layout.yFloor + BUMPER_BOTTOM_OFFSET) - 0.12;
-  return Math.max(0.12, Math.min(byEra[layout.era] * shape * scale, room));
+  const height = Math.max(0.12, Math.min(byEra[layout.era] * shape * scale, room));
+  // A rear ramp lifts the lower edge only: the top line of the bumper stays put.
+  return end === 1 ? height : Math.max(0.1, height - (bumperBaseY(layout, -1) - layout.yFloor - BUMPER_BOTTOM_OFFSET));
 }
 
 /**
@@ -110,7 +112,7 @@ export function innerShoulderTopY(layout: CarLayout, z: number): number {
  * a constant `halfWidth − k` pokes through wherever the side tucks in or the nose narrows.
  */
 export function skinHalfWidthAt(layout: CarLayout, z: number, y: number): number {
-  const points = lowerSection(layout, z, { sideBottom: layout.yFloor, flare: 0, arcSegments: 4, bed: false, bedTubTop: null });
+  const points = lowerSection(layout, z, { sideBottom: layout.yFloor, arcSegments: 4, bed: false, bedTubTop: null });
   let outer = 0;
   for (let k = 2; k < points.length - 1; k += 1) {
     const [x0, y0] = points[k] as ProfilePoint;
@@ -123,7 +125,7 @@ export function skinHalfWidthAt(layout: CarLayout, z: number, y: number): number
 
 /** Height of the body's top surface at station z and half width x (shoulder arc and crown included). */
 export function skinTopAt(layout: CarLayout, z: number, x: number): number {
-  const points = lowerSection(layout, z, { sideBottom: layout.yFloor, flare: 0, arcSegments: 4, bed: false, bedTubTop: null });
+  const points = lowerSection(layout, z, { sideBottom: layout.yFloor, arcSegments: 4, bed: false, bedTubTop: null });
   let top = -Infinity;
   for (let k = 2; k < points.length - 1; k += 1) {
     const [x0, y0] = points[k] as ProfilePoint;
@@ -147,14 +149,60 @@ export function archEdgeAt(layout: CarLayout, z: number, axle: number): number {
   return Math.max(layout.yFloor, layout.wheel.tireRadius + Math.sqrt(layout.archRadius ** 2 - d * d));
 }
 
+/** Smooth onset: `slope · d` once past `ease` meters, a parabola (C1 at 0) before that. */
+function easedRise(d: number, slope: number, ease: number): number {
+  if (d <= 0 || slope === 0) return 0;
+  return d >= ease ? slope * (d - ease / 2) : (slope * d * d) / (2 * ease);
+}
+
+/**
+ * How far the sedan deck has fallen below the belt at z (ADR-14): the trunk-lid angle (DrivAerNet B) plus a crown along
+ * the lid (DrivAerNet G curvature, 12 % of the lid length at +1). Never more than 0,22 m down or 0,08 m up.
+ */
+export function deckDropAt(layout: CarLayout, z: number): number {
+  const length = Math.max(0.05, layout.zCabinRearBase - layout.zTail);
+  const s = Math.max(0, layout.zCabinRearBase - z);
+  const t = Math.min(1, s / length);
+  const crown = layout.trunkLidCurvature * 0.12 * length * 4 * t * (1 - t);
+  return Math.max(-0.08, Math.min(0.22, s * layout.trunkLidSlope - crown));
+}
+
+/** Length (m) of the rear bumper's underside ramp: the last part of the rear overhang. */
+function rampLength(layout: CarLayout): number {
+  return Math.min(0.38, Math.max(0.12, (layout.zRearAxle - layout.archRadius - layout.zTail) * 0.75));
+}
+
+/**
+ * Rise (m) of the underbody above the floor line at z (ADR-14): the diffuser climbs from the rear axle to the tail
+ * (DrivAerNet "diffusor angle") and the bumper's underside ramps up over its last stretch ("ramp angle"). Both start
+ * with a parabolic onset (no kink), together never more than 0,2 m or half the height left under the deck.
+ */
+export function underbodyRiseAt(layout: CarLayout, z: number): number {
+  if (z >= layout.zRearAxle) return 0;
+  const diffuser = easedRise(layout.zRearAxle - z, layout.diffuserSlope, 0.15);
+  const ramp = easedRise(layout.zTail + rampLength(layout) - z, layout.rampSlope, 0.08);
+  const room = (layout.yBelt - deckDropAt(layout, z) - layout.yFloor) * 0.5;
+  return Math.min(0.2, room, diffuser + ramp);
+}
+
 /** Top centerline of the lower body at z, including the nose and tail rolls and the sedan deck. */
 export function lowerTopAt(layout: CarLayout, z: number): number {
-  const base = z < layout.zCabinRearBase ? layout.yBelt : computeHoodHeightAt(layout, z);
+  const base = z < layout.zCabinRearBase ? layout.yBelt - deckDropAt(layout, z) : computeHoodHeightAt(layout, z);
   return base - ellipseRollAt(layout.zNose - z, layout.noseRoll, layout.noseRollDrop) - rollAt(z - layout.zTail, layout.tailRoll);
 }
 
 export function lowerFloorAt(layout: CarLayout, z: number): number {
-  return layout.yFloor + rollAt(layout.zNose - z, layout.chinRoll) + rollAt(z - layout.zTail, 0.065);
+  return layout.yFloor + underbodyRiseAt(layout, z) + rollAt(layout.zNose - z, layout.chinRoll) + rollAt(z - layout.zTail, 0.065);
+}
+
+/** Top line of the bumper at an end (unchanged by a rear ramp, which only lifts the lower edge). */
+export function bumperTopY(layout: CarLayout, end: 1 | -1): number {
+  return bumperBaseY(layout, end) + bumperHeightFor(layout, end);
+}
+
+/** Lower edge of the bumper at an end: the rear one rides the underbody ramp/diffuser at the tail. */
+export function bumperBaseY(layout: CarLayout, end: 1 | -1): number {
+  return layout.yFloor + BUMPER_BOTTOM_OFFSET + (end === 1 ? 0 : underbodyRiseAt(layout, layout.zTail + 0.02));
 }
 
 function arcPoints(cx: number, cy: number, radius: number, from: number, to: number, segments: number): ProfilePoint[] {
@@ -186,7 +234,7 @@ function ascending(values: readonly number[], low: number, high: number, gap: nu
  */
 export function rearTaillampMaxWidth(layout: CarLayout): number {
   const tailHalf = halfWidthAt(layout, layout.zTail, 0);
-  return Math.min(0.22, tailHalf * 0.28);
+  return Math.min(0.22, tailHalf * 0.28) * layout.taillampWidthFrac;
 }
 
 /** Half-width of the central rear trunk / hatchback liftgate portal between the fixed outer taillamps. */
@@ -199,7 +247,6 @@ export function rearPortalHalfWidth(layout: CarLayout): number {
 
 export interface SectionOptions {
   readonly sideBottom: number;
-  readonly flare: number;
   readonly arcSegments: number;
   /** Pickup bed zone: the top becomes a U (rail, inner wall, floor). */
   readonly bed: boolean;
@@ -208,7 +255,9 @@ export interface SectionOptions {
 }
 
 export function lowerSection(layout: CarLayout, z: number, options: SectionOptions): ProfilePoint[] {
-  const hw = halfWidthAt(layout, z, options.flare);
+  // Fender arch offset (DrivAerNet E, ADR-14): full from the sill to the crease, fading out across the shoulder.
+  const hw = halfWidthAt(layout, z, layout.archFlare);
+  const fenderOffset = hw - halfWidthAt(layout, z, 0);
   const bed = options.bed && layout.bed ? layout.bed : null;
   const yTop = bed ? bed.yRail : lowerTopAt(layout, z);
   const yFloor = lowerFloorAt(layout, z);
@@ -239,9 +288,9 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   const creaseY = layout.yBelt - 0.16;
   const [doorBottom, crease, creaseTop] = ascending([layout.yFloor + 0.13, creaseY, creaseY + 0.065], sillTop, sideTop, 0.004) as [number, number, number];
   const shoulder = arcPoints(shoulderHw - shoulderR, sideTop, shoulderR, 0, Math.PI / 2, options.arcSegments).map(
-    ([x, y]): ProfilePoint => [x, Math.min(y, yShoulder)],
+    ([x, y], k): ProfilePoint => [x - fenderOffset * 0.75 * (k / Math.max(1, options.arcSegments)), Math.min(y, yShoulder)],
   );
-  const shoulderEndX = shoulderHw - shoulderR;
+  const shoulderEndX = shoulderHw - shoulderR - fenderOffset * 0.75;
 
   let top: ProfilePoint[];
   if (bed) {

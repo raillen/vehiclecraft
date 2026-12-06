@@ -16,27 +16,27 @@ import { SHUT_LINE_GAP_METERS as GAP, type CarLayout, type DoorSpan } from '../.
 import type { ApertureSocket } from '../../../model/modules/glazing';
 import type { AddPartInput } from '../../shared/assembly';
 import { buildStationLoftGroups, profileArcLength, trimProfile, type LoftStation, type ProfilePoint } from '../../shared/loft';
-import { buildBoxMesh, buildExtrudedOutlineMesh, createSurfaceFrame, normalize, type OutlinePoint } from '../../shared/panel';
+import { buildBoxMesh, buildExtrudedOutlineMesh, counterClockwise, createSurfaceFrame, normalize, type OutlinePoint } from '../../shared/panel';
 import { clipPolygonHalfPlane, normalizePolygon, type Point2 } from '../../shared/polygon';
 import {
   archEdgeAt,
-  BUMPER_BOTTOM_OFFSET,
-  bumperHeightFor,
+  bumperTopY,
   cabinSection,
   cabinSideTopY,
   cabinTopAt,
+  deckDropAt,
   greenhouseSideX,
   halfWidthAt,
   lowerIndices,
   lowerSection,
-  minSkinHalfWidth,
-  skinHalfWidthAt,
-  skinTopAt,
   lowerTopAt,
+  minSkinHalfWidth,
   rearPortalHalfWidth,
   rearZAt,
   ROOF_CROWN,
   roofFilletRadii,
+  skinHalfWidthAt,
+  skinTopAt,
 } from './sections';
 
 export interface BodyResolution {
@@ -133,14 +133,14 @@ function lowerStations(layout: CarLayout, resolution: BodyResolution): StationEn
   return kept;
 }
 
-function sectionAt(layout: CarLayout, z: number, kind: Kind, flare: number, arcSegments: number): ProfilePoint[] {
+function sectionAt(layout: CarLayout, z: number, kind: Kind, arcSegments: number): ProfilePoint[] {
   const axle = inArch(layout, z);
   const nearestAxle = Math.abs(z - layout.zFrontAxle) < Math.abs(z - layout.zRearAxle) ? layout.zFrontAxle : layout.zRearAxle;
   const inside = kind === 'inside' || (kind !== 'outside' && axle !== null);
   const sideBottom = inside ? archEdgeAt(layout, z, axle ?? nearestAxle) : layout.yFloor;
   const bed = layout.bed !== null && (z < layout.bed.zFront - 1e-6 || kind === 'bed-start');
   const bedTubTop = bed && inside ? sideBottom + 0.04 : null;
-  return lowerSection(layout, z, { sideBottom, flare, arcSegments, bed, bedTubTop });
+  return lowerSection(layout, z, { sideBottom, arcSegments, bed, bedTubTop });
 }
 
 function within(z: number, a: number, b: number): boolean {
@@ -412,7 +412,6 @@ export function doorHingeOrigin(layout: CarLayout, door: DoorSpan): VectorTuple 
 export function buildCarBody(
   layout: CarLayout,
   tumblehome: number,
-  flare: number,
   resolution: BodyResolution,
   materials: BodyMaterials,
   sunroof: string,
@@ -426,7 +425,7 @@ export function buildCarBody(
   const parts: AddPartInput[] = [];
   const pivots: { pivot: NamedPivot; groups: string[] }[] = [];
   const groupOrigins = new Map<string, VectorTuple>();
-  const lowerFor = (z: number): ProfilePoint[] => sectionAt(layout, z, 'regular', flare, resolution.arcSegments);
+  const lowerFor = (z: number): ProfilePoint[] => sectionAt(layout, z, 'regular', resolution.arcSegments);
 
   // ---- Lower body with genuine cabin, hood, trunk & door openings (no solid tabletop cutting through interior!) ----
   const entries = lowerStations(layout, resolution);
@@ -436,7 +435,7 @@ export function buildCarBody(
     resolution.panelStations < 8 ? linspace(from, to, count) : Array.from(
       new Set([...linspace(from, to, count), ...entries.map((entry) => entry.z).filter((z) => z > from + 0.004 && z < to - 0.004)].map((z) => Math.round(z * 1e5) / 1e5)),
     ).sort((a, b) => a - b);
-  const stations: LoftStation[] = entries.map((entry) => ({ z: entry.z, points: sectionAt(layout, entry.z, entry.kind, flare, resolution.arcSegments) }));
+  const stations: LoftStation[] = entries.map((entry) => ({ z: entry.z, points: sectionAt(layout, entry.z, entry.kind, resolution.arcSegments) }));
   const hasTrunk = layout.rearOpening === 'trunk';
   const hasHatchLower = layout.rearOpening === 'hatch';
   const trunkStart = layout.zTail + layout.tailRoll;
@@ -525,14 +524,14 @@ export function buildCarBody(
 
   // ---- Side window design: era-driven beltline, arched DLO following cant-rail, muscular C-pillar ----
   const isBoxyClassic = (layout.noseShape === 'boxy' && layout.rearShape === 'upright') || layout.era === 'eighties';
-  const beltRise =
+  const beltRise = Math.max(0, layout.beltRiseDelta + (
     isBoxyClassic || layout.bodyStyle === 'pickup'
       ? 0.005
       : layout.era === 'modern'
         ? 0.054
         : layout.era === 'two-thousands'
           ? 0.04
-          : 0.024;
+          : 0.024));
   const beltFrontY = layout.yBelt + 0.026;
   const windowBottomBound = aboveBeltline(layout, beltFrontY, beltRise);
   // Crisp weatherstrip / chrome beltline ribbon hugging the rising window sill (body paint shows cleanly below!).
@@ -542,14 +541,15 @@ export function buildCarBody(
   ];
   const useChromeBelt = layout.era === 'eighties' || layout.era === 'modern' || layout.era === 'two-thousands';
   const useBlackoutPillars = layout.era === 'modern' || layout.era === 'two-thousands';
-  const windowGap = 0.03;
-  const aPillarInset = layout.era === 'eighties' ? 0.06 : 0.054;
+  // Pillar thickness (DrivAerNet E) scales the A pillar, the B pillar gap between door windows and the C pillar.
+  const windowGap = 0.03 * layout.pillarScale;
+  const aPillarInset = (layout.era === 'eighties' ? 0.06 : 0.054) * layout.pillarScale;
   const roofFrameInset = 0.034;
 
   // Hatchbacks have a bold, wide solid painted C-pillar (like Peugeot 308 / Fiat Argo / VW Golf) so the rear
   // quarter window reads as a sleek compact tapered opera window rather than a long rectangular bus pane.
-  const targetCPillarInset =
-    layout.bodyStyle === 'hatch'
+  const targetCPillarInset = Math.max(0.05, layout.pillarScale *
+    (layout.bodyStyle === 'hatch'
       ? layout.sideDoorCount === 4
         ? 0.22
         : 0.17
@@ -557,9 +557,9 @@ export function buildCarBody(
         ? 0.13
         : layout.bodyStyle === 'sedan'
           ? 0.12
-          : 0.085;
+          : 0.085));
 
-  const doorRailBounds = cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: roofFrameInset, cPillar: 0.085 });
+  const doorRailBounds = cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: roofFrameInset, cPillar: 0.085 * layout.pillarScale });
 
   const apertures: ApertureSocket[] = [];
   const fixedSideMeshes: MeshData[] = [];
@@ -616,7 +616,7 @@ export function buildCarBody(
             zAtLeast(qMaxZ - 0.002),
             zAtMost(layout.zDoorsRear),
             aboveBeltline(layout, beltFrontY - 0.008, beltRise),
-            ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 }),
+            ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 * layout.pillarScale }),
           ]);
           const cDivMesh = buildSideFrameMesh(side, layout, tumblehome, cDivPoly, null, TRIM_NORMAL_OFFSET);
           if (cDivMesh) fixedPillarTrimMeshes.push(cDivMesh);
@@ -633,7 +633,7 @@ export function buildCarBody(
       const sailGusset = clipPolygonByBounds(sailOuter, [
         zAtLeast(firstDoorFront + 0.004),
         aboveBeltline(layout, beltFrontY - 0.02, beltRise),
-        ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: roofFrameInset, cPillar: 0.08 }),
+        ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: roofFrameInset, cPillar: 0.08 * layout.pillarScale }),
       ]);
       const sailGussetMesh = buildSideFrameMesh(side, layout, tumblehome, sailGusset, null, TRIM_NORMAL_OFFSET);
       if (sailGussetMesh) fixedPillarTrimMeshes.push(sailGussetMesh);
@@ -770,7 +770,7 @@ export function buildCarBody(
           zAtLeast(bPillarZ0),
           zAtMost(bPillarZ1),
           aboveBeltline(layout, beltFrontY - 0.008, beltRise),
-          ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 }),
+          ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 * layout.pillarScale }),
         ]);
         const bMesh = buildSideFrameMesh(door.side, layout, tumblehome, bPoly, null, TRIM_NORMAL_OFFSET);
         if (bMesh) trimPieces.push(bMesh);
@@ -780,7 +780,7 @@ export function buildCarBody(
           zAtLeast(frameStart),
           zAtMost(door.zRear + windowGap - 0.002),
           aboveBeltline(layout, beltFrontY - 0.008, beltRise),
-          ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 }),
+          ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 * layout.pillarScale }),
         ]);
         const rearDivMesh = buildSideFrameMesh(door.side, layout, tumblehome, rearDivPoly, null, TRIM_NORMAL_OFFSET);
         if (rearDivMesh) trimPieces.push(rearDivMesh);
@@ -884,10 +884,21 @@ export function buildCarBody(
 
     if (hasTrunk) {
       const trunkLen = Math.max(0.18, layout.zCabinRearBase - trunkStart);
-      const trunkMidZ = (trunkStart + layout.zCabinRearBase) * 0.5;
       const trunkEdgeX = Math.max(0.22, halfWidthAt(layout, trunkStart, 0) - layout.greenhouseInset - 0.032);
+      const flatDeck = layout.trunkLidSlope === 0 && layout.trunkLidCurvature === 0;
       for (const side of [1, -1] as const) {
-        apertureSeals.push(buildBoxMesh([side * trunkEdgeX, layout.yBelt - 0.026, trunkMidZ], [0.028, 0.016, trunkLen]));
+        if (flatDeck) {
+          apertureSeals.push(buildBoxMesh([side * trunkEdgeX, layout.yBelt - 0.026, trunkStart + trunkLen / 2], [0.028, 0.016, trunkLen]));
+          continue;
+        }
+        // A tilted or crowned lid (ADR-14): the rail follows the deck, 26 mm under it, instead of staying at the belt.
+        const top: OutlinePoint[] = [];
+        for (let k = 0; k <= 8; k += 1) {
+          const z = trunkStart + (trunkLen * k) / 8;
+          top.push([-z, layout.yBelt - deckDropAt(layout, z) - 0.018]);
+        }
+        const outline = counterClockwise([...top, ...top.map(([u, v]): OutlinePoint => [u, v - 0.016]).reverse()]);
+        apertureSeals.push(buildExtrudedOutlineMesh({ outline, frame: createSurfaceFrame([side * trunkEdgeX - 0.014, 0, 0], [1, 0, 0], [0, 1, 0]), depth: 0.028, includeBack: true }));
       }
       apertureSeals.push(buildBoxMesh([0, layout.yBelt - 0.022, layout.zCabinRearBase - 0.015], [trunkEdgeX * 2, 0.016, 0.026]));
     }
@@ -927,15 +938,15 @@ export function buildCarBody(
     const outline = normalizePolygon(polygon.map(([x, y]): Point2 => [x * facing, y])) as OutlinePoint[];
     return buildExtrudedOutlineMesh({ outline, frame, depth: 0 });
   };
-  const noseSection = sectionAt(layout, layout.zNose, 'regular', flare, resolution.arcSegments);
+  const noseSection = sectionAt(layout, layout.zNose, 'regular', resolution.arcSegments);
   parts.push({ partId: 'body.front-face', label: 'Frente', ownerModule: OWNER, tags: ['body'], materialSlot: 'paint', material: materials.lower, mesh: flatCap(toOuterLoop(noseSection), layout.zNose, 1) });
 
-  const tailSection = sectionAt(layout, layout.zTail, layout.bed ? 'bed-start' : 'regular', flare, resolution.arcSegments);
+  const tailSection = sectionAt(layout, layout.zTail, layout.bed ? 'bed-start' : 'regular', resolution.arcSegments);
   const tailLoop = layout.bed
     ? normalizePolygon([...tailSection, ...tailSection.slice(1, -1).reverse().map(([x, y]): Point2 => [-x, y])])
     : toOuterLoop(tailSection);
   const tailHalf = halfWidthAt(layout, layout.zTail, 0);
-  const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, -1);
+  const bumperTop = bumperTopY(layout, -1);
   const splitY = layout.bed ? layout.bed.yFloor : bumperTop + 0.018;
   const lowerFace = normalizePolygon(clipPolygonHalfPlane(tailLoop, 0, -1, splitY));
   const rearFaces: MeshData[] = [flatCap(lowerFace, layout.zTail, -1)];

@@ -9,10 +9,10 @@ import { BASE_MODULE } from '../../../modules/base';
 import { GLAZING_MODULE } from '../../../modules/glazing';
 import { LIGHTS_MODULE } from '../../../modules/lights';
 import { describePowertrainFeatures, POWERTRAIN_MODULE } from '../../../modules/powertrain';
-import { SEATING_MODULE } from '../../../modules/seating';
+import { SEATED_HEAD_CLEARANCE, SEATING_MODULE } from '../../../modules/seating';
 import { WHEEL_SET_MODULE } from '../../../modules/wheel-set';
-import { archetypeRange, archetypeWeights } from './archetypes';
-import { ARCH_CLEARANCE_METERS, computeCarLayout, computeHoodHeightAt, type CarLayout } from './layout';
+import { archetypeRange, archetypeWeights, type CarBodyStyle } from './archetypes';
+import { computeCarLayout, computeHoodHeightAt, STEERING_WHEEL_ABOVE_BELT, type CarLayout } from './layout';
 import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch } from './schema';
 
 export { CAR_FAMILY_ID } from './schema';
@@ -20,7 +20,7 @@ export * from './layout';
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 6;
+export const CAR_GENERATOR_VERSION = 7;
 
 const COMPOSED: ComposedSchema = composeVehicleSchema(
   { module: BASE_MODULE, overrides: { 'base.paintFinish': { randomWeightsWhen: archetypeWeights.finish } } },
@@ -187,11 +187,54 @@ function proportionWarnings(parameters: ParameterRecord, layout: CarLayout): Dia
   return warnings;
 }
 
+/** H-point bands by body style, millimeters (dossier Apêndice B.4). Sports cars (380–450) are not a body style: no band. */
+const H_POINT_BANDS: Readonly<Partial<Record<CarBodyStyle, readonly [number, number]>>> = {
+  hatch: [500, 580], sedan: [500, 580], wagon: [500, 580], suv: [650, 780], pickup: [850, 1050],
+};
+
+function seatingDiagnostics(parameters: ParameterRecord, layout: CarLayout): Diagnostic[] {
+  const hPoint = layout.seatHPoint;
+  if (hPoint <= 0) return [];
+  const diagnostics: Diagnostic[] = [];
+  const headroom = layout.yRoof - hPoint - SEATED_HEAD_CLEARANCE;
+  if (headroom < 0) {
+    diagnostics.push({
+      code: 'CAR_HEADROOM', severity: 'warning', path: 'parameters.seating.hPointHeightMm',
+      message: `Com o ponto H a ${Math.round(hPoint * 1000)} mm e o teto a ${fmt(layout.yRoof)} m, sobram só ${Math.max(0, Math.round(headroom * 1000))} mm de espaço para a cabeça de um adulto.`,
+      hint: 'Abaixe o ponto H (bancos mais baixos) ou aumente a altura do carro.',
+      relatedPaths: ['seating.hPointHeightMm', 'car.heightMeters'],
+    });
+  }
+  // The wheel is fixed to the dash: a seat moved too far from it leaves the driver without reach (SAE J1100 places the
+  // wheel center ~0,3–0,6 m above the H-point in cars and light trucks).
+  const wheelAbove = layout.yBelt + STEERING_WHEEL_ABOVE_BELT - hPoint;
+  if (wheelAbove < 0.28 || wheelAbove > 0.62) {
+    diagnostics.push({
+      code: 'CAR_STEERING_REACH', severity: 'warning', path: 'parameters.seating.hPointHeightMm',
+      message: `O volante fica ${Math.round(wheelAbove * 1000)} mm ${wheelAbove < 0 ? 'abaixo' : 'acima'} do quadril do motorista; o confortável é entre 280 e 620 mm.`,
+      hint: wheelAbove < 0.28
+        ? 'O banco está alto para este painel: abaixe o ponto H ou suba a linha de cintura (o volante acompanha o painel).'
+        : 'O banco está baixo para este painel: suba o ponto H ou baixe a linha de cintura.',
+      relatedPaths: ['seating.hPointHeightMm', 'car.beltLineRatio', 'car.heightMeters'],
+    });
+  }
+  const band = H_POINT_BANDS[readString(parameters, 'car.bodyStyle') as CarBodyStyle];
+  if (band && (hPoint * 1000 < band[0] - 40 || hPoint * 1000 > band[1] + 40)) {
+    diagnostics.push({
+      code: 'CAR_HPOINT_CLASS', severity: 'info', path: 'parameters.seating.hPointHeightMm',
+      message: `O ponto H a ${Math.round(hPoint * 1000)} mm foge da faixa típica da carroceria (${band[0]}–${band[1]} mm).`,
+      hint: 'É só uma referência: bancos mais altos dão postura de SUV; mais baixos, de esportivo.',
+      relatedPaths: ['seating.hPointHeightMm', 'car.bodyStyle'],
+    });
+  }
+  return diagnostics;
+}
+
 export function validateCarSemantics(parameters: ParameterRecord): readonly Diagnostic[] {
   const layout = computeCarLayout(parameters);
   const diagnostics: Diagnostic[] = proportionWarnings(parameters, layout);
   const wheelSize = ['wheels.rimDiameterInches', 'wheels.tireAspectPercent', 'wheels.tireWidthMm'];
-  const archTop = layout.wheel.tireRadius * 2 + ARCH_CLEARANCE_METERS;
+  const archTop = layout.wheel.tireRadius * 2 + layout.archClearance;
   const hoodAtAxle = computeHoodHeightAt(layout, layout.zFrontAxle);
 
   // 0.12 m keeps room for the sill corner and shoulder radii of the body section above the arch.
@@ -219,7 +262,8 @@ export function validateCarSemantics(parameters: ParameterRecord): readonly Diag
       ['wheels.tireWidthMm', 'wheels.staggerMm', 'wheels.offsetEtMm', 'car.widthMeters']));
   }
 
-  const poke = layout.wheelOuterFaceX - layout.halfWidth;
+  // The fender arch offset widens (or tucks) the body right over the wheels.
+  const poke = layout.wheelOuterFaceX - (layout.halfWidth + layout.archFlare);
   if (poke > 0.003) {
     diagnostics.push({
       code: 'CAR_WHEEL_POKE', severity: 'warning', path: 'parameters.wheels.offsetEtMm',
@@ -261,6 +305,8 @@ export function validateCarSemantics(parameters: ParameterRecord): readonly Diag
       `A caçamba ficou com ${fmt(layout.bed.zFront - layout.zTail)} m (mínimo 0,90 m).`,
       'Aumente o comprimento ou o balanço traseiro, ou use cabine simples (2 portas).', ['car.lengthMeters', 'car.doorCount', 'car.frontOverhangRatio']));
   }
+
+  diagnostics.push(...seatingDiagnostics(parameters, layout));
 
   const features = describePowertrainFeatures(parameters);
   const grille = readString(parameters, 'car.grilleStyle');

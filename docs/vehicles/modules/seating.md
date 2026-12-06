@@ -1,4 +1,6 @@
-# Módulo `seating` (v1)
+# Módulo `seating` (v2)
+
+**v2 (plano 3.4, 1ª fatia):** `seating.hPointHeightMm` (0 = automático, 380–1100) posiciona o assento pelo ponto H (quadril): o chão do assento fica em `H − topo da almofada + 5 cm`. O piso e a almofada são resolvidos juntos (`seatFloorUnderRoof`), então o ponto H fica exato mesmo sob teto baixo. A família avisa `CAR_HEADROOM` (warning, quadril + 0,89 m acima do teto), `CAR_STEERING_REACH` (warning, volante preso ao painel a menos de 280 mm ou mais de 620 mm acima do quadril) e `CAR_HPOINT_CLASS` (info, fora da faixa da carroceria: sedã/hatch 500–580, SUV 650–780, picape 850–1.050 mm; dossiê B.4). Limite conhecido: figura única de adulto médio, sem o headroom efetivo SAE J1100 H61. Teste: `tests/seating-hpoint.test.ts`.
 
 Namespace: `seating.*`. Estado: **v1 implementada para carros** (`src/model/modules/seating.ts`, `src/generators/modules/seating.ts`). Layouts de moto, ônibus e barco continuam propostos abaixo.
 

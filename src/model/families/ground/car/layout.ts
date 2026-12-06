@@ -44,6 +44,27 @@ export interface CarLayout {
   /** Outermost tire face of either axle: past `halfWidth` the tire pokes out of the arch. */
   readonly wheelOuterFaceX: number;
   readonly archRadius: number;
+  /** Tire-to-arch gap (m), from `car.archClearanceMm`. */
+  readonly archClearance: number;
+  /** Requested H-point height above the ground in meters (0 = automatic), from `seating.hPointHeightMm`. */
+  readonly seatHPoint: number;
+  /** Fixed rear taillamp width relative to the default (`lights.taillampWidthFrac`). */
+  readonly taillampWidthFrac: number;
+  /** Body morphs (ADR-14, DrivAerNet groups B/E/G): 0 = the base shape. */
+  /** tan of the sedan trunk-lid slope (down toward the tail). */
+  readonly trunkLidSlope: number;
+  /** Trunk-lid crown along the car (DrivAerNet G curvature, −0,4…0,8). */
+  readonly trunkLidCurvature: number;
+  /** tan of the underbody diffuser between the rear wheels. */
+  readonly diffuserSlope: number;
+  /** tan of the rear bumper's underside ramp. */
+  readonly rampSlope: number;
+  /** Fender arch offset (m): lateral bulge around each wheel, negative tucks it in. */
+  readonly archFlare: number;
+  /** Multiplier on the A, B and C pillar widths (1 = base). */
+  readonly pillarScale: number;
+  /** Hand adjustment (m) added to the era's beltline rise. */
+  readonly beltRiseDelta: number;
   readonly zNose: number;
   readonly zTail: number;
   readonly zFrontAxle: number;
@@ -185,6 +206,10 @@ const REAR_ANGLES: Readonly<Record<CarBodyStyle, Readonly<Record<RearShape, read
   pickup: { upright: [5, 0], sloped: [5, 0], kammback: [5, 0] },
 };
 
+/** Steering-wheel center height above the beltline (interior.ts): the H-point reach check reads the same number. */
+export const STEERING_WHEEL_ABOVE_BELT = 0.025;
+
+/** Default tire-to-arch gap (m); the live value is `car.archClearanceMm`. */
 export const ARCH_CLEARANCE_METERS = 0.032;
 /** Realistic automotive shut-line gap (2.2 mm per panel edge, backed by dark recessed aperture seals). */
 export const SHUT_LINE_GAP_METERS = 0.0022;
@@ -209,14 +234,15 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   const overhang = length - wheelbase;
   const zFrontAxle = wheelbase / 2;
   const zRearAxle = -wheelbase / 2;
-  const zNose = zFrontAxle + overhang * frontRatio;
+  const zNose = zFrontAxle + overhang * frontRatio + readNumber(parameters, 'car.frontBumperLengthMm') / 1000;
   const zTail = zRearAxle - overhang * (1 - frontRatio);
   const yFloor = readNumber(parameters, 'car.groundClearanceMeters');
   const yBelt = height * readNumber(parameters, 'car.beltLineRatio');
   const cabinHeight = height - yBelt;
   const zCowl = zFrontAxle - readNumber(parameters, 'car.dashToAxleMeters');
   const zRoofFront = zCowl - cabinHeight * Math.tan(rake);
-  const archRadius = wheel.tireRadius + ARCH_CLEARANCE_METERS;
+  const archClearance = readNumber(parameters, 'car.archClearanceMm') / 1000;
+  const archRadius = wheel.tireRadius + archClearance;
   const halfWidth = width / 2;
   const rearWheel = computeWheelDimensions(parameters, 'rear');
   const wheelShift = wheelOutboardShift(parameters);
@@ -245,7 +271,8 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     zCabinRearBase = sideDoorCount === 4 ? zDoorsRear - 0.12 : zBPillar - 0.32;
     bed = { zFront: zCabinRearBase - 0.05, yFloor: yFloor + 0.34, yRail: yBelt - 0.03, wall: 0.11 };
   }
-  const zRoofRear = zCabinRearBase + cabinHeight * (1 - rearVerticalFraction) * Math.tan(rearAngle);
+  const rearWindowDelta = readNumber(parameters, 'car.rearWindowLengthMm') / 1000;
+  const zRoofRear = Math.max(zCabinRearBase + 0.04, zCabinRearBase + cabinHeight * (1 - rearVerticalFraction) * Math.tan(rearAngle) + rearWindowDelta);
   const rollScale = ERA_ROLL_SCALE[era];
   const cornerScale = ERA_CORNER_SCALE[era];
   const noseRoll = NOSE_ROLL[noseShape] * rollScale;
@@ -259,7 +286,11 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   // The ellipse is tightest at its side end (radius rz²/rx); keep it above the deepest bumper/strip offset.
   const noseCornerWidth = Math.max(
     0.02,
-    Math.min(NOSE_CORNER_WIDTH_FRACTION[noseShape] * halfWidth * cornerScale, (noseCornerRadius * noseCornerRadius) / MIN_PLAN_CURVATURE_METERS),
+    Math.min(
+      // Front bumper curvature (DrivAerNet H) widens or flattens the plan bow of the nose.
+      NOSE_CORNER_WIDTH_FRACTION[noseShape] * halfWidth * cornerScale * (1 + readNumber(parameters, 'car.frontBumperCurvature')),
+      (noseCornerRadius * noseCornerRadius) / MIN_PLAN_CURVATURE_METERS,
+    ),
   );
   const shoulderRadius = ERA_SHOULDER_RADIUS[era] * (noseShape === 'boxy' ? 0.7 : 1) * (bodyStyle === 'pickup' ? 0.8 : 1);
   const baseTailRoll = bodyStyle === 'pickup' ? 0.03 : noseShape === 'boxy' && rearShape === 'upright' ? 0.06 : 0.11;
@@ -291,6 +322,16 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     wheelInnerFaceX: Math.min(frontHalfTrack - wheel.tireWidth / 2, rearHalfTrack - rearWheel.tireWidth / 2) + wheelShift,
     wheelOuterFaceX: Math.max(frontHalfTrack + wheel.tireWidth / 2, rearHalfTrack + rearWheel.tireWidth / 2) + wheelShift,
     archRadius,
+    archClearance,
+    seatHPoint: readNumber(parameters, 'seating.hPointHeightMm') / 1000,
+    taillampWidthFrac: readNumber(parameters, 'lights.taillampWidthFrac'),
+    trunkLidSlope: bodyStyle === 'sedan' ? Math.tan((readNumber(parameters, 'car.trunklidAngleDegrees') * Math.PI) / 180) : 0,
+    trunkLidCurvature: bodyStyle === 'sedan' ? readNumber(parameters, 'car.trunklidCurvature') : 0,
+    diffuserSlope: Math.tan((readNumber(parameters, 'car.diffuserAngleDegrees') * Math.PI) / 180),
+    rampSlope: Math.tan((readNumber(parameters, 'car.rampAngleDegrees') * Math.PI) / 180),
+    archFlare: readNumber(parameters, 'car.archFlareMeters'),
+    pillarScale: 1 + readNumber(parameters, 'car.pillarThicknessPct') / 100,
+    beltRiseDelta: readNumber(parameters, 'car.beltRiseMm') / 1000,
     zNose,
     zTail,
     zFrontAxle,

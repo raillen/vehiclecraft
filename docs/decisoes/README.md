@@ -19,6 +19,7 @@ Registro canônico das decisões difíceis de reverter. O código e as fichas ci
 | [ADR-11](adr-11-estilos-portas-paineis.md) | 5 carrocerias, 2–5 portas, painéis recortados do loft, interior visível | aceita | portas de correr ou recortes não convexos nas janelas fixas |
 | [ADR-12](adr-12-encaixe-acessorios.md) | Encaixe de acessórios: recorte em prisma, sonda de superfície e detector | aceita | recorte não convexo ou custo acima do orçamento de LOD |
 | [ADR-13](adr-13-perfil-lateral.md) | Perfil lateral do teto por pontos de controle (ápice, queda traseira, filetes C¹) | aceita | blueprint medido por carroceria ou para-brisa curvo |
+| [ADR-14](adr-14-deformacoes-carroceria.md) | Deformações da carroceria no estilo DrivAerNet (para-lama, colunas, difusor, rampa, tampa, para-choque) | aceita | deformação que não caiba numa função de seção |
 
 ## Quando criar um ADR
 

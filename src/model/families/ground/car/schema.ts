@@ -307,10 +307,12 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
     group: 'details', affects: 'geometry', randomPolicy: 'weighted', subSeedComponent: 'ground.car:roof', randomWeightsWhen: archetypeWeights.sunroof,
   },
   {
-    key: 'car.archFlareMeters', type: 'float', owner, label: 'Alargador de para-lama', unit: 'm',
-    description: 'Quanto a carroceria cresce para fora sobre cada roda.',
-    min: 0, max: 0.05, step: 0.005, defaultValue: 0,
+    key: 'car.archFlareMeters', type: 'float', owner, label: 'Saliência do para-lama', unit: 'm',
+    description: 'Deslocamento lateral do para-lama em volta de cada roda (DrivAerNet "fenders arch offset", −25…+55 mm): positivo infla o arco como um alargador; negativo recolhe. Cheio na altura do arco, some no ombro e ao longo do carro.',
+    min: -0.025, max: 0.055, step: 0.005, defaultValue: 0,
     group: 'body', affects: 'geometry', randomPolicy: 'triangular', subSeedComponent: 'ground.car:stance',
+    // The draw keeps the old 0–5 cm range: a tucked fender is a deliberate choice.
+    randomRangeWhen: () => ({ min: 0, max: 0.05, mode: 0 }),
   },
   {
     key: 'car.twoToneRoof', type: 'bool', owner, label: 'Teto em dois tons',
@@ -359,5 +361,70 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
     description: 'Placas dianteira e traseira no formato Mercosul (400 × 130 mm).',
     defaultValue: true, trueWeight: 0.8,
     group: 'details', affects: 'geometry', randomPolicy: 'weighted', subSeedComponent: 'ground.car:plates',
+  },
+  // ---- Body morphs (plans 2.4/2.5), defined like the DrivAerNet++ parametric DrivAer (groups B, E, G, H; ADR-14). ----
+  // Each is a smooth, local deformation of the section functions, so loft, interior, cuts and detectors all follow it.
+  // Fixed (never randomized); the default reproduces the previous geometry.
+  {
+    key: 'car.archClearanceMm', type: 'int', owner, label: 'Folga da caixa de roda', unit: 'mm',
+    description: 'Distância entre o pneu e a borda da caixa de roda. Esportivos 20–30 mm, carros comuns 30–45 mm, fora-de-estrada 40–60 mm.',
+    min: 15, max: 70, step: 1, defaultValue: 32,
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:stance',
+  },
+  {
+    key: 'car.beltRiseMm', type: 'int', owner, label: 'Subida da linha de cintura', unit: 'mm',
+    description: 'Ajuste da subida da base dos vidros para trás, somado ao valor típico da época (0 = o da época). Positivo dá o visual de cunha moderna.',
+    min: -20, max: 50, step: 1, defaultValue: 0,
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:greenhouse',
+  },
+  {
+    key: 'car.pillarThicknessPct', type: 'int', owner, label: 'Espessura das colunas A, B e C', unit: '%',
+    description: 'Engrossa (+) ou afina (−) as três colunas juntas, como no DrivAerNet (−15…+5 % na base de CFD; aqui até +30 % para estilos mais pesados). Afeta o tamanho dos vidros laterais.',
+    min: -15, max: 30, step: 1, defaultValue: 0,
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:greenhouse',
+  },
+  {
+    key: 'car.frontBumperLengthMm', type: 'int', owner, label: 'Comprimento do para-choque dianteiro', unit: 'mm',
+    description: 'Avança (+) ou recua (−) o nariz sem mexer no entre-eixos (DrivAerNet H, −25…+60 mm). Afeta o comprimento total.',
+    min: -25, max: 60, step: 1, defaultValue: 0,
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
+  },
+  {
+    key: 'car.frontBumperCurvature', type: 'float', owner, label: 'Curvatura do para-choque dianteiro',
+    description: 'Quanto a frente se abaula em planta (DrivAerNet H, −0,4…+1): positivo arredonda os cantos e afina o nariz; negativo deixa a frente mais reta.',
+    min: -0.4, max: 1, step: 0.05, defaultValue: 0,
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
+  },
+  {
+    key: 'car.rearWindowLengthMm', type: 'int', owner, label: 'Comprimento do vidro traseiro', unit: 'mm',
+    description: 'Alonga (+) ou encurta (−) o vidro traseiro ao longo do carro (DrivAerNet D, −95…+150 mm); o teto acaba mais cedo ou mais tarde.',
+    min: -95, max: 150, step: 5, defaultValue: 0,
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
+  },
+  {
+    key: 'car.trunklidAngleDegrees', type: 'int', owner, label: 'Ângulo da tampa do porta-malas', unit: '°',
+    description: 'Inclinação da tampa do sedã (DrivAerNet B, −8…+20°): positivo desce para a traseira, negativo levanta a borda como um bico de pato.',
+    min: -8, max: 20, step: 1, defaultValue: 0,
+    visibleWhen: bodyIs('sedan'),
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
+  },
+  {
+    key: 'car.trunklidCurvature', type: 'float', owner, label: 'Curvatura da tampa do porta-malas',
+    description: 'Abaulamento da tampa do sedã ao longo do carro (DrivAerNet G, −0,4…+0,8): positivo faz uma tampa arredondada; negativo, côncava.',
+    min: -0.4, max: 0.8, step: 0.05, defaultValue: 0,
+    visibleWhen: bodyIs('sedan'),
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
+  },
+  {
+    key: 'car.diffuserAngleDegrees', type: 'int', owner, label: 'Ângulo do difusor', unit: '°',
+    description: 'O assoalho entre as rodas traseiras sobe em ângulo até a traseira, com aletas embaixo (DrivAerNet B, até 15°). 0 = assoalho plano.',
+    min: 0, max: 15, step: 1, defaultValue: 0,
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
+  },
+  {
+    key: 'car.rampAngleDegrees', type: 'int', owner, label: 'Rampa do para-choque traseiro', unit: '°',
+    description: 'A parte de baixo do para-choque traseiro sobe em rampa até a ponta (DrivAerNet B, até 15°); o para-choque acompanha. 0 = base reta.',
+    min: 0, max: 15, step: 1, defaultValue: 0,
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
   },
 ];

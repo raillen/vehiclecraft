@@ -10,6 +10,7 @@ import { buildStationLoftMesh, type LoftStation, type ProfilePoint } from '../..
 import {
   buildBoxMesh,
   buildExtrudedOutlineMesh,
+  counterClockwise,
   createSurfaceFrame,
   ellipseOutline,
   normalize,
@@ -20,17 +21,21 @@ import {
 import { buildPathSweepMesh, type SweepFrame } from '../../shared/sweep';
 import {
   BUMPER_BOTTOM_OFFSET,
+  bumperBaseY,
   bumperHeightFor,
   cabinSection,
   cabinTopAt,
+  deckDropAt,
   greenhouseSideX,
   halfWidthAt,
   innerShoulderX,
+  lowerFloorAt,
   lowerTopAt,
   noseZAtHalfWidth,
   ROOF_CROWN,
-  skinTopAt,
   roofFilletRadii,
+  skinTopAt,
+  underbodyRiseAt,
 } from './sections';
 
 export { BUMPER_BOTTOM_OFFSET, bumperHeightFor };
@@ -98,7 +103,7 @@ export function frontPlateCenterY(layout: CarLayout): number {
 
 /** Rear plate center when the bumper is tall enough to carry it (modern cars, pickups); null = on the panel above. */
 export function rearPlateCenterY(layout: CarLayout): number | null {
-  const base = layout.yFloor + BUMPER_BOTTOM_OFFSET;
+  const base = bumperBaseY(layout, -1);
   const height = bumperHeightFor(layout, -1);
   if (!layout.bed && height < 0.22) return null;
   return Math.max(base + PLATE_HEIGHT / 2 + 0.008, base + height - 0.014 - PLATE_HEIGHT / 2);
@@ -200,7 +205,7 @@ function bumperFrames(layout: CarLayout, end: 1 | -1, cornerSteps: number): Swee
     end === 1
       ? Math.min(Math.max(zEnd - radius - 0.16, arch), center - 0.015)
       : Math.max(Math.min(zEnd + radius + 0.16, arch), center + 0.015);
-  const y = layout.yFloor + BUMPER_BOTTOM_OFFSET;
+  const y = bumperBaseY(layout, end);
   // A constant 4 mm tuck keeps the path parallel to the body even around 3 cm vintage corners.
   const tuck = 0.004;
   const half: [number, number][] = [[halfWidthAt(layout, wrapStart, 0) - tuck, wrapStart]];
@@ -271,6 +276,37 @@ function buildHollowFrameSweep(
   return buildPathSweepMesh({ frames, profile, capEnds: false });
 }
 
+/**
+ * Vertical strakes under a raised diffuser (ADR-14): thin fins from the flat floor line up to the climbing underbody,
+ * between the rear wheels. Null when the diffuser is under 2° (nothing to fill) or at LOD2.
+ */
+export function buildDiffuserStrakes(layout: CarLayout, lod: 0 | 1 | 2): MeshData | null {
+  if (lod === 2 || layout.diffuserSlope < Math.tan((2 * Math.PI) / 180)) return null;
+  const inner = Math.max(0.2, layout.wheelInnerFaceX - 0.05);
+  const xs = lod === 0 ? [inner * 0.3, inner * 0.75] : [inner * 0.5];
+  const steps = lod === 0 ? 10 : 5;
+  const zStart = layout.zRearAxle - 0.04;
+  const zEnd = layout.zTail + 0.04;
+  // Real strakes are 5–8 cm deep: each fin hangs that far under the climbing diffuser (never below the flat floor),
+  // 3 mm under its skin so it never pokes through.
+  const top: OutlinePoint[] = [];
+  const bottom: OutlinePoint[] = [];
+  for (let k = 0; k <= steps; k += 1) {
+    const z = zStart + ((zEnd - zStart) * k) / steps;
+    const skin = lowerFloorAt(layout, z) - 0.003;
+    const depth = Math.min(0.08, Math.max(0, skin - layout.yFloor - 0.006));
+    if (depth < 0.008) continue;
+    top.push([-z, skin]);
+    bottom.push([-z, skin - depth]);
+  }
+  if (top.length < 2) return null;
+  const outline = counterClockwise([...top, ...bottom.reverse()]);
+  const pieces = xs.flatMap((x) => [x, -x]).map((x) =>
+    buildExtrudedOutlineMesh({ outline, frame: createSurfaceFrame([x - 0.003, 0, 0], [1, 0, 0], [0, 1, 0]), depth: 0.006, includeBack: true }),
+  );
+  return mergeMeshes(pieces);
+}
+
 export interface BumperMeshes {
   readonly shells: MeshData;
   readonly intakes: MeshData;
@@ -294,7 +330,9 @@ export function buildBumpers(
   const reflectorPieces: MeshData[] = [];
   const cornerArc = lod === 0 ? 2 : 1;
 
-  const yBase = layout.yFloor + BUMPER_BOTTOM_OFFSET;
+  const yBase = bumperBaseY(layout, 1);
+  // The rear bumper rides the underbody ramp/diffuser (ADR-14): its lower edge, strips and valance move up with it.
+  const yBaseRear = bumperBaseY(layout, -1);
   const kFront = bumperHeightFor(layout, 1) / BUMPER_PROFILE_HEIGHT;
   const kRear = bumperHeightFor(layout, -1) / BUMPER_PROFILE_HEIGHT;
   // Thin trim strips keep their section and only move to the scaled height: stretching an 8 mm strip
@@ -383,7 +421,7 @@ export function buildBumpers(
     });
     const rBar = buildPathSweepMesh({
       frames: rearFrames.map((f) => ({
-        point: [f.point[0] * 0.96, yBase + 0.095 * kRear, f.point[2] + f.outward[2] * 0.032],
+        point: [f.point[0] * 0.96, yBaseRear + 0.095 * kRear, f.point[2] + f.outward[2] * 0.032],
         outward: f.outward,
         up: f.up,
       })),
@@ -429,7 +467,7 @@ export function buildBumpers(
       const ovOutline: OutlinePoint[] = [[-0.018, -0.056], [0.024, -0.048], [0.022, 0.048], [-0.018, 0.058]];
       const fOv = createSurfaceFrame([side * 0.285 - 0.02, yBase + 0.095 * kFront, frontZ + 0.004], [1, 0, 0], [0, 1, 0]);
       intakePieces.push(buildExtrudedOutlineMesh({ outline: ovOutline, frame: fOv, depth: 0.04, includeBack: true }));
-      const rOv = createSurfaceFrame([side * 0.285 - 0.02, yBase + 0.095 * kRear, rearZ - 0.004], [-1, 0, 0], [0, 1, 0]);
+      const rOv = createSurfaceFrame([side * 0.285 - 0.02, yBaseRear + 0.095 * kRear, rearZ - 0.004], [-1, 0, 0], [0, 1, 0]);
       intakePieces.push(buildExtrudedOutlineMesh({ outline: ovOutline, frame: rOv, depth: 0.04, includeBack: true }));
     }
   } else if (layout.era === 'nineties') {
@@ -448,7 +486,7 @@ export function buildBumpers(
   const rearPlateY = rearPlateCenterY(layout);
   const diffCeiling = rearPlateY === null ? Infinity : rearPlateY - PLATE_HEIGHT / 2 - FASCIA_GAP - 0.014;
   const diffWanted = (bumperStyle === 'tuner-splitter' ? 0.084 : layout.era === 'modern' ? 0.074 : 0.062) * Math.min(1.4, kRear);
-  const diffBottom = yBase + 0.042 * Math.min(1.4, kRear) - diffWanted / 2;
+  const diffBottom = yBaseRear + 0.042 * Math.min(1.4, kRear) - diffWanted / 2;
   // The diffuser (and its bright bar) stays under a bumper-mounted plate.
   const diffH = Math.max(0.03, Math.min(diffWanted, diffCeiling - diffBottom));
   const diffY = diffBottom + diffH / 2;
@@ -464,7 +502,7 @@ export function buildBumpers(
   // Recessed dark exhaust cutout bays with 3D chamfered arch surrounds & heat-shield trim lips at left/right (±tailHalf * 0.55)
   const exhaustCutW = 0.215;
   const exhaustCutH = 0.078;
-  const exhaustCutY = layout.yFloor + 0.052;
+  const exhaustCutY = layout.yFloor + 0.052 + underbodyRiseAt(layout, layout.zTail + 0.02);
   const exhaustCutOutline: OutlinePoint[] = [
     [-exhaustCutW * 0.5, -exhaustCutH * 0.46],
     [exhaustCutW * 0.5, -exhaustCutH * 0.46],
@@ -524,7 +562,7 @@ export function buildBumpers(
   // Rear bumper recessed red retroreflector strips at outer corners
   const refX = Math.max(tailHalf * 0.52, tailHalf - 0.17);
   for (const side of [1, -1] as const) {
-    const refFrame = createSurfaceFrame([side * refX, yBase + 0.118 * kRear, rearZ - 0.001], normalize([side * 0.1, 0, -0.995]), [0, 1, 0]);
+    const refFrame = createSurfaceFrame([side * refX, yBaseRear + 0.118 * kRear, rearZ - 0.001], normalize([side * 0.1, 0, -0.995]), [0, 1, 0]);
     reflectorPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(0.115, 0.02, 0.007, 2), frame: refFrame, depth: 0.006 }));
   }
 
@@ -1023,8 +1061,10 @@ export function buildRoofRails(layout: CarLayout, tumblehome: number, lod: 0 | 1
   const rear = layout.zRoofRear + 0.12;
   const mid = (rear + front) / 2;
   const yAt = (z: number): number => cabinTopAt(layout, z) - ROOF_CROWN * 0.85;
+  // Short roofs (a pickup cab is 0,45 m minimum) leave no room for the inner pair of frames: they would cross the
+  // middle one and fold the sweep, so the rail keeps only its three main frames.
   const frames: SweepFrame[] =
-    lod === 2
+    lod === 2 || front - rear < 0.3
       ? [
           { point: [x, yAt(rear) + 0.036, rear], outward: [1, 0, 0], up: [0, 1, 0] },
           { point: [x, yAt(mid) + 0.05, mid], outward: [1, 0, 0], up: [0, 1, 0] },
@@ -1126,7 +1166,7 @@ export function buildSpoiler(layout: CarLayout, tumblehome: number, style: strin
     // High-downforce Formula 1 multi-element rear wing with upper DRS flap, central twin pylons & tall slotted endplates
     const wingHalf = Math.min(layout.halfWidth * 0.94, halfWidthAt(layout, layout.zTail, 0) * 1.02);
     const baseZ = layout.zTail + 0.06;
-    const baseY = layout.yBelt + 0.24;
+    const baseY = layout.yBelt - deckDropAt(layout, baseZ) + 0.24;
     const mainFrame = createSurfaceFrame([-wingHalf, baseY, baseZ], [1, 0, 0], [0, 1, 0]);
     const mainPlane = buildExtrudedOutlineMesh({
       outline: [[-0.14, -0.016], [0.12, 0.0], [0.125, 0.026], [-0.13, 0.008]],
@@ -1149,7 +1189,7 @@ export function buildSpoiler(layout: CarLayout, tumblehome: number, style: strin
       includeBack: true,
     });
     const pylon = rotateMeshEulerXYZ(buildBoxMesh([0, 0, 0], [0.018, 0.28, 0.11]), -0.22, 0, 0);
-    const leftPylon = translateMesh(pylon, 0.075, layout.yBelt + 0.11, baseZ + 0.04);
+    const leftPylon = translateMesh(pylon, 0.075, layout.yBelt - deckDropAt(layout, baseZ) + 0.11, baseZ + 0.04);
     return {
       mesh: mergeMeshes([mainPlane, drsFlap, endplate, mirrorMeshX(endplate), leftPylon, mirrorMeshX(leftPylon)]),
       attach: layout.rearOpening === 'trunk' ? 'trunk' : null,
@@ -1159,16 +1199,18 @@ export function buildSpoiler(layout: CarLayout, tumblehome: number, style: strin
   if (layout.rearOpening === 'trunk' || openRoof) {
     const deckHalf = halfWidthAt(layout, layout.zTail + layout.tailRoll, 0) - 0.09;
     const z = layout.zTail + layout.tailRoll + 0.06;
+    // Everything rides the deck, which a trunk-lid angle tilts below the belt.
+    const deckY = layout.yBelt - deckDropAt(layout, z);
     const attachTarget: 'hatch' | 'trunk' | null = layout.rearOpening === 'trunk' ? 'trunk' : layout.rearOpening === 'hatch' ? 'hatch' : null;
     if (style === 'roof-lip') {
-      const lipFrame = createSurfaceFrame([-deckHalf, layout.yBelt + 0.006, z], [1, 0, 0], [0, 1, 0]);
+      const lipFrame = createSurfaceFrame([-deckHalf, deckY + 0.006, z], [1, 0, 0], [0, 1, 0]);
       return {
         mesh: buildExtrudedOutlineMesh({ outline: [[-0.05, -0.008], [0.065, 0.005], [0.06, 0.036], [-0.05, 0]], frame: lipFrame, depth: deckHalf * 2, includeBack: true }),
         attach: attachTarget,
       };
     }
     if (style === 'ducktail') {
-      const duckFrame = createSurfaceFrame([-deckHalf * 0.98, layout.yBelt + 0.004, z - 0.01], [1, 0, 0], [0, 1, 0]);
+      const duckFrame = createSurfaceFrame([-deckHalf * 0.98, deckY + 0.004, z - 0.01], [1, 0, 0], [0, 1, 0]);
       const duckOutline: OutlinePoint[] = [[-0.085, -0.01], [0.07, -0.004], [0.115, 0.068], [0.088, 0.082], [-0.085, 0.002]];
       return {
         mesh: buildExtrudedOutlineMesh({ outline: duckOutline, frame: duckFrame, depth: deckHalf * 1.96, includeBack: true }),
@@ -1176,7 +1218,7 @@ export function buildSpoiler(layout: CarLayout, tumblehome: number, style: strin
       };
     }
     const isGt = style === 'gt-wing';
-    const wingY = layout.yBelt + (isGt ? 0.21 : 0.125);
+    const wingY = deckY + (isGt ? 0.21 : 0.125);
     const wingSpanHalf = deckHalf * (isGt ? 1.04 : 0.94);
     const wingFrame = createSurfaceFrame([-wingSpanHalf, wingY, z + (isGt ? 0.0 : 0.02)], [1, 0, 0], [0, 1, 0]);
     const wing = buildExtrudedOutlineMesh({ outline: isGt ? gtAirfoil : airfoil, frame: wingFrame, depth: wingSpanHalf * 2, includeBack: true });
@@ -1191,7 +1233,7 @@ export function buildSpoiler(layout: CarLayout, tumblehome: number, style: strin
     });
     const standH = isGt ? 0.215 : 0.125;
     const stand = rotateMeshEulerXYZ(buildBoxMesh([0, 0, 0], [0.016, standH, isGt ? 0.095 : 0.065]), isGt ? -0.26 : -0.18, 0, 0);
-    const leftStand = translateMesh(stand, deckHalf * (isGt ? 0.44 : 0.56), layout.yBelt + standH * 0.48, z + 0.02);
+    const leftStand = translateMesh(stand, deckHalf * (isGt ? 0.44 : 0.56), deckY + standH * 0.48, z + 0.02);
     return {
       mesh: mergeMeshes([wing, endplate, mirrorMeshX(endplate), leftStand, mirrorMeshX(leftStand)]),
       attach: attachTarget,

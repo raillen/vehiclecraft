@@ -85,7 +85,8 @@ function lampOutlines(shape: string, socket: LampSocket, segments: number, outer
     case 'slim-led':
     case 'horizontal-bar': {
       const w = maxW * 0.98;
-      const h = shape === 'slim-led' ? Math.min(maxH * 0.46, 0.082) : Math.min(maxH * 0.54, 0.125);
+      // Slim LED units stay under 75 mm (dossier B.2); horizontal bars may be taller.
+      const h = shape === 'slim-led' ? Math.min(maxH * 0.46, 0.074) : Math.min(maxH * 0.54, 0.125);
       return [roundedRectOutline(w, h, h * 0.38, corner)];
     }
     case 'vertical-strip': {
@@ -101,6 +102,35 @@ function lampOutlines(shape: string, socket: LampSocket, segments: number, outer
     default:
       throw new Error(`Unknown lamp shape "${shape}".`);
   }
+}
+
+/**
+ * Lamp outlines honoring the headlamp fit parameters. The family's socket is the limit ("the fascia validates"): width and
+ * height can only shrink inside it. A smaller lamp stays anchored like a real one — to the fender corner (outer edge)
+ * and to the hood shut line (top edge) — so the body never shows a strip around it; an explicit center height slides
+ * it down instead, only as far as the free space allows.
+ */
+function fittedOutlines(context: BuildContext, shape: string, socket: LampSocket, segments: number, outerSign: number): OutlinePoint[][] {
+  if (socket.role !== 'headlamp' || shape === 'popup') return lampOutlines(shape, socket, segments, outerSign);
+  const widthFrac = readNumber(context.parameters, 'lights.headlampWidthFrac');
+  const heightMm = readNumber(context.parameters, 'lights.headlampHeightMm');
+  const centerMm = readNumber(context.parameters, 'lights.headlampCenterHeightMm');
+  const fitted: LampSocket = { ...socket, maxWidth: socket.maxWidth * widthFrac, maxHeight: heightMm > 0 ? Math.min(socket.maxHeight, heightMm / 1000) : socket.maxHeight };
+  const outlines = lampOutlines(shape, fitted, segments, outerSign);
+  if (widthFrac === 1 && heightMm <= 0 && centerMm <= 0) return outlines;
+  const extent = (set: readonly OutlinePoint[][], axis: 0 | 1, sign: number): number => Math.max(...set.flat().map((point) => point[axis] * sign));
+  const full = lampOutlines(shape, socket, segments, outerSign);
+  // Outer edge on the fender corner, top edge on the hood line.
+  const shiftU = outerSign * (extent(full, 0, outerSign) - extent(outlines, 0, outerSign));
+  let shiftV = extent(full, 1, 1) - extent(outlines, 1, 1);
+  if (centerMm > 0) {
+    const vMin = -extent(outlines, 1, -1);
+    const vMax = extent(outlines, 1, 1);
+    // Free travel inside the socket's height; the outline is centered on v = 0 before the shift.
+    const slack = Math.max(0, (socket.maxHeight - (vMax - vMin)) / 2);
+    shiftV = Math.max(-slack, Math.min(slack, centerMm / 1000 - socket.position[1]));
+  }
+  return outlines.map((outline) => offsetOutline(outline, shiftU, shiftV));
 }
 
 function boundsOf(outline: readonly OutlinePoint[]): Rect {
@@ -170,6 +200,30 @@ function headlampEmitters(outlines: readonly OutlinePoint[][], drl: string, side
       const barH = Math.max(0.009, box.h * 0.11);
       pieces.push({ channel: 'drl', outline: rectOutline({ cu: box.cu, cv: box.cv - box.h * 0.34, w: box.w * 0.84, h: barH }, 0.004, 1), proud: true });
       pieces.push({ channel: 'drl', outline: rectOutline({ cu: box.cu + outerSign * box.w * 0.38, cv: box.cv - box.h * 0.04, w: barH * 1.15, h: box.h * 0.54 }, 0.004, 1), proud: true });
+    }
+    if (drl === 'eyebrow' && index === 0) {
+      // Thin LED brow above the projector, tilted outward like a raised eyebrow.
+      const brow = box.h * 0.1;
+      const tilt = outerSign * box.h * 0.1;
+      pieces.push({
+        channel: 'drl',
+        outline: [
+          [box.cu - box.w * 0.4, box.cv + box.h * 0.3 - tilt],
+          [box.cu + box.w * 0.4, box.cv + box.h * 0.3 + tilt],
+          [box.cu + box.w * 0.4, box.cv + box.h * 0.3 + tilt + brow],
+          [box.cu - box.w * 0.4, box.cv + box.h * 0.3 - tilt + brow],
+        ],
+        proud: true,
+      });
+    }
+    if (drl === 'four-point' && index === 0) {
+      const dot = Math.max(0.008, Math.min(box.w, box.h) * 0.1);
+      for (const [su, sv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+        pieces.push({ channel: 'drl', outline: rectOutline({ cu: box.cu + su * box.w * 0.37, cv: box.cv + sv * box.h * 0.3, w: dot, h: dot }, dot * 0.3, 1), proud: true });
+      }
+    }
+    if (drl === 'light-bar' && index === 0) {
+      pieces.push({ channel: 'drl', outline: rectOutline({ cu: box.cu, cv: box.cv + box.h * 0.3, w: box.w * 0.94, h: Math.max(0.008, box.h * 0.1) }, 0.003, 1), proud: true });
     }
     if (drl === 'ring') {
       const ringR = projector * 0.7;
@@ -315,7 +369,7 @@ export interface LampOpening {
 export function lampOpenings(context: BuildContext, socket: LampSocket): LampOpening[] {
   const shape = shapeOf(context.parameters, socket.role);
   if (!socket.flush || (socket.role === 'fog' && !readBoolean(context.parameters, 'lights.fogLamps'))) return [];
-  const outlines = lampOutlines(shape, socket, resolveSegments(context, 24, 8), outerSignOf(socket));
+  const outlines = fittedOutlines(context, shape, socket, resolveSegments(context, 24, 8), outerSignOf(socket));
   const front: LampOpening = { frame: socketFrame(socket), outlines: outlines.map((outline) => scaleOutline(outline, 1, OPENING_MARGIN)), wMin: -0.12, wMax: 0.12 };
   if (socket.role !== 'headlamp' || shape !== 'popup' || !socket.retract) return [front];
   // The pocket reaches below the hood's inner seals but not the bay floor.
@@ -350,7 +404,7 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     if (socket.role === 'fog' && !fogEnabled) continue;
     const frame = socketFrame(socket);
     const outerSign = outerSignOf(socket);
-    const outlines = lampOutlines(shapeFor[socket.role], socket, segments, outerSign);
+    const outlines = fittedOutlines(context, shapeFor[socket.role], socket, segments, outerSign);
     const indicator: LightChannelId = socket.side === 'right' ? 'indicator-right' : 'indicator-left';
     const isPopup = socket.role === 'headlamp' && shapeFor.headlamp === 'popup';
     // Flush lamps sink the whole stack so the lens front lies on the socket plane, inside the body's opening.

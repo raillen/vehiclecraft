@@ -1,7 +1,7 @@
 # Ficha de família — `ground.car`
 
 - **Prioridade:** P0 (fatia vertical)
-- **Estado:** implementada — `generatorVersion` 6 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
+- **Estado:** implementada — `generatorVersion` 7 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
 - **Módulos compostos:** [wheel-set](../modules/wheel-set.md) v3, [lights](../modules/lights.md) v3, [glazing](../modules/glazing.md) v3, [powertrain](../modules/powertrain.md) v3, [seating](../modules/seating.md) v1
 - **Código:** `src/model/families/ground/car/{index,schema,layout,archetypes}.ts`, `src/generators/ground/car/{sections,body,details,interior,generate}.ts`
 - **Decisões:** [ADR-08](../../decisoes/adr-08-carroceria-loft.md), [ADR-09](../../decisoes/adr-09-animacao-pivos-luzes.md), [ADR-10](../../decisoes/adr-10-aleatoriedade-coerente.md), [ADR-11](../../decisoes/adr-11-estilos-portas-paineis.md); pesquisa em [vehicle-references](../../research/vehicle-references.md)
@@ -81,9 +81,9 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 ### 4.2 Herdados
 
 - Base universal: 12 chaves `base.*`, incluindo **acabamento da pintura** (brilhante, metálica, perolizada, acetinada, fosca, cromo, camaleão) e **envelopamento** (liso, faixas, faixa lateral, duas cores, degradê, fibra de carbono, camuflado) — [Fundação §1](../FOUNDATION.md), [materiais](../../materials/README.md).
-- `wheel-set` v4 (10 estilos de aro incluindo raios duplos, borda profunda, turbofan aero, raiados clássicos e 8 raios estilo Minilite; ISO do pneu; offset ET e pneu traseiro mais largo (stagger) com bitola traseira própria; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v4 (6 formatos de farol incluindo escamoteável `popup` estilo RX-7 com bolsão recortado no bico, tampa rente e pivô `headlamps`; DRL; neblina), `glazing` v2, `powertrain` v2 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque), `seating` v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
+- `wheel-set` v4 (10 estilos de aro incluindo raios duplos, borda profunda, turbofan aero, raiados clássicos e 8 raios estilo Minilite; ISO do pneu; offset ET e pneu traseiro mais largo (stagger) com bitola traseira própria; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v5 (largura, altura e altura do centro do farol limitadas pela fáscia; largura da lanterna; DRL `eyebrow`, `four-point` e `light-bar`; LED fino abaixo de 75 mm; 6 formatos de farol incluindo escamoteável `popup` estilo RX-7 com bolsão recortado no bico, tampa rente e pivô `headlamps`; DRL; neblina), `glazing` v2, `powertrain` v2 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque), `seating` v2 (altura do ponto H com avisos de teto e de faixa por carroceria) e v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
 
-Total: 74 parâmetros (33 próprios + 41 herdados), medidos por `family.describe`.
+Total: 89 parâmetros (43 próprios + 46 herdados), medidos por `family.describe`.
 
 ### 4.3 Sorteio coerente (ADR-10)
 
@@ -108,6 +108,7 @@ Regras de desenho da v3 (cada uma com a origem no comentário do código):
 | Faróis e lanternas | embutidos: `body.lower`, `body.front-face`, `body.rear-face` e `body.bumpers` recortados pelo contorno da lâmpada (corte em prisma) | revisão do mantenedor |
 | Fáscia em faixas | grade entre placa e nariz; placa no topo do para-choque; entrada de ar e difusor abaixo da placa | revisão do mantenedor |
 | Peças internas | vedações, pisos e anteparas seguem a pele real (`skinHalfWidthAt`) | `tests/fitment.test.ts` |
+| Deformações (ADR-14, DrivAerNet++) | `archFlareMeters` (para-lama, −25…+55 mm, some no ombro), `pillarThicknessPct` (colunas A/B/C), `diffuserAngleDegrees` (assoalho sobe entre as rodas traseiras, com aletas), `rampAngleDegrees` (base do para-choque traseiro sobe), `trunklidAngleDegrees` + `trunklidCurvature` (tampa do sedã), `frontBumperCurvature` + `frontBumperLengthMm`, `rearWindowLengthMm`; mais `archClearanceMm` e `beltRiseMm`. Todas `fixed` menos o para-lama; padrão 0 = forma anterior | [ADR-14](../../decisoes/adr-14-deformacoes-carroceria.md), `tests/body-morphs.test.ts` |
 | Rodas | bitola por eixo: cada pneu fica 12 mm para dentro da lateral (o traseiro largo recua o cubo); caixas e assoalho usam a face interna mais interna (`wheelInnerFaceX`); `CAR_WHEEL_POKE` (aviso) quando o ET joga o pneu para fora da lataria; o sorteio usa ET 28–45 | `tests/wheels.test.ts` |
 
 Verificação visual: `node scripts/capture.mjs` (vistas ortográficas `side`/`front`/`back`/`top` comparáveis a blueprint).

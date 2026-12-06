@@ -7,7 +7,7 @@ import { readBoolean, readNumber, readString } from '../../../model/assets/param
 import { CAR_FAMILY_ID, CAR_GENERATOR_VERSION, CAR_MODULES, computeCarLayout, type CarLayout } from '../../../model/families/ground/car';
 import type { LampSocket } from '../../../model/modules/lights';
 import type { ChargePortSocket, EngineBaySocket, ExhaustSocket, FuelPortSocket } from '../../../model/modules/powertrain';
-import type { SeatSocket } from '../../../model/modules/seating';
+import { seatFloorUnderRoof, type SeatSocket } from '../../../model/modules/seating';
 import type { AxleSocket } from '../../../model/modules/wheel-set';
 import { buildGlazing } from '../../modules/glazing';
 import { buildLights, lampOpenings } from '../../modules/lights';
@@ -34,6 +34,7 @@ import {
   rearPlateCenterY,
   BUMPER_PROUD,
   buildBumpers,
+  buildDiffuserStrakes,
   buildCladding,
   buildDoorHandle,
   buildDoorMolding,
@@ -53,7 +54,7 @@ import {
   popupPocketMount,
 } from './details';
 import { buildDoorCard, buildInterior } from './interior';
-import { greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth } from './sections';
+import { bumperTopY, greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth, underbodyRiseAt } from './sections';
 
 /** Triangle budgets per LOD (docs/vehicles/families/ground.car.md §8). */
 export const CAR_TRIANGLE_BUDGET: Readonly<Record<AssetLod, number>> = { 0: 36000, 1: 18000, 2: 9000 };
@@ -90,7 +91,7 @@ interface CarSockets {
 function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop'): CarSockets {
   const fascia = computeFascia(layout);
   const tailHalf = halfWidthAt(layout, layout.zTail, 0);
-  const bumperTop = layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, -1);
+  const bumperTop = bumperTopY(layout, -1);
   const fogY = layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, 1) * 0.36;
   const lamps: LampSocket[] = [];
   for (const [side, sign] of [['left', 1], ['right', -1]] as const) {
@@ -135,7 +136,8 @@ function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop
       maxWidth: 0.088, maxHeight: 0.056,
     });
   }
-  const exhaustY = layout.yFloor + 0.05;
+  // Tips exit under the rear bumper, which a diffuser or ramp lifts (ADR-14).
+  const exhaustY = layout.yFloor + 0.05 + underbodyRiseAt(layout, layout.zTail + 0.02);
   const exhaustZ = layout.zTail - 0.025;
   const portZ = layout.zRearAxle + 0.02;
   const portY = layout.yBelt - 0.13;
@@ -145,7 +147,12 @@ function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop
   const bayMid = (layout.zCowl + 0.02 + bayFrontZ) / 2;
 
   // Seats: monoposto single central seat for F1 open-cockpit; front row ahead of B pillar + rear bench otherwise.
-  const floorY = layout.yFloor + 0.11;
+  // Automatic: the floor 11 cm over the ground clearance. With an H-point request: the floor that puts the hip there.
+  const autoFloorY = layout.yFloor + 0.11;
+  const floorY =
+    layout.seatHPoint > 0
+      ? Math.max(layout.yFloor + 0.04, Math.min(layout.yRoof - 0.9, seatFloorUnderRoof(layout.seatHPoint, layout.yRoof)))
+      : autoFloorY;
   const seatWidth = Math.min(0.52, (layout.halfWidth - 0.14) * 0.88);
   const seatHeight = layout.yRoof - floorY - 0.07;
   const frontZ = layout.zBPillar + 0.34;
@@ -207,7 +214,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   const p = recipe.parameters;
   const layout = computeCarLayout(p);
   const tumblehome = readNumber(p, 'car.tumblehomeRatio');
-  const flare = readNumber(p, 'car.archFlareMeters');
+  const flare = layout.archFlare;
   const twoTone = readBoolean(p, 'car.twoToneRoof');
   const roofType = readString(p, 'car.roofType') || 'hardtop';
   const hoodStyle = readString(p, 'car.hoodStyle') || 'stock';
@@ -255,7 +262,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
       : createPaintMaterial(context, { color: context.palette.primary, textureSeed: paintSeed, zone: 'upper' });
 
   const body = buildCarBody(
-    layout, tumblehome, flare, resolveBodyResolution(context),
+    layout, tumblehome, resolveBodyResolution(context),
     {
       lower: createPaintMaterial(context, { color: context.palette.primary, textureSeed: paintSeed, zone: 'lower' }),
       upper: upperBodyMaterial,
@@ -279,6 +286,8 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   const bumpers = buildBumpers(layout, resolveSegments(context, 6, 2), context.lod, bumperStyle);
   add({ partId: 'body.bumpers', label: 'Para-choques', ownerModule: OWNER, tags: ['bumper'], materialSlot: 'bumper', material: bumperMaterial(context, bumperStyle, seed('bumper')), mesh: bumpers.shells });
   add({ partId: 'body.bumper-intakes', label: 'Entradas de ar, difusor e recortes de escape', ownerModule: OWNER, tags: ['bumper'], materialSlot: 'trim', material: trim, mesh: bumpers.intakes });
+  const strakes = buildDiffuserStrakes(layout, context.lod);
+  if (strakes) add({ partId: 'body.diffuser-strakes', label: 'Aletas do difusor', ownerModule: OWNER, tags: ['aero', 'underbody'], materialSlot: 'trim', material: trim, mesh: strakes });
   if (bumpers.accents && context.lod < 2) {
     add({ partId: 'body.bumper-accents', label: 'Frisos do para-choque', ownerModule: OWNER, tags: ['bumper', 'trim'], materialSlot: 'bright-trim', material: brightChrome, mesh: bumpers.accents });
   }
@@ -419,7 +428,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
     const rearPlateY = rearPlateCenterY(layout);
     const rearCenter: VectorTuple = rearPlateY !== null
       ? [0, rearPlateY, layout.zTail - BUMPER_PROUD + 0.002]
-      : [0, layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, -1) + 0.095, layout.zTail - 0.002];
+      : [0, bumperTopY(layout, -1) + 0.095, layout.zTail - 0.002];
     const plates = buildPlates(layout, rearCenter);
     const plateMaterial = createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('plate'), color: '#f1f1ec' });
     const bandMaterial = createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('plate-band'), color: '#1c3f94' });

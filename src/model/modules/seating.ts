@@ -5,7 +5,7 @@ import type { VectorTuple } from '../assets/contract';
 import type { ParameterDefinition } from '../assets/parameter-schema';
 
 export const SEATING_MODULE_ID = 'seating';
-export const SEATING_MODULE_VERSION = 1;
+export const SEATING_MODULE_VERSION = 2;
 
 /** Free floor rectangle for one seat (single) or a bench; the seat faces `forward` and never leaves it. */
 export interface SeatSocket {
@@ -20,7 +20,47 @@ export interface SeatSocket {
   readonly maxHeight: number;
 }
 
+/** H-point (hip) sits this far below the top of the seat cushion; the cushion is at most 0,3 m tall (generators/modules/seating.ts). */
+export const HPOINT_BELOW_CUSHION_TOP = 0.05;
+export const CUSHION_MAX_HEIGHT = 0.3;
+/**
+ * Hip-to-roof distance an average adult needs, headliner included (m), for the headroom check.
+ * shortcut: single 50th-percentile figure, no SAE J1100 H61 effective headroom; refine when the cabin has real seat travel.
+ */
+export const SEATED_HEAD_CLEARANCE = 0.89;
+
+/** Floor height (m) that puts the H-point at `hPointMeters` above the ground, given the cushion height. */
+export function seatFloorForHPoint(hPointMeters: number, cushionTop: number = CUSHION_MAX_HEIGHT): number {
+  return hPointMeters - cushionTop + HPOINT_BELOW_CUSHION_TOP;
+}
+
+/**
+ * Same as `seatFloorForHPoint`, but under a roof: the seat's cushion shrinks to 31 % of the free height (seating.ts), so
+ * the floor and the cushion are solved together (two fixed-point passes settle within a millimeter).
+ */
+export function seatFloorUnderRoof(hPointMeters: number, roofY: number): number {
+  let floor = seatFloorForHPoint(hPointMeters);
+  for (let pass = 0; pass < 3; pass += 1) floor = seatFloorForHPoint(hPointMeters, Math.min(CUSHION_MAX_HEIGHT, (roofY - floor - 0.07) * 0.31));
+  return floor;
+}
+
 const SEATING_SCHEMA: readonly ParameterDefinition[] = [
+  {
+    key: 'seating.hPointHeightMm',
+    type: 'int',
+    owner: SEATING_MODULE_ID,
+    label: 'Altura do ponto H',
+    unit: 'mm',
+    description: 'Altura do quadril do motorista em relação ao chão. 0 = a da carroceria. Esportivos 380–450 mm, sedã/hatch 500–580, SUV 650–780, picape 850–1050.',
+    min: 0,
+    max: 1100,
+    step: 10,
+    defaultValue: 0,
+    group: 'details',
+    affects: 'geometry',
+    randomPolicy: 'fixed',
+    subSeedComponent: 'seating:fit',
+  },
   {
     key: 'seating.frontStyle',
     type: 'part',
