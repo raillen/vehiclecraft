@@ -4,7 +4,7 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 7; `lights` v5; `seating` v2; `wheel-set` v4; `glazing` e `powertrain` v3.
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 8; `lights` v6; `seating` v2; `wheel-set` v4; `glazing` e `powertrain` v3.
 
 ### Alterado — modelagem
 
@@ -22,6 +22,16 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - **Migração de receitas:** receitas de versões anteriores da mesma família são atualizadas na importação com o aviso `RECIPE_MIGRATED` (parâmetros novos recebem o padrão); versões futuras continuam rejeitadas.
 - **Verificação WebGL versionada:** `tools/capture/` + `scripts/capture.mjs` (Chrome + SwiftShader, sem dependências), com vistas ortográficas e `--hide` para isolar peças.
 - `docs/research/dossie-pesquisa.md` (markdown do dossiê) e `docs/IMPLEMENTATION_PLAN.md`.
+
+### Adicionado — barra de luz, planta em gota, retrovisores e maçanetas (`generatorVersion` 8, `lights` v6)
+
+Implementado por subagentes em branches isoladas e revisado antes de integrar (diff, `tsc`, testes, mutação refeita pelo revisor, capturas WebGL).
+
+- **Barra de luz dianteira** (`lights.lightBarFront`, plano 3.2): filete de LED embutido e conforme ao nariz, de um farol ao outro no topo da fáscia, canal `drl`, com a grade cedendo (aviso `CAR_LIGHT_BAR_NO_ROOM` quando não cabe). Indisponível com farol escamoteável e com frentes de Fórmula e Clássica, com o motivo no interruptor (contrato novo: `availableWhen`/`unavailableHint` em opções liga/desliga, erro `PARAM_TOGGLE_UNAVAILABLE`). `tests/light-bar.test.ts` (24).
+- **Planta em gota do DrivAer** (`car.noseTaperPct` −2…+10 %, `car.tailTaperPct` −1…+10 %, ADR-14): nariz e traseira afinam em planta a partir de 4 cm depois das caixas de roda (pneus sempre cobertos), com limites avisados (`CAR_NOSE_TAPER_LIMITED`, `CAR_TAIL_TAPER_LIMITED`). Efeito discreto: a gota completa do DrivAer pede estufa afinando para trás, o que os vidros planos não permitem. `A_Car_Green_House_Angle` não implementado (sem efeito medido no Cd e já coberto por inclinação do para-brisa e tumblehome). `tests/plan-taper.test.ts` (20); detectores de encaixe passam também nos extremos.
+- **Retrovisores e maçanetas** (DrivAerNet++ C e F, [ADR-17](docs/decisoes/adr-17-retrovisores-macanetas.md)): `mirrorYawDegrees`, `mirrorShiftForwardMm`, `mirrorShiftUpMm` (a cabeça gira e anda, a base fica), `handleThicknessMm`, `handleShiftForwardMm`, `handleShiftUpMm` (a maçaneta desliza sobre a pele real da porta; aviso `CAR_HANDLE_UP_LIMITED` no ombro). `tests/mirrors-handles.test.ts` (28).
+- Golden: geometria de todos os presets **idêntica** com os padrões; só as texturas mudam pela semente das versões novas.
+- Evidência: 256 testes (a contagem de documentos foi atualizada junto); 18 + 10 + 12 mutações dos subagentes e 3 refeitas pelo revisor; capturas WebGL das três entregas; interruptor desabilitado verificado no navegador.
 
 ### Alterado — controles finos, luzes e ponto H (`generatorVersion` 7)
 

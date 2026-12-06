@@ -4,7 +4,7 @@ Estúdio web para gerar veículos 3D procedurais, modulares, determinísticos e 
 
 ## Estado (v0.2.0)
 
-- **Família implementada:** `ground.car` — hatch, sedã/cupê, perua, SUV e picape, com 2, 3, 4 ou 5 portas; 89 parâmetros, 19 presets, LOD0–2, 3 estilos (PBR realista, Estilizado HQ, Retrô PS1).
+- **Família implementada:** `ground.car` — hatch, sedã/cupê, perua, SUV e picape, com 2, 3, 4 ou 5 portas; 98 parâmetros, 19 presets, LOD0–2, 3 estilos (PBR realista, Estilizado HQ, Retrô PS1).
 - **Animação:** portas, capô, porta-malas/tampa/caçamba, teto solar, esterço, giro das rodas e luzes (baixo, alto, freio, ré, setas, pisca-alerta, neblina) — aba "Animação" e comandos `pose.*`; 14 clipes padrão no GLB.
 - **Pintura:** brilhante, metálica, perolizada, acetinada, fosca, cromo e camaleão, mais envelopamentos (faixas, degradê, carbono, camuflado).
 - **Módulos compartilhados:** `wheel-set`, `lights`, `glazing`, `powertrain`, `seating`.

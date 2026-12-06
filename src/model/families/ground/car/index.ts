@@ -20,7 +20,7 @@ export * from './layout';
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 7;
+export const CAR_GENERATOR_VERSION = 8;
 
 const COMPOSED: ComposedSchema = composeVehicleSchema(
   { module: BASE_MODULE, overrides: { 'base.paintFinish': { randomWeightsWhen: archetypeWeights.finish } } },

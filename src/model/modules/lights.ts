@@ -5,7 +5,7 @@ import type { VectorTuple } from '../assets/contract';
 import type { ParameterDefinition } from '../assets/parameter-schema';
 
 export const LIGHTS_MODULE_ID = 'lights';
-export const LIGHTS_MODULE_VERSION = 5;
+export const LIGHTS_MODULE_VERSION = 6;
 
 /**
  * `light-bar` is the front LED strip between the headlamps (`lights.lightBarFront`): its socket sits on the vehicle's
