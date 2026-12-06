@@ -204,6 +204,10 @@ const MIN_PLAN_CURVATURE_METERS = 0.03;
 const MAX_CREASE_METERS = 0.018;
 /** Clear distance (m) between the outer edge of an arch and where the plan-view corner rounding or taper may begin. */
 export const TAPER_ARCH_MARGIN = 0.04;
+/** The fender arch offset stays full this far (m) inboard of each arch edge, so the bulge always covers the whole arch. */
+const FLARE_ARCH_MARGIN = 0.05;
+/** Longest fade (m) of the fender arch offset toward the doors, about half a door; two fades never overlap (see archFlareProfile). */
+const FLARE_FADE_METERS = 0.6;
 /**
  * Standard plan-view taper of the nose: fraction of the half width lost at the tip, quadratic from the cowl. Wedges
  * narrow the most, boxy and vintage fronts barely; the F1 nose is a long needle.
@@ -459,7 +463,8 @@ function tailTaperCabinLimit(layout: CarLayout): number {
 /**
  * Half width (m) of the plan outline at station z (its widest line, the crease), and `flare` the fender arch offset
  * (DrivAerNet E). The nose and tail narrow by the standard taper (quadratic from the cowl / rear axle), the ADR-14
- * teardrop (quadratic from past the arch) and the corner ellipse; the arches bulge by `flare`. Everything that reads
+ * teardrop (quadratic from past the arch) and the corner ellipse; the fenders bulge by `flare` (archFlareProfile: full
+ * from each arch to the end of the car, fading out toward the doors). Everything that reads
  * the plan outline (loft, bumpers, lamps, interior, detectors) goes through here.
  */
 export function halfWidthAt(layout: CarLayout, z: number, flare: number): number {
@@ -490,12 +495,25 @@ export function halfWidthAt(layout: CarLayout, z: number, flare: number): number
     const d = layout.zTail + rr - z;
     width -= rr - Math.sqrt(Math.max(0, rr * rr - d * d));
   }
-  for (const axle of [layout.zFrontAxle, layout.zRearAxle]) {
-    const reach = layout.archRadius * 1.32;
-    const d = Math.abs(z - axle);
-    if (d < reach) width += flare * (0.5 + 0.5 * Math.cos((Math.PI * d) / reach));
-  }
+  if (flare !== 0) width += flare * archFlareProfile(layout, z);
   return Math.max(0.24, width);
+}
+
+/**
+ * Share (0…1) of the fender arch offset present at station z. A real fender is a flange: it stays full from the arch to
+ * the end of the car (the nose and tail corner terms of halfWidthAt still narrow it on top) and fades out only toward
+ * the doors. Inboard it is full up to the arch edge plus `FLARE_ARCH_MARGIN`, then falls to 0 along a smootherstep
+ * (C2, no kink at either end). The fade is `FLARE_FADE_METERS` long, or half the clear space between the two plateaus
+ * when that is shorter, so the two fades meet in one point instead of overlapping; with the plateaus touching or
+ * overlapping the offset is full all along the car. Between the axles it is therefore never wider than asked and has a
+ * single minimum.
+ */
+export function archFlareProfile(layout: CarLayout, z: number): number {
+  const frontEdge = layout.zFrontAxle - layout.archRadius - FLARE_ARCH_MARGIN;
+  const rearEdge = layout.zRearAxle + layout.archRadius + FLARE_ARCH_MARGIN;
+  if (z >= frontEdge || z <= rearEdge) return 1;
+  const t = Math.min(frontEdge - z, z - rearEdge) / Math.min(FLARE_FADE_METERS, (frontEdge - rearEdge) / 2);
+  return t >= 1 ? 0 : 1 - t * t * t * (t * (6 * t - 15) + 10);
 }
 
 /** Top of the hood/deck centerline at a given z (lower body), before the nose/tail roll. */

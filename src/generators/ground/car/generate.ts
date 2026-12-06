@@ -56,7 +56,7 @@ import {
   type MirrorPose,
 } from './details';
 import { buildDoorCard, buildInterior } from './interior';
-import { bumperTopY, greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth, underbodyRiseAt } from './sections';
+import { bedWallAt, bumperTopY, greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth, underbodyRiseAt } from './sections';
 
 /** Triangle budgets per LOD (docs/vehicles/families/ground.car.md §8). */
 export const CAR_TRIANGLE_BUDGET: Readonly<Record<AssetLod, number>> = { 0: 36000, 1: 18000, 2: 9000 };
@@ -92,7 +92,7 @@ interface CarSockets {
 
 function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop'): CarSockets {
   const fascia = computeFascia(layout);
-  const tailHalf = halfWidthAt(layout, layout.zTail, 0);
+  const tailHalf = halfWidthAt(layout, layout.zTail, layout.archFlare);
   const bumperTop = bumperTopY(layout, -1);
   const fogY = layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, 1) * 0.36;
   const lamps: LampSocket[] = [];
@@ -107,7 +107,7 @@ function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop
       ...(layout.noseShape === 'wedge' || layout.noseShape === 'rounded' ? { retract: popupPocketMount(layout, sign) } : {}),
     });
     if (layout.bed) {
-      const wall = layout.bed.wall;
+      const wall = bedWallAt(layout, layout.zTail);
       lamps.push({
         id: `lamp.tail.${side}`, role: 'taillamp', side,
         position: [sign * (tailHalf - wall / 2), (layout.bed.yFloor + layout.bed.yRail) / 2 + 0.03, layout.zTail + 0.002], normal: [0, 0, -1], up: [0, 1, 0],
@@ -192,8 +192,8 @@ function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop
       { id: 'exhaust.center', slot: 'center', position: [0, exhaustY, exhaustZ], direction: [0, 0, -1] },
       { id: 'exhaust.right', slot: 'right', position: [-tailHalf * 0.55, exhaustY, exhaustZ], direction: [0, 0, -1] },
     ],
-    chargePort: { id: 'charge-port', position: [halfWidthAt(layout, portZ, 0) + 0.001, portY, portZ], normal: [1, 0, 0], up: [0, 1, 0] },
-    fuelPort: { id: 'fuel-port', position: [-(halfWidthAt(layout, portZ, 0) + 0.001), portY, portZ], normal: [-1, 0, 0], up: [0, 1, 0] },
+    chargePort: { id: 'charge-port', position: [halfWidthAt(layout, portZ, layout.archFlare) + 0.001, portY, portZ], normal: [1, 0, 0], up: [0, 1, 0] },
+    fuelPort: { id: 'fuel-port', position: [-(halfWidthAt(layout, portZ, layout.archFlare) + 0.001), portY, portZ], normal: [-1, 0, 0], up: [0, 1, 0] },
     engineBay: {
       id: 'engine-bay', origin: [0, bayFloor, bayMid], width: (halfWidthAt(layout, bayMid, 0) - 0.15) * 2,
       length: layout.zHoodEnd - layout.zCowl - 0.1, height: Math.max(0.2, bayTop - bayFloor),

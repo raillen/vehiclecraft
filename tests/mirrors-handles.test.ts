@@ -11,7 +11,7 @@ import { createSurfaceFrame } from '../src/generators/shared/panel';
 import { createHeightField } from '../src/generators/shared/surface-probe';
 import type { AssetPart, AssetResult, MeshData, ParameterRecord } from '../src/model/assets/contract';
 import { computeCarLayout, SHUT_LINE_GAP_METERS, type CarLayout, type DoorSpan } from '../src/model/families/ground/car';
-import { car, generateValid, hashParts, recipeWith } from './helpers';
+import { car, FLARE_EXTREMES, generateValid, hashParts, recipeWith } from './helpers';
 
 const STYLES = ['hatch', 'sedan', 'wagon', 'suv', 'pickup'] as const;
 const DOORS = { hatch: '5', sedan: '4', wagon: '5', suv: '5', pickup: '2' } as const;
@@ -399,6 +399,24 @@ describe('handles — shifts slide the recess and the grip together along the do
 
 describe('handles — they stay seated on the door skin (barrel side) at every shift, style and LOD', () => {
   const COMBOS = [-50, 0, 50].flatMap((forward) => [-30, 0, 30].map((up) => ({ 'car.handleShiftForwardMm': forward, 'car.handleShiftUpMm': up })));
+
+  it('the rest pose keeps its stand-off from the skin with either fender offset extreme: the offset fades along the doors and the handle turns with it', () => {
+    for (const bodyStyle of STYLES) {
+      const plain = build(bodyOf(bodyStyle));
+      for (const flare of FLARE_EXTREMES) {
+        const asset = build(bodyOf(bodyStyle, flare));
+        for (const door of asset.metadata.pivots.filter((pivot) => pivot.role === 'door-hinge')) {
+          const label = `${bodyStyle} ${JSON.stringify(flare)} ${door.id}`;
+          const gap = gapToSkin(asset, door.id, partOf(asset, `${door.id}.handle-recess`));
+          const original = gapToSkin(plain, door.id, partOf(plain, `${door.id}.handle-recess`));
+          // The rear door's handle stands where the offset is still fading: the skin is sloped there and the rest pose turns with it.
+          assert.ok(Math.abs(gap.min - original.min) < 0.0025, `${label}: lowest point ${(gap.min * 1000).toFixed(1)} mm from the skin, ${(original.min * 1000).toFixed(1)} mm without the offset`);
+          assert.ok(Math.abs(gap.max - original.max) < 0.0025, `${label}: highest point ${(gap.max * 1000).toFixed(1)} mm from the skin, ${(original.max * 1000).toFixed(1)} mm without the offset`);
+          assert.ok(Math.abs(gap.center - original.center) < 0.002, `${label}: stand-off ${(gap.center * 1000).toFixed(1)} mm, ${(original.center * 1000).toFixed(1)} mm without the offset`);
+        }
+      }
+    }
+  });
 
   it('default era: a moved handle sinks at most 2.5 mm into the real door skin and floats at most 6 mm (recess front face included)', () => {
     let checked = 0;

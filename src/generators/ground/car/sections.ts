@@ -28,14 +28,14 @@ export function lowerIndices(arcSegments: number): LowerIndices {
   return { doorBottom, shoulderEnd, greenhouseBase: shoulderEnd + 1, last: shoulderEnd + 4 };
 }
 
-/** z where the plan outline at the nose reaches half width `x` (inverse of halfWidthAt over the nose corner). */
+/** z where the plan outline at the nose (fender offset included) reaches half width `x` (inverse of halfWidthAt over the nose corner). */
 export function noseZAtHalfWidth(layout: CarLayout, x: number): number {
   let low = layout.zNose - layout.noseCornerRadius;
   let high = layout.zNose;
-  if (halfWidthAt(layout, high, 0) >= x) return high;
+  if (halfWidthAt(layout, high, layout.archFlare) >= x) return high;
   for (let k = 0; k < 40; k += 1) {
     const mid = (low + high) / 2;
-    if (halfWidthAt(layout, mid, 0) >= x) low = mid;
+    if (halfWidthAt(layout, mid, layout.archFlare) >= x) low = mid;
     else high = mid;
   }
   return (low + high) / 2;
@@ -113,6 +113,15 @@ export function minSkinHalfWidth(layout: CarLayout, z: number, yLow: number, yHi
   let narrowest = Infinity;
   for (let k = 0; k <= 6; k += 1) narrowest = Math.min(narrowest, skinHalfWidthAt(layout, z, yLow + ((yHigh - yLow) * k) / 6));
   return narrowest;
+}
+
+/** Share of the fender offset the shoulder is pulled in by (full at the crease, fading out across the shoulder arc). */
+const SHOULDER_FENDER_PULL = 0.75;
+
+/** Thickness (m) of the pickup bed's side wall at station z: `bed.wall` plus the pull the fender offset puts on the shoulder. */
+export function bedWallAt(layout: CarLayout, z: number): number {
+  const fenderOffset = halfWidthAt(layout, z, layout.archFlare) - halfWidthAt(layout, z, 0);
+  return (layout.bed?.wall ?? 0) + fenderOffset * SHOULDER_FENDER_PULL;
 }
 
 /** Height of the lower edge of the side skin inside an arch (the arch curve), or the floor elsewhere. */
@@ -205,13 +214,13 @@ function ascending(values: readonly number[], low: number, high: number, gap: nu
  * shortcut: no split lamp on the lid yet; add a lid-mounted lamp socket when lights v3 lands.
  */
 export function rearTaillampMaxWidth(layout: CarLayout): number {
-  const tailHalf = halfWidthAt(layout, layout.zTail, 0);
+  const tailHalf = halfWidthAt(layout, layout.zTail, layout.archFlare);
   return Math.min(0.22, tailHalf * 0.28) * layout.taillampWidthFrac;
 }
 
 /** Half-width of the central rear trunk / hatchback liftgate portal between the fixed outer taillamps. */
 export function rearPortalHalfWidth(layout: CarLayout): number {
-  const tailHalf = halfWidthAt(layout, layout.zTail, 0);
+  const tailHalf = halfWidthAt(layout, layout.zTail, layout.archFlare);
   const greenhouseBaseX = layout.halfWidth - layout.greenhouseInset;
   const raw = tailHalf - rearTaillampMaxWidth(layout) - 0.022;
   return Math.max(0.26, Math.min(greenhouseBaseX - 0.02, raw));
@@ -259,14 +268,16 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   const wellX = Math.min(layout.halfTrack - layout.wheel.tireWidth / 2 - 0.035, sillHw - sillR - 0.01);
   const creaseY = layout.yBelt - 0.16;
   const [doorBottom, crease, creaseTop] = ascending([layout.yFloor + 0.13, creaseY, creaseY + 0.065], sillTop, sideTop, 0.004) as [number, number, number];
+  const shoulderPull = fenderOffset * SHOULDER_FENDER_PULL;
   const shoulder = arcPoints(shoulderHw - shoulderR, sideTop, shoulderR, 0, Math.PI / 2, options.arcSegments).map(
-    ([x, y], k): ProfilePoint => [x - fenderOffset * 0.75 * (k / Math.max(1, options.arcSegments)), Math.min(y, yShoulder)],
+    ([x, y], k): ProfilePoint => [x - shoulderPull * (k / Math.max(1, options.arcSegments)), Math.min(y, yShoulder)],
   );
-  const shoulderEndX = shoulderHw - shoulderR - fenderOffset * 0.75;
+  const shoulderEndX = shoulderHw - shoulderR - shoulderPull;
 
   let top: ProfilePoint[];
   if (bed) {
-    const inner = hw - bed.wall;
+    // The inner wall follows the pulled-in shoulder, so the rail keeps its width (a fender offset reaches the tail).
+    const inner = hw - bed.wall - shoulderPull;
     const wallBottom = options.bedTubTop !== null ? Math.max(bed.yFloor, options.bedTubTop) : bed.yFloor;
     const midX = Math.min(inner * 0.5, wellX - 0.02);
     top = [[inner, yTop], [inner, wallBottom], [midX, options.bedTubTop !== null ? wallBottom : bed.yFloor], [0, bed.yFloor]];

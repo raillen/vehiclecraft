@@ -10,7 +10,7 @@ import { createSurfaceFrame } from '../src/generators/shared/panel';
 import type { AssetPart, AssetResult, ParameterRecord } from '../src/model/assets/contract';
 import { CAR_FAMILY_ID, computeCarLayout } from '../src/model/families/ground/car';
 import type { LampSocket } from '../src/model/modules/lights';
-import { car, errorsOf, generateValid, hashParts, PRESETS, presetRecipe, recipeWith } from './helpers';
+import { car, errorsOf, FLARE_EXTREMES, generateValid, hashParts, PRESETS, presetRecipe, recipeWith } from './helpers';
 
 type Box = { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number };
 
@@ -118,15 +118,18 @@ describe('light bar — from one headlamp to the other', () => {
 });
 
 describe('light bar — sunk into the nose (ADR-12)', () => {
-  it('stays inside the nose: never proud of it, never sunk deeper than a few millimeters under the skin', () => {
+  it('stays inside the nose: never proud of it, never sunk deeper than a few millimeters under the skin, with either fender offset extreme', () => {
     for (const [name, body] of Object.entries(BODIES)) {
-      for (const lod of LODS) {
-        const asset = withBar({}, body, lod);
-        const layout = computeCarLayout(asset.recipe.parameters);
-        for (const [x, , z] of vertices(part(asset, 'lights.light-bar.lens') ?? assert.fail('no lens'))) {
-          const skin = noseZAtHalfWidth(layout, Math.abs(x));
-          assert.ok(z <= skin + 0.003, `${name} lod${lod}: lens ${((z - skin) * 1000).toFixed(1)} mm proud of the nose at x ${x.toFixed(3)}`);
-          assert.ok(z >= skin - 0.012, `${name} lod${lod}: lens ${((skin - z) * 1000).toFixed(1)} mm behind the nose at x ${x.toFixed(3)}`);
+      for (const flare of [{}, ...FLARE_EXTREMES]) {
+        for (const lod of LODS) {
+          const asset = withBar(flare, body, lod);
+          const layout = computeCarLayout(asset.recipe.parameters);
+          const label = `${name} ${JSON.stringify(flare)} lod${lod}`;
+          for (const [x, , z] of vertices(part(asset, 'lights.light-bar.lens') ?? assert.fail('no lens'))) {
+            const skin = noseZAtHalfWidth(layout, Math.abs(x));
+            assert.ok(z <= skin + 0.003, `${label}: lens ${((z - skin) * 1000).toFixed(1)} mm proud of the nose at x ${x.toFixed(3)}`);
+            assert.ok(z >= skin - 0.012, `${label}: lens ${((skin - z) * 1000).toFixed(1)} mm behind the nose at x ${x.toFixed(3)}`);
+          }
         }
       }
     }

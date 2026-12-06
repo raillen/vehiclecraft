@@ -55,9 +55,14 @@ export const TAPER_EXTREMES: readonly ParameterRecord[] = [
   { 'car.noseTaperPct': -2, 'car.tailTaperPct': -1 },
 ];
 
+/** Fender arch offset extremes (ADR-14, DrivAerNet E): the widest flare the parameter allows, and the deepest tuck. */
+export const FLARE_EXTREMES: readonly ParameterRecord[] = [{ 'car.archFlareMeters': 0.055 }, { 'car.archFlareMeters': -0.025 }];
+
 /**
- * Recipes the fitment detectors run on: every preset, each preset with the deepest teardrop, and each of the five
- * bodies at both taper extremes. Detectors written for presets therefore also cover the plan-taper parameters.
+ * Recipes the fitment detectors run on: every preset, each preset with the deepest teardrop, each of the five bodies at
+ * both taper extremes, and each body with both fender offset extremes under both tapers (the offset reaches the nose and
+ * the tail, so lamps, bumpers and the tail all follow it). Detectors written for presets therefore also cover the
+ * plan-taper and fender-offset parameters.
  */
 export const DETECTOR_SCENARIOS: readonly { name: string; recipe: AssetRecipe }[] = [
   ...PRESETS.map((preset) => ({ name: preset.id, recipe: presetRecipe(preset, 0) })),
@@ -70,5 +75,13 @@ export const DETECTOR_SCENARIOS: readonly { name: string; recipe: AssetRecipe }[
       name: `${style}${index === 0 ? '+teardrop' : '+straight'}`,
       recipe: recipeWith({ 'car.bodyStyle': style, 'car.doorCount': BODY_DOORS[style], ...extreme }),
     })),
+  ),
+  ...BODY_STYLES.flatMap((style) =>
+    FLARE_EXTREMES.flatMap((flare, flareIndex) =>
+      TAPER_EXTREMES.map((taper, taperIndex) => ({
+        name: `${style}${flareIndex === 0 ? '+flare' : '+tuck'}${taperIndex === 0 ? '+teardrop' : '+straight'}`,
+        recipe: recipeWith({ 'car.bodyStyle': style, 'car.doorCount': BODY_DOORS[style], ...flare, ...taper }),
+      })),
+    ),
   ),
 ];

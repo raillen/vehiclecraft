@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { greenhouseSideX, lowerIndices, lowerSection } from '../src/generators/ground/car/sections';
 import type { AssetResult, ParameterRecord } from '../src/model/assets/contract';
 import { computeCarLayout, halfWidthAt, type CarLayout } from '../src/model/families/ground/car';
-import { BODY_DOORS, BODY_STYLES, car, generateValid, hashParts, recipeWith, TAPER_EXTREMES } from './helpers';
+import { BODY_DOORS, BODY_STYLES, car, FLARE_EXTREMES, generateValid, hashParts, recipeWith, TAPER_EXTREMES } from './helpers';
 
 const BUDGET = [36000, 18000, 9000] as const;
 const SEDAN = { 'car.bodyStyle': 'sedan', 'car.doorCount': '4' } as const;
@@ -147,7 +147,7 @@ describe('plan taper — the tires stay covered', () => {
     Math.min(...range(axle - layout.archRadius, axle + layout.archRadius, 0.005).map((z) => halfWidthAt(layout, z, flare)));
 
   it('the taper never narrows the outline anywhere over an arch, whatever the offset, stagger and fender offset', () => {
-    for (const stance of [{}, { 'wheels.offsetEtMm': 5 }, { 'wheels.staggerMm': 40, 'wheels.offsetEtMm': 45 }, { 'car.archFlareMeters': 0.04 }, { 'car.archFlareMeters': -0.02 }]) {
+    for (const stance of [{}, { 'wheels.offsetEtMm': 5 }, { 'wheels.staggerMm': 40, 'wheels.offsetEtMm': 45 }, { 'car.archFlareMeters': 0.04 }, { 'car.archFlareMeters': -0.02 }, ...FLARE_EXTREMES]) {
       for (const style of BODY_STYLES) {
         for (const taper of TAPER_EXTREMES) {
           const params = { 'car.bodyStyle': style, 'car.doorCount': BODY_DOORS[style], ...stance };
@@ -272,8 +272,8 @@ describe('plan taper — limits and their warnings', () => {
 describe('plan taper — the whole car follows', () => {
   const partOf = (asset: AssetResult, partId: string) => asset.parts.find((part) => part.partId === partId);
 
-  it('the loft crease line sits on the plan outline at every station, with and without the teardrop', () => {
-    for (const taper of [{}, ...TAPER_EXTREMES]) {
+  it('the loft crease line sits on the plan outline at every station, with and without the teardrop or a fender offset', () => {
+    for (const taper of [{}, ...TAPER_EXTREMES, ...FLARE_EXTREMES.flatMap((flare) => TAPER_EXTREMES.map((extreme) => ({ ...flare, ...extreme })))]) {
       const asset = generateValid(recipeWith({ ...SEDAN, ...taper }));
       const layout = computeCarLayout(asset.recipe.parameters);
       const creaseY = layout.yBelt - 0.16;
@@ -330,6 +330,8 @@ describe('plan taper — extremes build', () => {
       { 'car.noseTaperPct': 10, 'car.tailTaperPct': 10, 'car.frontBumperCurvature': 1, 'car.widthMeters': 1.5 },
       { 'car.noseTaperPct': 10, 'car.tailTaperPct': 10, 'car.frontBumperLengthMm': -25, 'car.noseShape': 'wedge', 'car.era': 'modern' },
       { 'car.noseTaperPct': 10, 'car.tailTaperPct': 10, 'car.archFlareMeters': 0.055, 'car.diffuserAngleDegrees': 15, 'car.rampAngleDegrees': 15 },
+      { 'car.noseTaperPct': 10, 'car.tailTaperPct': 10, 'car.archFlareMeters': -0.025 },
+      { 'car.noseTaperPct': -2, 'car.tailTaperPct': -1, 'car.archFlareMeters': 0.055 },
     ];
     let built = 0;
     for (const extra of scenarios) {
