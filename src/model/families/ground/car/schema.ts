@@ -15,6 +15,30 @@ export function hasRearHatch(parameters: ParameterRecord): boolean {
   return style === 'hatch' || style === 'wagon' || style === 'suv';
 }
 
+/** Side doors the body really has: the tailgate of hatch-type bodies counts as a door (3/5) but is not one. */
+export function sideDoorsOf(parameters: ParameterRecord): 2 | 4 {
+  const doors = parameters['car.doorCount'];
+  return doors === '4' || doors === '5' ? 4 : 2;
+}
+
+/** Noses of the cars that really are open cockpits: the single-seater and the 1900 horseless carriage. */
+const COCKPIT_NOSES: readonly string[] = ['aero-formula', 'vintage-brass'];
+
+/**
+ * Whether a roof type exists on these parameters (docs/vehicles/families/ground.car.md §4.6). Open tops need two side
+ * doors: behind the seats lies the stowed top (or the roll hoop), so a rear row of seats and rear doors would sit under
+ * the cover. Wagons and pickups keep their fixed roof; the open cockpit belongs to the F1 and 1900 noses only.
+ */
+export function roofAvailable(roof: string, parameters: ParameterRecord): boolean {
+  if (roof === 'hardtop') return true;
+  if (!bodyIs('sedan', 'hatch', 'suv')(parameters) || sideDoorsOf(parameters) !== 2) return false;
+  if (roof === 'open-cockpit') return bodyIs('sedan', 'hatch')(parameters) && COCKPIT_NOSES.includes(String(parameters['car.noseShape']));
+  return true;
+}
+
+const ROOF_TWO_DOORS_HINT = (label: string): string =>
+  `${label} exige 2 portas laterais (Sedã de 2 portas, Hatch ou SUV de 3 portas): atrás dos bancos ficam o compartimento da capota ou o arco do teto, então não cabem banco traseiro nem portas traseiras. Perua e picape mantêm o teto fixo.`;
+
 const HATCH_DOORS = 'Hatch, perua e SUV contam a tampa traseira: escolha 3 ou 5 portas.';
 const SEDAN_DOORS = 'Sedã e picape não têm tampa traseira contada como porta: escolha 2 ou 4 portas.';
 
@@ -70,10 +94,23 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
     defaultValue: 'hardtop',
     choices: [
       { value: 'hardtop', label: 'Teto rígido', description: 'Capota rígida fechada na cor da carroceria.', icon: 'roof-hardtop', weight: 8 },
-      { value: 'convertible-open', label: 'Conversível aberto', description: 'Sem teto fixo, com cobertura traseira (tonneau) e arcos santantônio.', icon: 'roof-convertible', weight: 0.35, availableWhen: bodyIs('sedan', 'hatch', 'suv'), unavailableHint: 'Conversível aberto disponível em Sedã, Hatch e SUV.' },
-      { value: 'convertible-soft', label: 'Capota de lona', description: 'Conversível com capota de tecido escuro fechada.', icon: 'roof-soft', weight: 0.25, availableWhen: bodyIs('sedan', 'hatch', 'suv'), unavailableHint: 'Capota de lona disponível em Sedã, Hatch e SUV.' },
-      { value: 'targa', label: 'Targa', description: 'Teto aberto sobre os bancos dianteiros com arco traseiro estrutural.', icon: 'roof-targa', weight: 0.25, availableWhen: bodyIs('sedan', 'hatch', 'suv'), unavailableHint: 'Teto Targa disponível em Sedã, Hatch e SUV.' },
-      { value: 'open-cockpit', label: 'Cockpit aberto', description: 'Cabine aberta para monoposto (Fórmula 1) e réplicas pioneiras (1900).', icon: 'roof-cockpit', weight: 0, availableWhen: bodyIs('sedan', 'hatch'), unavailableHint: 'Cockpit aberto disponível em arquiteturas Sedã e Hatch.' },
+      {
+        value: 'convertible-open', label: 'Conversível aberto', description: 'Capota recolhida sob a cobertura (tonneau) atrás dos bancos, com os arcos santantônio logo atrás dos encostos.',
+        icon: 'roof-convertible', weight: 0.35, availableWhen: (p) => roofAvailable('convertible-open', p), unavailableHint: ROOF_TWO_DOORS_HINT('Conversível aberto'),
+      },
+      {
+        value: 'convertible-soft', label: 'Capota de lona', description: 'Conversível com capota de tecido escura levantada.',
+        icon: 'roof-soft', weight: 0.25, availableWhen: (p) => roofAvailable('convertible-soft', p), unavailableHint: ROOF_TWO_DOORS_HINT('Capota de lona'),
+      },
+      {
+        value: 'targa', label: 'Targa', description: 'Painel do teto removido sobre os bancos dianteiros; o arco estrutural fica atrás dos encostos e a traseira segue fechada.',
+        icon: 'roof-targa', weight: 0.25, availableWhen: (p) => roofAvailable('targa', p), unavailableHint: ROOF_TWO_DOORS_HINT('Targa'),
+      },
+      {
+        value: 'open-cockpit', label: 'Cockpit aberto', description: 'Cabine aberta de monoposto (frente Monoposto F1) ou de réplica pioneira (frente Radiador 1900).',
+        icon: 'roof-cockpit', weight: 0, availableWhen: (p) => roofAvailable('open-cockpit', p),
+        unavailableHint: 'Cockpit aberto só existe em monoposto (frente Monoposto F1) e em réplica pioneira (frente Radiador 1900), sempre com 2 portas laterais. Escolha uma dessas frentes e 2 portas em Sedã ou Hatch.',
+      },
     ],
     previewTags: ['body', 'roof'], previewView: 'three-quarter',
     group: 'body', affects: 'geometry', randomPolicy: 'weighted', subSeedComponent: 'ground.car:roof-type', randomOrder: -27,

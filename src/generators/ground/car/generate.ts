@@ -4,7 +4,7 @@
 import { relativeToOrigin } from '../../../core/geometry/mesh-math';
 import type { AssetLod, AssetRecipe, AssetResult, Diagnostic, SocketKind, SocketRecord, VectorTuple } from '../../../model/assets/contract';
 import { readBoolean, readNumber, readString } from '../../../model/assets/parameter-schema';
-import { CAR_FAMILY_ID, CAR_GENERATOR_VERSION, CAR_MODULES, computeCarLayout, SHUT_LINE_GAP_METERS, type CarLayout } from '../../../model/families/ground/car';
+import { CAR_FAMILY_ID, CAR_GENERATOR_VERSION, CAR_MODULES, computeCarLayout, FRONT_SEAT_AHEAD_OF_B_PILLAR, SHUT_LINE_GAP_METERS, type CarLayout } from '../../../model/families/ground/car';
 import { tailLampProfile, type LampSocket } from '../../../model/modules/lights';
 import type { ChargePortSocket, EngineBaySocket, ExhaustSocket, FuelPortSocket } from '../../../model/modules/powertrain';
 import { seatFloorUnderRoof, type SeatSocket } from '../../../model/modules/seating';
@@ -227,7 +227,7 @@ function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop
       : autoFloorY;
   const seatWidth = Math.min(0.52, (layout.halfWidth - 0.14) * 0.88);
   const seatHeight = layout.yRoof - floorY - 0.07;
-  const frontZ = layout.zBPillar + 0.34;
+  const frontZ = layout.zBPillar + FRONT_SEAT_AHEAD_OF_B_PILLAR;
   const isMonoposto = roofType === 'open-cockpit' && layout.noseShape === 'aero-formula';
   const seats: SeatSocket[] = isMonoposto
     ? [{ id: 'seat.front.center', row: 'front', origin: [0, floorY, frontZ], forward: [0, 0, 1], width: seatWidth, depth: 0.52, maxHeight: seatHeight }]
@@ -237,7 +237,8 @@ function offerSockets(layout: CarLayout, tumblehome: number, roofType = 'hardtop
       }));
   const rearZ = layout.zBPillar - 0.42;
   const cabinRear = layout.rearOpening === 'hatch' ? layout.zTail + 0.25 : layout.zCabinRearBase;
-  const isRoadsterTonneau = roofType === 'convertible-open' && layout.sideDoorCount === 2;
+  // Open convertibles keep the stowed top behind the front seats (two side doors only, roofAvailable): no rear row.
+  const isRoadsterTonneau = roofType === 'convertible-open';
   if (!isMonoposto && !isRoadsterTonneau && rearZ - 0.3 > cabinRear && !(layout.bed && layout.sideDoorCount === 2)) {
     seats.push({ id: 'seat.rear', row: 'rear', origin: [0, floorY, rearZ], forward: [0, 0, 1], width: (greenhouseSideX(layout, tumblehome, layout.yBelt) - 0.11) * 2, depth: 0.5, maxHeight: seatHeight - 0.03 });
   }

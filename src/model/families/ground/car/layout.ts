@@ -240,6 +240,26 @@ const REAR_ANGLES: Readonly<Record<CarBodyStyle, Readonly<Record<RearShape, read
 /** Steering-wheel center height above the beltline (interior.ts): the H-point reach check reads the same number. */
 export const STEERING_WHEEL_ABOVE_BELT = 0.025;
 
+/**
+ * Front seats (generate.ts `offerSockets`, seating.ts geometry): the cushion center sits this far ahead of the B pillar,
+ * and the backrest with its headrest reaches this far behind the cushion center (cushion depth/2 plus the recline).
+ */
+export const FRONT_SEAT_AHEAD_OF_B_PILLAR = 0.34;
+export const FRONT_SEAT_BACK_REACH = 0.47;
+
+/** Z of the rearmost point of the front seats: whatever is stowed behind them (top, deck cover, roll hoop) starts after it. */
+export function frontSeatBackZ(layout: Pick<CarLayout, 'zBPillar'>): number {
+  return layout.zBPillar + FRONT_SEAT_AHEAD_OF_B_PILLAR - FRONT_SEAT_BACK_REACH;
+}
+
+/** The targa roll arch is a band this wide (z), standing right behind the front seat backs. */
+export const TARGA_ARCH_HALF_WIDTH = 0.07;
+
+/** Z of the targa arch center: just behind the seat backs, but never behind the end of the fixed roof. */
+export function targaArchZ(layout: Pick<CarLayout, 'zBPillar' | 'zRoofRear'>): number {
+  return Math.max(layout.zRoofRear + 0.08, frontSeatBackZ(layout) - TARGA_ARCH_HALF_WIDTH);
+}
+
 /** Default tire-to-arch gap (m); the live value is `car.archClearanceMm`. */
 export const ARCH_CLEARANCE_METERS = 0.032;
 /** Realistic automotive shut-line gap (2.2 mm per panel edge, backed by dark recessed aperture seals). */
