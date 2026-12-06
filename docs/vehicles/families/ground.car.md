@@ -147,7 +147,7 @@ Geometria (código = fonte das fórmulas):
 
 - **Atrás do último banco.** Os bancos dianteiros alcançam `FRONT_SEAT_BACK_REACH` (0,47 m) atrás do centro da almofada; `frontSeatBackZ(layout)` dá esse z. A cobertura (`buildRearDeckCover`) vai de 2 cm atrás disso até a linha do porta-malas (`zCabinRearBase`), apoiada nas paredes da cintura; nada da capota recolhida, do airbox ou dos arcos passa dali para a frente. Sem banco traseiro no conversível aberto (a cobertura ocupa o lugar dele).
 - **Santantônio** (dois arcos tubulares cromados) com as pernas cravadas na cobertura, 3,5 cm atrás da borda dianteira dela; os calombos (`body.special-paint`) assentam sobre a cobertura logo atrás dos encostos.
-- **Monoposto.** Cobertura do motor da cintura à cauda; airbox alto na frente (boca de admissão voltada para a frente, acima do capacete), nadadeira dorsal que cresce para trás; a asa dianteira pende de dois pilones sob o nariz e os braços de suspensão tocam a face interna do pneu.
+- **Monoposto.** Cobertura do motor da cintura à cauda; airbox alto na frente (boca de admissão voltada para a frente, acima do capacete), nadadeira dorsal que sai do topo do airbox e só desce até a asa traseira (perfil da barbatana de 2008–2010: o airbox é o ponto mais alto, sem vale nem nova subida; `tests/roof-types.test.ts`).
 - **Targa.** `targaArchZ(layout)` = centro do arco, logo atrás dos encostos (e nunca atrás do fim do teto fixo); a borda traseira do painel removido é a borda dianteira do arco (estação própria no loft da cabine).
 - **Vedação do portal traseiro** (`interior.aperture-seals`): só existe com teto fixo atrás dela (em hatch/SUV, não no conversível aberto).
 

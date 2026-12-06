@@ -7,7 +7,7 @@ import { createStudioAgent } from '../src/agent/commands';
 import { buildRearDeckCover } from '../src/generators/ground/car/details';
 import { CAR_TRIANGLE_BUDGET } from '../src/generators/ground/car/generate';
 import { greenhouseSideX } from '../src/generators/ground/car/sections';
-import type { AssetResult, ParameterRecord } from '../src/model/assets/contract';
+import type { AssetResult, ParameterRecord, VectorTuple } from '../src/model/assets/contract';
 import { computeCarLayout, frontSeatBackZ, normalizeCarParameters, targaArchZ, TARGA_ARCH_HALF_WIDTH } from '../src/model/families/ground/car';
 import { componentsOf, floatingDistance, placeAt, trianglesOf, TriangleIndex, type Component } from './mesh-detectors';
 import { car, errorsOf, generateValid, PRESETS, presetRecipe, recipeWith } from './helpers';
@@ -280,6 +280,82 @@ describe('the stowed top lies behind the last seat', () => {
     const onDeck = roofPieces.filter((component) => component.min[1] > layout.yBelt - 0.02 && component.max[2] < layout.zBPillar);
     assert.ok(onDeck.length >= 3, 'cover, airbox, intake and fin');
     for (const component of onDeck) assert.ok(component.max[2] <= cover.zFront + 0.011, `a piece reaches z ${component.max[2].toFixed(3)} ahead of the cover front ${cover.zFront.toFixed(3)}`);
+  });
+});
+
+/** Highest point of the car along z, over the centerline strip (|x| <= 0.3), above the belt: the profile of the engine cover. */
+function topProfile(asset: AssetResult, from: number, to: number, yFloorOfInterest: number, step = 0.01): { z: number; y: number }[] {
+  const triangles = asset.parts
+    .filter((part) => !/^(wheel|tire|rim|brake|body\.spoiler)/.test(part.partId))
+    .flatMap((part) => trianglesOf(part.mesh, placeAt(part)))
+    .filter((triangle) => Math.max(triangle.a[1], triangle.b[1], triangle.c[1]) > yFloorOfInterest);
+  const profile: { z: number; y: number }[] = [];
+  for (let z = from; z >= to; z -= step) {
+    let top = -Infinity;
+    for (const { a, b, c } of triangles) {
+      // The plane z cuts the triangle in a segment P-Q; keep the part of it inside the strip and take its highest end.
+      const cuts: VectorTuple[] = [];
+      for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
+        if ((p[2] - z) * (q[2] - z) > 0 || p[2] === q[2]) continue;
+        const t = (z - p[2]) / (q[2] - p[2]);
+        cuts.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, z]);
+      }
+      const [p, q] = cuts;
+      if (!p || !q) continue;
+      const dx = q[0] - p[0];
+      let t0 = 0;
+      let t1 = 1;
+      if (Math.abs(dx) < 1e-12) {
+        if (Math.abs(p[0]) > 0.3) continue;
+      } else {
+        const ta = (-0.3 - p[0]) / dx;
+        const tb = (0.3 - p[0]) / dx;
+        t0 = Math.max(0, Math.min(ta, tb));
+        t1 = Math.min(1, Math.max(ta, tb));
+        if (t0 > t1) continue;
+      }
+      top = Math.max(top, p[1] + (q[1] - p[1]) * t0, p[1] + (q[1] - p[1]) * t1);
+    }
+    profile.push({ z, y: top });
+  }
+  return profile;
+}
+
+describe('the monoposto engine cover profile (the 2008-2010 shark fin)', () => {
+  it('peaks at the airbox and only falls behind it, never rising more than 1 cm again until the rear wing', () => {
+    const asset = generateValid(presetRecipe(PRESETS.find((preset) => preset.id === 'car.formula-1')!));
+    const layout = computeCarLayout(asset.recipe.parameters);
+    const cover = buildRearDeckCover(layout, Number(asset.recipe.parameters['car.tumblehomeRatio']));
+    assert.ok(cover);
+    const wing = asset.parts.find((part) => part.partId === 'body.spoiler');
+    assert.ok(wing, 'the F1 carries its rear wing');
+    const from = cover.zFront - 0.02; // inside the airbox, right behind the helmet
+    const to = Math.max(wing.bounds.max[2], layout.zTail) + 0.02;
+    assert.ok(from - to > 1, `the strip is long enough to mean something (${(from - to).toFixed(2)} m)`);
+    const profile = topProfile(asset, from, to, layout.yBelt - 0.3);
+    assert.ok(profile.every((sample) => Number.isFinite(sample.y)), 'every sample hits the car');
+    const peak = Math.max(...profile.map((sample) => sample.y));
+    assert.equal(profile[0]?.y, peak, 'the airbox is the highest point');
+    assert.ok(peak > layout.yBelt + 0.2, 'and it stands well above the cover');
+    let lowest = Infinity;
+    for (const sample of profile) {
+      assert.ok(sample.y <= lowest + 0.01, `the top edge rises at z ${sample.z.toFixed(2)}: ${sample.y.toFixed(3)} after a low of ${lowest.toFixed(3)}`);
+      lowest = Math.min(lowest, sample.y);
+    }
+  });
+
+  it('plants the dorsal fin on the cover, with no slit under it', () => {
+    const asset = generateValid(presetRecipe(PRESETS.find((preset) => preset.id === 'car.formula-1')!));
+    const layout = computeCarLayout(asset.recipe.parameters);
+    const cover = buildRearDeckCover(layout, Number(asset.recipe.parameters['car.tumblehomeRatio']));
+    assert.ok(cover);
+    const paint = asset.parts.find((part) => part.partId === 'body.special-paint');
+    assert.ok(paint);
+    // The fin is the thin (2 cm) long (> 0.5 m) piece on the centerline.
+    const fin = componentsOf(trianglesOf(paint.mesh, placeAt(paint))).find((component) => component.max[0] - component.min[0] < 0.03 && component.max[2] - component.min[2] > 0.5 && component.max[1] < layout.yRoof);
+    assert.ok(fin, 'the dorsal fin exists');
+    assert.ok(fin.min[1] <= cover.topY && fin.min[1] >= cover.topY - 0.02, `the fin foot ${fin.min[1].toFixed(3)} must sit in the cover top ${cover.topY.toFixed(3)}`);
+    assert.ok(fin.max[2] <= cover.zFront && fin.min[2] >= cover.zRear, 'and stay over the cover');
   });
 });
 

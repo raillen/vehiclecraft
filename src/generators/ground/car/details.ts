@@ -1716,15 +1716,18 @@ export function buildSpecialBodyDetails(
     brightPieces.push(buildPathSweepMesh({ frames: archFrames, profile: roundedRectOutline(TARGA_ARCH_HALF_WIDTH * 2, 0.022, 0.006, 1), capEnds: true }));
   } else if (cover) {
     // Single-seater: the engine cover runs from the driver's seat back to the tail; the airbox rises right behind the
-    // helmet (tall, intake facing forward) and the dorsal fin grows toward the rear, both standing on the cover.
+    // helmet (tall, intake facing forward) and the dorsal fin falls toward the rear, both standing on the cover.
     const coverLen = cover.zFront - cover.zRear;
     trimPieces.push(cover.mesh);
     const airLen = Math.min(0.5, coverLen * 0.4);
     const airFrontZ = cover.zFront - 0.01;
     const airH = Math.min(layout.yRoof + 0.04, layout.yBelt + 0.34) - cover.topY;
+    // Top edge of the airbox, from its peak above the helmet (u = 0) down to its tail at 30 % of the height.
+    const airTail = airH * 0.3;
+    const airTop = (u: number): number => airH - (airH - airTail) * Math.min(1, u / (airLen * 0.9));
     paintPieces.push(
       buildExtrudedOutlineMesh({
-        outline: [[0, 0], [airLen, 0], [airLen * 0.9, airH * 0.3], [0, airH]],
+        outline: [[0, 0], [airLen, 0], [airLen * 0.9, airTail], [0, airH]],
         frame: createSurfaceFrame([-0.14, cover.topY - 0.004, airFrontZ], [1, 0, 0], [0, 1, 0]),
         depth: 0.28,
         includeBack: true,
@@ -1739,12 +1742,15 @@ export function buildSpecialBodyDetails(
         includeBack: true,
       }),
     );
+    // The fin leaves the airbox top (2 mm inside it, no step) and only goes down toward the rear wing: the airbox is
+    // the highest point and nothing behind it rises again (the 2008-2010 "shark fin" profile).
     const finFrom = airLen * 0.8;
     const finTo = coverLen - 0.12;
     if (finTo > finFrom + 0.1) {
+      const finStart = airTop(finFrom) - 0.002;
       paintPieces.push(
         buildExtrudedOutlineMesh({
-          outline: [[finFrom, 0], [finTo, 0], [finTo, 0.2], [finFrom, 0.05]],
+          outline: [[finFrom, 0], [finTo, 0], [finTo, finStart * 0.3], [finFrom, finStart]],
           frame: createSurfaceFrame([-0.01, cover.topY - 0.004, airFrontZ], [1, 0, 0], [0, 1, 0]),
           depth: 0.02,
           includeBack: true,
