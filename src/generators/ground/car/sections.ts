@@ -4,6 +4,15 @@
 //   then the top, `crownSegments + 1` points: T1 (greenhouse base / bed rail inner), T2 (rear portal seam on the deck, first
 //   crown point on the hood / bed wall bottom), … down to the center top (the bed's floor center) — the crown of ADR-08, emenda 5.
 import { computeHoodHeightAt, effectiveCreaseDepth, ellipseRollAt, halfWidthAt, rollAt, SHOULDER_TUCK_METERS, type CarLayout } from '../../../model/families/ground/car';
+import {
+  ERA_BUMPER_HEIGHT_FRONT,
+  ERA_BUMPER_HEIGHT_REAR,
+  ERA_ROOF_CORNER_DROP_SCALE,
+  ERA_ROOF_FILLET_SCALE,
+  ERA_SILL_RADIUS_SCALE,
+  ERA_TUCK_SCALE,
+  NOSE_BUMPER_HEIGHT_SCALE,
+} from '../../../model/families/ground/car/tables';
 import type { ProfilePoint } from '../../shared/loft';
 import { crownDrop, crownSamples, HOOD_CROWN_SHAPE, ROOF_CROWN_SHAPE } from './crown';
 
@@ -56,10 +65,8 @@ export function noseZAtHalfWidth(layout: CarLayout, x: number): number {
  * between it and the hood edge. Always leaves at least 0,12 m of fascia above it for lamps or the tail panel.
  */
 export function bumperHeightFor(layout: CarLayout, end: 1 | -1): number {
-  const byEra = end === 1
-    ? { eighties: 0.17, nineties: 0.22, 'two-thousands': 0.27, modern: 0.3 }
-    : { eighties: 0.17, nineties: 0.21, 'two-thousands': 0.25, modern: 0.27 };
-  const shape = layout.noseShape === 'vintage-brass' ? 0.8 : layout.noseShape === 'aero-formula' ? 0.7 : layout.noseShape === 'boxy' ? 0.9 : 1;
+  const byEra = end === 1 ? ERA_BUMPER_HEIGHT_FRONT : ERA_BUMPER_HEIGHT_REAR;
+  const shape = NOSE_BUMPER_HEIGHT_SCALE[layout.noseShape];
   const scale = Math.min(1.25, Math.max(0.9, layout.yRoof / 1.45));
   const top = end === 1 ? lowerTopAt(layout, layout.zNose) : lowerTopAt(layout, layout.zTail);
   const room = top - (layout.yFloor + BUMPER_BOTTOM_OFFSET) - 0.12;
@@ -281,7 +288,7 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   const yShoulder = yTop - crown;
   const sideBottom = Math.max(options.sideBottom, yFloor);
   const availH = Math.max(0.04, yShoulder - sideBottom);
-  const sillR = Math.min(SILL_RADIUS * (layout.era === 'eighties' ? 0.72 : 1), availH * 0.2);
+  const sillR = Math.min(SILL_RADIUS * ERA_SILL_RADIUS_SCALE[layout.era], availH * 0.2);
   const shoulderR = Math.min(layout.shoulderRadius, availH * 0.22);
   const sillTop = sideBottom + sillR;
   const sideTop = Math.max(sillTop + 0.02, yShoulder - shoulderR);
@@ -290,7 +297,7 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   const refSideTop = Math.max(sillTop + 0.02, lowerTopAt(layout, z) - crown - shoulderR);
   const barrel = Math.min(1, Math.max(0, (refSideTop - sillTop - 0.08) / 0.18));
   // Barrel side: widest at the crease, tucking under toward the sill (~4–5 cm on modern cars) and in toward the shoulder.
-  const tuckScale = layout.era === 'eighties' ? 0.55 : layout.era === 'modern' ? 1.1 : 1.0;
+  const tuckScale = ERA_TUCK_SCALE[layout.era];
   const isChannel = layout.creaseDepth < 0;
   const sillHw = Math.max(0.18, hw - (isChannel ? 0.05 : 0.042) * barrel * tuckScale);
   const lowerDoorHw = Math.max(0.18, hw - (isChannel ? 0.03 : 0.022) * barrel * tuckScale);
@@ -391,7 +398,7 @@ export function roofCornerHeights(layout: CarLayout): { readonly front: number; 
   const cabin = layout.yRoof - layout.yBelt;
   const frontSpan = Math.max(0.05, layout.zRoofFront - layout.zRoofApex);
   const rearSpan = Math.max(0.05, layout.zRoofApex - layout.zRoofRear);
-  const eraScale = layout.era === 'eighties' ? 0.42 : layout.era === 'modern' ? 1.2 : layout.era === 'two-thousands' ? 1.05 : 1.0;
+  const eraScale = ERA_ROOF_CORNER_DROP_SCALE[layout.era];
   const baseDrop = (layout.noseShape === 'boxy' && layout.rearShape === 'upright' ? 0.005 : 0.022) * eraScale;
   const front = Math.min(baseDrop, frontSpan * 0.05, cabin * 0.065);
   const rear = Math.min(Math.max(front, cabin * layout.roofRearDropRatio), rearSpan * 0.1);
@@ -403,7 +410,7 @@ export function roofFilletRadii(layout: CarLayout): { readonly front: number; re
   const roofSpan = Math.max(0.05, layout.zRoofFront - layout.zRoofRear);
   const wsSpan = Math.max(0.05, layout.zCowl - layout.zRoofFront);
   const rearSpan = Math.max(0.02, layout.zRoofRear - layout.zCabinRearBase);
-  const eraFillet = layout.era === 'eighties' ? 0.45 : layout.era === 'modern' ? 1.05 : 1.0;
+  const eraFillet = ERA_ROOF_FILLET_SCALE[layout.era];
   const target = (layout.noseShape === 'boxy' && layout.rearShape === 'upright' ? 0.035 : 0.115) * eraFillet;
   return {
     front: Math.min(target, roofSpan * 0.22, wsSpan * 0.2),

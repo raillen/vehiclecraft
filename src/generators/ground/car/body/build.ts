@@ -4,6 +4,7 @@ import type { ApertureSocket } from '../../../../model/modules/glazing';
 import type { AddPartInput } from '../../../shared/assembly';
 import { buildInnerShell, mergeMeshes, relativeToOrigin } from '../../../../core/geometry/mesh-math';
 import { SHUT_LINE_GAP_METERS as GAP, TARGA_ARCH_HALF_WIDTH, targaArchZ, type CarLayout } from '../../../../model/families/ground/car';
+import { BELT_RISE_BOXY, ERA_BELT_RISE } from '../../../../model/families/ground/car/tables';
 import { buildStationLoftGroups, compactUnusedVertices, type LoftStation, type ProfilePoint } from '../../../shared/loft';
 import { buildBoxMesh, buildExtrudedOutlineMesh, counterClockwise, createSurfaceFrame, normalize, type OutlinePoint } from '../../../shared/panel';
 import { clipPolygonHalfPlane, normalizePolygon, type Point2 } from '../../../shared/polygon';
@@ -206,12 +207,8 @@ export function buildCarBody(
   const isBoxyClassic = (layout.noseShape === 'boxy' && layout.rearShape === 'upright') || layout.era === 'eighties';
   const beltRise = Math.max(0, layout.beltRiseDelta + (
     isBoxyClassic || layout.bodyStyle === 'pickup'
-      ? 0.005
-      : layout.era === 'modern'
-        ? 0.054
-        : layout.era === 'two-thousands'
-          ? 0.04
-          : 0.024));
+      ? BELT_RISE_BOXY
+      : ERA_BELT_RISE[layout.era]));
   const beltFrontY = layout.yBelt + 0.026;
   const windowBottomBound = aboveBeltline(layout, beltFrontY, beltRise);
   // Crisp weatherstrip / chrome beltline ribbon hugging the rising window sill (body paint shows cleanly below!).

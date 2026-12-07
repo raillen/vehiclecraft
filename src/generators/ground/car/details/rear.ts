@@ -3,7 +3,7 @@ import type { MeshData, VectorTuple } from '../../../../model/assets/contract';
 import { frontSeatBackZ, type CarLayout } from '../../../../model/families/ground/car';
 import { buildBoxMesh, buildExtrudedOutlineMesh, createSurfaceFrame, roundedRectOutline, type OutlinePoint } from '../../../shared/panel';
 import { BUMPER_BOTTOM_OFFSET, bumperBaseY, bumperHeightFor, greenhouseSideX, bumperTopY } from '../sections';
-import { BUMPER_PROUD } from './shared';
+import { ERA_PLATE_FRONT_OFFSET } from '../../../../model/families/ground/car/tables';
 
 export const PLATE_WIDTH = 0.4;
 export const PLATE_HEIGHT = 0.13;
@@ -37,7 +37,7 @@ export function buildPlates(layout: CarLayout, rearCenter: VectorTuple): PlateMe
   const plateHeight = PLATE_HEIGHT;
   const outline = roundedRectOutline(plateWidth, plateHeight, 0.008, 2);
   const band = roundedRectOutline(plateWidth, 0.028, 0, 0).map(([u, v]): OutlinePoint => [u, v + plateHeight / 2 - 0.014]);
-  const frontZ = layout.zNose + (layout.era === 'eighties' ? 0.025 : BUMPER_PROUD) - 0.001;
+  const frontZ = layout.zNose + ERA_PLATE_FRONT_OFFSET[layout.era] - 0.001;
   const build = (center: VectorTuple, normal: VectorTuple): { plate: MeshData; band: MeshData } => {
     const frame = createSurfaceFrame(center, normal, [0, 1, 0]);
     return {

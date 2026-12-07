@@ -4,11 +4,26 @@ import type { ParameterRecord } from '../../../assets/contract';
 import { readBoolean, readNumber, readString } from '../../../assets/parameter-schema';
 import { computeWheelDimensions, wheelOutboardShift, type WheelDimensions } from '../../../modules/wheel-set';
 import type { CarBodyStyle, CarEra } from './archetypes';
-import { ROOF_PROFILE, roofApexZ, roofRearDropRatio, type RearShape } from './profile';
+import { ROOF_PROFILE, roofApexZ, roofRearDropRatio } from './profile';
 import { hasRearHatch } from './schema';
+import {
+  CHIN_ROLL,
+  ERA_CORNER_SCALE,
+  ERA_CREASE,
+  ERA_ROLL_SCALE,
+  ERA_ROOF_CORNER,
+  ERA_SHOULDER_RADIUS,
+  HOOD_DROP_FRACTION,
+  NOSE_CORNER_RADIUS,
+  NOSE_CORNER_WIDTH_FRACTION,
+  NOSE_ROLL,
+  NOSE_ROLL_DROP,
+  NOSE_TAPER,
+  REAR_ANGLES,
+} from './tables';
+import type { NoseShape, RearShape } from './tables/types';
 
-export type NoseShape = 'rounded' | 'wedge' | 'boxy' | 'aero-formula' | 'vintage-brass';
-export type { RearShape } from './profile';
+export type { NoseShape, RearShape } from './tables/types';
 export type RearOpening = 'hatch' | 'trunk' | 'tailgate';
 
 export interface DoorSpan {
@@ -131,73 +146,6 @@ export interface CarLayout {
   readonly creaseDepth: number;
 }
 
-/**
- * Plan-view corner radius of the nose (meters, before the era scale). Modern cars round the front corners by
- * 0,30–0,45 m in plan (headlamps wrap into the fender); boxy and vintage noses stay nearly square.
- */
-const NOSE_CORNER_RADIUS: Readonly<Record<NoseShape, number>> = {
-  rounded: 0.36,
-  wedge: 0.3,
-  boxy: 0.11,
-  'aero-formula': 0.19,
-  'vintage-brass': 0.04,
-};
-/**
- * Hood leading-edge drop below the beltline as a fraction of the total height. The hood of a two-box car is
- * almost flat: the nose top sits at ~58–64 % of the height on hatches and sedans (dossier Apêndice B.1/C.2),
- * i.e. 0,05–0,10 × H under a 0,62–0,66 × H beltline. A larger drop turns any body into a one-box van.
- */
-/**
- * Plan-view nose corner width as a fraction of the half width. Real fronts are bowed in plan: from above, the
- * fascia is a curve with only a short flat center (≈ grille width), not a flat wall with rounded corners.
- */
-const NOSE_CORNER_WIDTH_FRACTION: Readonly<Record<NoseShape, number>> = {
-  rounded: 0.5,
-  wedge: 0.46,
-  boxy: 0.13,
-  'aero-formula': 0.28,
-  'vintage-brass': 0.05,
-};
-const HOOD_DROP_FRACTION: Readonly<Record<NoseShape, number>> = {
-  rounded: 0.07,
-  // Sports wedges still keep the nose top at ≥ 52 % of the height (coupé band of the dossier).
-  wedge: 0.085,
-  boxy: 0.035,
-  'aero-formula': 0.15,
-  'vintage-brass': 0.014,
-};
-/**
- * Side-view nose roll: horizontal reach (meters) of the curve that turns the hood into the fascia. Together
- * with NOSE_ROLL_DROP it forms a quarter ellipse, so the fascia leans back like a real front end instead of a
- * vertical wall under a sharp hood edge.
- */
-const NOSE_ROLL: Readonly<Record<NoseShape, number>> = {
-  rounded: 0.2,
-  wedge: 0.24,
-  boxy: 0.05,
-  'aero-formula': 0.11,
-  'vintage-brass': 0.03,
-};
-/** Vertical drop (meters) of the nose roll, before the era scale and the fascia-height cap. */
-const NOSE_ROLL_DROP: Readonly<Record<NoseShape, number>> = {
-  rounded: 0.15,
-  wedge: 0.12,
-  boxy: 0.045,
-  'aero-formula': 0.08,
-  'vintage-brass': 0.03,
-};
-const CHIN_ROLL: Readonly<Record<NoseShape, number>> = {
-  rounded: 0.105,
-  wedge: 0.085,
-  boxy: 0.04,
-  'aero-formula': 0.06,
-  'vintage-brass': 0.03,
-};
-/**
- * Shoulder radius (meters) of the body section where the side turns into the hood/deck. Era sets the surfacing:
- * crisp 80s edges, soft 90s, taut 2000s/modern shoulders. The greenhouse sits inboard of it (see greenhouseInset).
- */
-const ERA_SHOULDER_RADIUS: Readonly<Record<CarEra, number>> = { eighties: 0.03, nineties: 0.052, 'two-thousands': 0.058, modern: 0.064 };
 /** Inward tuck of the upper side toward the shoulder (barrel side), meters at full barrel. */
 export const SHOULDER_TUCK_METERS = 0.016;
 /** Smallest plan-view curvature radius of the nose and tail (meters): sweeps offset up to ~2,4 cm around it. */
@@ -210,32 +158,10 @@ export const TAPER_ARCH_MARGIN = 0.04;
 const FLARE_ARCH_MARGIN = 0.05;
 /** Longest fade (m) of the fender arch offset toward the doors, about half a door; two fades never overlap (see archFlareProfile). */
 const FLARE_FADE_METERS = 0.6;
-/**
- * Standard plan-view taper of the nose: fraction of the half width lost at the tip, quadratic from the cowl. Wedges
- * narrow the most, boxy and vintage fronts barely; the F1 nose is a long needle.
- */
-const NOSE_TAPER: Readonly<Record<NoseShape, number>> = { rounded: 0.034, wedge: 0.052, boxy: 0.012, 'aero-formula': 0.24, 'vintage-brass': 0.012 };
 /** Steepest slope (Δx per Δz) the teardrop may reach at its end: 1 = 45°. A quadratic taper of amplitude A over length L ends at 2A/L. */
 const MAX_TAPER_SLOPE = 1;
 /** The nose tip keeps at least this half width (m) after a teardrop: the plate and lamps need a flat center above the outline floor (0,24). */
 export const MIN_NOSE_TIP_HALF_WIDTH = 0.3;
-
-const ERA_CORNER_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.45, nineties: 0.8, 'two-thousands': 0.95, modern: 1.0 };
-const ERA_ROLL_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.62, nineties: 1.0, 'two-thousands': 0.95, modern: 0.92 };
-const ERA_ROOF_CORNER: Readonly<Record<CarEra, number>> = { eighties: 0.054, nineties: 0.094, 'two-thousands': 0.084, modern: 0.078 };
-
-/**
- * Rear glass angle from vertical (degrees) and kammback vertical fraction per body style × rear shape. Sedan C
- * pillars run 35–50° from the horizontal (40–55° from vertical); the old 56/66° described an extreme fastback
- * and stole ~0,2 m of roof (dossier Apêndice C.2).
- */
-const REAR_ANGLES: Readonly<Record<CarBodyStyle, Readonly<Record<RearShape, readonly [number, number]>>>> = {
-  hatch: { upright: [14, 0], sloped: [46, 0], kammback: [36, 0.28] },
-  wagon: { upright: [9, 0], sloped: [24, 0], kammback: [9, 0] },
-  suv: { upright: [11, 0], sloped: [32, 0], kammback: [26, 0.24] },
-  sedan: { upright: [48, 0], sloped: [58, 0], kammback: [48, 0] },
-  pickup: { upright: [5, 0], sloped: [5, 0], kammback: [5, 0] },
-};
 
 /** Steering-wheel center height above the beltline (interior.ts): the H-point reach check reads the same number. */
 export const STEERING_WHEEL_ABOVE_BELT = 0.025;
@@ -364,19 +290,11 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   const baseCrease = charLine === 'sculpted' ? 0.016 : charLine === 'channel' ? -0.011 : charLine === 'crease' ? 0.01 : 0;
   // Capped at the depth the greenhouse inset is sized for: the modern era's extra 4 mm on a sculpted line would push the
   // shoulder 2 mm further in than the glass base allows (the cabin overhung the body by up to 8,6 mm).
+  const crease = ERA_CREASE[era];
   const eraCrease =
     charLine === 'channel'
       ? baseCrease
-      : Math.min(
-          MAX_CREASE_METERS,
-          era === 'modern'
-            ? Math.max(baseCrease, 0.008) + 0.004
-            : era === 'eighties'
-              ? Math.max(baseCrease, 0.005)
-              : era === 'two-thousands'
-                ? Math.max(baseCrease, 0.004)
-                : baseCrease,
-        );
+      : Math.min(MAX_CREASE_METERS, crease === null ? baseCrease : Math.max(baseCrease, crease.floor) + crease.extra);
 
   // Plan-view teardrop (ADR-14). A negative value eases the standard taper (never past a straight side); a positive
   // one adds narrowing that starts past the arch, so the body never thins over a tire.

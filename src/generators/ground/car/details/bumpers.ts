@@ -2,6 +2,14 @@
 import { mergeMeshes, rotateMeshEulerXYZ, translateMesh } from '../../../../core/geometry/mesh-math';
 import type { MeshData, VectorTuple } from '../../../../model/assets/contract';
 import type { CarLayout } from '../../../../model/families/ground/car';
+import {
+  ERA_BUMPER_FRONT_OFFSET,
+  ERA_BUMPER_REAR_OFFSET,
+  ERA_DAM_SLAT_COUNT,
+  ERA_DAM_WIDTH_FACTOR,
+  ERA_DIFFUSER_HEIGHT,
+  TUNER_DIFFUSER_HEIGHT,
+} from '../../../../model/families/ground/car/tables';
 import { buildVerticalLatheMesh } from '../../../shared/lathe';
 import {
   buildExtrudedOutlineMesh,
@@ -52,8 +60,8 @@ export function buildBumpers(
     const middle = strip.reduce((sum, [, up]) => sum + up, 0) / strip.length;
     return strip.map(([out, up]): readonly [number, number] => [out, up + middle * (k - 1)]);
   };
-  const frontZ = layout.zNose + (layout.era === 'eighties' ? 0.023 : BUMPER_PROUD);
-  const rearZ = layout.zTail - (layout.era === 'eighties' ? 0.021 : BUMPER_PROUD - 0.002);
+  const frontZ = layout.zNose + ERA_BUMPER_FRONT_OFFSET[layout.era];
+  const rearZ = layout.zTail - ERA_BUMPER_REAR_OFFSET[layout.era];
 
   // ---- Front lower air dam with hollow recessed surround + beveled horizontal louver slats + sculpted chin lip ----
   // The lower intake sits under the plate; short (80s) bumpers have no room and breathe through the grille only.
@@ -62,7 +70,7 @@ export function buildBumpers(
   const hasDam = damTop - damBottom >= 0.035;
   const damH = Math.max(0.035, damTop - damBottom);
   const lowerY = damBottom + damH / 2;
-  const damW = Math.min(fascia.halfWidth * (layout.era === 'modern' ? 1.48 : 1.32), fascia.grilleHalfWidth * 2.65);
+  const damW = Math.min(fascia.halfWidth * ERA_DAM_WIDTH_FACTOR[layout.era], fascia.grilleHalfWidth * 2.65);
   const damOutline: OutlinePoint[] =
     layout.era === 'eighties'
       ? roundedRectOutline(damW, damH * 0.78, 0.012, cornerArc)
@@ -79,7 +87,7 @@ export function buildBumpers(
       ),
     );
   }
-  const slatCount = !hasDam ? 0 : lod === 2 ? 1 : layout.era === 'eighties' ? 2 : 3;
+  const slatCount = !hasDam ? 0 : lod === 2 ? 1 : ERA_DAM_SLAT_COUNT[layout.era];
   const slatProfile: OutlinePoint[] = [[-0.007, -0.003], [0.008, -0.001], [0.007, 0.004], [-0.008, 0.002]];
   for (let i = 0; i < slatCount; i += 1) {
     const t = ((i + 1) / (slatCount + 1) - 0.5) * 0.78;
@@ -196,7 +204,7 @@ export function buildBumpers(
   const diffW = tailHalf * 0.84;
   const rearPlateY = rearPlateCenterY(layout);
   const diffCeiling = rearPlateY === null ? Infinity : rearPlateY - PLATE_HEIGHT / 2 - FASCIA_GAP - 0.014;
-  const diffWanted = (bumperStyle === 'tuner-splitter' ? 0.084 : layout.era === 'modern' ? 0.074 : 0.062) * Math.min(1.4, kRear);
+  const diffWanted = (bumperStyle === 'tuner-splitter' ? TUNER_DIFFUSER_HEIGHT : ERA_DIFFUSER_HEIGHT[layout.era]) * Math.min(1.4, kRear);
   const diffBottom = yBaseRear + 0.042 * Math.min(1.4, kRear) - diffWanted / 2;
   // The diffuser (and its bright bar) stays under a bumper-mounted plate.
   const diffH = Math.max(0.03, Math.min(diffWanted, diffCeiling - diffBottom));

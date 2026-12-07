@@ -3,8 +3,8 @@ import type { MeshData, VectorTuple } from '../../../../model/assets/contract';
 import { createSurfaceFrame, normalize, type OutlinePoint } from '../../../shared/panel';
 import { buildPathSweepMesh, type SweepFrame } from '../../../shared/sweep';
 
-/** How far the bumper face stands proud of the body (meters). */
-export const BUMPER_PROUD = 0.018;
+// How far the bumper face stands proud of the body (meters) lives with the other bumper tables.
+export { BUMPER_PROUD } from '../../../../model/families/ground/car/tables';
 
 /** Builds a hollow 3D chamfered surround ring by sweeping a profile around a closed 2D outline on a surface frame. */
 export function buildHollowFrameSweep(
