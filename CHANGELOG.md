@@ -6,6 +6,15 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 14; `lights` v7; `seating` v2; `wheel-set` v6; `glazing` e `powertrain` v3.
 
+### Refatorado — Fase 1 (saída idêntica, 07/12/2026)
+
+- `details.ts` virou `details/` por feature (fáscia, traseira, aero, ferragens, especiais). `body.ts` e `interior.ts` viraram pastas `body/` e `interior/`.
+- Valores por era e estilo saíram de `switch` para tabelas em `model/families/ground/car/tables/`.
+- `generateCarAsset` agora só liga as peças: 9 construtores com o contrato `CarFeatureBuilder = (context) => readonly AddPartInput[]`, em ordem fixa em `features/registry.ts`. Sockets, recortes de lâmpada, resolução e montagem dos módulos foram para arquivos próprios.
+- `tests/architecture.test.ts` avisa (sem falhar) quando um arquivo de `generators/ground/car/` passa de 350 linhas.
+- Evidência: golden inalterado; as 57 saídas preset × LOD têm o mesmo sha1 de `JSON.stringify` antes e depois; `npm test` 362/362; `npm run build` verde. Sem bump de versão.
+- Sobra: `body/build.ts` (818 linhas), `interior/build.ts` (695) e `sections.ts` (572) seguem acima do limite brando.
+
 ### Alterado — modelagem
 
 - **Proporções de dois volumes:** a base do para-brisa recuou para 24–36 % do comprimento (`car.dashToAxleMeters` padrão 0,10 → 0,32 m, faixa até 0,6 m e sorteio por carroceria) e a queda do capô virou fração da altura (borda do capô a 52–70 % de H). Antes, todo carro parecia monovolume.

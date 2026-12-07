@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [ROADMAP](../ROADMAP.md) · [Dossiê de pesquisa](research/dossie-pesquisa.md) · [Ficha do carro](vehicles/families/ground.car.md)
 
-Estado (05/12/2026): **em execução** — Fase 2 (corpo) e Fase 4 (materiais) parcialmente entregues na v0.4 por prioridade do mantenedor ("a modelagem não está boa em nenhum estilo"); a Fase 1 (dividir arquivos) foi adiada e a migração (0.3) e o script de captura entraram antes. Detalhe no [CHANGELOG](../CHANGELOG.md) e no [ROADMAP](../ROADMAP.md). Baseline medido em 05/12/2026: `npm test` 115/115 verde; código com 72 parâmetros (12 base + 33 `car.*` + 27 de módulos) e 19 presets.
+Estado (05/12/2026): **em execução** — Fase 2 (corpo) e Fase 4 (materiais) parcialmente entregues na v0.4 por prioridade do mantenedor ("a modelagem não está boa em nenhum estilo"); a migração (0.3) e o script de captura entraram antes da Fase 1, que foi **entregue em 07/12/2026** (saída idêntica; ver §5). Detalhe no [CHANGELOG](../CHANGELOG.md) e no [ROADMAP](../ROADMAP.md). Baseline medido em 05/12/2026: `npm test` 115/115 verde; código com 72 parâmetros (12 base + 33 `car.*` + 27 de módulos) e 19 presets.
 
 ## 1. Fontes e precedência
 
@@ -52,13 +52,13 @@ Motivação medida: `details.ts` 1.458 linhas, `body.ts` 1.123, `interior.ts` 1.
 
 | ID | Entrega | Detalhe |
 | --- | --- | --- |
-| 1.1 | **`details.ts` → `details/`** por feature: `fascia.ts` (frente, grade, para-choque dianteiro), `rear.ts` (traseira, portal, placas, escapes/recessos), `aero.ts` (spoilers, splitter, difusor), `hardware.ts` (retrovisores, maçanetas, molduras, rack, saias), `special.ts` (F1, pioneiro, capota/targa, pop-up) e `index.ts` que só compõe. | Cada arquivo ≤ ~350 linhas; sem mudança de `partId`, ordem de peças ou materiais. |
-| 1.2 | **`body.ts` e `interior.ts` idem**: `body/{lower-loft,greenhouse,panels,floor-wells}.ts`; `interior/{dash,steering,cabin-shell}.ts`. | Mesma regra. |
-| 1.3 | **Tabelas de dados por era e estilo** em `model/families/ground/car/tables/` (era como dado, não como `switch`): raios de canto/roll, ombro, teto, `beltRise`, dimensões de para-choque, `REAR_ANGLES`. | Valores idênticos aos atuais; cada tabela com unidade e origem (CC-07). |
-| 1.4 | **Construtores de feature** com contrato único (`CarFeatureBuilder = (context) => readonly AddPartInput[]`, registrados em ordem em `generate.ts`), em vez de um fluxo monolítico. Adicionar/remover uma peça de estilo passa a ser registrar um construtor. | Ordem final das peças idêntica (golden); função `generate` < 40 linhas úteis. |
-| 1.5 | **Fronteira de módulos reforçada**: `tests/architecture.test.ts` ganha limite de tamanho (aviso acima de 350 linhas em `generators/ground/car/**`). | Vira regressão contra reaglomeração. |
+| 1.1 | **`details.ts` → `details/`** por feature: `fascia.ts` (frente, grade, para-choque dianteiro), `rear.ts` (traseira, portal, placas, escapes/recessos), `aero.ts` (spoilers, splitter, difusor), `hardware.ts` (retrovisores, maçanetas, molduras, rack, saias), `special.ts` (F1, pioneiro, capota/targa, pop-up) e `index.ts` que só compõe. | Cada arquivo ≤ ~350 linhas; sem mudança de `partId`, ordem de peças ou materiais. **Entregue** (`d87707e`). |
+| 1.2 | **`body.ts` e `interior.ts` idem**: `body/{lower-loft,greenhouse,panels,floor-wells}.ts`; `interior/{dash,steering,cabin-shell}.ts`. | Mesma regra. **Entregue** (`1918645`); sobra `body/build.ts` (818 linhas) e `interior/build.ts` (695) acima do limite brando. |
+| 1.3 | **Tabelas de dados por era e estilo** em `model/families/ground/car/tables/` (era como dado, não como `switch`): raios de canto/roll, ombro, teto, `beltRise`, dimensões de para-choque, `REAR_ANGLES`. | Valores idênticos aos atuais; cada tabela com unidade e origem (CC-07). **Entregue** (`3f69db5`). |
+| 1.4 | **Construtores de feature** com contrato único (`CarFeatureBuilder = (context) => readonly AddPartInput[]`, registrados em ordem em `generate.ts`), em vez de um fluxo monolítico. Adicionar/remover uma peça de estilo passa a ser registrar um construtor. | Ordem final das peças idêntica (golden); função `generate` < 40 linhas úteis. **Entregue** (`c2a070e`): 9 construtores em `features/registry.ts`, `generateCarAsset` com ~20 linhas úteis. |
+| 1.5 | **Fronteira de módulos reforçada**: `tests/architecture.test.ts` ganha limite de tamanho (aviso acima de 350 linhas em `generators/ground/car/**`). | Vira regressão contra reaglomeração. **Entregue** (`f891c72`): só avisa, nunca falha. |
 
-**Aceite da fase:** golden 0.1 **inalterado**, 115+ testes verdes, `npm run build` verde, nenhuma mudança visual. Sem subir versão.
+**Aceite da fase (cumprido em 07/12/2026):** golden 0.1 **inalterado** (e as 57 saídas preset × LOD byte a byte idênticas), 362/362 testes verdes, `npm run build` verde, `npm run build` verde, nenhuma mudança visual. Sem subir versão.
 
 ## 6. Fase 2 — Modelagem do corpo (muda geometria; sobe `generatorVersion` para 3 no fim)
 
