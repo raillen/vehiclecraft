@@ -35,6 +35,7 @@ import {
   lowerTopAt,
   noseZAtHalfWidth,
   ROOF_CROWN,
+  ROOF_CROWN_SEGMENTS,
   roofFilletRadii,
   shoulderStartAt,
   skinHalfWidthAt,
@@ -1397,14 +1398,15 @@ export function buildWheelLiners(layout: CarLayout, segments: number): MeshData 
 }
 
 /** Crowned two-tone roof cap matching the exact curved longitudinal & lateral roof camber. */
-export function buildRoofCap(layout: CarLayout, tumblehome: number): MeshData {
+export function buildRoofCap(layout: CarLayout, tumblehome: number, crownSegments = ROOF_CROWN_SEGMENTS): MeshData {
   const { front: rF, rear: rR } = roofFilletRadii(layout);
   const z0 = layout.zRoofRear + Math.max(0.05, rR * 0.55);
   const z1 = layout.zRoofFront - Math.max(0.05, rF * 0.55);
   const stations: LoftStation[] = [0, 0.25, 0.5, 0.75, 1].map((t) => {
     const z = z0 + (z1 - z0) * t;
-    const sec = cabinSection(layout, tumblehome, cabinTopAt(layout, z) + 0.004, 2);
-    return { z, points: sec.slice(-3) as ProfilePoint[] };
+    // From the end of the cant-rail arc (the last of its 3 points) to the center: the same crown samples as the roof under it.
+    const sec = cabinSection(layout, tumblehome, cabinTopAt(layout, z) + 0.004, 2, undefined, 0, crownSegments);
+    return { z, points: sec.slice(1 + 2) as ProfilePoint[] };
   });
   return buildStationLoftMesh({ stations, uScaleMeters: 2 });
 }

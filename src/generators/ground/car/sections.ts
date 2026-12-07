@@ -1,13 +1,22 @@
 // Cross-sections of ground.car (ADR-08, ADR-11). Every lower-body station has the same point layout, so
 // doors, hood, trunk and bed are index ranges of one surface:
 //   floor center, floor at well, well top, sill arc, door bottom, crease, crease top, shoulder arc,
-//   T1 (greenhouse base / bed rail inner), T2 (crown / bed wall bottom), T3 (crown / bed floor mid), T4 (center top).
+//   then the top, `crownSegments + 1` points: T1 (greenhouse base / bed rail inner), T2 (rear portal seam on the deck, first
+//   crown point on the hood / bed wall bottom), … down to the center top (the bed's floor center) — the crown of ADR-08, emenda 5.
 import { computeHoodHeightAt, effectiveCreaseDepth, ellipseRollAt, halfWidthAt, rollAt, SHOULDER_TUCK_METERS, type CarLayout } from '../../../model/families/ground/car';
 import type { ProfilePoint } from '../../shared/loft';
+import { crownDrop, crownSamples, HOOD_CROWN_SHAPE, ROOF_CROWN_SHAPE } from './crown';
 
 export const SILL_RADIUS = 0.048;
 export const ROOF_CROWN = 0.02;
 const HOOD_CROWN = 0.034;
+/**
+ * Segments of the transverse crown at full detail (ADR-08, emenda 5). They come from the sample table of `crown.ts`: at 10 the
+ * hood's segments bend at most 1,8° and sit within 0,25 mm of the curve; at 6 the roof's bend 1,7° and sit within 0,23 mm.
+ * Lower LODs pass fewer through `crownSegments`.
+ */
+export const HOOD_CROWN_SEGMENTS = 10;
+export const ROOF_CROWN_SEGMENTS = 6;
 
 // The plan outline lives with the layout (ADR-14: validation reads it too); consumers keep importing it from here.
 export { halfWidthAt };
@@ -22,10 +31,10 @@ export interface LowerIndices {
   readonly last: number;
 }
 
-export function lowerIndices(arcSegments: number): LowerIndices {
+export function lowerIndices(arcSegments: number, crownSegments = HOOD_CROWN_SEGMENTS): LowerIndices {
   const doorBottom = 4 + arcSegments;
   const shoulderEnd = doorBottom + 3 + arcSegments;
-  return { doorBottom, shoulderEnd, greenhouseBase: shoulderEnd + 1, last: shoulderEnd + 4 };
+  return { doorBottom, shoulderEnd, greenhouseBase: shoulderEnd + 1, last: shoulderEnd + 1 + crownSegments };
 }
 
 /** z where the plan outline at the nose (fender offset included) reaches half width `x` (inverse of halfWidthAt over the nose corner). */
@@ -256,6 +265,8 @@ export interface SectionOptions {
   readonly bed: boolean;
   /** Inside the rear arch the bed floor rises over the wheel tub. */
   readonly bedTubTop: number | null;
+  /** Segments of the top crown (hood, deck, bed floor), at least 3; the full-detail count when left out. */
+  readonly crownSegments?: number;
 }
 
 export function lowerSection(layout: CarLayout, z: number, options: SectionOptions): ProfilePoint[] {
@@ -301,13 +312,27 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   );
   const shoulderEndX = shoulderHw - shoulderR - shoulderPull;
 
+  const crownSegments = options.crownSegments ?? HOOD_CROWN_SEGMENTS;
   let top: ProfilePoint[];
   if (bed) {
     // The inner wall follows the pulled-in shoulder, so the rail keeps its width (a fender offset reaches the tail).
     const inner = hw - bed.wall - shoulderPull;
     const wallBottom = options.bedTubTop !== null ? Math.max(bed.yFloor, options.bedTubTop) : bed.yFloor;
     const midX = Math.min(inner * 0.5, wellX - 0.02);
-    top = [[inner, yTop], [inner, wallBottom], [midX, options.bedTubTop !== null ? wallBottom : bed.yFloor], [0, bed.yFloor]];
+    const floorMid: ProfilePoint = [midX, options.bedTubTop !== null ? wallBottom : bed.yFloor];
+    // The loft keeps one point layout: the floor's straight runs (wall foot to mid, mid to center) take the extra points,
+    // a fixed share each, so none jumps from one run to the other between stations.
+    const extra = Math.max(0, crownSegments - 3);
+    const onWall = Math.ceil(extra / 2);
+    const lerpX = (from: number, to: number, k: number, of: number): number => from + ((to - from) * k) / of;
+    top = [
+      [inner, yTop],
+      [inner, wallBottom],
+      ...Array.from({ length: onWall }, (_, k): ProfilePoint => [lerpX(inner, midX, k + 1, onWall + 1), wallBottom + ((floorMid[1] - wallBottom) * (k + 1)) / (onWall + 1)]),
+      floorMid,
+      ...Array.from({ length: extra - onWall }, (_, k): ProfilePoint => [lerpX(midX, 0, k + 1, extra - onWall + 1), floorMid[1] + ((bed.yFloor - floorMid[1]) * (k + 1)) / (extra - onWall + 1)]),
+      [0, bed.yFloor],
+    ];
   } else {
     // Keep baseX strictly monotone inward from shoulderEndX while landing on exact greenhouseSideX(yBelt) along cabin.
     // On the rear deck (z <= zCowl), place T2 (index greenhouseBase + 1) at rearPortalHalfWidth so the trunk/hatch deck
@@ -315,15 +340,14 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
     const greenhouseBaseX = layout.halfWidth - layout.greenhouseInset;
     const baseX = Math.max(0.05, Math.min(greenhouseBaseX, shoulderEndX - 0.002));
     const portalHalf = rearPortalHalfWidth(layout);
-    const p1X = z <= layout.zCowl ? Math.min(baseX - 0.012, Math.max(0.14, portalHalf)) : baseX * 0.68;
-    const p2X = p1X * 0.5;
-    // The hood edge starts flush with the fender crest (yShoulder): starting it higher left the hood standing
-    // proud of the fender and showed its dark inner shell from the side.
+    // The crown samples run from the edge (u = 1, the shoulder) to the center (u = 0). The hood edge starts flush with the
+    // fender crest (yShoulder): starting it higher left the hood standing proud of the fender and showed its dark inner shell
+    // from the side. The deck has no crown (`crown` is 0 there): its points only carry the same layout, T2 on the portal seam.
+    const samples = crownSamples(HOOD_CROWN_SHAPE, crownSegments);
+    const reach = z <= layout.zCowl ? Math.min(baseX - 0.012, Math.max(0.14, portalHalf)) / (samples[1] as number) : baseX;
     top = [
       [baseX, yShoulder],
-      [p1X, yTop - crown * 0.3],
-      [p2X, yTop - crown * 0.07],
-      [0, yTop],
+      ...samples.slice(1).map((u): ProfilePoint => [reach * u, yTop - crown * crownDrop(HOOD_CROWN_SHAPE, u)]),
     ];
   }
   return [
@@ -458,20 +482,13 @@ export function cabinSideTopY(layout: CarLayout, yTop: number): number {
   return yCantTop - radius;
 }
 
-/**
- * Greenhouse section: [belt point, side top (arc start), …roof corner arc…, roof crown mid / inner glass edge, center].
- * When `rearPortalHalf` and `rearBlend > 0` are provided (on the hatchback rear slope), the inner C-pillar cant-rail seam
- * (`index = arcSegments + 1`) lands at `rearPortalHalf` at the beltline (matching the lower rear portal width with zero step)
- * and `index = arcSegments + 2` forms a 5.6 cm wide painted liftgate side pillar framing the rear glass.
- */
-export function cabinSection(
-  layout: CarLayout,
-  tumblehome: number,
-  yTop: number,
-  arcSegments: number,
-  rearPortalHalf?: number,
-  rearBlend = 0,
-): ProfilePoint[] {
+/** Roof crown points for the sample positions `nu` (share of `xOuter`, 1 = the cant-rail arc end): the crown function sampled there. */
+function roofCrownPoints(xOuter: number, yTop: number, crown: number, nu: readonly number[]): ProfilePoint[] {
+  return nu.map((u): ProfilePoint => [xOuter * u, yTop - crown * crownDrop(ROOF_CROWN_SHAPE, u)]);
+}
+
+/** Crown depth and the end of the cant-rail corner arc of the roof section whose center is at `yTop`. */
+function roofCrownGeometry(layout: CarLayout, tumblehome: number, yTop: number) {
   const fullHeight = Math.max(0.08, layout.yRoof - layout.yBelt);
   const heightSpan = Math.max(0, yTop - layout.yBelt);
   const t = Math.min(1, heightSpan / fullHeight);
@@ -480,14 +497,41 @@ export function cabinSection(
   const radius = Math.min(layout.roofCornerRadius * t, Math.max(0, (yCantTop - layout.yBelt) * 0.48));
   const sideTopY = yCantTop - radius;
   const sideTopX = greenhouseSideX(layout, tumblehome, sideTopY);
-  const stdCornerX = Math.max(0.04, sideTopX - radius);
+  return { t, crown, radius, sideTopY, sideTopX, stdCornerX: Math.max(0.04, sideTopX - radius) };
+}
+
+/** How far the roof surface lies below its centerline height `yTop` at half width `x` (m): the crown curve, flat past the corner arc. */
+export function roofCrownDropAt(layout: CarLayout, tumblehome: number, yTop: number, x: number): number {
+  const { crown, stdCornerX } = roofCrownGeometry(layout, tumblehome, yTop);
+  return crown * crownDrop(ROOF_CROWN_SHAPE, Math.min(1, Math.max(0, x / stdCornerX)));
+}
+
+/**
+ * Greenhouse section: [belt point, side top (arc start), …roof corner arc…, then `crownSegments` crown points down to the
+ * center]. The roof crown (ADR-08, emenda 5) is one smooth curve from the end of the corner arc (horizontal tangent) to the
+ * centerline (zero slope); the points after the arc are samples of it, so every station keeps the same layout.
+ * When `rearPortalHalf` and `rearBlend > 0` are provided (on the hatchback rear slope), the inner C-pillar cant-rail seam
+ * (`index = arcSegments + 1`) lands at `rearPortalHalf` at the beltline (matching the lower rear portal width with zero step)
+ * and `index = arcSegments + 2` forms a 5.6 cm wide painted liftgate side pillar framing the rear glass; the crown then
+ * spans the rest of the width (the same curve, sampled between the pillar and the center).
+ */
+export function cabinSection(
+  layout: CarLayout,
+  tumblehome: number,
+  yTop: number,
+  arcSegments: number,
+  rearPortalHalf?: number,
+  rearBlend = 0,
+  crownSegments = ROOF_CROWN_SEGMENTS,
+): ProfilePoint[] {
+  const { crown, radius, sideTopY, sideTopX, stdCornerX } = roofCrownGeometry(layout, tumblehome, yTop);
+  const stdSamples = crownSamples(ROOF_CROWN_SHAPE, crownSegments).slice(1);
 
   if (rearPortalHalf === undefined || rearBlend <= 1e-5) {
     return [
       [greenhouseSideX(layout, tumblehome, layout.yBelt), layout.yBelt],
       ...arcPoints(stdCornerX, sideTopY, radius, 0, Math.PI / 2, arcSegments),
-      [stdCornerX * 0.5, yTop - crown * 0.25],
-      [0, yTop],
+      ...roofCrownPoints(stdCornerX, yTop, crown, stdSamples),
     ];
   }
 
@@ -508,13 +552,14 @@ export function cabinSection(
   });
   const pillarWidth = Math.min(0.056, xOuter * 0.22);
   const rearWinX = Math.max(0.12, xOuter - pillarWidth);
-  const xMid = stdCornerX * 0.5 + (rearWinX - stdCornerX * 0.5) * rearBlend;
-  const uMid = xMid / Math.max(1e-4, xOuter);
-  const yMid = yTop - crown * (0.25 * (1 - rearBlend) + uMid * 0.85 * rearBlend);
+  // Sample positions as shares of xOuter: the standard table with no pillar, the table squeezed between the pillar's inner
+  // edge and the center (one segment fewer: the pillar takes the first) with it; the same curve either way.
+  const glassSamples = crownSamples(ROOF_CROWN_SHAPE, Math.max(1, crownSegments - 1));
+  const pillarShare = Math.min(1, rearWinX / Math.max(1e-4, xOuter));
+  const blended = stdSamples.map((u, k) => u * (1 - rearBlend) + (glassSamples[Math.min(k, glassSamples.length - 1)] as number) * pillarShare * rearBlend);
   return [
     [greenhouseSideX(layout, tumblehome, layout.yBelt), layout.yBelt],
     ...cantArc,
-    [xMid, yMid],
-    [0, yTop],
+    ...roofCrownPoints(xOuter, yTop, crown, blended),
   ];
 }

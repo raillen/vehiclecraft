@@ -58,7 +58,7 @@ import {
   type MirrorPose,
 } from './details';
 import { buildDoorCard, buildInterior } from './interior';
-import { bedWallAt, bumperTopY, greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth, underbodyRiseAt } from './sections';
+import { bedWallAt, bumperTopY, greenhouseSideX, halfWidthAt, HOOD_CROWN_SEGMENTS, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth, ROOF_CROWN_SEGMENTS, underbodyRiseAt } from './sections';
 
 /** Triangle budgets per LOD (docs/vehicles/families/ground.car.md §8): 40 000 / 20 000 / 10 000 since the plan corners and the roof crown got their own stations (ADR-08, emenda 4).*/
 export const CAR_TRIANGLE_BUDGET: Readonly<Record<AssetLod, number>> = { 0: 40000, 1: 20000, 2: 10000 };
@@ -82,12 +82,15 @@ interface LampCut extends PrismCut {
 /** Skins the surface probe reads (the bumper stands proud of them and would make a lens jump onto it). */
 const SHELL_PARTS: ReadonlySet<string> = new Set(['body.lower', 'body.front-face', 'body.rear-face', 'hood.skin']);
 
-function resolveBodyResolution(context: BuildContext): BodyResolution {
+/** Station and segment counts of the body loft at the context's LOD and style. */
+export function resolveBodyResolution(context: BuildContext): BodyResolution {
   return {
     lengthStations: resolveSegments(context, 40, 10),
     archStations: resolveSegments(context, 14, 4),
     cornerStations: resolveSegments(context, 8, 2),
     arcSegments: resolveSegments(context, 4, 1),
+    hoodCrownSegments: resolveSegments(context, HOOD_CROWN_SEGMENTS, 3),
+    roofCrownSegments: resolveSegments(context, ROOF_CROWN_SEGMENTS, 2),
     cabinStations: resolveSegments(context, 8, 2),
     panelStations: resolveSegments(context, 10, 3),
   };
@@ -516,7 +519,7 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   }
 
   if (twoTone && roofType === 'hardtop') {
-    add({ partId: 'body.roof-cap', label: 'Teto', ownerModule: OWNER, tags: ['body', 'roof'], materialSlot: 'paint-secondary', material: createPaintMaterial(context, { color: context.palette.secondary, textureSeed: paintSeed, zone: 'detail', applyWrap: false }), mesh: buildRoofCap(layout, tumblehome) });
+    add({ partId: 'body.roof-cap', label: 'Teto', ownerModule: OWNER, tags: ['body', 'roof'], materialSlot: 'paint-secondary', material: createPaintMaterial(context, { color: context.palette.secondary, textureSeed: paintSeed, zone: 'detail', applyWrap: false }), mesh: buildRoofCap(layout, tumblehome, resolveSegments(context, ROOF_CROWN_SEGMENTS, 2)) });
   }
   if (readBoolean(p, 'car.roofRails') && roofType === 'hardtop') {
     add({ partId: 'body.roof-rails', label: 'Rack de teto', ownerModule: OWNER, tags: ['roof-rails'], materialSlot: 'trim', material: layout.era === 'modern' ? brushedAluminum : trim, mesh: buildRoofRails(layout, tumblehome, context.lod) });

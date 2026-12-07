@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildCarBody, type BodyBuild, type BodyResolution } from '../src/generators/ground/car/body';
-import { createBuildContext, createMaterial, resolveSegments } from '../src/generators/shared/build-context';
+import { resolveBodyResolution } from '../src/generators/ground/car/generate';
+import { createBuildContext, createMaterial } from '../src/generators/shared/build-context';
 import { compactUnusedVertices } from '../src/generators/shared/loft';
 import type { MeshData } from '../src/model/assets/contract';
 import { readNumber, readString } from '../src/model/assets/parameter-schema';
@@ -42,21 +43,13 @@ interface UncutBody {
   readonly body: BodyBuild;
 }
 
-/** Mirrors `resolveBodyResolution` of the generator, which is not exported. */
 function resolutionFor(presetId: string, lod: 0 | 1 | 2): { resolution: BodyResolution; build: () => UncutBody } {
   const preset = PRESETS.find((candidate) => candidate.id === presetId);
   if (!preset) throw new Error(`unknown preset ${presetId}`);
   const recipe = car.validateRecipe(presetRecipe(preset, lod)).normalizedRecipe;
   if (!recipe) throw new Error(`invalid preset ${presetId}`);
   const context = createBuildContext(recipe);
-  const resolution: BodyResolution = {
-    lengthStations: resolveSegments(context, 40, 10),
-    archStations: resolveSegments(context, 14, 4),
-    cornerStations: resolveSegments(context, 8, 2),
-    arcSegments: resolveSegments(context, 4, 1),
-    cabinStations: resolveSegments(context, 8, 2),
-    panelStations: resolveSegments(context, 10, 3),
-  };
+  const resolution: BodyResolution = resolveBodyResolution(context);
   const material = createMaterial(context, { preset: 'plastic-trim', textureSeed: 1 });
   const parameters = recipe.parameters;
   const layout = computeCarLayout(parameters);
