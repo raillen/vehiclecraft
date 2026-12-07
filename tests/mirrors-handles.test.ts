@@ -2,6 +2,7 @@
 // part: the mirror head swings about a vertical hinge in its base and shifts; the handle slides along the door skin
 // and projects more or less. The tests pin how much and which way each one moves, what must NOT move, and that the
 // parts stay on the door (seated on the skin, inside the panel) at every extreme, at every LOD.
+import { CAR_TRIANGLE_BUDGET } from '../src/generators/ground/car/generate';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createStudioAgent } from '../src/agent/commands';
@@ -16,7 +17,7 @@ import { car, FLARE_EXTREMES, generateValid, hashParts, PRESETS, presetRecipe, r
 const STYLES = ['hatch', 'sedan', 'wagon', 'suv', 'pickup'] as const;
 const DOORS = { hatch: '5', sedan: '4', wagon: '5', suv: '5', pickup: '2' } as const;
 const LODS = [0, 1, 2] as const;
-const BUDGET = [36000, 18000, 9000] as const;
+const BUDGET = CAR_TRIANGLE_BUDGET;
 const FIXTURE_KEYS = [
   'car.mirrorYawDegrees', 'car.mirrorShiftForwardMm', 'car.mirrorShiftUpMm',
   'car.handleThicknessMm', 'car.handleShiftForwardMm', 'car.handleShiftUpMm',

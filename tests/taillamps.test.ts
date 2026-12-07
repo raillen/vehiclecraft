@@ -2,6 +2,7 @@
 // outline and its own emitters, fitted to the rear skin (ADR-12) with either fender-offset extreme, and a full-width bar
 // that crosses the lid and rides its pivot. Every check reads geometry, not code: a style that stops being what its
 // card says (or leaves the rear, or drops a light function) fails here.
+import { CAR_TRIANGLE_BUDGET } from '../src/generators/ground/car/generate';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
@@ -31,7 +32,7 @@ const CELLS: Readonly<Record<string, number>> = {
 };
 /** A pickup's lamp lives on the bed wall (5–8 cm): only these fit there. */
 const PICKUP_SHAPES: readonly string[] = [...OLD_SHAPES, 'pillar', 'slim-strip'];
-const BUDGET = { 0: 36000, 1: 18000, 2: 9000 } as const;
+const BUDGET = CAR_TRIANGLE_BUDGET;
 const LODS = [0, 1, 2] as const;
 const FUNCTIONS: readonly LightChannelId[] = ['tail', 'brake', 'reverse', 'indicator-left', 'indicator-right'];
 

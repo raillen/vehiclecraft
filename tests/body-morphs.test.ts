@@ -1,5 +1,6 @@
 // Body morphs (ADR-14, plans 2.4/2.5), defined like the DrivAerNet++ parametric DrivAer: each is a smooth local
 // deformation of the section functions, so the loft, interior, cuts and detectors all follow it.
+import { CAR_TRIANGLE_BUDGET } from '../src/generators/ground/car/generate';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
@@ -27,7 +28,7 @@ const FIXED_KEYS = [
 const MORPH_KEYS = [...FIXED_KEYS, 'car.archFlareMeters'] as const;
 const STYLES = ['hatch', 'sedan', 'wagon', 'suv', 'pickup'] as const;
 const DOORS = { hatch: '5', sedan: '4', wagon: '5', suv: '5', pickup: '2' } as const;
-const BUDGET = [36000, 18000, 9000] as const;
+const BUDGET = CAR_TRIANGLE_BUDGET;
 const SEDAN = { 'car.bodyStyle': 'sedan', 'car.doorCount': '4' } as const;
 
 const layoutWith = (parameters: ParameterRecord): CarLayout => computeCarLayout(recipeWith(parameters).parameters);

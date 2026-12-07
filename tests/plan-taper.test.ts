@@ -1,6 +1,7 @@
 // Plan-view teardrop (ADR-14, DrivAer "boat tail"): `car.noseTaperPct` and `car.tailTaperPct` narrow the nose and the
 // tail in plan, starting past the arches, as smooth deformations of `halfWidthAt`, so loft, bumpers, lamps, interior and
 // detectors all follow. The tests pin how much, where, how smoothly, that no tire is ever uncovered, and the limits.
+import { CAR_TRIANGLE_BUDGET } from '../src/generators/ground/car/generate';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { greenhouseSideX, lowerIndices, lowerSection } from '../src/generators/ground/car/sections';
@@ -9,7 +10,7 @@ import type { AssetResult, ParameterRecord } from '../src/model/assets/contract'
 import { computeCarLayout, halfWidthAt, type CarLayout } from '../src/model/families/ground/car';
 import { BODY_DOORS, BODY_STYLES, car, FLARE_EXTREMES, generateValid, hashParts, recipeWith, TAPER_EXTREMES } from './helpers';
 
-const BUDGET = [36000, 18000, 9000] as const;
+const BUDGET = CAR_TRIANGLE_BUDGET;
 const SEDAN = { 'car.bodyStyle': 'sedan', 'car.doorCount': '4' } as const;
 const NOSES = ['rounded', 'wedge', 'boxy'] as const;
 

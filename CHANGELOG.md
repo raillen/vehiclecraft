@@ -4,7 +4,7 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 11; `lights` v7; `seating` v2; `wheel-set` v6; `glazing` e `powertrain` v3.
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 12; `lights` v7; `seating` v2; `wheel-set` v6; `glazing` e `powertrain` v3.
 
 ### Alterado — modelagem
 
@@ -22,6 +22,32 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - **Migração de receitas:** receitas de versões anteriores da mesma família são atualizadas na importação com o aviso `RECIPE_MIGRATED` (parâmetros novos recebem o padrão); versões futuras continuam rejeitadas.
 - **Verificação WebGL versionada:** `tools/capture/` + `scripts/capture.mjs` (Chrome + SwiftShader, sem dependências), com vistas ortográficas e `--hide` para isolar peças.
 - `docs/research/dossie-pesquisa.md` (markdown do dossiê) e `docs/IMPLEMENTATION_PLAN.md`.
+
+### Corrigido — estações do loft, cantos da planta, base da cabine e maçaneta (`generatorVersion` 12)
+
+Resto da entrega da "lata soldada", pedido do mantenedor em 07/12, com a orientação de não limitar polígonos. Dois subagentes trabalharam um de cada vez, cada um numa branch isolada. O revisor conferiu o diff, rodou `tsc` e os testes, refez uma mutação em cada entrega, conferiu o golden com um script independente e comparou capturas WebGL de antes e depois.
+
+- **Estações do loft sem fatias finas nem vértices órfãos** (emenda 4 ao [ADR-08](docs/decisoes/adr-08-carroceria-loft.md)):
+  - estações a menos de 5 mm são fundidas, com prioridade para as que definem frestas e aberturas;
+  - as chaves das portas dos dois lados não se repetem;
+  - vértices sem triângulo saem da malha: eram 288–572 em `body.lower`, agora são 0 nos 3 LODs.
+- **Cantos da planta por flecha.** O nariz e a cauda ganharam uma estação onde o canto começa, e cada faceta fica a no máximo 0,55 mm do contorno real. A dobra entre estações caiu:
+  - nariz: de 10,6–16,3° para 7,0–8,9°;
+  - traseira: de 11,4–14,1° para 7,6–12,9°;
+  - cantos pequenos (4–9 cm): de 15–31° para 13–17°.
+- **Borda do capô sem ondulações.** A causa eram duas estações a 0,9 mm uma da outra e dobras desiguais em sequência, nascidas da grade do painel misturada às estações de canto.
+- **Teto graduado.** As fatias vizinhas crescem aos poucos. O desvio da normal caiu de 0,57° para ≤ 0,24°, e o limite do teste passou de 0,6° para 0,3°, igual ao do capô.
+- **Base da cabine segue a carroceria no fim da cauda.** No hatch, na perua e no SUV a cabine passava até 11,3 mm para fora da base da carroceria nos primeiros 3 cm. A medição anterior, de 6,6 mm, perdia o primeiro centímetro. Agora a margem medida na malha é 0,000 mm em 636 receitas. Os vidros continuam no plano exato.
+- **Concha da maçaneta segue a pele dobrada** ([ADR-17](docs/decisoes/adr-17-retrovisores-macanetas.md)). O vinco passa pelo meio da concha, e antes as bordas ficavam de −3,0 a +5,8 mm da pele. Agora o anel de trás fica a 0,5 mm e as arestas a ≤ 1,2 mm, em 648 portas. A alça dobra junto, cerca de 2°.
+- **Orçamento de triângulos:** de 36 000 / 18 000 / 9 000 para 40 000 / 20 000 / 10 000 (`CAR_TRIANGLE_BUDGET`). Nenhum preset cresceu mais de 665 triângulos no LOD 0.
+- **Testes novos:** `tests/station-spacing.test.ts`; casos novos em `tests/crease-profile.test.ts` e `tests/mirrors-handles.test.ts`.
+- **Golden:** a geometria mudou em 1108 entradas. São 342 da cabine e da maçaneta e 766 das estações, em faróis, lanternas, portas, carroceria, tampas e interior. Nenhuma peça de roda mudou. O golden de materiais muda só pelo bump de versão.
+- **Pendente:**
+  - a última faceta da cauda dos sedãs, roadsters e cupês fica com 6–10 mm de flecha, porque o teste de `fitment` lê a borda da tampa do porta-malas como fresta aberta (decisão do mantenedor);
+  - restam leves estrias no canto mais distante do capô do hot-hatch em 3/4;
+  - coroa verdadeira do capô e do teto;
+  - filete no tuck do ombro;
+  - a calibração de 0,55 mm é justa para o teste da linha de vinco em `plan-taper.test.ts` (0,5 mm falha).
 
 ### Corrigido — superfície sem "lata soldada" e peças assentadas (`generatorVersion` 11, `wheel-set` v6)
 
