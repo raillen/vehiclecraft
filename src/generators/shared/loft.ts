@@ -86,6 +86,31 @@ export function resampleProfile(points: readonly ProfilePoint[], count: number):
   return Array.from({ length: count }, (_, k) => trimProfile(points, 0, (total * k) / (count - 1)).at(-1) ?? [0, 0]);
 }
 
+/**
+ * Drops the vertices no triangle uses and renumbers the rest in their original order. A loft creates the corners of
+ * every quad before the zero-area ones (coincident wall rows, a wall between two identical profile points) are rejected.
+ */
+export function compactUnusedVertices(mesh: MeshData): MeshData {
+  const count = mesh.positions.length / 3;
+  const used = new Uint8Array(count);
+  for (const index of mesh.indices) used[index] = 1;
+  const renumbered = new Uint32Array(count);
+  let kept = 0;
+  for (let v = 0; v < count; v += 1) if (used[v]) renumbered[v] = kept++;
+  if (kept === count) return mesh;
+  const positions = new Float32Array(kept * 3);
+  const normals = new Float32Array(kept * 3);
+  const uvs = new Float32Array(kept * 2);
+  for (let v = 0; v < count; v += 1) {
+    if (!used[v]) continue;
+    const to = renumbered[v] as number;
+    positions.set(mesh.positions.subarray(v * 3, v * 3 + 3), to * 3);
+    normals.set(mesh.normals.subarray(v * 3, v * 3 + 3), to * 3);
+    uvs.set(mesh.uvs.subarray(v * 2, v * 2 + 2), to * 2);
+  }
+  return { positions, normals, uvs, indices: mesh.indices.map((index) => renumbered[index] as number) };
+}
+
 function buildHalf(
   builders: Map<string, MutableMeshBuilder>,
   options: StationLoftOptions,
@@ -171,7 +196,7 @@ export function buildStationLoftGroups(options: StationLoftOptions): Map<string,
         }
       }
     }
-    meshes.set(group, finalizeMesh(builder));
+    meshes.set(group, compactUnusedVertices(finalizeMesh(builder)));
   }
   return meshes;
 }

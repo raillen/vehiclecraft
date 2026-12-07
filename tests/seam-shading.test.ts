@@ -18,11 +18,11 @@ const FLOAT32_DEGREES = 0.05;
 /** Hood crown: the normal follows the surface within this many degrees at every station (coarse low-poly styles excluded). */
 const HOOD_NORMAL_LIMIT_DEGREES = 0.3;
 /**
- * Roof crown: same, away from the header fillets. Looser than the hood: the roof arcs bend 14°/m at the apex and where
- * the front fillet starts, and angle weighting leaves up to half the bend between a 9 mm sliver and its 80 mm neighbor
- * (0,55° measured); only merging those stations would remove it.
+ * Roof crown: same limit as the hood, away from the header fillets. The roof stations are graded so neighboring slices
+ * never differ by more than the normal tolerates (a 9 mm sample next to an 80 mm slice used to leave 0,55°); the
+ * generator aims at 0,25° and the presets measure 0,24° at worst.
  */
-const ROOF_NORMAL_LIMIT_DEGREES = 0.6;
+const ROOF_NORMAL_LIMIT_DEGREES = 0.3;
 /** Pairs of body vertices this close belong to the same seam (two door gaps and a hair). */
 const SEAM_DISTANCE_METERS = 2 * SHUT_LINE_GAP_METERS + 0.0002;
 /** Beyond this the pair is a real edge (belt, cowl, wheel-well wall) and must stay sharp. */
