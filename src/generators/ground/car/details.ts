@@ -1,7 +1,7 @@
 // Family-owned details of ground.car: sculpted multi-profile wrap-around bumpers with recessed intakes/diffusers,
 // 3D hollow-framed grilles with angled louvers & layered emblem, era-aware side moldings (frisos), plates,
 // aerodynamic mirrors with turn repeaters, contoured door handles, cladding, liners, wipers, antenna and roof extras.
-import { createMeshBuilder, finalizeMesh, mergeMeshes, mirrorMeshX, pushQuad, pushVertex, rotateMeshEulerXYZ, translateMesh } from '../../../core/geometry/mesh-math';
+import { createMeshBuilder, finalizeMesh, mergeMeshes, mirrorMeshX, pushQuad, pushVertex, recomputeSmoothNormals, rotateMeshEulerXYZ, translateMesh } from '../../../core/geometry/mesh-math';
 import type { MeshData, VectorTuple } from '../../../model/assets/contract';
 import { frontSeatBackZ, TARGA_ARCH_HALF_WIDTH, targaArchZ, type CarLayout, type DoorSpan } from '../../../model/families/ground/car';
 import type { RetractMount } from '../../../model/modules/lights';
@@ -12,6 +12,7 @@ import {
   buildExtrudedOutlineMesh,
   counterClockwise,
   createSurfaceFrame,
+  densifyOutline,
   ellipseOutline,
   normalize,
   roundedRectOutline,
@@ -1207,7 +1208,7 @@ function doorSkinReader(layout: CarLayout, door: DoorSpan, skin: ShellMesh | und
 
 /** Least and most the middle of the recess's back may sink behind the skin, meters. */
 const HANDLE_MIN_SINK = 0.0005;
-const HANDLE_MAX_SINK = 0.0015;
+const HANDLE_MAX_SINK = 0.0005;
 
 /**
  * Best-fit plane of the skin under a handle footprint centered at (z, y), left-side convention: the roll and yaw
@@ -1241,11 +1242,64 @@ function skinPlane(half: SkinReader, z: number, y: number): { readonly roll: num
  * piece turns to the skin's best-fit plane (`skinPlane`), so no edge lifts off the door. The rest pose goes through here
  * too: the old fixed stand-off left the handle floating wherever the skin curves away (2000s and modern shoulders).
  */
-function seatOnSkin(half: SkinReader, side: 1 | -1, meshes: readonly MeshData[], rest: VectorTuple, z1: number, y1: number): MeshData[] {
+function seatOnSkin(half: SkinReader, side: 1 | -1, meshes: readonly MeshData[], rest: VectorTuple, z1: number, y1: number): { readonly meshes: MeshData[]; readonly sink: number; readonly normal: VectorTuple } {
   const [x0, y0, z0] = rest;
   const { roll, yaw, sink } = skinPlane(half, z1, y1);
   const x1 = side * (half(z1, y1) - sink);
-  return meshes.map((mesh) => translateMesh(rotateMeshEulerXYZ(translateMesh(mesh, -x0, -y0, -z0), 0, side * yaw, side * roll), x1, y1, z1));
+  const seat = (mesh: MeshData): MeshData => translateMesh(rotateMeshEulerXYZ(translateMesh(mesh, -x0, -y0, -z0), 0, side * yaw, side * roll), x1, y1, z1);
+  // The plate's outward normal after the same turn: how far a point stood off the plate's back moves sideways along the door.
+  const probe = seat({ positions: new Float32Array([x0, y0, z0, x0 + side, y0, z0]), normals: new Float32Array(6), uvs: new Float32Array(4), indices: new Uint32Array(0) });
+  const at = (k: number): number => probe.positions[k] ?? 0;
+  const normal: VectorTuple = [at(3) - at(0), at(4) - at(1), at(5) - at(2)];
+  return { meshes: meshes.map(seat), sink, normal };
+}
+
+/** Longest edge (m) of the recess outline: a chord between two of its vertices must stay on the skin, which bends under it. */
+const RECESS_EDGE_STEP = 0.04;
+
+/** The recess plate's face: how many outline vertices lead its mesh, and the (z, y) of the vertex its fan starts from. */
+interface RecessFace {
+  readonly ring: number;
+  readonly middle: readonly [z: number, y: number];
+}
+
+/**
+ * Bends a seated piece onto the door (ADR-17): the flat fit leaves the recess plate's edges floating or buried wherever the
+ * skin bends under it (the crease runs through its middle, the fender offset along it), and the grip floats by the same
+ * amount over the plate. Every vertex keeps its place on the door (z, y) and its height over the plate's back (read from the
+ * unseated `rest` mesh: 0 at the back ring, the plate depth at the front ring), but x is now the skin's own at that place,
+ * `sink` behind it, so the back ring of the plate hugs the skin all around. With `face`, the plate's cap is refanned from a
+ * vertex in its middle that sits on the skin too (the crease ridge runs through the middle: a chord between the edges would
+ * pass under it) and its normals follow the bent plate; the grip keeps its own normals (it bends by 2° at most).
+ */
+function bendOntoSkin(half: SkinReader, side: 1 | -1, seated: MeshData, rest: MeshData, restX: number, sink: number, normal: VectorTuple, face?: RecessFace): MeshData {
+  const builder = createMeshBuilder();
+  const lift = (i: number): number => side * ((rest.positions[i] ?? 0) - restX);
+  for (let i = 0; i < seated.positions.length; i += 3) {
+    const y = seated.positions[i + 1] ?? 0;
+    const z = seated.positions[i + 2] ?? 0;
+    // The skin is read where the vertex stands over the plate's back, and the vertex rides its own lift out along the plate's (leaning) normal.
+    builder.positions.push(side * (half(z - lift(i) * normal[2], y - lift(i) * normal[1]) - sink) + lift(i) * normal[0], y, z);
+  }
+  builder.normals.push(...seated.normals);
+  builder.uvs.push(...seated.uvs);
+  if (!face) {
+    builder.indices.push(...seated.indices);
+    return finalizeMesh(builder);
+  }
+  const { ring, middle: [cz, cy] } = face;
+  const centerIndex = builder.positions.length / 3;
+  builder.positions.push(side * (half(cz, cy) - sink) + lift(0) * normal[0], cy + lift(0) * normal[1], cz + lift(0) * normal[2]);
+  builder.normals.push(normal[0], normal[1], normal[2]);
+  builder.uvs.push(0.5, 0.5);
+  for (let k = 0; k < ring; k += 1) builder.indices.push(centerIndex, k, (k + 1) % ring);
+  // The walls keep their triangles; the cap (all three corners among the first `ring` vertices) is the fan above.
+  for (let t = 0; t < seated.indices.length; t += 3) {
+    const corners = [seated.indices[t] ?? 0, seated.indices[t + 1] ?? 0, seated.indices[t + 2] ?? 0] as const;
+    if (corners.some((corner) => corner >= ring)) builder.indices.push(...corners);
+  }
+  recomputeSmoothNormals(builder);
+  return finalizeMesh(builder);
 }
 
 /** Sculpted ergonomic pull-grip or flush door handle with contoured recessed pocket. */
@@ -1262,7 +1316,8 @@ export function buildDoorHandle(
   const surfaceX = halfWidthAt(layout, z, layout.archFlare) - 0.006;
   const x = door.side * (surfaceX + 0.002);
   const frame = createSurfaceFrame([x, y, z], [door.side, 0, 0], [0, 1, 0]);
-  const recess = buildExtrudedOutlineMesh({ outline: roundedRectOutline(0.16, 0.046, 0.021, lod === 2 ? 0 : 2), frame, depth: 0.0025 });
+  const recessOutline = densifyOutline(roundedRectOutline(0.16, 0.046, 0.021, lod === 2 ? 0 : 2), RECESS_EDGE_STEP);
+  const recess = buildExtrudedOutlineMesh({ outline: recessOutline, frame, depth: 0.0025 });
   const projection = (rest: number): number => Math.max(HANDLE_MIN_PROJECTION, rest + pose.thickness);
   let handle: MeshData;
   if (style === 'flush' || lod === 2) {
@@ -1291,8 +1346,14 @@ export function buildDoorHandle(
   }
   const upApplied = Math.min(pose.up, handleUpLimit(layout));
   const [z1, y1] = [z + pose.forward, y + upApplied];
-  const [movedHandle, movedRecess] = seatOnSkin(doorSkinReader(layout, door, skin, z1, y1), door.side, [handle, recess], [x, y, z], z1, y1);
-  return { handle: movedHandle as MeshData, recess: movedRecess as MeshData, upApplied };
+  const half = doorSkinReader(layout, door, skin, z1, y1);
+  const seated = seatOnSkin(half, door.side, [handle, recess], [x, y, z], z1, y1);
+  const [movedHandle, movedRecess] = seated.meshes as [MeshData, MeshData];
+  return {
+    handle: bendOntoSkin(half, door.side, movedHandle, handle, x, seated.sink, seated.normal),
+    recess: bendOntoSkin(half, door.side, movedRecess, recess, x, seated.sink, seated.normal, { ring: recessOutline.length, middle: [z1, y1] }),
+    upApplied,
+  };
 }
 
 /** Black plastic cladding: contoured rockers along the sill and arched moldings around each wheel arch. */

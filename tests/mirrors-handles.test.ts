@@ -90,10 +90,56 @@ function gapToSkin(asset: AssetResult, doorId: string, part: AssetPart): { min: 
     if (w !== null) gaps.push(side * x - w);
   }
   assert.ok(gaps.length > points.length * 0.9, `${part.partId}: ${gaps.length}/${points.length} vertices over the door skin`);
-  const [cx, cy, cz] = centroid(points);
-  const wc = field(-side * cz, cy);
-  assert.ok(wc !== null, `${part.partId}: the middle is over the skin`);
-  return { min: Math.min(...gaps), max: Math.max(...gaps), center: side * cx - wc };
+  // The middle of the plate: its vertex nearest the centroid on the door (the hub the face fans from, on the front face).
+  const [, cy, cz] = centroid(points);
+  const hub = points.reduce((best, p) => (Math.hypot(p[1] - cy, p[2] - cz) < Math.hypot(best[1] - cy, best[2] - cz) ? p : best));
+  const wh = field(-side * hub[2], hub[1]);
+  assert.ok(wh !== null, `${part.partId}: the middle is over the skin`);
+  return { min: Math.min(...gaps), max: Math.max(...gaps), center: side * hub[0] - wh };
+}
+
+/**
+ * Distances (m) from the door's real skin to the recess's back ring (its vertices, then three points along each edge
+ * between them) and to its front ring. The mesh is `ring` cap vertices, then four per wall (back, back, front, front),
+ * then the hub of the face fan.
+ */
+function recessRingGaps(asset: AssetResult, doorId: string): { back: number[]; edges: number[]; front: number[]; face: number[] } {
+  const side = sideOf(doorId);
+  const recess = partOf(asset, `${doorId}.handle-recess`);
+  const points = vertices(recess);
+  const ring = (points.length - 1) / 5;
+  assert.ok(Number.isInteger(ring), `${doorId}: ${points.length} recess vertices are not 5 per outline vertex plus the hub`);
+  const skin = partOf(asset, `${doorId}.skin`);
+  const frame = createSurfaceFrame([0, 0, 0], [side, 0, 0], [0, 1, 0]);
+  const us = points.map((p) => -side * p[2]);
+  const ys = points.map((p) => p[1]);
+  const field = createHeightField([{ mesh: skin.mesh, position: skin.transform.position }], frame, {
+    uMin: Math.min(...us) - 0.1, uMax: Math.max(...us) + 0.1, vMin: Math.min(...ys) - 0.05, vMax: Math.max(...ys) + 0.05, wMin: 0.3, wMax: 1.3,
+  });
+  const gapAt = (p: Vertex): number => {
+    const w = field(-side * p[2], p[1]);
+    assert.ok(w !== null, `${doorId}: a point of the recess is off the skin`);
+    return side * p[0] - w;
+  };
+  const backRing = Array.from({ length: ring }, (_, k) => points[ring + 4 * k] as Vertex);
+  const edges = backRing.flatMap((a, k) => {
+    const b = backRing[(k + 1) % ring] as Vertex;
+    return [1, 2, 3].map((i): number => gapAt([a[0] + ((b[0] - a[0]) * i) / 4, a[1] + ((b[1] - a[1]) * i) / 4, a[2] + ((b[2] - a[2]) * i) / 4]));
+  });
+  // The face itself: its height over the skin on a grid across the plate (the crease ridge runs through the middle of it).
+  const face = createHeightField([{ mesh: recess.mesh, position: recess.transform.position }], frame, {
+    uMin: Math.min(...us) - 0.01, uMax: Math.max(...us) + 0.01, vMin: Math.min(...ys) - 0.01, vMax: Math.max(...ys) + 0.01, wMin: 0.3, wMax: 1.3,
+  });
+  const [zLow, zHigh, yLow, yHigh] = [Math.min(...points.map((p) => p[2])), Math.max(...points.map((p) => p[2])), Math.min(...ys), Math.max(...ys)];
+  const across: number[] = [];
+  for (let i = 1; i < 12; i += 1) {
+    for (let j = 1; j < 6; j += 1) {
+      const [z, y] = [zLow + ((zHigh - zLow) * i) / 12, yLow + ((yHigh - yLow) * j) / 6];
+      const [onFace, onSkin] = [face(-side * z, y), field(-side * z, y)];
+      if (onFace !== null && onSkin !== null) across.push(onFace - onSkin);
+    }
+  }
+  return { back: backRing.map(gapAt), edges, front: points.slice(0, ring).map(gapAt), face: across };
 }
 
 describe('mirrors and handles — contract', () => {
@@ -463,7 +509,7 @@ describe('handles — they stay seated on the door skin (barrel side) at every s
     }
   });
 
-  it('the recess follows the grip: both move and turn together (their stand-off from each other is constant)', () => {
+  it('the recess follows the grip: both move together and bend onto the skin by the same lift (their stand-off from each other changes by the skin\'s own bend: under 3 mm)', () => {
     for (const handleStyle of ['pull', 'flush']) {
       const rest = build({ 'car.handleStyle': handleStyle });
       const door = 'door.front.left';
@@ -472,14 +518,14 @@ describe('handles — they stay seated on the door skin (barrel side) at every s
         return Math.hypot(h[0] - r[0], h[1] - r[1], h[2] - r[2]);
       };
       for (const extra of [{ 'car.handleShiftForwardMm': 50 }, { 'car.handleShiftUpMm': -30 }, { 'car.handleShiftForwardMm': -50, 'car.handleShiftUpMm': 20 }]) {
-        assert.ok(Math.abs(offset(build({ 'car.handleStyle': handleStyle, ...extra })) - offset(rest)) < 1e-4, `${handleStyle} ${JSON.stringify(extra)}`);
+        assert.ok(Math.abs(offset(build({ 'car.handleStyle': handleStyle, ...extra })) - offset(rest)) < 3e-3, `${handleStyle} ${JSON.stringify(extra)}`);
       }
     }
   });
 });
 
 describe('handles — thickness is how far the handle projects, and only that', () => {
-  /** Outward reach (m) of the grip over its recess's back face, along the recess's own normal (the seated recess leans with the skin). */
+  /** Outward reach (m) of the grip over the back of its recess at the middle of the plate, along the recess's own normal (the bent recess leans with the skin). */
   const reach = (asset: AssetResult, side: 1 | -1): number => {
     const door = `door.front.${side === 1 ? 'left' : 'right'}`;
     const recess = partOf(asset, `${door}.handle-recess`);
@@ -487,7 +533,9 @@ describe('handles — thickness is how far the handle projects, and only that', 
     const [nx, ny, nz] = [recess.mesh.normals[0] ?? 0, recess.mesh.normals[1] ?? 0, recess.mesh.normals[2] ?? 0];
     const along = (part: AssetPart, pick: 'max' | 'min'): number => Math[pick](...vertices(part).map((p) => p[0] * nx + p[1] * ny + p[2] * nz));
     assert.ok(side * nx > 0.8, 'the recess faces outward');
-    return along(partOf(asset, `${door}.handle`), 'max') - along(recess, 'min');
+    // The hub (the mesh's last vertex) is on the front face, one plate depth over the back.
+    const hub = vertices(recess).at(-1) as Vertex;
+    return along(partOf(asset, `${door}.handle`), 'max') - (hub[0] * nx + hub[1] * ny + hub[2] * nz - 0.0025);
   };
 
   for (const [handleStyle, lod, restMm] of [['pull', 0, 27], ['pull', 1, 27], ['flush', 0, 6.5], ['pull', 2, 20], ['flush', 2, 6.5]] as const) {
@@ -499,8 +547,15 @@ describe('handles — thickness is how far the handle projects, and only that', 
       for (const thickness of [30, 10, -10, -20]) {
         const posed = build({ 'car.handleStyle': handleStyle, 'car.handleThicknessMm': thickness }, lod);
         const expected = Math.max(1.5, base + thickness) - base;
-        for (const side of [1, -1] as const) {
-          assert.ok(Math.abs((reach(posed, side) - reach(rest, side)) * 1000 - expected) < 1e-2, `${handleStyle} ${thickness}: Δ ${((reach(posed, side) - reach(rest, side)) * 1000).toFixed(3)} mm, wanted ${expected.toFixed(3)}`);
+        for (const door of ['door.front.left', 'door.front.right']) {
+          // The plate leans differently at every vertex now that it hugs the skin, so the projection is read off the grip itself:
+          // every vertex moves along one direction (the plate's lean at the grip) and the farthest moves by exactly the change.
+          const moves = vertices(partOf(posed, `${door}.handle`)).map((p, i): Vertex => [p[0] - (vertices(partOf(rest, `${door}.handle`))[i] as Vertex)[0], p[1] - (vertices(partOf(rest, `${door}.handle`))[i] as Vertex)[1], p[2] - (vertices(partOf(rest, `${door}.handle`))[i] as Vertex)[2]]);
+          const lengths = moves.map((m) => Math.hypot(m[0], m[1], m[2]));
+          const farthest = moves[lengths.indexOf(Math.max(...lengths))] as Vertex;
+          const direction = farthest.map((component) => component / Math.hypot(...farthest));
+          assert.ok(Math.abs(Math.max(...lengths) * 1000 - Math.abs(expected)) < 1e-2, `${handleStyle} ${thickness}: Δ ${(Math.max(...lengths) * 1000).toFixed(3)} mm, wanted ${Math.abs(expected).toFixed(3)}`);
+          moves.forEach((m, i) => assert.ok(Math.abs(m[0] * (direction[0] ?? 0) + m[1] * (direction[1] ?? 0) + m[2] * (direction[2] ?? 0)) >= (lengths[i] ?? 0) - 1e-6, `${handleStyle} ${thickness}: vertex ${i} moved off the common direction`));
         }
         for (const id of changedParts(rest, posed)) assert.match(id, /^door\.(front|rear)\.(left|right)\.handle$/, `${id}: only the grip changes with the thickness`);
         assert.equal(triangles(posed), triangles(rest), 'no triangles added or lost');
@@ -603,12 +658,26 @@ describe('mirrors and handles — isolation and robustness', () => {
   });
 });
 
-describe('handles — the base of the recess touches the real door skin at rest (every body, era, style, door, LOD, fender offset)', () => {
+describe('handles — the recess hugs the real door skin all around (every body, era, style, door, LOD, fender offset)', () => {
   const RECESS_DEPTH = 0.0025;
+  /** The nearest the back of the plate stands to the skin (a 0,5 mm sink behind it) and the farthest any edge may be from it. */
+  const EDGE_LIMIT = 0.0015;
 
-  // LOD 0 is the reference skin. LOD 1/2 are seated on their own coarser skin meshes (a kink of the loft can fall under the
-  // recess), so the closest vertex may float a little more there; the middle of the back always lands within 1,5 mm.
-  it('the back of the recess lands within 1,5 mm of the skin at its middle; at LOD 0 no vertex floats more than 1,5 mm or sinks more than 2,6 mm; the plate edges stay within 8,5 mm', () => {
+  const expectHugging = (asset: AssetResult, doorId: string, label: string): void => {
+    const rings = recessRingGaps(asset, doorId);
+    // The back ring sits one fixed sink behind the skin at each of its vertices; between them a straight edge may leave it by what the skin bends.
+    assert.ok(rings.back.every((gap) => gap <= 1e-9 && gap >= -0.0006), `${label}: back ring ${rings.back.map((gap) => (gap * 1000).toFixed(1))} mm from the skin`);
+    const farthest = Math.max(...[...rings.back, ...rings.edges].map(Math.abs));
+    assert.ok(farthest <= EDGE_LIMIT, `${label}: an edge of the recess is ${(farthest * 1000).toFixed(1)} mm from the skin`);
+    // The face is never buried under the skin (the flat plate sank 1,5 mm into the crease ridge, a chord between the edges would sink more) nor 3 mm over it.
+    assert.ok(rings.face.length > 30, `${label}: ${rings.face.length} face samples`);
+    for (const gap of rings.face) assert.ok(gap >= -0.0006 && gap <= 0.003, `${label}: the face is ${(gap * 1000).toFixed(1)} mm over the skin inside the plate`);
+    // The face stands one plate depth over the back at every ring vertex, so 2 mm over the skin.
+    for (const gap of rings.front) assert.ok(gap >= RECESS_DEPTH - 0.0006 - 1e-9 && gap <= RECESS_DEPTH + 1e-9, `${label}: the face is ${(gap * 1000).toFixed(1)} mm over the skin at its edge`);
+  };
+
+  // LOD 0 is the reference skin. LOD 1/2 are seated on their own coarser skin meshes: a kink of the loft can fall under an edge, so the straight edge may leave the ring by a little more there, still inside the limit.
+  it('every vertex and edge of the back of the recess is within 1,5 mm of the skin (the flat plate left them up to 5,8 mm away), the face one plate depth over it; the grip bends with it', () => {
     let checked = 0;
     for (const lod of LODS) {
       for (const bodyStyle of STYLES) {
@@ -617,13 +686,10 @@ describe('handles — the base of the recess touches the real door skin at rest 
             for (const flare of [{}, ...FLARE_EXTREMES]) {
               const asset = build(bodyOf(bodyStyle, { 'car.era': era, 'car.handleStyle': handleStyle, ...flare }), lod);
               for (const door of asset.metadata.pivots.filter((pivot) => pivot.role === 'door-hinge')) {
-                const gap = gapToSkin(asset, door.id, partOf(asset, `${door.id}.handle-recess`));
                 const label = `L${lod} ${bodyStyle} ${era} ${handleStyle} ${JSON.stringify(flare)} ${door.id}`;
-                const middle = gap.center - RECESS_DEPTH / 2;
-                assert.ok(Math.abs(middle) <= 0.0015, `${label}: the back of the recess is ${(middle * 1000).toFixed(1)} mm from the skin at its middle`);
-                assert.ok(gap.min <= (lod === 0 ? 0.0015 : 0.003), `${label}: the closest vertex floats ${(gap.min * 1000).toFixed(1)} mm`);
-                assert.ok(gap.min >= (lod === 0 ? -0.0026 : -0.003), `${label}: sinks ${(-gap.min * 1000).toFixed(1)} mm`);
-                assert.ok(gap.max <= 0.0085, `${label}: the farthest vertex floats ${(gap.max * 1000).toFixed(1)} mm`);
+                expectHugging(asset, door.id, label);
+                const gap = gapToSkin(asset, door.id, partOf(asset, `${door.id}.handle-recess`));
+                assert.ok(gap.min >= -0.0006 && gap.max <= RECESS_DEPTH + 1e-9, `${label}: vertices from ${(gap.min * 1000).toFixed(1)} to ${(gap.max * 1000).toFixed(1)} mm`);
                 checked += 1;
               }
             }
@@ -632,6 +698,57 @@ describe('handles — the base of the recess touches the real door skin at rest 
       }
     }
     assert.ok(checked >= 1000, `${checked} doors checked`);
+  });
+
+  it('every preset with every character line, and the slid and raised handle of every body, keep the edges within 1,5 mm of the skin', () => {
+    const SHIFTS = [-50, 0, 50].flatMap((forward) => [-30, 0, 30].map((up) => ({ 'car.handleShiftForwardMm': forward, 'car.handleShiftUpMm': up })));
+    let checked = 0;
+    for (const preset of PRESETS) {
+      for (const line of ['smooth', 'crease', 'sculpted', 'channel']) {
+        const base = presetRecipe(preset, 0);
+        const asset = generateValid({ ...base, parameters: { ...base.parameters, 'car.characterLine': line } });
+        for (const door of asset.metadata.pivots.filter((pivot) => pivot.role === 'door-hinge')) {
+          expectHugging(asset, door.id, `${preset.id}/${line} ${door.id}`);
+          checked += 1;
+        }
+      }
+    }
+    for (const bodyStyle of STYLES) {
+      for (const shift of SHIFTS) {
+        const asset = build(bodyOf(bodyStyle, { 'car.era': 'modern', 'car.characterLine': 'sculpted', ...shift }));
+        for (const door of asset.metadata.pivots.filter((pivot) => pivot.role === 'door-hinge')) {
+          expectHugging(asset, door.id, `${bodyStyle} ${JSON.stringify(shift)} ${door.id}`);
+          checked += 1;
+        }
+      }
+    }
+    assert.ok(checked >= 300, `${checked} doors checked`);
+  });
+
+  it('the flush bar stays on the plate: its back lies within 1 mm of the plate face wherever it stands, with every era and shift', () => {
+    let checked = 0;
+    // The rear doors of a fender-offset car (the offset fades along them, the skin slopes under the bar) are where a rigid bar floated 5 mm.
+    for (const [era, lod, extra] of [['eighties', 0, {}], ['modern', 0, {}], ['two-thousands', 1, FLARE_EXTREMES[0] as ParameterRecord], ['modern', 0, FLARE_EXTREMES[1] as ParameterRecord]] as const) {
+      for (const shift of [{}, { 'car.handleShiftForwardMm': 50, 'car.handleShiftUpMm': -30 }, { 'car.handleShiftForwardMm': -50 }]) {
+        const asset = build(bodyOf('sedan', { 'car.era': era, 'car.handleStyle': 'flush', 'car.characterLine': 'sculpted', ...extra, ...shift }), lod);
+        for (const door of asset.metadata.pivots.filter((pivot) => pivot.role === 'door-hinge')) {
+          const side = sideOf(door.id);
+          const recess = partOf(asset, `${door.id}.handle-recess`);
+          const bar = vertices(partOf(asset, `${door.id}.handle`));
+          const frame = createSurfaceFrame([0, 0, 0], [side, 0, 0], [0, 1, 0]);
+          const field = createHeightField([{ mesh: recess.mesh, position: recess.transform.position }], frame, {
+            uMin: Math.min(...bar.map((p) => -side * p[2])) - 0.02, uMax: Math.max(...bar.map((p) => -side * p[2])) + 0.02,
+            vMin: Math.min(...bar.map((p) => p[1])) - 0.02, vMax: Math.max(...bar.map((p) => p[1])) + 0.02, wMin: 0.3, wMax: 1.3,
+          });
+          // The bar is the plate-shaped solid: its back is the lower 40 % of its vertices (cap, then four per wall: two back, two front).
+          const backs = bar.map((p) => ({ p, over: field(-side * p[2], p[1]) })).filter((entry) => entry.over !== null).map((entry) => side * entry.p[0] - (entry.over as number)).sort((a, b) => a - b);
+          const back = backs.slice(0, Math.floor(backs.length * 0.4));
+          assert.ok(back.length > 0 && Math.max(...back.map(Math.abs)) <= 0.001, `${era} L${lod} ${JSON.stringify(extra)} ${JSON.stringify(shift)} ${door.id}: the bar's back is ${back.map((gap) => (gap * 1000).toFixed(1))} mm from the plate`);
+          checked += 1;
+        }
+      }
+    }
+    assert.ok(checked >= 40, `${checked} bars checked`);
   });
 });
 
