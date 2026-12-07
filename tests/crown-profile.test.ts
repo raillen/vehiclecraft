@@ -231,9 +231,22 @@ describe('glass on the crown', () => {
         ]);
       });
 
-  it('every corner of the windshield and rear glass edge on the roof sits on a vertex of the roof skin: no gap opens along the header', () => {
+  /** Distance (m) from a point to the polyline through `line` (all at one z, so the plane is x–y). */
+  const distanceToPolyline = (point: readonly [number, number, number], line: readonly (readonly [number, number, number])[]): number => {
+    let best = Infinity;
+    for (let k = 0; k + 1 < line.length; k += 1) {
+      const [a, b] = [line[k] as readonly [number, number, number], line[k + 1] as readonly [number, number, number]];
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const along = Math.max(0, Math.min(1, dx === 0 && dy === 0 ? 0 : ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / (dx * dx + dy * dy)));
+      best = Math.min(best, Math.hypot(point[0] - (a[0] + dx * along), point[1] - (a[1] + dy * along)));
+    }
+    return best;
+  };
+
+  it('the upper edge of the windshield and the rear glass is the roof crown itself: each corner sits on a roof vertex and each roof vertex of the header on the glass edge, so no gap opens', () => {
     const failures: string[] = [];
     let corners = 0;
+    let headerVertices = 0;
     for (const preset of PRESETS) {
       if (String(preset.parameters['car.roofType'] ?? 'hardtop') !== 'hardtop') continue;
       const { build } = bodyOf(preset.id);
@@ -245,12 +258,20 @@ describe('glass on the crown', () => {
         for (const corner of topEdge) {
           corners += 1;
           const gap = Math.min(...vertices.map(([x, y, z]) => Math.hypot(x - corner[0], y - corner[1], z - corner[2])));
-          if (gap > GLASS_ON_ROOF_METERS) failures.push(`${preset.id} ${aperture.id} (${corner.map((value) => value.toFixed(3)).join(', ')}) : ${(gap * 1000).toFixed(2)} mm`);
+          if (gap > GLASS_ON_ROOF_METERS) failures.push(`${preset.id} ${aperture.id} corner (${corner.map((value) => value.toFixed(3)).join(', ')}): ${(gap * 1000).toFixed(2)} mm off the roof`);
+        }
+        // The other way round: the roof's own crown vertices at the header (inside the outermost corner) lie on the glass edge.
+        const [zTop, xOuter, yLowest] = [topEdge[0]?.[2] ?? 0, Math.max(...topEdge.map((corner) => Math.abs(corner[0]))), Math.min(...topEdge.map((corner) => corner[1]))];
+        for (const [x, y, z] of vertices) {
+          if (Math.abs(z - zTop) > 1e-4 || Math.abs(x) > xOuter + 1e-4 || y < yLowest - 1e-4) continue;
+          headerVertices += 1;
+          const gap = distanceToPolyline([x, y, z], topEdge);
+          if (gap > GLASS_ON_ROOF_METERS) failures.push(`${preset.id} ${aperture.id} roof vertex (${x.toFixed(3)}, ${y.toFixed(3)}): ${(gap * 1000).toFixed(2)} mm off the glass edge`);
         }
       }
     }
     assert.deepEqual(failures.slice(0, 8), []);
-    assert.ok(corners > 100, `the check has corners to look at (${corners})`);
+    assert.ok(corners > 100 && headerVertices > 100, `the check has corners and header vertices to look at (${corners}, ${headerVertices})`);
   });
 });
 
