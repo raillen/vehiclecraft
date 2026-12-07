@@ -20,7 +20,7 @@ export * from './layout';
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 13;
+export const CAR_GENERATOR_VERSION = 14;
 
 /**
  * Taillamp styles that need a rear column wide enough for several cells or a lid for the bar. A pickup's lamp sits on the

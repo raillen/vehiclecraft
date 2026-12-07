@@ -4,7 +4,7 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 13; `lights` v7; `seating` v2; `wheel-set` v6; `glazing` e `powertrain` v3.
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 14; `lights` v7; `seating` v2; `wheel-set` v6; `glazing` e `powertrain` v3.
 
 ### Alterado — modelagem
 
@@ -22,6 +22,11 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - **Migração de receitas:** receitas de versões anteriores da mesma família são atualizadas na importação com o aviso `RECIPE_MIGRATED` (parâmetros novos recebem o padrão); versões futuras continuam rejeitadas.
 - **Verificação WebGL versionada:** `tools/capture/` + `scripts/capture.mjs` (Chrome + SwiftShader, sem dependências), com vistas ortográficas e `--hide` para isolar peças.
 - `docs/research/dossie-pesquisa.md` (markdown do dossiê) e `docs/IMPLEMENTATION_PLAN.md`.
+
+### Corrigido — frestas do capô no hot-hatch (`generatorVersion` 14)
+
+- **Trilhos de escoamento do capô na linha de corte real.** A borda do trilho vinha de `halfWidthAt − greenhouseInset − 0,038`, que no hot-hatch caía ~5 cm para dentro da fresta (x 0,715–0,743 contra o corte em 0,794). A fresta mostrava pele clara em vez do batente escuro: dois riscos finos nos cantos do capô. Agora a borda é o ponto `greenhouseBase` do perfil na estação do capô (`body.ts`), o mesmo ponto onde termina o recorte.
+- **Teste de controle do detector de peças soltas** (`tests/roof-types.test.ts`): as vedações levantadas sobem 2 m. Os trilhos agora encostam nas vedações das colunas, e com 0,45 m a cadeia transitiva ainda tocava o carro.
 
 ### Alterado — coroa do capô e do teto (`generatorVersion` 13)
 

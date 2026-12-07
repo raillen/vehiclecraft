@@ -1,7 +1,7 @@
 # Ficha de família — `ground.car`
 
 - **Prioridade:** P0 (fatia vertical)
-- **Estado:** implementada — `generatorVersion` 13 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
+- **Estado:** implementada — `generatorVersion` 14 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
 - **Módulos compostos:** [wheel-set](../modules/wheel-set.md) v3, [lights](../modules/lights.md) v3, [glazing](../modules/glazing.md) v3, [powertrain](../modules/powertrain.md) v3, [seating](../modules/seating.md) v1
 - **Código:** `src/model/families/ground/car/{index,schema,layout,archetypes}.ts`, `src/generators/ground/car/{sections,body,details,interior,generate}.ts`
 - **Decisões:** [ADR-08](../../decisoes/adr-08-carroceria-loft.md), [ADR-09](../../decisoes/adr-09-animacao-pivos-luzes.md), [ADR-10](../../decisoes/adr-10-aleatoriedade-coerente.md), [ADR-11](../../decisoes/adr-11-estilos-portas-paineis.md); pesquisa em [vehicle-references](../../research/vehicle-references.md)

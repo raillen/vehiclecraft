@@ -1046,7 +1046,8 @@ export function buildCarBody(
     const hoodZ0 = layout.zCowl + 0.015;
     const hoodZ1 = layout.zHoodEnd - 0.035;
     if (hoodZ1 > hoodZ0 + 0.1) {
-      const hoodEdgeX = Math.max(0.22, halfWidthAt(layout, hoodZ1, 0) - layout.greenhouseInset - 0.038);
+      // Centre the rail on the real shut line (the hood cut-out ends at the greenhouse-base point), so the gap shows the dark jamb.
+      const hoodEdgeX = Math.max(0.22, (lowerFor(hoodZ1)[ix.greenhouseBase] as ProfilePoint)[0]);
       // The rail is straight; the body top at its x dips at the front corner (shoulder + plan rounding). Read the
       // real top along the rail and lower the whole rail by its worst overshoot so it never pokes through.
       const railX = hoodEdgeX + 0.014;

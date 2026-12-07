@@ -179,13 +179,13 @@ describe('no piece of an open top hangs in the air', () => {
     }
   });
 
-  it('detects a hanging piece (control: the header seal lifted to where the removed roof header was)', () => {
+  it('detects a hanging piece (control: the aperture seals lifted clear above the car)', () => {
     const asset = generateValid(recipeWith({ 'car.bodyStyle': 'hatch', 'car.doorCount': '3', 'car.roofType': 'convertible-open' }));
     assert.deepEqual(floatingRoofPieces(asset), []);
     const seal = asset.parts.find((part) => part.partId === 'interior.aperture-seals');
     assert.ok(seal);
-    // Lift the seal to where the removed roof header used to be: the detector must see it hang there.
-    const lifted = { ...seal, transform: { ...seal.transform, position: [0, 0.45, 0] as const } };
+    // Lift the seals 2 m: the hood rails now meet the pillar seals, so a smaller lift leaves the chain touching the car.
+    const lifted = { ...seal, transform: { ...seal.transform, position: [0, 2, 0] as const } };
     const control = floatingRoofPieces({ ...asset, parts: asset.parts.map((part) => (part === seal ? lifted : part)) });
     assert.ok(control.some((piece) => piece.part === 'interior.aperture-seals' && piece.distance > 0.1), JSON.stringify(control));
   });
