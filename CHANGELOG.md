@@ -4,7 +4,7 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 12; `lights` v7; `seating` v2; `wheel-set` v6; `glazing` e `powertrain` v3.
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 13; `lights` v7; `seating` v2; `wheel-set` v6; `glazing` e `powertrain` v3.
 
 ### Alterado — modelagem
 
@@ -22,6 +22,19 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - **Migração de receitas:** receitas de versões anteriores da mesma família são atualizadas na importação com o aviso `RECIPE_MIGRATED` (parâmetros novos recebem o padrão); versões futuras continuam rejeitadas.
 - **Verificação WebGL versionada:** `tools/capture/` + `scripts/capture.mjs` (Chrome + SwiftShader, sem dependências), com vistas ortográficas e `--hide` para isolar peças.
 - `docs/research/dossie-pesquisa.md` (markdown do dossiê) e `docs/IMPLEMENTATION_PLAN.md`.
+
+### Alterado — coroa do capô e do teto (`generatorVersion` 13)
+
+Capô e teto ganham coroa de verdade: uma curva contínua no lugar de painéis planos ([ADR-08](docs/decisoes/adr-08-carroceria-loft.md), emenda 5). Revisão: duas mutações pegas pelos testes e capturas em WebGL do hot-hatch, sedã e SUV.
+
+- **Perfil.** A queda vale `coroa·h(u)`, com h′ = c·u^(p−1)·(1−u^n). A inclinação é zero no centro e na borda, então a coroa encontra o ombro e o arco do canto sem quina. Só potências inteiras, para manter o determinismo (`src/generators/ground/car/crown.ts`).
+- **Capô:** p = 3, n = 6, 10 segmentos distribuídos pela curvatura. Cada dobra tem ≤ 1,33° e fica a ≤ 0,42 mm da curva.
+- **Teto:** p = 2, n = 8, 6 segmentos. Cada dobra tem ≤ 1,26° e fica a ≤ 0,34 mm da curva.
+- **Seguem a coroa:** o vidro e o cabeçalho do teto, o teto solar (`roofCrownDropAt`) e, no RX-7, os faróis escamoteáveis e o cofre do motor.
+- **Testes novos:** `tests/crown-profile.test.ts`; casos novos em `tests/station-spacing.test.ts`. O vidro e o teto são conferidos nos dois sentidos: cantos do vidro contra o teto e vértices do cabeçalho contra o vidro.
+- **Golden:** a geometria mudou em 784 de 6303 entradas, só em capô, teto, vidros, estufa e `body.rear-face` das picapes (LOD 0 e 1). Nenhuma peça entrou nem saiu, e portas, rodas, bancos, grade e retrovisores não mudaram. O golden de materiais muda só pelo bump de versão.
+- **Orçamento:** o `car.tuner-rx7` fica em 39 553 triângulos no LOD 0, a 447 do teto de 40 000.
+- **Pendente:** coroa do deck e da tampa traseira; leves estrias no canto do capô do hot-hatch continuam.
 
 ### Corrigido — estações do loft, cantos da planta, base da cabine e maçaneta (`generatorVersion` 12)
 

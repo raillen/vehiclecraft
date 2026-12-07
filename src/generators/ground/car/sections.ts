@@ -12,7 +12,7 @@ export const ROOF_CROWN = 0.02;
 const HOOD_CROWN = 0.034;
 /**
  * Segments of the transverse crown at full detail (ADR-08, emenda 5). They come from the sample table of `crown.ts`: at 10 the
- * hood's segments bend at most 1,8° and sit within 0,25 mm of the curve; at 6 the roof's bend 1,7° and sit within 0,23 mm.
+ * hood's segments bend at most 1,33° and sit within 0,42 mm of the curve; at 6 the roof's bend 1,26° and sit within 0,34 mm.
  * Lower LODs pass fewer through `crownSegments`.
  */
 export const HOOD_CROWN_SEGMENTS = 10;
