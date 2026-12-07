@@ -232,6 +232,10 @@ describe('detector: nothing pokes out of the body or into its neighbours', () =>
         Math.abs(x ?? 0) >= lampX && (y ?? 0) <= fascia.lampCenterY + fascia.lampMaxHeight / 2 + 0.025 && (y ?? 0) >= fascia.lampCenterY - fascia.lampMaxHeight / 2 - 0.025;
       for (const { count, mid: [x, y, z], ends } of edges.values()) {
         if (count !== 1 || Math.abs(x) > layout.halfWidth * 0.5 || ends.some(onLamp)) continue;
+        // A seam between the loft and a cap runs across the car; an edge running along it (the rim of a trunk lid's
+        // opening, which reaches the tail) is an opening, not a gap.
+        const [[ax, , az], [bx, , bz]] = ends as [[number, number, number], [number, number, number]];
+        if (Math.abs(bx - ax) <= Math.abs(bz - az)) continue;
         // A loft that stops short of its cap leaves open edges *behind* the cap plane; edges on the cap plane itself
         // are collinear top points (zero area) and are not gaps.
         if (z >= layout.zNose - 0.012 && z < layout.zNose - 0.001) assert.ok(y < noseBand, `${name}: open seam across the nose top at x ${x.toFixed(3)} y ${y.toFixed(3)} z ${z.toFixed(3)} (band from ${noseBand.toFixed(3)})`);

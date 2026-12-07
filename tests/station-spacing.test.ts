@@ -176,10 +176,8 @@ describe('body station spacing on the presets', () => {
         { name: 'tail', from: layout.zTail, to: layout.zTail + layout.tailCornerRadius, end: layout.zTail },
       ]) {
         const isEnd = (z: number): boolean => Math.abs(z - corner.end) < 1e-6;
-        // Facets: consecutive stations from the corner start to the end cap. A trunk tail is left out: its lid opening reaches the
-        // cap, fitment.test.ts reads any boundary edge within 12 mm of it as an open seam, and the body keeps its stations 24 mm away.
-        const skipFacets = corner.name === 'tail' && layout.rearOpening === 'trunk';
-        for (let k = 1; k < outline.length && !skipFacets; k += 1) {
+        // Facets: consecutive stations from the corner start to the end cap (trunk tails included).
+        for (let k = 1; k < outline.length; k += 1) {
           const [a, b] = [outline[k - 1], outline[k]] as [(typeof outline)[number], (typeof outline)[number]];
           if (Math.min(a.z, b.z) < corner.from - 1e-6 || Math.max(a.z, b.z) > corner.to + 1e-6) continue;
           facets += 1;

@@ -39,11 +39,11 @@ Resto da entrega da "lata soldada", pedido do mantenedor em 07/12, com a orienta
 - **Teto graduado.** As fatias vizinhas crescem aos poucos. O desvio da normal caiu de 0,57° para ≤ 0,24°, e o limite do teste passou de 0,6° para 0,3°, igual ao do capô.
 - **Base da cabine segue a carroceria no fim da cauda.** No hatch, na perua e no SUV a cabine passava até 11,3 mm para fora da base da carroceria nos primeiros 3 cm. A medição anterior, de 6,6 mm, perdia o primeiro centímetro. Agora a margem medida na malha é 0,000 mm em 636 receitas. Os vidros continuam no plano exato.
 - **Concha da maçaneta segue a pele dobrada** ([ADR-17](docs/decisoes/adr-17-retrovisores-macanetas.md)). O vinco passa pelo meio da concha, e antes as bordas ficavam de −3,0 a +5,8 mm da pele. Agora o anel de trás fica a 0,5 mm e as arestas a ≤ 1,2 mm, em 648 portas. A alça dobra junto, cerca de 2°.
+- **Cauda com porta-malas sem a faceta final larga.** O teste de `fitment` contava a borda da abertura da tampa como fresta aberta e obrigava as estações a ficar a 24 mm da cauda; a última faceta do canto saía com 6–10 mm de flecha nos sedãs, roadsters e cupês. Por decisão do mantenedor, o teste passou a contar só as arestas que cruzam o carro, e essas traseiras seguem a regra dos outros cantos (`tests/station-spacing.test.ts` deixou de pular as traseiras com porta-malas).
 - **Orçamento de triângulos:** de 36 000 / 18 000 / 9 000 para 40 000 / 20 000 / 10 000 (`CAR_TRIANGLE_BUDGET`). Nenhum preset cresceu mais de 665 triângulos no LOD 0.
 - **Testes novos:** `tests/station-spacing.test.ts`; casos novos em `tests/crease-profile.test.ts` e `tests/mirrors-handles.test.ts`.
-- **Golden:** a geometria mudou em 1108 entradas. São 342 da cabine e da maçaneta e 766 das estações, em faróis, lanternas, portas, carroceria, tampas e interior. Nenhuma peça de roda mudou. O golden de materiais muda só pelo bump de versão.
+- **Golden:** a geometria mudou em 1136 entradas. São 342 da cabine e da maçaneta, 766 das estações e 28 da cauda com porta-malas, em faróis, lanternas, portas, carroceria, tampas e interior. Nenhuma peça de roda mudou. O golden de materiais muda só pelo bump de versão.
 - **Pendente:**
-  - a última faceta da cauda dos sedãs, roadsters e cupês fica com 6–10 mm de flecha, porque o teste de `fitment` lê a borda da tampa do porta-malas como fresta aberta (decisão do mantenedor);
   - restam leves estrias no canto mais distante do capô do hot-hatch em 3/4;
   - coroa verdadeira do capô e do teto;
   - filete no tuck do ombro;

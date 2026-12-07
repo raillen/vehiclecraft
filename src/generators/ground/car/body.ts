@@ -206,11 +206,9 @@ function lowerStations(layout: CarLayout, resolution: BodyResolution): StationEn
   const kept = [...fixed];
   const crowds = (z: number, distance: number): boolean => kept.some((other) => Math.abs(other.z - z) < distance);
   // Within 12 mm of an end cap the plan outline turns across the car, and only slices down to 2 mm keep its last facet
-  // from chamfering the corner; everywhere else the 5 mm slice rule holds. A trunk lid's opening reaches the tail, and
-  // fitment.test.ts reads a boundary edge within 12 mm of the cap as an open seam across the top: twice that clearance there.
+  // from chamfering the corner; everywhere else the 5 mm slice rule holds.
   const gapAt = (z: number): number => (layout.zNose - z < CROWDED_STATION_METERS || z - layout.zTail < CROWDED_STATION_METERS ? MIN_END_SLICE_METERS : MIN_STATION_GAP_METERS);
-  const tailClearance = layout.rearOpening === 'trunk' ? 2 * CROWDED_STATION_METERS : 0;
-  for (const z of corner) if (!nearArch(z) && z - layout.zTail >= tailClearance && !crowds(z, gapAt(z))) kept.push({ z, kind: 'regular', order: 1 });
+  for (const z of corner) if (!nearArch(z) && !crowds(z, gapAt(z))) kept.push({ z, kind: 'regular', order: 1 });
   const crowdedDistance = Math.max(CROWDED_STATION_METERS, (CROWDED_STATION_STEP_SHARE * (layout.zNose - layout.zTail)) / resolution.lengthStations);
   for (const z of uniform) if (!nearArch(z) && !crowds(z, crowdedDistance)) kept.push({ z, kind: 'regular', order: 1 });
   return kept.sort((a, b) => a.z - b.z || a.order - b.order);
