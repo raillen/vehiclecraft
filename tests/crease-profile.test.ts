@@ -1,12 +1,13 @@
 // Character line and shut lines of the body side (ADR-08 emenda 2): the crease band follows the shoulder down at the
 // nose and tail without being squeezed into a near-horizontal ledge, the crease depth stays inside the budget the
-// greenhouse was sized for, and the B-pillar seam is as wide as every other shut line.
+// greenhouse was sized for, and the B-pillar seam is as wide as every other shut line; and (emenda 3) the greenhouse
+// base never stands outboard of the body's belt shelf, not even behind the C pillar where the plan's tail corner narrows it.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { lowerIndices, lowerSection } from '../src/generators/ground/car/sections';
-import type { AssetPart } from '../src/model/assets/contract';
+import { greenhouseSideX, lowerIndices, lowerSection } from '../src/generators/ground/car/sections';
+import type { AssetPart, AssetRecipe, AssetResult } from '../src/model/assets/contract';
 import { CAR_DEFAULT_PARAMETERS, computeCarLayout, effectiveCreaseDepth, normalizeCarParameters, SHOULDER_TUCK_METERS, SHUT_LINE_GAP_METERS } from '../src/model/families/ground/car';
-import { BODY_DOORS, BODY_STYLES, FLARE_EXTREMES, generateValid, PRESETS, presetRecipe } from './helpers';
+import { BODY_DOORS, BODY_STYLES, FLARE_EXTREMES, generateValid, PRESETS, presetRecipe, recipeWith, TAPER_EXTREMES } from './helpers';
 
 const CHARACTER_LINES = ['smooth', 'crease', 'sculpted', 'channel'] as const;
 const ERAS = ['eighties', 'nineties', 'two-thousands', 'modern'] as const;
@@ -92,6 +93,88 @@ describe('character line depth', () => {
         }
       }
     }
+  });
+});
+
+/** How far past the belt shelf the greenhouse base may reach: the 0,1 mm tolerance the brief allows. */
+const BASE_TOLERANCE_METERS = 0.0001;
+
+describe('greenhouse base at the tail', () => {
+  const ix = lowerIndices(ARC_SEGMENTS);
+  const shelfAt = (layout: ReturnType<typeof computeCarLayout>, z: number): number =>
+    (lowerSection(layout, z, { sideBottom: layout.yFloor, arcSegments: ARC_SEGMENTS, bed: false, bedTubTop: null })[ix.greenhouseBase] as readonly [number, number])[0];
+
+  /** Most the painted greenhouse wall (roof loft, rear quarter and door frames) stands outboard of the shelf, over every triangle edge of the cabin. */
+  const overhang = (asset: AssetResult): { readonly meters: number; readonly where: string } => {
+    const layout = computeCarLayout(asset.recipe.parameters);
+    let worst = { meters: -Infinity, where: '' };
+    for (const part of asset.parts.filter((candidate) => candidate.partId === 'body.greenhouse' || /^door\.[a-z]+\.[a-z]+\.skin-1$/.test(candidate.partId))) {
+      const { positions, indices } = part.mesh;
+      const at = (v: number): readonly [number, number, number] => [
+        (positions[v * 3] ?? 0) + part.transform.position[0], (positions[v * 3 + 1] ?? 0) + part.transform.position[1], (positions[v * 3 + 2] ?? 0) + part.transform.position[2],
+      ];
+      for (let t = 0; t < indices.length; t += 3) {
+        const corners = [at(indices[t] ?? 0), at(indices[t + 1] ?? 0), at(indices[t + 2] ?? 0)];
+        corners.forEach((a, e) => {
+          const b = corners[(e + 1) % 3] as readonly [number, number, number];
+          for (let k = 0; k <= 6; k += 1) {
+            const [x, y, z] = [0, 1, 2].map((axis) => (a[axis] as number) + (((b[axis] as number) - (a[axis] as number)) * k) / 6) as [number, number, number];
+            if (z < layout.zCabinRearBase - 1e-6 || z > layout.zCowl + 1e-6 || y < layout.yBelt - 1e-4) continue;
+            const meters = Math.abs(x) - shelfAt(layout, z);
+            if (meters > worst.meters) worst = { meters, where: `${part.partId} z=${z.toFixed(3)} y=${y.toFixed(3)}` };
+          }
+        });
+      }
+    }
+    return worst;
+  };
+
+  const withLine = (recipe: AssetRecipe, line: string): AssetRecipe => ({ ...recipe, parameters: { ...recipe.parameters, 'car.characterLine': line } });
+
+  it('stays inside the belt shelf from the doors to the very end of the cabin: 19 presets × 4 lines, 5 bodies × 4 lines × vertical and tumbled sides, both teardrops', () => {
+    const scenarios: { readonly label: string; readonly recipe: AssetRecipe }[] = [
+      ...PRESETS.flatMap((preset) => CHARACTER_LINES.map((line) => ({ label: `${preset.id}/${line}`, recipe: withLine(presetRecipe(preset, 0), line) }))),
+      ...BODY_STYLES.flatMap((bodyStyle) => [...CHARACTER_LINES.flatMap((line) => [0, 0.25].map((tumblehome) => ({
+        label: `${bodyStyle}/modern/${line}/tumblehome ${tumblehome}`,
+        recipe: recipeWith({ 'car.bodyStyle': bodyStyle, 'car.doorCount': BODY_DOORS[bodyStyle], 'car.era': 'modern', 'car.characterLine': line, 'car.tumblehomeRatio': tumblehome }),
+      }))), ...TAPER_EXTREMES.map((taper) => ({
+        label: `${bodyStyle}/sculpted/${JSON.stringify(taper)}`,
+        recipe: recipeWith({ 'car.bodyStyle': bodyStyle, 'car.doorCount': BODY_DOORS[bodyStyle], 'car.characterLine': 'sculpted', ...taper }),
+      }))]),
+    ];
+    const failures: string[] = [];
+    let tucked = 0;
+    for (const { label, recipe } of scenarios) {
+      const asset = generateValid(recipe);
+      const layout = computeCarLayout(asset.recipe.parameters);
+      const found = overhang(asset);
+      if (found.meters > BASE_TOLERANCE_METERS) failures.push(`${label}: a cabine passa ${(found.meters * 1000).toFixed(2)} mm da carroceria em ${found.where}`);
+      // Not vacuous: where the plan's tail corner narrows the shelf the wall really tucks in with it (up to 11 mm on a modern SUV).
+      if (layout.halfWidth - layout.greenhouseInset - shelfAt(layout, layout.zCabinRearBase) > 0.005) tucked += 1;
+    }
+    assert.deepEqual(failures, []);
+    assert.ok(tucked >= 20, `the check meets cabins whose base has to tuck in (${tucked})`);
+  });
+
+  it('leaves every side glass on the bare glass plane: none of it reaches the part of the base that tucks in', () => {
+    const failures: string[] = [];
+    for (const preset of PRESETS) {
+      for (const line of CHARACTER_LINES) {
+        const asset = generateValid(withLine(presetRecipe(preset, 0), line));
+        const layout = computeCarLayout(asset.recipe.parameters);
+        const tumblehome = Number(asset.recipe.parameters['car.tumblehomeRatio']);
+        for (const part of asset.parts.filter((candidate) => /^glazing\.(fixed|door\.[a-z]+\.[a-z]+)\.glass$/.test(candidate.partId))) {
+          for (let i = 0; i < part.mesh.positions.length; i += 3) {
+            const x = Math.abs((part.mesh.positions[i] ?? 0) + part.transform.position[0]);
+            const y = (part.mesh.positions[i + 1] ?? 0) + part.transform.position[1];
+            const z = (part.mesh.positions[i + 2] ?? 0) + part.transform.position[2];
+            if (Math.abs(x - greenhouseSideX(layout, tumblehome, y)) > 0.004 || y < layout.yBelt - 1e-4) continue;
+            if (greenhouseSideX(layout, tumblehome, y) - shelfAt(layout, z) > BASE_TOLERANCE_METERS) failures.push(`${preset.id}/${line}: ${part.partId} z=${z.toFixed(3)}`);
+          }
+        }
+      }
+    }
+    assert.deepEqual(failures.slice(0, 10), []);
   });
 });
 

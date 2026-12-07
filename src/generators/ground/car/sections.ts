@@ -108,6 +108,12 @@ export function shoulderStartAt(layout: CarLayout, z: number): number {
   return (points[lowerIndices(4).doorBottom + 3] as ProfilePoint)[1];
 }
 
+/** Outer half width of the lower body's belt shelf (T1, where the greenhouse base stands) at station z. */
+export function beltShelfHalfWidthAt(layout: CarLayout, z: number): number {
+  const points = lowerSection(layout, z, { sideBottom: layout.yFloor, arcSegments: 4, bed: false, bedTubTop: null });
+  return (points[lowerIndices(4).greenhouseBase] as ProfilePoint)[0];
+}
+
 /** Narrowest skin half width over a vertical span at z (for boxes that cover the whole span). */
 export function minSkinHalfWidth(layout: CarLayout, z: number, yLow: number, yHigh: number): number {
   let narrowest = Infinity;
@@ -340,6 +346,16 @@ export function greenhouseSideX(layout: CarLayout, tumblehome: number, y: number
   const t = Math.max(0, Math.min(1, (y - layout.yBelt) / Math.max(1e-6, layout.yRoof - layout.yBelt)));
   // Keep linear tumblehome so planar window glazing aligns cleanly with zero Z-fighting.
   return base + (roof - base) * t;
+}
+
+/**
+ * Half width of the painted greenhouse wall at (z, y): the glass plane (`greenhouseSideX`) held inside the body's belt
+ * shelf under it (ADR-08, emenda 3). The two coincide along the whole cabin; only the last centimeters behind the C pillar
+ * differ, where the plan's tail corner narrows the shelf (up to 11 mm) and the wall tucks in with it instead of overhanging.
+ * Side glass is built on the bare plane: none of it reaches that zone (tests/plan-taper.test.ts).
+ */
+export function greenhouseWallX(layout: CarLayout, tumblehome: number, z: number, y: number): number {
+  return Math.min(greenhouseSideX(layout, tumblehome, y), beltShelfHalfWidthAt(layout, z));
 }
 
 /**
