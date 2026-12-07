@@ -60,8 +60,8 @@ import {
 import { buildDoorCard, buildInterior } from './interior';
 import { bedWallAt, bumperTopY, greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth, underbodyRiseAt } from './sections';
 
-/** Triangle budgets per LOD (docs/vehicles/families/ground.car.md §8). */
-export const CAR_TRIANGLE_BUDGET: Readonly<Record<AssetLod, number>> = { 0: 36000, 1: 18000, 2: 9000 };
+/** Triangle budgets per LOD (docs/vehicles/families/ground.car.md §8): 40 000 / 20 000 / 10 000 since the plan corners and the roof crown got their own stations (ADR-08, emenda 4).*/
+export const CAR_TRIANGLE_BUDGET: Readonly<Record<AssetLod, number>> = { 0: 40000, 1: 20000, 2: 10000 };
 
 const OWNER = CAR_FAMILY_ID;
 /** Fixed body shells a flush lamp can sit in (movable panels never carry lamps). */

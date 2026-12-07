@@ -15,7 +15,7 @@ import type { MeshData, NamedPivot, PartMaterialSpec, VectorTuple } from '../../
 import { SHUT_LINE_GAP_METERS as GAP, TARGA_ARCH_HALF_WIDTH, targaArchZ, type CarLayout, type DoorSpan } from '../../../model/families/ground/car';
 import type { ApertureSocket } from '../../../model/modules/glazing';
 import type { AddPartInput } from '../../shared/assembly';
-import { buildStationLoftGroups, profileArcLength, trimProfile, type LoftStation, type ProfilePoint } from '../../shared/loft';
+import { buildStationLoftGroups, compactUnusedVertices, profileArcLength, trimProfile, type LoftStation, type ProfilePoint } from '../../shared/loft';
 import { buildBoxMesh, buildExtrudedOutlineMesh, counterClockwise, createSurfaceFrame, normalize, type OutlinePoint } from '../../shared/panel';
 import { clipPolygonHalfPlane, normalizePolygon, type Point2 } from '../../shared/polygon';
 import { weldSeamNormals } from '../../shared/seam-normals';
@@ -78,6 +78,23 @@ const TRIM_NORMAL_OFFSET = 0.0045;
 const SEAM_WELD_DISTANCE_METERS = 2 * GAP + 0.0002;
 /** Neighbors turned more than this are a real edge (the belt, the wheel-well walls) and keep their own normals. */
 const SEAM_WELD_MAX_ANGLE_RADIANS = (25 * Math.PI) / 180;
+/** Closest two stations of one skin may sit (m): a thinner slice is a sliver whose normals the shading cannot follow (ADR-08, emenda 4). */
+const MIN_STATION_GAP_METERS = 0.005;
+/** The roof crown's normal may stray this far (radians) from the surface: 0,25°, under the hood's 0,3° limit. */
+const ROOF_NORMAL_TOLERANCE_RADIANS = (0.25 * Math.PI) / 180;
+/** Half-width (m) of the window the roof curvature is read over. */
+const CROWN_PROBE_METERS = 0.01;
+/** Stations per corner at full detail (LOD 0): a coarser LOD with fewer lets its facets sag with the square of the ratio. */
+const FULL_CORNER_STATIONS = 8;
+/** A plan-corner facet (chord) may sag this far (m) from the ideal outline at full detail. */
+const FACET_SAGITTA_METERS = 0.00055;
+/** Samples taken along a facet to measure its sag (twice: evenly in z and crowded toward the end, where the outline runs across z). */
+const FACET_SAG_SAMPLES = 16;
+/** Closest a plan-corner station may sit to another or to an end cap, within 12 mm of the cap (m): the last slice of a corner is thin by nature. */
+const MIN_END_SLICE_METERS = 0.003;
+/** A uniform body station this close to a fixed one only crowds a shut line and is dropped (m), or within this share of the uniform step. */
+const CROWDED_STATION_METERS = 0.012;
+const CROWDED_STATION_STEP_SHARE = 0.25;
 
 type Kind = 'regular' | 'outside' | 'inside' | 'key' | 'bed-start' | 'cab-start';
 
@@ -102,51 +119,101 @@ function inArch(layout: CarLayout, z: number): number | null {
   return null;
 }
 
+/** A plan corner of the outline: it starts to turn `reach` before the fixed station `zEnd` (a nose or a tail: `direction` +1 or −1). */
+interface PlanCorner {
+  readonly zEnd: number;
+  readonly direction: 1 | -1;
+  readonly reach: number;
+}
+
+/**
+ * z of the stations that keep the plan outline of a corner within a sag of its chords: the first where the corner starts,
+ * then each as far on as one straight facet can reach without leaving the real half width (taper, bow and fender offset
+ * included) by more than `FACET_SAGITTA_METERS`, scaled to the LOD's station count (`FULL_CORNER_STATIONS` at full detail).
+ * The march stops where one facet reaches the end (a fixed station). Round corners come out in equal turns of about 7°,
+ * a flat bow gets the extra stations its long chords need, a tiny corner needs few.
+ */
+function cornerZs(corner: PlanCorner, halfWidth: (z: number) => number, count: number): number[] {
+  const { zEnd, direction, reach } = corner;
+  const sag = FACET_SAGITTA_METERS * (FULL_CORNER_STATIONS / count) ** 2;
+  const zAt = (distance: number): number => zEnd - direction * distance;
+  /** Largest distance (m) between the outline and the chord from `from` to `to` (distances before the end), seen from above. */
+  const deviation = (from: number, to: number): number => {
+    const [az, ax, bz, bx] = [zAt(from), halfWidth(zAt(from)), zAt(to), halfWidth(zAt(to))];
+    const length = Math.hypot(bz - az, bx - ax);
+    let worst = 0;
+    for (let k = 1; k < FACET_SAG_SAMPLES; k += 1) {
+      const t = k / FACET_SAG_SAMPLES;
+      for (const d of [from + (to - from) * t, to + (from - to) * (1 - t) ** 2]) {
+        const [pz, px] = [zAt(d), halfWidth(zAt(d))];
+        worst = Math.max(worst, Math.abs((bz - az) * (px - ax) - (bx - ax) * (pz - az)) / length);
+      }
+    }
+    return worst;
+  };
+  const distances = [reach];
+  for (let from = reach; distances.length < FULL_CORNER_STATIONS * 4 && deviation(from, 0) > sag; ) {
+    // Bisect the farthest station one facet reaches: the chord's sag only grows as it lengthens.
+    let [reached, beyond] = [from, 0];
+    for (let iteration = 0; iteration < 40; iteration += 1) {
+      const middle = (reached + beyond) / 2;
+      if (deviation(from, middle) <= sag) reached = middle;
+      else beyond = middle;
+    }
+    from = reached;
+    distances.push(from);
+  }
+  return distances.map(zAt);
+}
+
 /** Lower body station z values: uniform + plan-corner and nose/tail refinements + exact arch ends + every panel boundary. */
 function lowerStations(layout: CarLayout, resolution: BodyResolution): StationEntry[] {
   const axles = [layout.zRearAxle, layout.zFrontAxle];
   const margin = 0.02;
   const nearArch = (z: number): boolean => axles.some((axle) => Math.abs(z - axle) < layout.archRadius + margin);
-  const entries: StationEntry[] = [];
-  const span = layout.zNose - layout.zTail;
-  for (let k = 0; k <= resolution.lengthStations; k += 1) {
-    const z = layout.zTail + (span * k) / resolution.lengthStations;
-    // The tail and nose stations are where the end caps attach: they are fixed, so a crowding corner station is the
-    // one dropped (dropping the nose station left a 9 mm open band between the loft and the front cap).
-    if (k === 0 || k === resolution.lengthStations) entries.push({ z, kind: 'key', order: 1 });
-    else if (!nearArch(z)) entries.push({ z, kind: 'regular', order: 1 });
-  }
-  for (let k = 1; k < resolution.cornerStations; k += 1) {
-    const t = k / resolution.cornerStations;
-    // The plan ellipse turns fastest near the very front: space the nose stations by angle, not by distance.
-    for (const z of [
-      layout.zNose - Math.max(layout.noseCornerRadius, layout.noseRoll) * (1 - Math.sin((t * Math.PI) / 2)),
-      layout.zTail + Math.max(layout.tailCornerRadius, layout.tailRoll) * (1 - t),
-    ]) {
-      if (!nearArch(z)) entries.push({ z, kind: 'regular', order: 1 });
-    }
-  }
+  // The tail and nose stations are where the end caps attach: they are fixed, so a crowding corner station is the
+  // one dropped (dropping the nose station left a 9 mm open band between the loft and the front cap).
+  const fixed: StationEntry[] = [
+    { z: layout.zTail, kind: 'key', order: 1 },
+    { z: layout.zNose, kind: 'key', order: 1 },
+  ];
   for (const axle of axles) {
     const start = axle - layout.archRadius;
     const end = axle + layout.archRadius;
-    entries.push({ z: start, kind: 'outside', order: 0 }, { z: start, kind: 'inside', order: 1 });
-    for (let k = 1; k < resolution.archStations; k += 1) entries.push({ z: start + ((end - start) * k) / resolution.archStations, kind: 'inside', order: 1 });
-    entries.push({ z: end, kind: 'inside', order: 0 }, { z: end, kind: 'outside', order: 1 });
+    fixed.push({ z: start, kind: 'outside', order: 0 }, { z: start, kind: 'inside', order: 1 });
+    for (let k = 1; k < resolution.archStations; k += 1) fixed.push({ z: start + ((end - start) * k) / resolution.archStations, kind: 'inside', order: 1 });
+    fixed.push({ z: end, kind: 'inside', order: 0 }, { z: end, kind: 'outside', order: 1 });
   }
   const keys = [layout.zCowl, layout.zHoodEnd, layout.zCabinRearBase, ...layout.doors.flatMap((door) => [door.zFront, door.zRear])];
   if (layout.rearOpening === 'trunk' || layout.rearOpening === 'hatch') keys.push(layout.zTail + layout.tailRoll);
-  for (const z of keys) if (!nearArch(z)) entries.push({ z, kind: 'key', order: 1 });
-  if (layout.bed) entries.push({ z: layout.bed.zFront, kind: 'bed-start', order: 0 }, { z: layout.bed.zFront, kind: 'cab-start', order: 1 });
-  entries.sort((a, b) => a.z - b.z || a.order - b.order);
-  const isFixed = (entry: StationEntry): boolean => entry.kind !== 'regular';
-  const kept: StationEntry[] = [];
-  for (const entry of entries) {
-    // Drop a regular station that would crowd a fixed or already kept one (keeps shut lines straight).
-    if (!isFixed(entry) && entries.some((other) => other !== entry && isFixed(other) && Math.abs(other.z - entry.z) < 0.012)) continue;
-    if (!isFixed(entry) && kept.some((other) => Math.abs(other.z - entry.z) < 0.012)) continue;
-    kept.push(entry);
-  }
-  return kept;
+  // Both sides' doors (and the B pillar) repeat a z: one station each, or the loft gets zero-length slices.
+  for (const z of uniqueZs(keys)) if (!nearArch(z)) fixed.push({ z, kind: 'key', order: 1 });
+  if (layout.bed) fixed.push({ z: layout.bed.zFront, kind: 'bed-start', order: 0 }, { z: layout.bed.zFront, kind: 'cab-start', order: 1 });
+
+  // The plan outline turns fastest near the very end: space the corner stations by turn, not by distance, starting
+  // where the corner starts. The uniform stations stop there, so the two sets never fight over the same stretch.
+  const noseCornerStart = layout.zNose - layout.noseCornerRadius;
+  const tailCornerStart = layout.zTail + layout.tailCornerRadius;
+  const halfWidth = (z: number): number => halfWidthAt(layout, z, layout.archFlare);
+  const corner = [
+    ...cornerZs({ zEnd: layout.zNose, direction: 1, reach: layout.noseCornerRadius }, halfWidth, resolution.cornerStations),
+    ...cornerZs({ zEnd: layout.zTail, direction: -1, reach: layout.tailCornerRadius }, halfWidth, resolution.cornerStations),
+  ];
+  const uniform = Array.from({ length: resolution.lengthStations - 1 }, (_, k) => layout.zTail + ((layout.zNose - layout.zTail) * (k + 1)) / resolution.lengthStations)
+    .filter((z) => z < noseCornerStart && z > tailCornerStart);
+
+  // Fixed stations always stay; a corner station yields only to a sliver, a uniform one to anything that crowds it.
+  const kept = [...fixed];
+  const crowds = (z: number, distance: number): boolean => kept.some((other) => Math.abs(other.z - z) < distance);
+  // Within 12 mm of an end cap the plan outline turns across the car, and only slices down to 2 mm keep its last facet
+  // from chamfering the corner; everywhere else the 5 mm slice rule holds. A trunk lid's opening reaches the tail, and
+  // fitment.test.ts reads a boundary edge within 12 mm of the cap as an open seam across the top: twice that clearance there.
+  const gapAt = (z: number): number => (layout.zNose - z < CROWDED_STATION_METERS || z - layout.zTail < CROWDED_STATION_METERS ? MIN_END_SLICE_METERS : MIN_STATION_GAP_METERS);
+  const tailClearance = layout.rearOpening === 'trunk' ? 2 * CROWDED_STATION_METERS : 0;
+  for (const z of corner) if (!nearArch(z) && z - layout.zTail >= tailClearance && !crowds(z, gapAt(z))) kept.push({ z, kind: 'regular', order: 1 });
+  const crowdedDistance = Math.max(CROWDED_STATION_METERS, (CROWDED_STATION_STEP_SHARE * (layout.zNose - layout.zTail)) / resolution.lengthStations);
+  for (const z of uniform) if (!nearArch(z) && !crowds(z, crowdedDistance)) kept.push({ z, kind: 'regular', order: 1 });
+  return kept.sort((a, b) => a.z - b.z || a.order - b.order);
 }
 
 function sectionAt(layout: CarLayout, z: number, kind: Kind, arcSegments: number): ProfilePoint[] {
@@ -165,6 +232,58 @@ function within(z: number, a: number, b: number): boolean {
 
 function linspace(from: number, to: number, count: number): number[] {
   return Array.from({ length: count + 1 }, (_, k) => from + ((to - from) * k) / count);
+}
+
+/** The values without repeats: two z closer than a micrometer are the same station (both sides' doors repeat their z). */
+function uniqueZs(values: readonly number[]): number[] {
+  const seen = new Set<number>();
+  return values.filter((z) => {
+    const id = Math.round(z * 1e6);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+/**
+ * Adds stations where two neighboring slices differ too much for the angle-weighted vertex normal between them: at a
+ * station with slices `h1` and `h2` on a curve of curvature `k` (the largest of the three stations) the normal is off by about `k·|h2 − h1| / 4`, so the
+ * difference may not exceed `4·tolerance / k`. The longer slice is split at the distance the shorter one allows, so
+ * the slices grow gradually away from a sliver (a shut-line gap) or a short sample. Only stations inside [from, to].
+ */
+function gradeStations(zs: readonly number[], curvatureAt: (z: number) => number, from: number, to: number, tolerance: number): number[] {
+  const graded = [...zs];
+  for (let guard = 0; guard < 256; guard += 1) {
+    let inserted = false;
+    for (let k = 1; k + 1 < graded.length && !inserted; k += 1) {
+      const [before, at, after] = [graded[k - 1], graded[k], graded[k + 1]] as [number, number, number];
+      if (before < from || after > to) continue;
+      const [behind, ahead] = [at - before, after - at];
+      const allowed = (4 * tolerance) / Math.max(curvatureAt(before), curvatureAt(at), curvatureAt(after), 1e-6);
+      if (Math.abs(ahead - behind) <= allowed) continue;
+      // The new station keeps `MIN_STATION_GAP_METERS` from the far end of the slice it splits.
+      const split = Math.min(Math.min(ahead, behind) + 0.9 * allowed, Math.max(ahead, behind) - MIN_STATION_GAP_METERS);
+      if (split < MIN_STATION_GAP_METERS) continue;
+      graded.splice(ahead > behind ? k + 1 : k, 0, ahead > behind ? at + split : at - split);
+      inserted = true;
+    }
+    if (!inserted) break;
+  }
+  return graded;
+}
+
+/**
+ * Sorted union of the station groups. The first group stays whole (the stations that define shut lines and openings,
+ * some of them a gap apart on purpose); every later group only adds a station that keeps `MIN_STATION_GAP_METERS`
+ * from everything kept so far, so an earlier group wins a crowded spot.
+ */
+function mergeStations(...groups: readonly (readonly number[])[]): number[] {
+  const [first = [], ...rest] = groups;
+  const kept = [...first];
+  for (const group of rest) {
+    for (const z of group) if (kept.every((other) => Math.abs(other - z) >= MIN_STATION_GAP_METERS)) kept.push(z);
+  }
+  return kept.sort((a, b) => a - b);
 }
 
 /** Panel cut from a profile index range, inset by the shut-line gap, with the parent's texture mapping. */
@@ -458,9 +577,9 @@ export function buildCarBody(
   // Panels reuse every body station inside their span: a sparser panel loft would cut chords across the plan
   // corners and open wedge-shaped gaps against the fixed body (hood/fender, trunk/quarter).
   const panelZs = (from: number, to: number, count: number): number[] =>
-    resolution.panelStations < 8 ? linspace(from, to, count) : Array.from(
-      new Set([...linspace(from, to, count), ...entries.map((entry) => entry.z).filter((z) => z > from + 0.004 && z < to - 0.004)].map((z) => Math.round(z * 1e5) / 1e5)),
-    ).sort((a, b) => a - b);
+    resolution.panelStations < 8
+      ? linspace(from, to, count)
+      : mergeStations([from, to], entries.map((entry) => entry.z).filter((z) => z > from && z < to), linspace(from, to, count));
   const stations: LoftStation[] = entries.map((entry) => ({ z: entry.z, points: sectionAt(layout, entry.z, entry.kind, resolution.arcSegments) }));
   const hasTrunk = layout.rearOpening === 'trunk';
   const hasHatchLower = layout.rearOpening === 'hatch';
@@ -503,9 +622,29 @@ export function buildCarBody(
   const wsZLow = layout.zCowl - Math.min(0.024, wsSpan * 0.05);
   const roofMidZ = (layout.zRoofFront + layout.zRoofRear) / 2;
 
-  const cabinZs: number[] = [layout.zCabinRearBase, roofMidZ, layout.zRoofApex];
-  for (const [from, to] of [[layout.zCabinRearBase, layout.zRoofRear], [layout.zRoofRear, layout.zRoofFront], [layout.zRoofFront, layout.zCowl]] as const) {
-    for (let k = 1; k <= n; k += 1) cabinZs.push(from + ((to - from) * k) / n);
+  // Cabin stations by priority (see mergeStations): what defines an opening or a shut line stays whole, the shape samples
+  // (fillets, apex, uniform) only fill where they keep their distance. A 9 mm sliver at the roof apex bent its normals.
+  const inCabin = (z: number): boolean => z > layout.zCabinRearBase + 0.002 && z < layout.zCowl - 0.002;
+  const openingZs: number[] = [layout.zCabinRearBase, layout.zRoofRear, layout.zRoofFront, layout.zCowl];
+  for (const z of [wsZHigh, wsZLow]) {
+    if (z > layout.zRoofFront + 0.002 && z < layout.zCowl - 0.002) openingZs.push(z);
+  }
+  if (hasRearWindow) {
+    for (const z of [rearWinZLow, rearWinZHigh]) {
+      if (z > layout.zCabinRearBase + 0.002 && z < layout.zRoofRear - 0.002) openingZs.push(z);
+    }
+  }
+  for (const door of layout.doors) {
+    const gaps = doorEdgeGaps(layout, door);
+    for (const z of [door.zRear, door.zRear + gaps.rear, Math.min(door.zFront, layout.zCowl), Math.min(door.zFront, layout.zCowl) - gaps.front]) {
+      if (z > layout.zCabinRearBase + 1e-4 && z < layout.zCowl - 1e-4) openingZs.push(z);
+    }
+  }
+  // The targa panel is cut along exact stations: front edge under the header, rear edge where the arch begins.
+  if (isTarga) {
+    for (const z of [targaArchZ(layout) + TARGA_ARCH_HALF_WIDTH, layout.zRoofFront - 0.04]) {
+      if (inCabin(z)) openingZs.push(z);
+    }
   }
   // Sample the front & rear roof header fillets smoothly so roofLoft and side frames share the exact arched curve.
   const filletZs =
@@ -515,30 +654,26 @@ export function buildCarBody(
           layout.zRoofRear - rR, layout.zRoofRear - rR * 0.5, layout.zRoofRear + rR * 0.5, layout.zRoofRear + rR,
         ]
       : [layout.zRoofFront - rF, layout.zRoofFront + rF, layout.zRoofRear - rR, layout.zRoofRear + rR];
-  for (const z of filletZs) {
-    if (z > layout.zCabinRearBase + 0.002 && z < layout.zCowl - 0.002) cabinZs.push(z);
+  const uniformZs: number[] = [];
+  for (const [from, to] of [[layout.zCabinRearBase, layout.zRoofRear], [layout.zRoofRear, layout.zRoofFront], [layout.zRoofFront, layout.zCowl]] as const) {
+    for (let k = 1; k <= n; k += 1) uniformZs.push(from + ((to - from) * k) / n);
   }
-  for (const z of [wsZHigh, wsZLow]) {
-    if (z > layout.zRoofFront + 0.002 && z < layout.zCowl - 0.002) cabinZs.push(z);
-  }
-  if (hasRearWindow) {
-    for (const z of [rearWinZLow, rearWinZHigh]) {
-      if (z > layout.zCabinRearBase + 0.002 && z < layout.zRoofRear - 0.002) cabinZs.push(z);
-    }
-  }
-  for (const door of layout.doors) {
-    const gaps = doorEdgeGaps(layout, door);
-    for (const z of [door.zRear, door.zRear + gaps.rear, Math.min(door.zFront, layout.zCowl), Math.min(door.zFront, layout.zCowl) - gaps.front]) {
-      if (z > layout.zCabinRearBase + 1e-4 && z < layout.zCowl - 1e-4) cabinZs.push(z);
-    }
-  }
-  // The targa panel is cut along exact stations: front edge under the header, rear edge where the arch begins.
-  if (isTarga) {
-    for (const z of [targaArchZ(layout) + TARGA_ARCH_HALF_WIDTH, layout.zRoofFront - 0.04]) {
-      if (z > layout.zCabinRearBase + 0.002 && z < layout.zCowl - 0.002) cabinZs.push(z);
-    }
-  }
-  const cabinUnique = Array.from(new Set(cabinZs.map((z) => Math.round(z * 1e5) / 1e5))).sort((a, b) => a - b);
+  const cabinMerged = mergeStations(uniqueZs(openingZs), [...filletZs.filter(inCabin), layout.zRoofApex, roofMidZ], uniformZs);
+  // The roof crown between the two header fillets keeps its normals on the surface: grade the slices there (full detail only).
+  // Curvature read 10 mm either side, never reaching into a header fillet (whose own, much tighter, curvature would leak in).
+  const crownFrom = layout.zRoofRear + rR;
+  const crownTo = layout.zRoofFront - rF;
+  const roofCurvatureAt = (z: number): number => {
+    const at = Math.min(Math.max(z, crownFrom + CROWN_PROBE_METERS), crownTo - CROWN_PROBE_METERS);
+    return Math.abs(cabinTopAt(layout, at - CROWN_PROBE_METERS) - 2 * cabinTopAt(layout, at) + cabinTopAt(layout, at + CROWN_PROBE_METERS)) / CROWN_PROBE_METERS ** 2;
+  };
+  const cabinUnique = resolution.cabinStations >= 8
+    ? gradeStations(cabinMerged, roofCurvatureAt, crownFrom, crownTo, ROOF_NORMAL_TOLERANCE_RADIANS)
+    : cabinMerged;
+  // The window openings (and the appliques inset from the same rail) are clipped against the cant rail sampled at every candidate station, merged or not:
+  // the glazing module picks its frame style by the corner count of an opening, so the stations the loft keeps (or grades)
+  // must not change that count (the door frames came and went on six presets). The shape differs by microns.
+  const railSampleZs = Array.from(new Set([...openingZs, ...filletZs.filter(inCabin), layout.zRoofApex, roofMidZ, ...uniformZs].map((z) => Math.round(z * 1e5) / 1e5))).sort((a, b) => a - b);
   const hasHatch = layout.rearOpening === 'hatch';
   const hatchInnerHalfWidth = rearPortalHalfWidth(layout);
   const cabinFor = (z: number, yTopOverride?: number): ProfilePoint[] => {
@@ -599,7 +734,7 @@ export function buildCarBody(
           ? 0.12
           : 0.085));
 
-  const doorRailBounds = cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: roofFrameInset, cPillar: 0.085 * layout.pillarScale });
+  const doorRailBounds = cantRailInsetBounds(layout, railSampleZs, { aPillar: aPillarInset, roof: roofFrameInset, cPillar: 0.085 * layout.pillarScale });
 
   const apertures: ApertureSocket[] = [];
   const fixedSideMeshes: MeshData[] = [];
@@ -620,9 +755,9 @@ export function buildCarBody(
           zAtMost(layout.zDoorsRear - windowGap),
           zAtLeast(layout.zCabinRearBase + Math.max(0.08, cInset * 0.72)),
           windowBottomBound,
-          ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: roofFrameInset, cPillar: cInset }),
+          ...cantRailInsetBounds(layout, railSampleZs, { aPillar: aPillarInset, roof: roofFrameInset, cPillar: cInset }),
         ];
-        quarter2D = windowPolygon2D(rearOuter, qBounds, 0.12);
+        quarter2D = windowPolygon2D(buildSideSpanOuter(layout, layout.zCabinRearBase, layout.zDoorsRear, railSampleZs), qBounds, 0.12);
         if (quarter2D) break;
       }
       if (quarter2D) {
@@ -656,7 +791,7 @@ export function buildCarBody(
             zAtLeast(qMaxZ - 0.002),
             zAtMost(layout.zDoorsRear),
             aboveBeltline(layout, beltFrontY - 0.008, beltRise),
-            ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 * layout.pillarScale }),
+            ...cantRailInsetBounds(layout, railSampleZs, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 * layout.pillarScale }),
           ]);
           const cDivMesh = buildSideFrameMesh(side, layout, tumblehome, cDivPoly, null, TRIM_NORMAL_OFFSET);
           if (cDivMesh) fixedPillarTrimMeshes.push(cDivMesh);
@@ -673,7 +808,7 @@ export function buildCarBody(
       const sailGusset = clipPolygonByBounds(sailOuter, [
         zAtLeast(firstDoorFront + 0.004),
         aboveBeltline(layout, beltFrontY - 0.02, beltRise),
-        ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: roofFrameInset, cPillar: 0.08 * layout.pillarScale }),
+        ...cantRailInsetBounds(layout, railSampleZs, { aPillar: aPillarInset, roof: roofFrameInset, cPillar: 0.08 * layout.pillarScale }),
       ]);
       const sailGussetMesh = buildSideFrameMesh(side, layout, tumblehome, sailGusset, null, TRIM_NORMAL_OFFSET);
       if (sailGussetMesh) fixedPillarTrimMeshes.push(sailGussetMesh);
@@ -752,7 +887,8 @@ export function buildCarBody(
         mesh: relativeToOrigin(extraBrightTrim, origin), position: origin, attachGroup: group,
       });
     }
-    const inner = mergeMeshes(skins.map((skin) => buildInnerShell(skin.mesh, INNER_SHELL)));
+    // The offset drops the faces it flips (tight corners), which leaves their vertices unused.
+    const inner = compactUnusedVertices(mergeMeshes(skins.map((skin) => buildInnerShell(skin.mesh, INNER_SHELL))));
     parts.push({
       partId: `${group}.inner`, label: `${label} (lado interno)`, ownerModule: OWNER, tags: ['interior', ...tags], materialSlot: 'interior', material: materials.inner,
       mesh: relativeToOrigin(inner, origin), position: origin, attachGroup: group,
@@ -774,7 +910,7 @@ export function buildCarBody(
     const doorWin2D = isOpenRoof
       ? null
       : windowPolygon2D(
-          doorOuter,
+          buildSideSpanOuter(layout, frameStart, frameEnd, railSampleZs),
           [zAtLeast(door.zRear + windowGap), zAtMost(door.zFront - windowGap), windowBottomBound, ...doorRailBounds],
           0.12,
         );
@@ -815,7 +951,7 @@ export function buildCarBody(
           zAtLeast(bPillarZ0),
           zAtMost(bPillarZ1),
           aboveBeltline(layout, beltFrontY - 0.008, beltRise),
-          ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 * layout.pillarScale }),
+          ...cantRailInsetBounds(layout, railSampleZs, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 * layout.pillarScale }),
         ]);
         const bMesh = buildSideFrameMesh(door.side, layout, tumblehome, bPoly, null, TRIM_NORMAL_OFFSET);
         if (bMesh) trimPieces.push(bMesh);
@@ -825,7 +961,7 @@ export function buildCarBody(
           zAtLeast(frameStart),
           zAtMost(door.zRear + windowGap - 0.002),
           aboveBeltline(layout, beltFrontY - 0.008, beltRise),
-          ...cantRailInsetBounds(layout, cabinUnique, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 * layout.pillarScale }),
+          ...cantRailInsetBounds(layout, railSampleZs, { aPillar: aPillarInset, roof: 0.018, cPillar: 0.08 * layout.pillarScale }),
         ]);
         const rearDivMesh = buildSideFrameMesh(door.side, layout, tumblehome, rearDivPoly, null, TRIM_NORMAL_OFFSET);
         if (rearDivMesh) trimPieces.push(rearDivMesh);
@@ -1040,7 +1176,7 @@ export function buildCarBody(
   // ---- Monolithic Hatchback / Wagon / SUV Liftgate (continuous roof-to-bumper closure: 4-sided framed upper glass surround + curved beltline tail-roll + lower fascia) ----
   if (hasHatch) {
     const hatchTopZ = Math.max(layout.zCabinRearBase + 0.002, layout.zRoofRear - GAP);
-    const hatchStations: LoftStation[] = cabinStations.filter((station) => station.z < hatchTopZ - 0.001);
+    const hatchStations: LoftStation[] = cabinStations.filter((station) => station.z < hatchTopZ - MIN_STATION_GAP_METERS);
     hatchStations.push({ z: hatchTopZ, points: cabinFor(hatchTopZ) });
     const hatchSkin =
       !isOpenRoof && hatchStations.length >= 2
