@@ -22,12 +22,14 @@ import { weldSeamNormals } from '../../shared/seam-normals';
 import {
   archEdgeAt,
   bedWallAt,
+  beltShelfHalfWidthAt,
   bumperTopY,
   cabinSection,
   cabinSideTopY,
   cabinTopAt,
   deckDropAt,
   greenhouseSideX,
+  greenhouseWallX,
   halfWidthAt,
   lowerIndices,
   lowerSection,
@@ -349,7 +351,7 @@ function buildSideFrameMesh(
   const ySpan = Math.max(0.1, layout.yRoof - layout.yBelt);
 
   const emitVertex = (p: Point2): number => {
-    const x = side * greenhouseSideX(layout, tumblehome, p[1]) + normal[0] * normalOffset;
+    const x = side * greenhouseWallX(layout, tumblehome, p[0], p[1]) + normal[0] * normalOffset;
     const y = p[1] + normal[1] * normalOffset;
     return pushVertex(builder, x, y, p[0], normal[0], normal[1], normal[2], p[0] / 2, (p[1] - layout.yBelt) / ySpan);
   };
@@ -541,10 +543,14 @@ export function buildCarBody(
   const hatchInnerHalfWidth = rearPortalHalfWidth(layout);
   const cabinFor = (z: number, yTopOverride?: number): ProfilePoint[] => {
     const top = yTopOverride ?? cabinTopAt(layout, z);
-    if (!hasHatch) return cabinSection(layout, tumblehome, top, resolution.arcSegments);
     const blendSpan = Math.max(0.06, (layout.zRoofFront - layout.zRoofRear) * 0.45);
     const rearBlend = z <= layout.zRoofRear ? 1 : z >= layout.zRoofRear + blendSpan ? 0 : 1 - (z - layout.zRoofRear) / blendSpan;
-    return cabinSection(layout, tumblehome, top, resolution.arcSegments, hatchInnerHalfWidth - GAP, rearBlend);
+    const section = hasHatch
+      ? cabinSection(layout, tumblehome, top, resolution.arcSegments, hatchInnerHalfWidth - GAP, rearBlend)
+      : cabinSection(layout, tumblehome, top, resolution.arcSegments);
+    // Same hold as the side frames (greenhouseWallX): behind the C pillar the base tucks in with the body's belt shelf.
+    const shelf = beltShelfHalfWidthAt(layout, z);
+    return section.map(([x, y]): ProfilePoint => [Math.min(x, shelf), y]);
   };
   const cabinStations: LoftStation[] = [];
   if (layout.rearVerticalFraction > 0) cabinStations.push({ z: layout.zCabinRearBase, points: cabinFor(layout.zCabinRearBase, layout.yBelt) });
