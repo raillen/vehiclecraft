@@ -3,7 +3,7 @@
 import { RECIPE_SCHEMA_VERSION } from '../../../../app-version';
 import { composeVehicleSchema, type ComposedSchema } from '../../../assets/composition';
 import type { AssetLod, AssetRecipe, Diagnostic, ParameterRecord, ParameterValue } from '../../../assets/contract';
-import { readString } from '../../../assets/parameter-schema';
+import { readNumber, readString } from '../../../assets/parameter-schema';
 import { DEFAULT_SEED } from '../../../assets/seed';
 import { BASE_MODULE } from '../../../modules/base';
 import { GLAZING_MODULE } from '../../../modules/glazing';
@@ -12,15 +12,22 @@ import { describePowertrainFeatures, POWERTRAIN_MODULE } from '../../../modules/
 import { SEATED_HEAD_CLEARANCE, SEATING_MODULE } from '../../../modules/seating';
 import { WHEEL_SET_MODULE } from '../../../modules/wheel-set';
 import { archetypeRange, archetypeWeights, type CarBodyStyle } from './archetypes';
-import { computeCarLayout, computeHoodHeightAt, STEERING_WHEEL_ABOVE_BELT, type CarLayout } from './layout';
-import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch } from './schema';
+import { computeCarLayout, computeHoodHeightAt, lightBarAvailable, MIN_NOSE_TIP_HALF_WIDTH, STEERING_WHEEL_ABOVE_BELT, type CarLayout } from './layout';
+import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch, roofAvailable } from './schema';
 
 export { CAR_FAMILY_ID } from './schema';
 export * from './layout';
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 7;
+export const CAR_GENERATOR_VERSION = 14;
+
+/**
+ * Taillamp styles that need a rear column wide enough for several cells or a lid for the bar. A pickup's lamp sits on the
+ * bed wall (5–8 cm), where only a tall narrow unit fits.
+ */
+const PICKUP_BLOCKED_TAIL_SHAPES: readonly string[] = ['tricolor-block', 'l-cell', 'dual-round', 'triple-round', 'tri-bar'];
+const PICKUP_TAIL_HINT = 'A lanterna da picape fica na parede da caçamba, estreita demais para este formato de várias células. Escolha Vertical alta ou Faixa de LED.';
 
 const COMPOSED: ComposedSchema = composeVehicleSchema(
   { module: BASE_MODULE, overrides: { 'base.paintFinish': { randomWeightsWhen: archetypeWeights.finish } } },
@@ -49,8 +56,25 @@ const COMPOSED: ComposedSchema = composeVehicleSchema(
             },
           },
         },
-        'lights.taillampShape': { randomWeightsWhen: archetypeWeights.taillamp },
+        'lights.taillampShape': {
+          randomWeightsWhen: archetypeWeights.taillamp,
+          choiceOverrides: {
+            ...Object.fromEntries(
+              PICKUP_BLOCKED_TAIL_SHAPES.map((shape) => [shape, { availableWhen: (p: ParameterRecord) => p['car.bodyStyle'] !== 'pickup', unavailableHint: PICKUP_TAIL_HINT }]),
+            ),
+            'full-bar': {
+              availableWhen: (p) => p['car.bodyStyle'] !== 'pickup',
+              unavailableHint: 'A barra traseira de ponta a ponta cruza a tampa traseira; a picape tem caçamba e não tem tampa nem porta-malas de carroceria. Escolha Vertical alta ou Faixa de LED.',
+            },
+          },
+        },
         'lights.drlStyle': { randomWeightsWhen: archetypeWeights.drl },
+        'lights.lightBarFront': {
+          toggleAvailability: {
+            availableWhen: lightBarAvailable,
+            unavailableHint: 'A barra de luz dianteira não existe com faróis escamoteáveis (o bico guarda os faróis num bolsão) nem com as frentes de Fórmula e Clássica (sem faixa entre os faróis). Escolha outro farol ou outra frente.',
+          },
+        },
       },
     },
     { module: GLAZING_MODULE },
@@ -95,7 +119,7 @@ export function createDefaultCarRecipe(lod: AssetLod = 0, seed: string = DEFAULT
 /**
  * Deterministic couplings applied before validation by editing commands (ADR-11): switching between a
  * tailgate body (3/5 doors) and a trunk body (2/4 doors) keeps the number of side doors, and enforces
- * coherent roof, seating (6-seat bench) and pop-up headlamp constraints.
+ * coherent roof (open tops only with two side doors), seating (6-seat bench) and pop-up headlamp constraints.
  */
 export function normalizeCarParameters(parameters: ParameterRecord): ParameterRecord {
   const next: Record<string, ParameterValue> = { ...parameters };
@@ -109,13 +133,9 @@ export function normalizeCarParameters(parameters: ParameterRecord): ParameterRe
   }
   const style = next['car.bodyStyle'];
   if (next['car.rearShape'] === 'kammback' && style !== 'hatch' && style !== 'suv') next['car.rearShape'] = 'upright';
-  const roof = next['car.roofType'] ?? 'hardtop';
-  if ((style === 'wagon' || style === 'pickup') && roof !== 'hardtop') {
-    next['car.roofType'] = 'hardtop';
-  }
-  if (style === 'suv' && roof === 'open-cockpit') {
-    next['car.roofType'] = 'convertible-open';
-  }
+  // Open tops need two side doors and a body that has them; the cockpit also needs its own nose (roofAvailable).
+  const roof = String(next['car.roofType'] ?? 'hardtop');
+  if (!roofAvailable(roof, next)) next['car.roofType'] = 'hardtop';
   if (next['car.roofType'] && next['car.roofType'] !== 'hardtop') {
     next['car.sunroof'] = 'none';
     next['car.roofRails'] = false;
@@ -128,6 +148,11 @@ export function normalizeCarParameters(parameters: ParameterRecord): ParameterRe
   if (next['lights.headlampShape'] === 'popup' && nose !== 'wedge' && nose !== 'rounded') {
     next['lights.headlampShape'] = 'rectangular';
   }
+  // A pickup bed holds only a tall narrow lamp: the multi-cell and full-width styles give way to the pillar unit.
+  const tail = next['lights.taillampShape'];
+  if (style === 'pickup' && typeof tail === 'string' && (tail === 'full-bar' || PICKUP_BLOCKED_TAIL_SHAPES.includes(tail))) next['lights.taillampShape'] = 'pillar';
+  // The bar gives way to a pop-up headlamp or a nose without a fascia band (the switch shows why it is unavailable).
+  if (next['lights.lightBarFront'] === true && !lightBarAvailable(next)) next['lights.lightBarFront'] = false;
   return next;
 }
 
@@ -270,6 +295,32 @@ export function validateCarSemantics(parameters: ParameterRecord): readonly Diag
       message: `Os pneus saem ${Math.round(poke * 1000)} mm para fora da lataria: offset (ET) baixo empurra a roda para fora.`,
       hint: 'É o visual "stance". Para a roda ficar dentro do para-lama, aumente o ET (35 é a posição de fábrica) ou reduza a diferença do pneu traseiro.',
       relatedPaths: ['wheels.offsetEtMm', 'wheels.staggerMm', 'wheels.tireWidthMm', 'car.widthMeters'],
+    });
+  }
+
+  // The plan teardrop (ADR-14) starts past the arches, so it never narrows the body over a tire. It is capped where the
+  // outline would turn past 45°, where the nose tip would lose the flat center for the plate and lamps, and where a cabin
+  // that runs to the tail would overhang the lower body; a request past the cap still builds, with this warning.
+  const askedNose = (Math.max(0, readNumber(parameters, 'car.noseTaperPct')) / 100) * layout.halfWidth;
+  if (askedNose - layout.noseTaper > 0.001) {
+    const steep = layout.noseTaper >= (layout.zNose - layout.zNoseTaperStart) / 2 - 1e-9;
+    diagnostics.push({
+      code: 'CAR_NOSE_TAPER_LIMITED', severity: 'warning', path: 'parameters.car.noseTaperPct',
+      message: `O afinamento pedido do nariz (${fmt(askedNose * 100)} cm por lado) foi limitado a ${fmt(layout.noseTaper * 100)} cm: ${steep ? 'entre a caixa de roda e a ponta falta comprimento para a curva não passar de 45°' : `a ponta do nariz precisa de pelo menos ${fmt(MIN_NOSE_TIP_HALF_WIDTH * 2)} m de largura para a placa e os faróis`}.`,
+      hint: steep ? 'Aumente o balanço dianteiro ou o comprimento do carro, ou peça menos afinamento.' : 'Diminua a curvatura do para-choque dianteiro, aumente a largura do carro ou peça menos afinamento.',
+      relatedPaths: ['car.noseTaperPct', 'car.frontBumperCurvature', 'car.widthMeters', 'car.frontOverhangRatio', 'car.lengthMeters'],
+    });
+  }
+  const askedTail = (Math.max(0, readNumber(parameters, 'car.tailTaperPct')) / 100) * layout.halfWidth;
+  if (askedTail - layout.tailTaper > 0.001) {
+    const steep = layout.tailTaper >= (layout.zTailTaperStart - layout.zTail) / 2 - 1e-9;
+    diagnostics.push({
+      code: 'CAR_TAIL_TAPER_LIMITED', severity: 'warning', path: 'parameters.car.tailTaperPct',
+      message: `O afinamento pedido da traseira (${fmt(askedTail * 100)} cm por lado) foi limitado a ${fmt(layout.tailTaper * 100)} cm: ${steep ? 'entre a caixa de roda e a ponta falta comprimento para a curva não passar de 45°' : 'nesta carroceria a cabine vai até a traseira e o teto ficaria para fora da lataria'}.`,
+      hint: steep
+        ? 'Aumente o balanço traseiro ou o comprimento do carro, ou peça menos afinamento.'
+        : 'Para um boat tail mais forte use um sedã ou uma picape (a cabine termina antes da traseira); em hatch, perua e SUV, linha de caráter Lisa e uma época de vinco suave dão mais folga.',
+      relatedPaths: ['car.tailTaperPct', 'car.bodyStyle', 'car.era', 'car.characterLine', 'car.lengthMeters'],
     });
   }
 

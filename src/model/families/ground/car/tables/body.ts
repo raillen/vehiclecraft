@@ -1,0 +1,168 @@
+// Era- and style-dependent body numbers of the car (Fase 1.3 of IMPLEMENTATION_PLAN, CC-07): every table is keyed by
+// a closed union, so adding an era or a nose shape fails to compile until its row exists.
+// Origin of all values: the literals that sat inline in layout.ts / build.ts before Fase 1.3, calibrated by eye against
+// references while the car was built (no blueprint measurement); moving them changed no number.
+import type { CarBodyStyle, CarEra } from '../archetypes';
+import type { NoseShape, RearShape } from './types';
+
+/**
+ * Plan-view corner radius of the nose (meters, before the era scale). Modern cars round the front corners by
+ * 0,30–0,45 m in plan (headlamps wrap into the fender); boxy and vintage noses stay nearly square.
+ */
+export const NOSE_CORNER_RADIUS: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.36,
+  wedge: 0.3,
+  boxy: 0.11,
+  'aero-formula': 0.19,
+  'vintage-brass': 0.04,
+};
+
+/**
+ * Plan-view nose corner width as a fraction of the half width (unitless). Real fronts are bowed in plan: from above,
+ * the fascia is a curve with only a short flat center (≈ grille width), not a flat wall with rounded corners.
+ */
+export const NOSE_CORNER_WIDTH_FRACTION: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.5,
+  wedge: 0.46,
+  boxy: 0.13,
+  'aero-formula': 0.28,
+  'vintage-brass': 0.05,
+};
+
+/**
+ * Hood leading-edge drop below the beltline as a fraction of the total height (unitless). The hood of a two-box car is
+ * almost flat: the nose top sits at ~58–64 % of the height on hatches and sedans (dossier Apêndice B.1/C.2),
+ * i.e. 0,05–0,10 × H under a 0,62–0,66 × H beltline. A larger drop turns any body into a one-box van.
+ */
+export const HOOD_DROP_FRACTION: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.07,
+  // Sports wedges still keep the nose top at ≥ 52 % of the height (coupé band of the dossier).
+  wedge: 0.085,
+  boxy: 0.035,
+  'aero-formula': 0.15,
+  'vintage-brass': 0.014,
+};
+
+/**
+ * Side-view nose roll: horizontal reach (meters, before the era scale) of the curve that turns the hood into the
+ * fascia. Together with NOSE_ROLL_DROP it forms a quarter ellipse, so the fascia leans back like a real front end
+ * instead of a vertical wall under a sharp hood edge.
+ */
+export const NOSE_ROLL: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.2,
+  wedge: 0.24,
+  boxy: 0.05,
+  'aero-formula': 0.11,
+  'vintage-brass': 0.03,
+};
+
+/** Vertical drop (meters) of the nose roll, before the era scale and the fascia-height cap. */
+export const NOSE_ROLL_DROP: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.15,
+  wedge: 0.12,
+  boxy: 0.045,
+  'aero-formula': 0.08,
+  'vintage-brass': 0.03,
+};
+
+/** Reach (meters, before the era scale) of the roll under the chin of the fascia. */
+export const CHIN_ROLL: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.105,
+  wedge: 0.085,
+  boxy: 0.04,
+  'aero-formula': 0.06,
+  'vintage-brass': 0.03,
+};
+
+/**
+ * Standard plan-view taper of the nose: fraction of the half width lost at the tip (unitless), quadratic from the
+ * cowl. Wedges narrow the most, boxy and vintage fronts barely; the F1 nose is a long needle.
+ */
+export const NOSE_TAPER: Readonly<Record<NoseShape, number>> = {
+  rounded: 0.034,
+  wedge: 0.052,
+  boxy: 0.012,
+  'aero-formula': 0.24,
+  'vintage-brass': 0.012,
+};
+
+/**
+ * Shoulder radius (meters) of the body section where the side turns into the hood/deck. Era sets the surfacing:
+ * crisp 80s edges, soft 90s, taut 2000s/modern shoulders. The greenhouse sits inboard of it (see greenhouseInset).
+ */
+export const ERA_SHOULDER_RADIUS: Readonly<Record<CarEra, number>> = {
+  eighties: 0.03,
+  nineties: 0.052,
+  'two-thousands': 0.058,
+  modern: 0.064,
+};
+
+/** Era multiplier (unitless) of the plan-view nose corner radius and width: 80s noses are nearly square. */
+export const ERA_CORNER_SCALE: Readonly<Record<CarEra, number>> = {
+  eighties: 0.45,
+  nineties: 0.8,
+  'two-thousands': 0.95,
+  modern: 1.0,
+};
+
+/** Era multiplier (unitless) of the side-view roll of the nose and tail (reach, drop and chin). */
+export const ERA_ROLL_SCALE: Readonly<Record<CarEra, number>> = {
+  eighties: 0.62,
+  nineties: 1.0,
+  'two-thousands': 0.95,
+  modern: 0.92,
+};
+
+/**
+ * Era floor and extra (meters) of the character crease: the crease is raised to `floor`, then `extra` is added, and
+ * the sum is capped by MAX_CREASE_METERS. `null` keeps the crease the parameter asked for (90s surfaces stay as drawn).
+ */
+export const ERA_CREASE: Readonly<Record<CarEra, { readonly floor: number; readonly extra: number } | null>> = {
+  eighties: { floor: 0.005, extra: 0 },
+  nineties: null,
+  'two-thousands': { floor: 0.004, extra: 0 },
+  modern: { floor: 0.008, extra: 0.004 },
+};
+
+/**
+ * Beltline rise (meters) added to the layout's `beltRiseDelta`, by era: shoulders rose through the decades. Boxy
+ * classics and pickups use BELT_RISE_BOXY instead (the eighties row equals it, since every 80s car is a boxy classic).
+ */
+export const ERA_BELT_RISE: Readonly<Record<CarEra, number>> = {
+  eighties: 0.005,
+  nineties: 0.024,
+  'two-thousands': 0.04,
+  modern: 0.054,
+};
+
+/** Beltline rise (meters) of boxy classics (boxy nose with upright rear, or any 80s car) and of pickups. */
+export const BELT_RISE_BOXY = 0.005;
+
+/**
+ * Rear glass angle from vertical (degrees) and kammback vertical fraction (unitless) per body style × rear shape.
+ * Sedan C pillars run 35–50° from the horizontal (40–55° from vertical); the old 56/66° described an extreme
+ * fastback and stole ~0,2 m of roof (dossier Apêndice C.2).
+ */
+export const REAR_ANGLES: Readonly<Record<CarBodyStyle, Readonly<Record<RearShape, readonly [number, number]>>>> = {
+  hatch: { upright: [14, 0], sloped: [46, 0], kammback: [36, 0.28] },
+  wagon: { upright: [9, 0], sloped: [24, 0], kammback: [9, 0] },
+  suv: { upright: [11, 0], sloped: [32, 0], kammback: [26, 0.24] },
+  sedan: { upright: [48, 0], sloped: [58, 0], kammback: [48, 0] },
+  pickup: { upright: [5, 0], sloped: [5, 0], kammback: [5, 0] },
+};
+
+/** Era multiplier (unitless) of the sill radius: 80s sills are crisp. */
+export const ERA_SILL_RADIUS_SCALE: Readonly<Record<CarEra, number>> = {
+  eighties: 0.72,
+  nineties: 1,
+  'two-thousands': 1,
+  modern: 1,
+};
+
+/** Era multiplier (unitless) of the inward tuck of the lower side: boxy 80s sides stay vertical, modern ones tuck more. */
+export const ERA_TUCK_SCALE: Readonly<Record<CarEra, number>> = {
+  eighties: 0.55,
+  nineties: 1.0,
+  'two-thousands': 1.0,
+  modern: 1.1,
+};

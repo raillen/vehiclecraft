@@ -22,6 +22,7 @@ Registro canônico das decisões difíceis de reverter. O código e as fichas ci
 | [ADR-14](adr-14-deformacoes-carroceria.md) | Deformações da carroceria no estilo DrivAerNet (para-lama, colunas, difusor, rampa, tampa, para-choque) | aceita | deformação que não caiba numa função de seção |
 | [ADR-17](adr-17-movimento-raiz.md) | Reprodução de clipes com loop, movimento do veículo inteiro (`drive`) e câmera que acompanha | provisória | trajetória não circular, movimento fora do chão ou combinação de clipes |
 | [ADR-18](adr-18-modo-dirigir.md) | Modo Dirigir: circuito traçado do desenho, física arcade pura, lombadas e câmera de perseguição com mola | provisória | várias pistas, adversários, desempenho por carro, toque/gamepad |
+| [ADR-19](adr-19-retrovisores-macanetas.md) | Retrovisores e maçanetas no estilo DrivAerNet (grupos C e F): pose da cabeça e da maçaneta sobre a pele real | aceita | maçaneta embutida ou retrovisor por câmera |
 
 ## Quando criar um ADR
 

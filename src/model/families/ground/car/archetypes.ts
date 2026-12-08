@@ -94,6 +94,22 @@ type WeightTable = Readonly<Record<string, number>>;
 const byEra = (table: Readonly<Record<CarEra, WeightTable>>) => (p: ParameterRecord): WeightTable => table[eraOf(p)];
 const byStyle = (table: Readonly<Record<CarBodyStyle, WeightTable>>) => (p: ParameterRecord): WeightTable => table[styleOf(p)];
 
+const TAILLAMP_BY_ERA: Readonly<Record<CarEra, WeightTable>> = {
+  eighties: { 'vertical-strip': 2, 'horizontal-bar': 2, wraparound: 1, round: 1, 'tricolor-block': 3, pillar: 0.8, 'tri-bar': 0.3, 'dual-round': 0.5, 'triple-round': 0.4, 'l-cell': 0, 'slim-strip': 0, 'full-bar': 0 },
+  nineties: { 'vertical-strip': 2.5, wraparound: 1.5, 'horizontal-bar': 1, round: 0.3, 'tricolor-block': 1, pillar: 1, 'tri-bar': 0.2, 'dual-round': 0.8, 'triple-round': 0.5, 'l-cell': 0.2, 'slim-strip': 0.2, 'full-bar': 0 },
+  'two-thousands': { wraparound: 2.5, 'vertical-strip': 1.5, 'horizontal-bar': 1, round: 0.5, 'tricolor-block': 0.2, pillar: 1, 'tri-bar': 0.2, 'dual-round': 0.4, 'triple-round': 0.3, 'l-cell': 1.2, 'slim-strip': 1, 'full-bar': 0.3 },
+  modern: { 'horizontal-bar': 3, wraparound: 2, 'vertical-strip': 1, round: 0.1, 'tricolor-block': 0, pillar: 1.2, 'tri-bar': 0.1, 'dual-round': 0.1, 'triple-round': 0.05, 'l-cell': 2, 'slim-strip': 2.5, 'full-bar': 2.5 },
+};
+
+/** Multipliers over the era table; a missing shape keeps its weight, 0 removes it (what the body cannot carry). */
+const TAILLAMP_BY_BODY: Readonly<Record<CarBodyStyle, WeightTable>> = {
+  hatch: { 'tricolor-block': 1.2, 'l-cell': 1.5, pillar: 0.6 },
+  sedan: { 'horizontal-bar': 1.3, wraparound: 1.2, pillar: 0.2, 'tri-bar': 1.5, 'dual-round': 1.3, 'triple-round': 1.3, 'full-bar': 1.3, 'l-cell': 0.8 },
+  wagon: { pillar: 3, 'vertical-strip': 1.2, 'full-bar': 0.8, 'dual-round': 0.3, 'triple-round': 0.3, 'tri-bar': 0.3 },
+  suv: { pillar: 2.5, 'full-bar': 1.2, round: 0.2, 'dual-round': 0.2, 'triple-round': 0.2, 'tri-bar': 0.3 },
+  pickup: { 'tricolor-block': 0, 'l-cell': 0, 'dual-round': 0, 'triple-round': 0, 'tri-bar': 0, 'full-bar': 0, pillar: 4, 'vertical-strip': 1.5, 'horizontal-bar': 0.5, wraparound: 0.3, round: 0.1 },
+};
+
 export const archetypeWeights = {
   era: (): WeightTable => ({ eighties: 1, nineties: 1.3, 'two-thousands': 1.2, modern: 1.5 }),
   doorCount: byStyle({
@@ -134,12 +150,15 @@ export const archetypeWeights = {
     'two-thousands': { swept: 3, rectangular: 1, 'twin-round': 0.6, 'slim-led': 0.4, round: 0.2, popup: 0 },
     modern: { 'slim-led': 3, swept: 2, rectangular: 0.3, round: 0.2, 'twin-round': 0.1, popup: 0 },
   }),
-  taillamp: byEra({
-    eighties: { 'vertical-strip': 2, 'horizontal-bar': 2, wraparound: 1, round: 1 },
-    nineties: { 'vertical-strip': 2.5, wraparound: 1.5, 'horizontal-bar': 1, round: 0.3 },
-    'two-thousands': { wraparound: 2.5, 'vertical-strip': 1.5, 'horizontal-bar': 1, round: 0.5 },
-    modern: { 'horizontal-bar': 3, wraparound: 2, 'vertical-strip': 1, round: 0.1 },
-  }),
+  /**
+   * Taillamp style by era, scaled by the body: the 80s tricolor block, the 90s pillar and round pairs of coupes, the 2000s L cells
+   * and the modern thin strips and full-width bars (docs/research/lanternas.md). A pickup bed only holds a tall narrow unit.
+   */
+  taillamp: (p: ParameterRecord): WeightTable => {
+    const era = TAILLAMP_BY_ERA[eraOf(p)];
+    const body = TAILLAMP_BY_BODY[styleOf(p)];
+    return Object.fromEntries(Object.entries(era).map(([shape, weight]) => [shape, weight * (body[shape] ?? 1)]));
+  },
   drl: byEra({
     eighties: { none: 1, strip: 0, ring: 0 },
     nineties: { none: 1, strip: 0.05, ring: 0 },

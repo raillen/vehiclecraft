@@ -4,6 +4,17 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 14; `lights` v7; `seating` v2; `wheel-set` v6; `glazing` e `powertrain` v3.
+
+### Refatorado — Fase 1 (saída idêntica, 07/12/2026)
+
+- `details.ts` virou `details/` por feature (fáscia, traseira, aero, ferragens, especiais). `body.ts` e `interior.ts` viraram pastas `body/` e `interior/`.
+- Valores por era e estilo saíram de `switch` para tabelas em `model/families/ground/car/tables/`.
+- `generateCarAsset` agora só liga as peças: 9 construtores com o contrato `CarFeatureBuilder = (context) => readonly AddPartInput[]`, em ordem fixa em `features/registry.ts`. Sockets, recortes de lâmpada, resolução e montagem dos módulos foram para arquivos próprios.
+- `tests/architecture.test.ts` avisa (sem falhar) quando um arquivo de `generators/ground/car/` passa de 350 linhas.
+- Evidência: golden inalterado; as 57 saídas preset × LOD têm o mesmo sha1 de `JSON.stringify` antes e depois; `npm test` 362/362; `npm run build` verde. Sem bump de versão.
+- Sobra: `body/build.ts` (818 linhas), `interior/build.ts` (695) e `sections.ts` (572) seguem acima do limite brando.
+
 ### Alterado — clipe "Dar uma volta" vira uma manobra (ADR-17)
 
 - **Nova coreografia, 16,1 s:** o carro arranca, **guia um pouco para um lado e para o outro** (zigue-zague de ±2 m, 36 m), segue **em frente**, faz um **drift em meia-volta** (corpo até 38° além do rumo, contra-esterço, traseiras girando mais rápido), volta pela reta e **faz a segunda meia-volta para estacionar onde começou, de frente para onde começou** (posição e rumo fecham em zero). Antes era um círculo rígido de 8 s.
@@ -30,8 +41,6 @@ Histórico factual. Formato: data, o que mudou, evidência.
 - **Ajustes pedidos durante o desenvolvimento:** pista alargada de 10,9 para 15,6 m; a câmera presa ao rumo (que "chicoteava") foi substituída.
 - **Evidência:** `tests/play.test.ts` (física, 400 s de teclas aleatórias sem sair da pista, lombadas, câmera a 30 e 120 qps, texturas sem emenda); Chrome + SwiftShader dirigindo com teclas e mouse, sem erros no console: [capturas](docs/research/capturas/play-2026-12-05.png).
 - **Não verificado:** GPU real, fluidez e sensação de direção; Firefox/Safari; tela de toque; carros muito escalados.
-
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 7; `lights` v5; `seating` v2; `wheel-set` v4; `glazing` e `powertrain` v3.
 
 ### Adicionado — animações: volta em círculo, menu, loop e câmera (ADR-17)
 
@@ -60,6 +69,127 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - **Migração de receitas:** receitas de versões anteriores da mesma família são atualizadas na importação com o aviso `RECIPE_MIGRATED` (parâmetros novos recebem o padrão); versões futuras continuam rejeitadas.
 - **Verificação WebGL versionada:** `tools/capture/` + `scripts/capture.mjs` (Chrome + SwiftShader, sem dependências), com vistas ortográficas e `--hide` para isolar peças.
 - `docs/research/dossie-pesquisa.md` (markdown do dossiê) e `docs/IMPLEMENTATION_PLAN.md`.
+
+### Corrigido — frestas do capô no hot-hatch (`generatorVersion` 14)
+
+- **Trilhos de escoamento do capô na linha de corte real.** A borda do trilho vinha de `halfWidthAt − greenhouseInset − 0,038`, que no hot-hatch caía ~5 cm para dentro da fresta (x 0,715–0,743 contra o corte em 0,794). A fresta mostrava pele clara em vez do batente escuro: dois riscos finos nos cantos do capô. Agora a borda é o ponto `greenhouseBase` do perfil na estação do capô (`body.ts`), o mesmo ponto onde termina o recorte.
+- **Teste de controle do detector de peças soltas** (`tests/roof-types.test.ts`): as vedações levantadas sobem 2 m. Os trilhos agora encostam nas vedações das colunas, e com 0,45 m a cadeia transitiva ainda tocava o carro.
+
+### Alterado — coroa do capô e do teto (`generatorVersion` 13)
+
+Capô e teto ganham coroa de verdade: uma curva contínua no lugar de painéis planos ([ADR-08](docs/decisoes/adr-08-carroceria-loft.md), emenda 5). Revisão: duas mutações pegas pelos testes e capturas em WebGL do hot-hatch, sedã e SUV.
+
+- **Perfil.** A queda vale `coroa·h(u)`, com h′ = c·u^(p−1)·(1−u^n). A inclinação é zero no centro e na borda, então a coroa encontra o ombro e o arco do canto sem quina. Só potências inteiras, para manter o determinismo (`src/generators/ground/car/crown.ts`).
+- **Capô:** p = 3, n = 6, 10 segmentos distribuídos pela curvatura. Cada dobra tem ≤ 1,33° e fica a ≤ 0,42 mm da curva.
+- **Teto:** p = 2, n = 8, 6 segmentos. Cada dobra tem ≤ 1,26° e fica a ≤ 0,34 mm da curva.
+- **Seguem a coroa:** o vidro e o cabeçalho do teto, o teto solar (`roofCrownDropAt`) e, no RX-7, os faróis escamoteáveis e o cofre do motor.
+- **Testes novos:** `tests/crown-profile.test.ts`; casos novos em `tests/station-spacing.test.ts`. O vidro e o teto são conferidos nos dois sentidos: cantos do vidro contra o teto e vértices do cabeçalho contra o vidro.
+- **Golden:** a geometria mudou em 784 de 6303 entradas, só em capô, teto, vidros, estufa e `body.rear-face` das picapes (LOD 0 e 1). Nenhuma peça entrou nem saiu, e portas, rodas, bancos, grade e retrovisores não mudaram. O golden de materiais muda só pelo bump de versão.
+- **Orçamento:** o `car.tuner-rx7` fica em 39 553 triângulos no LOD 0, a 447 do teto de 40 000.
+- **Pendente:** coroa do deck e da tampa traseira; leves estrias no canto do capô do hot-hatch continuam.
+
+### Corrigido — estações do loft, cantos da planta, base da cabine e maçaneta (`generatorVersion` 12)
+
+Resto da entrega da "lata soldada", pedido do mantenedor em 07/12, com a orientação de não limitar polígonos. Dois subagentes trabalharam um de cada vez, cada um numa branch isolada. O revisor conferiu o diff, rodou `tsc` e os testes, refez uma mutação em cada entrega, conferiu o golden com um script independente e comparou capturas WebGL de antes e depois.
+
+- **Estações do loft sem fatias finas nem vértices órfãos** (emenda 4 ao [ADR-08](docs/decisoes/adr-08-carroceria-loft.md)):
+  - estações a menos de 5 mm são fundidas, com prioridade para as que definem frestas e aberturas;
+  - as chaves das portas dos dois lados não se repetem;
+  - vértices sem triângulo saem da malha: eram 288–572 em `body.lower`, agora são 0 nos 3 LODs.
+- **Cantos da planta por flecha.** O nariz e a cauda ganharam uma estação onde o canto começa, e cada faceta fica a no máximo 0,55 mm do contorno real. A dobra entre estações caiu:
+  - nariz: de 10,6–16,3° para 7,0–8,9°;
+  - traseira: de 11,4–14,1° para 7,6–12,9°;
+  - cantos pequenos (4–9 cm): de 15–31° para 13–17°.
+- **Borda do capô sem ondulações.** A causa eram duas estações a 0,9 mm uma da outra e dobras desiguais em sequência, nascidas da grade do painel misturada às estações de canto.
+- **Teto graduado.** As fatias vizinhas crescem aos poucos. O desvio da normal caiu de 0,57° para ≤ 0,24°, e o limite do teste passou de 0,6° para 0,3°, igual ao do capô.
+- **Base da cabine segue a carroceria no fim da cauda.** No hatch, na perua e no SUV a cabine passava até 11,3 mm para fora da base da carroceria nos primeiros 3 cm. A medição anterior, de 6,6 mm, perdia o primeiro centímetro. Agora a margem medida na malha é 0,000 mm em 636 receitas. Os vidros continuam no plano exato.
+- **Concha da maçaneta segue a pele dobrada** ([ADR-19](docs/decisoes/adr-19-retrovisores-macanetas.md)). O vinco passa pelo meio da concha, e antes as bordas ficavam de −3,0 a +5,8 mm da pele. Agora o anel de trás fica a 0,5 mm e as arestas a ≤ 1,2 mm, em 648 portas. A alça dobra junto, cerca de 2°.
+- **Cauda com porta-malas sem a faceta final larga.** O teste de `fitment` contava a borda da abertura da tampa como fresta aberta e obrigava as estações a ficar a 24 mm da cauda; a última faceta do canto saía com 6–10 mm de flecha nos sedãs, roadsters e cupês. Por decisão do mantenedor, o teste passou a contar só as arestas que cruzam o carro, e essas traseiras seguem a regra dos outros cantos (`tests/station-spacing.test.ts` deixou de pular as traseiras com porta-malas).
+- **Orçamento de triângulos:** de 36 000 / 18 000 / 9 000 para 40 000 / 20 000 / 10 000 (`CAR_TRIANGLE_BUDGET`). Nenhum preset cresceu mais de 665 triângulos no LOD 0.
+- **Testes novos:** `tests/station-spacing.test.ts`; casos novos em `tests/crease-profile.test.ts` e `tests/mirrors-handles.test.ts`.
+- **Golden:** a geometria mudou em 1136 entradas. São 342 da cabine e da maçaneta, 766 das estações e 28 da cauda com porta-malas, em faróis, lanternas, portas, carroceria, tampas e interior. Nenhuma peça de roda mudou. O golden de materiais muda só pelo bump de versão.
+- **Pendente:**
+  - restam leves estrias no canto mais distante do capô do hot-hatch em 3/4;
+  - coroa verdadeira do capô e do teto;
+  - filete no tuck do ombro;
+  - a calibração de 0,55 mm é justa para o teste da linha de vinco em `plan-taper.test.ts` (0,5 mm falha).
+
+### Corrigido — superfície sem "lata soldada" e peças assentadas (`generatorVersion` 11, `wheel-set` v6)
+
+Pedido do mantenedor em 06/12: "dá a impressão que o carro é um monte de lata soldada… quando você altera a linha de caráter fica pior ainda". Um subagente fez a análise só lendo o código, com medições. Outros dois implementaram, cada um numa branch isolada. O revisor conferiu o diff, rodou `tsc` e os testes, refez uma mutação em cada entrega, conferiu o golden com um script independente e comparou capturas WebGL de antes e depois.
+
+- **Normais ponderadas por ângulo** (`recomputeSmoothNormals`, emenda ao [ADR-08](docs/decisoes/adr-08-carroceria-loft.md)). Antes, a média ponderada por área deixava uma fatia fina do loft com a normal de um lado só, e isso aparecia como faixas no capô e no teto. Desvio da normal em relação à geometria: capô de 0,56° para 0,28°; teto de 1,12° para 0,55°.
+- **Normais soldadas nas emendas** (`src/generators/shared/seam-normals.ts`). Cada painel calculava a sombra só com as próprias faces, então porta, capô e tampa pareciam chapas soldadas. Degraus de sombreamento, máximo antes → depois:
+  - porta×soleira: 12,6° → 0;
+  - porta×porta: 7,6° → 0;
+  - capô×corpo: 16,3° → 1,1°;
+  - tampa×corpo: 22,1° → 2,5°;
+  - pontas dos arcos de roda: 23,6° → 0,1°.
+
+  As tampas planas e o cinturão ficam de fora da solda, porque a aresta deles é intencional. As cascas internas acompanham as normais novas (até 8,6 mm no forro).
+- **Vinco sem degrau sobre o farol.** Onde o capô ou a tampa caem, o vinco era espremido numa folga de 4 mm e virava um degrau quase horizontal (até 77° da vertical), que crescia com a linha de caráter. Agora ele acompanha o ombro: folga ≥ 20 mm e no máximo 39° da vertical, em 5 carrocerias × 4 linhas × 4 épocas × 3 narizes × para-lama −25/0/+55 mm. A profundidade do vinco por época fica dentro da margem da estufa (`eraCrease` ≤ 18 mm).
+- **Fresta única no pilar B:** 4,4 → 2,2 mm, igual à fresta entre porta e corpo.
+- **Maçaneta assentada** ([ADR-19](docs/decisoes/adr-19-retrovisores-macanetas.md)). A concha pousa 0,5–1,5 mm atrás da pele real da porta, inclinada para o plano dela; antes flutuava 4–22 mm nas épocas 2000 e atual. O limite de subida passa a ser medido em todas as portas.
+- **Pé do retrovisor assentado.** Antes pairava à frente do para-brisa em 15 dos 19 presets. Agora segue a coluna e apoia na cabine, a 0,3–0,7 mm, sem invadir o vidro, nas poses extremas do ADR-17.
+- **Calota `steel-hubcap` dentro do pneu.** Saía até 9 mm em pneu 135 com `rimDepth` 0.
+- **Lábio do aro sem dobra.** O erro `GEOM_WINDING_MISMATCH` em aros de 12" e 13" com face rente foi corrigido (`wheel-set` v6).
+- **Testes novos:**
+  - `tests/seam-shading.test.ts`, `tests/crease-profile.test.ts`, `tests/shading-metrics.ts`;
+  - casos novos em `tests/mirrors-handles.test.ts` e `tests/wheels.test.ts`.
+- **Golden:** a geometria mudou em 1766 entradas, todas em carroceria, portas, faróis, grade, vidros e interior. Nenhuma peça de roda mudou, porque nenhum preset usa a combinação de calota e aro corrigida.
+- **Pendente:**
+  - ondulações curtas na borda do capô, perto do nariz;
+  - teto ainda a 0,55° (a meta era 0,3°): exige deduplicar as estações;
+  - estações de canto da planta;
+  - filete no tuck do ombro;
+  - base da cabine acompanhando a carroceria no fim da cauda (sobra de até 6,6 mm);
+  - concha da maçaneta plana sobre a pele dobrada: as bordas ficam até 7,3 mm.
+
+### Corrigido — lanternas traseiras, conversível, targa e monoposto (`generatorVersion` 10, `lights` v7)
+
+Pedidos do mantenedor em 06/12. Cada entrega foi feita por um subagente numa branch isolada e revisada antes de integrar: diff, `tsc`, testes, uma mutação refeita pelo revisor e capturas WebGL de antes e depois. O revisor também conferiu o golden com um script independente.
+
+- **Lanternas traseiras com variedade real** (`lights.taillampShape`, de 4 para 12 cards). São 8 estilos novos, cada um com contorno e emissores próprios:
+  - bloco tricolor dos anos 80;
+  - vertical alta (perua, SUV, picape);
+  - célula em L;
+  - dupla e tripla redonda;
+  - três barras;
+  - faixa fina de LED;
+  - barra de ponta a ponta, que cruza a tampa traseira e abre com ela (soquete `lamp.bar.rear` com `attachGroup`; aviso `CAR_TAIL_BAR_NO_ROOM`).
+
+  A picape só aceita estilos que cabem na lateral da caçamba. O sorteio pondera por época e carroceria. Nove presets passaram a usar a lanterna do carro de referência: Uno, Golf, GR Yaris, RX-7, ID.3, perua, SUV e as duas picapes. A pesquisa e as fontes estão em [docs/research/lanternas.md](docs/research/lanternas.md); Uno, Strada, Hilux e o L do Golf ficaram marcados "a confirmar". Teste: `tests/taillamps.test.ts` (24).
+- **Conversível sem peças soltas e com a capota no lugar.**
+  - A barra preta que flutuava sobre a traseira era a vedação da abertura do hatch, que continuava sendo gerada sem teto.
+  - A cobertura da capota recolhida ficava presa à coluna B por um número fixo, por isso caía sobre o banco traseiro dos carros de 4 portas. Agora ela começa atrás dos encostos dianteiros (`frontSeatBackZ`) e vai até o porta-malas, com os arcos santantônio cravados nela.
+  - Conversível, capota de lona e targa passam a exigir 2 portas laterais (sedã de 2 portas, hatch e SUV de 3). Fora disso a validação devolve `PARAM_CHOICE_UNAVAILABLE` com o motivo, e a edição volta ao teto rígido.
+  - Fontes: Wikipedia (Convertible, Targa top, CR-X del Sol, Formula One car).
+- **Targa com sentido.** O arco estrutural fica logo atrás dos encostos dianteiros (`targaArchZ`). O painel removido termina nele, e a traseira segue fechada.
+- **Monoposto.** A cobertura do motor fica atrás do banco único. O airbox, com a boca na face dianteira, é o ponto mais alto, e a barbatana desce até a asa (antes o perfil fazia um serrote). O cockpit aberto passa a exigir a frente Monoposto F1 ou Radiador 1900.
+- **Testes:** `tests/roof-types.test.ts` (19) e o detector de peça solta `tests/mesh-detectors.ts`.
+- **Golden:** a geometria mudou em 309 entradas, todas esperadas: 294 em peças de lanterna e nos recortes da traseira dos 9 presets, e 15 em `body.special-*` do roadster e do F1. Os materiais foram regravados pela semente das versões novas.
+- **Fora desta entrega:**
+  - animação de dobra da capota (exige pivô articulado e ADR);
+  - lanterna em C, lanterna que sobe pela coluna, luz de chuva do F1 e terceira luz de freio.
+
+### Corrigido — pneu, para-lama e Aleatório (`generatorVersion` 9, `wheel-set` v5)
+
+Pedidos do mantenedor em 06/12, implementados por subagentes em branches isoladas e revisados antes de integrar. A revisão incluiu diff, `tsc`, testes, uma mutação refeita pelo revisor, um diff independente do golden e capturas WebGL de antes e depois.
+
+- **Pneu fechado e aro assentado** (`wheel-set` v5). Antes, de lado, o pneu parecia incompleto e o aro parecia flutuar: havia um vão de 12,5 mm axial e 5,3 mm radial num 175/65 R14. Agora pneu e aro leem as mesmas medidas (`rimSeat`). O talão fica a 0,72 da meia-largura do pneu, encostado no flange do aro, e um forro interno fecha o pneu. A face do aro e o freio foram uns 0,16 da meia-largura para fora. No LOD2 cada pneu ganhou 24 triângulos. Teste: `tests/wheels.test.ts` (+6), com vão ≤ 1 mm em todos os estilos, larguras, perfis, aros e LODs.
+- **Para-lama como flange** (`car.archFlareMeters`, opção A). Antes, o alargador era um sino em volta de cada eixo e, visto de cima, formava bolhas. Agora fica cheio da roda até a ponta do carro e some ao longo de 0,6 m, rumo às portas, por smootherstep (C², sem quina). Para-choques, fáscia, lanternas, maçaneta e a parede da caçamba da picape leem a mesma largura. Com a saliência 0, nada muda: 100 de 100 receitas deram hash idêntico. No golden, mudaram só os 4 presets com alargador. Teste: `tests/body-morphs.test.ts` (grupo "fender flange"), mais 20 cenários de detector com −25 e +55 mm.
+- **"Aleatório" sorteia de verdade.** Antes, o contador de sementes voltava a 1 a cada recarga da página, então a sequência de sorteios se repetia: duas sessões davam `seed-32710744` no primeiro clique. Agora cada clique, no botão geral e no sorteio por grupo, usa uma semente nova de `crypto.getRandomValues` (`src/ui/random-seed.ts`). `recipe.randomize` com `seed` explícita continua determinístico. O carro novo e os presets mantêm a própria semente, para continuarem reproduzíveis. Medição: em 30 cliques em duas sessões, antes as duas sequências eram iguais em 30 de 30 posições; agora são iguais em 0 de 30. No navegador, o primeiro clique após recarregar a página deu uma semente diferente. Testes: `tests/random-seed.test.ts` (8) e `tests/commands.test.ts` (+3).
+- **Golden:** a geometria mudou só em peças `wheel.*` (760 entradas, todos os presets) e nos 4 presets com alargador (650 entradas de carroceria). A conferência foi feita por script independente. Os materiais foram regravados pela semente das versões novas.
+
+### Adicionado — barra de luz, planta em gota, retrovisores e maçanetas (`generatorVersion` 8, `lights` v6)
+
+Implementado por subagentes em branches isoladas e revisado antes de integrar (diff, `tsc`, testes, mutação refeita pelo revisor, capturas WebGL).
+
+- **Barra de luz dianteira** (`lights.lightBarFront`, plano 3.2): filete de LED embutido e conforme ao nariz, de um farol ao outro no topo da fáscia, canal `drl`, com a grade cedendo (aviso `CAR_LIGHT_BAR_NO_ROOM` quando não cabe). Indisponível com farol escamoteável e com frentes de Fórmula e Clássica, com o motivo no interruptor (contrato novo: `availableWhen`/`unavailableHint` em opções liga/desliga, erro `PARAM_TOGGLE_UNAVAILABLE`). `tests/light-bar.test.ts` (24).
+- **Planta em gota do DrivAer** (`car.noseTaperPct` −2…+10 %, `car.tailTaperPct` −1…+10 %, ADR-14): nariz e traseira afinam em planta a partir de 4 cm depois das caixas de roda (pneus sempre cobertos), com limites avisados (`CAR_NOSE_TAPER_LIMITED`, `CAR_TAIL_TAPER_LIMITED`). Efeito discreto: a gota completa do DrivAer pede estufa afinando para trás, o que os vidros planos não permitem. `A_Car_Green_House_Angle` não implementado (sem efeito medido no Cd e já coberto por inclinação do para-brisa e tumblehome). `tests/plan-taper.test.ts` (20); detectores de encaixe passam também nos extremos.
+- **Retrovisores e maçanetas** (DrivAerNet++ C e F, [ADR-19](docs/decisoes/adr-19-retrovisores-macanetas.md)): `mirrorYawDegrees`, `mirrorShiftForwardMm`, `mirrorShiftUpMm` (a cabeça gira e anda, a base fica), `handleThicknessMm`, `handleShiftForwardMm`, `handleShiftUpMm` (a maçaneta desliza sobre a pele real da porta; aviso `CAR_HANDLE_UP_LIMITED` no ombro). `tests/mirrors-handles.test.ts` (28).
+- Golden: geometria de todos os presets **idêntica** com os padrões; só as texturas mudam pela semente das versões novas.
+- Evidência: 256 testes (a contagem de documentos foi atualizada junto); 18 + 10 + 12 mutações dos subagentes e 3 refeitas pelo revisor; capturas WebGL das três entregas; interruptor desabilitado verificado no navegador.
 
 ### Alterado — controles finos, luzes e ponto H (`generatorVersion` 7)
 

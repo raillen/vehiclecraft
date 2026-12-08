@@ -1,13 +1,35 @@
 // Cross-sections of ground.car (ADR-08, ADR-11). Every lower-body station has the same point layout, so
 // doors, hood, trunk and bed are index ranges of one surface:
 //   floor center, floor at well, well top, sill arc, door bottom, crease, crease top, shoulder arc,
-//   T1 (greenhouse base / bed rail inner), T2 (crown / bed wall bottom), T3 (crown / bed floor mid), T4 (center top).
-import { computeHoodHeightAt, ellipseRollAt, rollAt, SHOULDER_TUCK_METERS, type CarLayout } from '../../../model/families/ground/car';
+//   then the top, `crownSegments + 1` points: T1 (greenhouse base / bed rail inner), T2 (rear portal seam on the deck, first
+//   crown point on the hood / bed wall bottom), … down to the center top (the bed's floor center) — the crown of ADR-08, emenda 5.
+import { computeHoodHeightAt, effectiveCreaseDepth, ellipseRollAt, halfWidthAt, rollAt, SHOULDER_TUCK_METERS, type CarLayout } from '../../../model/families/ground/car';
+import {
+  ERA_BUMPER_HEIGHT_FRONT,
+  ERA_BUMPER_HEIGHT_REAR,
+  ERA_ROOF_CORNER_DROP_SCALE,
+  ERA_ROOF_FILLET_SCALE,
+  ERA_SILL_RADIUS_SCALE,
+  ERA_TUCK_SCALE,
+  NOSE_BUMPER_HEIGHT_SCALE,
+} from '../../../model/families/ground/car/tables';
 import type { ProfilePoint } from '../../shared/loft';
+import { crownDrop, crownSamples, HOOD_CROWN_SHAPE, ROOF_CROWN_SHAPE } from './crown';
 
 export const SILL_RADIUS = 0.048;
 export const ROOF_CROWN = 0.02;
 const HOOD_CROWN = 0.034;
+/**
+ * Segments of the transverse crown at full detail (ADR-08, emenda 5). They come from the sample table of `crown.ts`: at 10 the
+ * hood's segments bend at most 1,33° and sit within 0,42 mm of the curve; at 6 the roof's bend 1,26° and sit within 0,34 mm.
+ * Lower LODs pass fewer through `crownSegments`.
+ */
+export const HOOD_CROWN_SEGMENTS = 10;
+export const ROOF_CROWN_SEGMENTS = 6;
+
+// The plan outline lives with the layout (ADR-14: validation reads it too); consumers keep importing it from here.
+export { halfWidthAt };
+
 /** Height of the bumper's lower edge above the floor line (meters). */
 export const BUMPER_BOTTOM_OFFSET = 0.055;
 
@@ -18,58 +40,20 @@ export interface LowerIndices {
   readonly last: number;
 }
 
-export function lowerIndices(arcSegments: number): LowerIndices {
+export function lowerIndices(arcSegments: number, crownSegments = HOOD_CROWN_SEGMENTS): LowerIndices {
   const doorBottom = 4 + arcSegments;
   const shoulderEnd = doorBottom + 3 + arcSegments;
-  return { doorBottom, shoulderEnd, greenhouseBase: shoulderEnd + 1, last: shoulderEnd + 4 };
+  return { doorBottom, shoulderEnd, greenhouseBase: shoulderEnd + 1, last: shoulderEnd + 1 + crownSegments };
 }
 
-export function halfWidthAt(layout: CarLayout, z: number, flare: number): number {
-  let width = layout.halfWidth;
-  // Automotive plan-view taper: nose narrows gracefully forward, tail tapers subtly without undercutting greenhouse.
-  const noseTaperFactor =
-    layout.noseShape === 'aero-formula'
-      ? 0.24
-      : layout.noseShape === 'wedge'
-        ? 0.052
-        : layout.noseShape === 'boxy' || layout.noseShape === 'vintage-brass'
-          ? 0.012
-          : 0.034;
-  if (z > layout.zCowl) {
-    const t = Math.min(1, (z - layout.zCowl) / Math.max(0.2, layout.zNose - layout.zCowl));
-    width -= layout.halfWidth * noseTaperFactor * t * t;
-  }
-  const tailTaperFactor = layout.bodyStyle === 'pickup' || layout.noseShape === 'boxy' ? 0.008 : 0.012;
-  if (z < layout.zRearAxle) {
-    const t = Math.min(1, (layout.zRearAxle - z) / Math.max(0.2, layout.zRearAxle - layout.zTail));
-    width -= layout.halfWidth * tailTaperFactor * t * t;
-  }
-  const rf = layout.noseCornerRadius;
-  const rr = layout.tailCornerRadius;
-  if (z > layout.zNose - rf) {
-    // Quarter ellipse in plan: reach rf along z, width noseCornerWidth across x (bowed front, see layout.ts).
-    const d = Math.min(1, (z - (layout.zNose - rf)) / rf);
-    width -= layout.noseCornerWidth * (1 - Math.sqrt(Math.max(0, 1 - d * d)));
-  } else if (z < layout.zTail + rr) {
-    const d = layout.zTail + rr - z;
-    width -= rr - Math.sqrt(Math.max(0, rr * rr - d * d));
-  }
-  for (const axle of [layout.zFrontAxle, layout.zRearAxle]) {
-    const reach = layout.archRadius * 1.32;
-    const d = Math.abs(z - axle);
-    if (d < reach) width += flare * (0.5 + 0.5 * Math.cos((Math.PI * d) / reach));
-  }
-  return Math.max(0.24, width);
-}
-
-/** z where the plan outline at the nose reaches half width `x` (inverse of halfWidthAt over the nose corner). */
+/** z where the plan outline at the nose (fender offset included) reaches half width `x` (inverse of halfWidthAt over the nose corner). */
 export function noseZAtHalfWidth(layout: CarLayout, x: number): number {
   let low = layout.zNose - layout.noseCornerRadius;
   let high = layout.zNose;
-  if (halfWidthAt(layout, high, 0) >= x) return high;
+  if (halfWidthAt(layout, high, layout.archFlare) >= x) return high;
   for (let k = 0; k < 40; k += 1) {
     const mid = (low + high) / 2;
-    if (halfWidthAt(layout, mid, 0) >= x) low = mid;
+    if (halfWidthAt(layout, mid, layout.archFlare) >= x) low = mid;
     else high = mid;
   }
   return (low + high) / 2;
@@ -81,10 +65,8 @@ export function noseZAtHalfWidth(layout: CarLayout, x: number): number {
  * between it and the hood edge. Always leaves at least 0,12 m of fascia above it for lamps or the tail panel.
  */
 export function bumperHeightFor(layout: CarLayout, end: 1 | -1): number {
-  const byEra = end === 1
-    ? { eighties: 0.17, nineties: 0.22, 'two-thousands': 0.27, modern: 0.3 }
-    : { eighties: 0.17, nineties: 0.21, 'two-thousands': 0.25, modern: 0.27 };
-  const shape = layout.noseShape === 'vintage-brass' ? 0.8 : layout.noseShape === 'aero-formula' ? 0.7 : layout.noseShape === 'boxy' ? 0.9 : 1;
+  const byEra = end === 1 ? ERA_BUMPER_HEIGHT_FRONT : ERA_BUMPER_HEIGHT_REAR;
+  const shape = NOSE_BUMPER_HEIGHT_SCALE[layout.noseShape];
   const scale = Math.min(1.25, Math.max(0.9, layout.yRoof / 1.45));
   const top = end === 1 ? lowerTopAt(layout, layout.zNose) : lowerTopAt(layout, layout.zTail);
   const room = top - (layout.yFloor + BUMPER_BOTTOM_OFFSET) - 0.12;
@@ -136,11 +118,32 @@ export function skinTopAt(layout: CarLayout, z: number, x: number): number {
   return Number.isFinite(top) ? top : lowerTopAt(layout, z);
 }
 
+/** Height where the door side stops being a wall and starts curling into the shoulder at z (start of the shoulder arc). */
+export function shoulderStartAt(layout: CarLayout, z: number): number {
+  const points = lowerSection(layout, z, { sideBottom: layout.yFloor, arcSegments: 4, bed: false, bedTubTop: null });
+  return (points[lowerIndices(4).doorBottom + 3] as ProfilePoint)[1];
+}
+
+/** Outer half width of the lower body's belt shelf (T1, where the greenhouse base stands) at station z. */
+export function beltShelfHalfWidthAt(layout: CarLayout, z: number): number {
+  const points = lowerSection(layout, z, { sideBottom: layout.yFloor, arcSegments: 4, bed: false, bedTubTop: null });
+  return (points[lowerIndices(4).greenhouseBase] as ProfilePoint)[0];
+}
+
 /** Narrowest skin half width over a vertical span at z (for boxes that cover the whole span). */
 export function minSkinHalfWidth(layout: CarLayout, z: number, yLow: number, yHigh: number): number {
   let narrowest = Infinity;
   for (let k = 0; k <= 6; k += 1) narrowest = Math.min(narrowest, skinHalfWidthAt(layout, z, yLow + ((yHigh - yLow) * k) / 6));
   return narrowest;
+}
+
+/** Share of the fender offset the shoulder is pulled in by (full at the crease, fading out across the shoulder arc). */
+const SHOULDER_FENDER_PULL = 0.75;
+
+/** Thickness (m) of the pickup bed's side wall at station z: `bed.wall` plus the pull the fender offset puts on the shoulder. */
+export function bedWallAt(layout: CarLayout, z: number): number {
+  const fenderOffset = halfWidthAt(layout, z, layout.archFlare) - halfWidthAt(layout, z, 0);
+  return (layout.bed?.wall ?? 0) + fenderOffset * SHOULDER_FENDER_PULL;
 }
 
 /** Height of the lower edge of the side skin inside an arch (the arch curve), or the floor elsewhere. */
@@ -212,7 +215,7 @@ function arcPoints(cx: number, cy: number, radius: number, from: number, to: num
   });
 }
 
-/** Ascending y values with at least `gap` between them, squeezed evenly when there is no room. */
+/** Ascending y values with at least `gap` between them, squeezed evenly when there is no room (last-resort guard of the upper profile). */
 function ascending(values: readonly number[], low: number, high: number, gap: number): number[] {
   const result: number[] = [];
   let previous = low;
@@ -226,6 +229,23 @@ function ascending(values: readonly number[], low: number, high: number, gap: nu
   return result;
 }
 
+/** Clear height (m) kept between the top of the crease band and where the shoulder starts: with the 16 mm shoulder tuck it keeps that segment under 45° from the vertical. */
+const MIN_CREASE_CLEARANCE_METERS = 0.02;
+/** Height (m) over which the crease band eases onto that clearance instead of meeting it at a kink; below every era's nominal clearance (31 mm and up), so the doors keep their line. */
+const CREASE_CLEARANCE_KNEE_METERS = 0.01;
+/** Nominal heights (m): the lower door edge above the floor, the crease under the belt and the crease band's height (crease to crease top). */
+const DOOR_BOTTOM_ABOVE_FLOOR_METERS = 0.13;
+const CREASE_BELOW_BELT_METERS = 0.16;
+const CREASE_BAND_METERS = 0.065;
+/** Shortest crease band (m): the segment across it turns inward by at most the 18 mm crease depth, so it stays within 45° of the vertical. */
+const MIN_CREASE_BAND_METERS = 0.022;
+
+/** `value` held under `ceiling` with a C1 knee: untouched up to `ceiling − knee`, then it eases in and never reaches the ceiling. */
+function easeUnderCeiling(value: number, ceiling: number, knee: number): number {
+  const over = value - (ceiling - knee);
+  return over <= 0 ? value : ceiling - knee + (over * knee) / (over + knee);
+}
+
 /**
  * Width of the fixed outer taillamp on the rear fascia. Real tail units are 250–450 mm per side, but on hatches
  * and sedans part of that sits on the lid (dossier Apêndice B.2); the fixed body keeps ≤ 0,22 m so the
@@ -233,13 +253,13 @@ function ascending(values: readonly number[], low: number, high: number, gap: nu
  * shortcut: no split lamp on the lid yet; add a lid-mounted lamp socket when lights v3 lands.
  */
 export function rearTaillampMaxWidth(layout: CarLayout): number {
-  const tailHalf = halfWidthAt(layout, layout.zTail, 0);
+  const tailHalf = halfWidthAt(layout, layout.zTail, layout.archFlare);
   return Math.min(0.22, tailHalf * 0.28) * layout.taillampWidthFrac;
 }
 
 /** Half-width of the central rear trunk / hatchback liftgate portal between the fixed outer taillamps. */
 export function rearPortalHalfWidth(layout: CarLayout): number {
-  const tailHalf = halfWidthAt(layout, layout.zTail, 0);
+  const tailHalf = halfWidthAt(layout, layout.zTail, layout.archFlare);
   const greenhouseBaseX = layout.halfWidth - layout.greenhouseInset;
   const raw = tailHalf - rearTaillampMaxWidth(layout) - 0.022;
   return Math.max(0.26, Math.min(greenhouseBaseX - 0.02, raw));
@@ -252,6 +272,8 @@ export interface SectionOptions {
   readonly bed: boolean;
   /** Inside the rear arch the bed floor rises over the wheel tub. */
   readonly bedTubTop: number | null;
+  /** Segments of the top crown (hood, deck, bed floor), at least 3; the full-detail count when left out. */
+  readonly crownSegments?: number;
 }
 
 export function lowerSection(layout: CarLayout, z: number, options: SectionOptions): ProfilePoint[] {
@@ -266,7 +288,7 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   const yShoulder = yTop - crown;
   const sideBottom = Math.max(options.sideBottom, yFloor);
   const availH = Math.max(0.04, yShoulder - sideBottom);
-  const sillR = Math.min(SILL_RADIUS * (layout.era === 'eighties' ? 0.72 : 1), availH * 0.2);
+  const sillR = Math.min(SILL_RADIUS * ERA_SILL_RADIUS_SCALE[layout.era], availH * 0.2);
   const shoulderR = Math.min(layout.shoulderRadius, availH * 0.22);
   const sillTop = sideBottom + sillR;
   const sideTop = Math.max(sillTop + 0.02, yShoulder - shoulderR);
@@ -275,29 +297,49 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
   const refSideTop = Math.max(sillTop + 0.02, lowerTopAt(layout, z) - crown - shoulderR);
   const barrel = Math.min(1, Math.max(0, (refSideTop - sillTop - 0.08) / 0.18));
   // Barrel side: widest at the crease, tucking under toward the sill (~4–5 cm on modern cars) and in toward the shoulder.
-  const tuckScale = layout.era === 'eighties' ? 0.55 : layout.era === 'modern' ? 1.1 : 1.0;
+  const tuckScale = ERA_TUCK_SCALE[layout.era];
   const isChannel = layout.creaseDepth < 0;
   const sillHw = Math.max(0.18, hw - (isChannel ? 0.05 : 0.042) * barrel * tuckScale);
   const lowerDoorHw = Math.max(0.18, hw - (isChannel ? 0.03 : 0.022) * barrel * tuckScale);
   const creaseOutX = hw;
-  const effectiveCrease = isChannel ? 0.018 : layout.creaseDepth > 0 ? layout.creaseDepth : 0.003;
+  const effectiveCrease = effectiveCreaseDepth(layout.creaseDepth);
   const midInX = Math.max(0.18, hw - effectiveCrease * barrel);
   const shoulderHw = Math.max(0.18, midInX - SHOULDER_TUCK_METERS * barrel);
 
   const wellX = Math.min(layout.halfTrack - layout.wheel.tireWidth / 2 - 0.035, sillHw - sillR - 0.01);
-  const creaseY = layout.yBelt - 0.16;
-  const [doorBottom, crease, creaseTop] = ascending([layout.yFloor + 0.13, creaseY, creaseY + 0.065], sillTop, sideTop, 0.004) as [number, number, number];
+  // Where the hood or deck falls (fender, nose, tail) the shoulder drops below the nominal crease band: the band follows
+  // it down at a clear height instead of being squeezed flat against it, which used to leave a near-horizontal ledge.
+  const creaseNominalY = layout.yBelt - CREASE_BELOW_BELT_METERS;
+  const creaseTopY = easeUnderCeiling(creaseNominalY + CREASE_BAND_METERS, sideTop - MIN_CREASE_CLEARANCE_METERS, CREASE_CLEARANCE_KNEE_METERS);
+  const creaseY = easeUnderCeiling(creaseNominalY, creaseTopY - MIN_CREASE_BAND_METERS, CREASE_CLEARANCE_KNEE_METERS);
+  const [doorBottom, crease, creaseTop] = ascending([layout.yFloor + DOOR_BOTTOM_ABOVE_FLOOR_METERS, creaseY, creaseTopY], sillTop, sideTop, 0.004) as [number, number, number];
+  const shoulderPull = fenderOffset * SHOULDER_FENDER_PULL;
   const shoulder = arcPoints(shoulderHw - shoulderR, sideTop, shoulderR, 0, Math.PI / 2, options.arcSegments).map(
-    ([x, y], k): ProfilePoint => [x - fenderOffset * 0.75 * (k / Math.max(1, options.arcSegments)), Math.min(y, yShoulder)],
+    ([x, y], k): ProfilePoint => [x - shoulderPull * (k / Math.max(1, options.arcSegments)), Math.min(y, yShoulder)],
   );
-  const shoulderEndX = shoulderHw - shoulderR - fenderOffset * 0.75;
+  const shoulderEndX = shoulderHw - shoulderR - shoulderPull;
 
+  const crownSegments = options.crownSegments ?? HOOD_CROWN_SEGMENTS;
   let top: ProfilePoint[];
   if (bed) {
-    const inner = hw - bed.wall;
+    // The inner wall follows the pulled-in shoulder, so the rail keeps its width (a fender offset reaches the tail).
+    const inner = hw - bed.wall - shoulderPull;
     const wallBottom = options.bedTubTop !== null ? Math.max(bed.yFloor, options.bedTubTop) : bed.yFloor;
     const midX = Math.min(inner * 0.5, wellX - 0.02);
-    top = [[inner, yTop], [inner, wallBottom], [midX, options.bedTubTop !== null ? wallBottom : bed.yFloor], [0, bed.yFloor]];
+    const floorMid: ProfilePoint = [midX, options.bedTubTop !== null ? wallBottom : bed.yFloor];
+    // The loft keeps one point layout: the floor's straight runs (wall foot to mid, mid to center) take the extra points,
+    // a fixed share each, so none jumps from one run to the other between stations.
+    const extra = Math.max(0, crownSegments - 3);
+    const onWall = Math.ceil(extra / 2);
+    const lerpX = (from: number, to: number, k: number, of: number): number => from + ((to - from) * k) / of;
+    top = [
+      [inner, yTop],
+      [inner, wallBottom],
+      ...Array.from({ length: onWall }, (_, k): ProfilePoint => [lerpX(inner, midX, k + 1, onWall + 1), wallBottom + ((floorMid[1] - wallBottom) * (k + 1)) / (onWall + 1)]),
+      floorMid,
+      ...Array.from({ length: extra - onWall }, (_, k): ProfilePoint => [lerpX(midX, 0, k + 1, extra - onWall + 1), floorMid[1] + ((bed.yFloor - floorMid[1]) * (k + 1)) / (extra - onWall + 1)]),
+      [0, bed.yFloor],
+    ];
   } else {
     // Keep baseX strictly monotone inward from shoulderEndX while landing on exact greenhouseSideX(yBelt) along cabin.
     // On the rear deck (z <= zCowl), place T2 (index greenhouseBase + 1) at rearPortalHalfWidth so the trunk/hatch deck
@@ -305,15 +347,14 @@ export function lowerSection(layout: CarLayout, z: number, options: SectionOptio
     const greenhouseBaseX = layout.halfWidth - layout.greenhouseInset;
     const baseX = Math.max(0.05, Math.min(greenhouseBaseX, shoulderEndX - 0.002));
     const portalHalf = rearPortalHalfWidth(layout);
-    const p1X = z <= layout.zCowl ? Math.min(baseX - 0.012, Math.max(0.14, portalHalf)) : baseX * 0.68;
-    const p2X = p1X * 0.5;
-    // The hood edge starts flush with the fender crest (yShoulder): starting it higher left the hood standing
-    // proud of the fender and showed its dark inner shell from the side.
+    // The crown samples run from the edge (u = 1, the shoulder) to the center (u = 0). The hood edge starts flush with the
+    // fender crest (yShoulder): starting it higher left the hood standing proud of the fender and showed its dark inner shell
+    // from the side. The deck has no crown (`crown` is 0 there): its points only carry the same layout, T2 on the portal seam.
+    const samples = crownSamples(HOOD_CROWN_SHAPE, crownSegments);
+    const reach = z <= layout.zCowl ? Math.min(baseX - 0.012, Math.max(0.14, portalHalf)) / (samples[1] as number) : baseX;
     top = [
       [baseX, yShoulder],
-      [p1X, yTop - crown * 0.3],
-      [p2X, yTop - crown * 0.07],
-      [0, yTop],
+      ...samples.slice(1).map((u): ProfilePoint => [reach * u, yTop - crown * crownDrop(HOOD_CROWN_SHAPE, u)]),
     ];
   }
   return [
@@ -339,6 +380,16 @@ export function greenhouseSideX(layout: CarLayout, tumblehome: number, y: number
 }
 
 /**
+ * Half width of the painted greenhouse wall at (z, y): the glass plane (`greenhouseSideX`) held inside the body's belt
+ * shelf under it (ADR-08, emenda 3). The two coincide along the whole cabin; only the last centimeters behind the C pillar
+ * differ, where the plan's tail corner narrows the shelf (up to 11 mm) and the wall tucks in with it instead of overhanging.
+ * Side glass is built on the bare plane: none of it reaches that zone (tests/plan-taper.test.ts).
+ */
+export function greenhouseWallX(layout: CarLayout, tumblehome: number, z: number, y: number): number {
+  return Math.min(greenhouseSideX(layout, tumblehome, y), beltShelfHalfWidthAt(layout, z));
+}
+
+/**
  * Roof height at the windshield header (`front`) and at the rear header (`rear`). The roof peaks at exactly yRoof at
  * `layout.zRoofApex` (ADR-13); the front keeps the gentle era/nose drop, the rear falls by the body style's ratio.
  * Slopes at the headers stay under 0,1 (front) and 0,2 (rear) so the C1 fillets stay shallow.
@@ -347,7 +398,7 @@ export function roofCornerHeights(layout: CarLayout): { readonly front: number; 
   const cabin = layout.yRoof - layout.yBelt;
   const frontSpan = Math.max(0.05, layout.zRoofFront - layout.zRoofApex);
   const rearSpan = Math.max(0.05, layout.zRoofApex - layout.zRoofRear);
-  const eraScale = layout.era === 'eighties' ? 0.42 : layout.era === 'modern' ? 1.2 : layout.era === 'two-thousands' ? 1.05 : 1.0;
+  const eraScale = ERA_ROOF_CORNER_DROP_SCALE[layout.era];
   const baseDrop = (layout.noseShape === 'boxy' && layout.rearShape === 'upright' ? 0.005 : 0.022) * eraScale;
   const front = Math.min(baseDrop, frontSpan * 0.05, cabin * 0.065);
   const rear = Math.min(Math.max(front, cabin * layout.roofRearDropRatio), rearSpan * 0.1);
@@ -359,7 +410,7 @@ export function roofFilletRadii(layout: CarLayout): { readonly front: number; re
   const roofSpan = Math.max(0.05, layout.zRoofFront - layout.zRoofRear);
   const wsSpan = Math.max(0.05, layout.zCowl - layout.zRoofFront);
   const rearSpan = Math.max(0.02, layout.zRoofRear - layout.zCabinRearBase);
-  const eraFillet = layout.era === 'eighties' ? 0.45 : layout.era === 'modern' ? 1.05 : 1.0;
+  const eraFillet = ERA_ROOF_FILLET_SCALE[layout.era];
   const target = (layout.noseShape === 'boxy' && layout.rearShape === 'upright' ? 0.035 : 0.115) * eraFillet;
   return {
     front: Math.min(target, roofSpan * 0.22, wsSpan * 0.2),
@@ -438,20 +489,13 @@ export function cabinSideTopY(layout: CarLayout, yTop: number): number {
   return yCantTop - radius;
 }
 
-/**
- * Greenhouse section: [belt point, side top (arc start), …roof corner arc…, roof crown mid / inner glass edge, center].
- * When `rearPortalHalf` and `rearBlend > 0` are provided (on the hatchback rear slope), the inner C-pillar cant-rail seam
- * (`index = arcSegments + 1`) lands at `rearPortalHalf` at the beltline (matching the lower rear portal width with zero step)
- * and `index = arcSegments + 2` forms a 5.6 cm wide painted liftgate side pillar framing the rear glass.
- */
-export function cabinSection(
-  layout: CarLayout,
-  tumblehome: number,
-  yTop: number,
-  arcSegments: number,
-  rearPortalHalf?: number,
-  rearBlend = 0,
-): ProfilePoint[] {
+/** Roof crown points for the sample positions `nu` (share of `xOuter`, 1 = the cant-rail arc end): the crown function sampled there. */
+function roofCrownPoints(xOuter: number, yTop: number, crown: number, nu: readonly number[]): ProfilePoint[] {
+  return nu.map((u): ProfilePoint => [xOuter * u, yTop - crown * crownDrop(ROOF_CROWN_SHAPE, u)]);
+}
+
+/** Crown depth and the end of the cant-rail corner arc of the roof section whose center is at `yTop`. */
+function roofCrownGeometry(layout: CarLayout, tumblehome: number, yTop: number) {
   const fullHeight = Math.max(0.08, layout.yRoof - layout.yBelt);
   const heightSpan = Math.max(0, yTop - layout.yBelt);
   const t = Math.min(1, heightSpan / fullHeight);
@@ -460,14 +504,41 @@ export function cabinSection(
   const radius = Math.min(layout.roofCornerRadius * t, Math.max(0, (yCantTop - layout.yBelt) * 0.48));
   const sideTopY = yCantTop - radius;
   const sideTopX = greenhouseSideX(layout, tumblehome, sideTopY);
-  const stdCornerX = Math.max(0.04, sideTopX - radius);
+  return { t, crown, radius, sideTopY, sideTopX, stdCornerX: Math.max(0.04, sideTopX - radius) };
+}
+
+/** How far the roof surface lies below its centerline height `yTop` at half width `x` (m): the crown curve, flat past the corner arc. */
+export function roofCrownDropAt(layout: CarLayout, tumblehome: number, yTop: number, x: number): number {
+  const { crown, stdCornerX } = roofCrownGeometry(layout, tumblehome, yTop);
+  return crown * crownDrop(ROOF_CROWN_SHAPE, Math.min(1, Math.max(0, x / stdCornerX)));
+}
+
+/**
+ * Greenhouse section: [belt point, side top (arc start), …roof corner arc…, then `crownSegments` crown points down to the
+ * center]. The roof crown (ADR-08, emenda 5) is one smooth curve from the end of the corner arc (horizontal tangent) to the
+ * centerline (zero slope); the points after the arc are samples of it, so every station keeps the same layout.
+ * When `rearPortalHalf` and `rearBlend > 0` are provided (on the hatchback rear slope), the inner C-pillar cant-rail seam
+ * (`index = arcSegments + 1`) lands at `rearPortalHalf` at the beltline (matching the lower rear portal width with zero step)
+ * and `index = arcSegments + 2` forms a 5.6 cm wide painted liftgate side pillar framing the rear glass; the crown then
+ * spans the rest of the width (the same curve, sampled between the pillar and the center).
+ */
+export function cabinSection(
+  layout: CarLayout,
+  tumblehome: number,
+  yTop: number,
+  arcSegments: number,
+  rearPortalHalf?: number,
+  rearBlend = 0,
+  crownSegments = ROOF_CROWN_SEGMENTS,
+): ProfilePoint[] {
+  const { crown, radius, sideTopY, sideTopX, stdCornerX } = roofCrownGeometry(layout, tumblehome, yTop);
+  const stdSamples = crownSamples(ROOF_CROWN_SHAPE, crownSegments).slice(1);
 
   if (rearPortalHalf === undefined || rearBlend <= 1e-5) {
     return [
       [greenhouseSideX(layout, tumblehome, layout.yBelt), layout.yBelt],
       ...arcPoints(stdCornerX, sideTopY, radius, 0, Math.PI / 2, arcSegments),
-      [stdCornerX * 0.5, yTop - crown * 0.25],
-      [0, yTop],
+      ...roofCrownPoints(stdCornerX, yTop, crown, stdSamples),
     ];
   }
 
@@ -488,13 +559,14 @@ export function cabinSection(
   });
   const pillarWidth = Math.min(0.056, xOuter * 0.22);
   const rearWinX = Math.max(0.12, xOuter - pillarWidth);
-  const xMid = stdCornerX * 0.5 + (rearWinX - stdCornerX * 0.5) * rearBlend;
-  const uMid = xMid / Math.max(1e-4, xOuter);
-  const yMid = yTop - crown * (0.25 * (1 - rearBlend) + uMid * 0.85 * rearBlend);
+  // Sample positions as shares of xOuter: the standard table with no pillar, the table squeezed between the pillar's inner
+  // edge and the center (one segment fewer: the pillar takes the first) with it; the same curve either way.
+  const glassSamples = crownSamples(ROOF_CROWN_SHAPE, Math.max(1, crownSegments - 1));
+  const pillarShare = Math.min(1, rearWinX / Math.max(1e-4, xOuter));
+  const blended = stdSamples.map((u, k) => u * (1 - rearBlend) + (glassSamples[Math.min(k, glassSamples.length - 1)] as number) * pillarShare * rearBlend);
   return [
     [greenhouseSideX(layout, tumblehome, layout.yBelt), layout.yBelt],
     ...cantArc,
-    [xMid, yMid],
-    [0, yTop],
+    ...roofCrownPoints(xOuter, yTop, crown, blended),
   ];
 }

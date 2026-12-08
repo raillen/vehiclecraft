@@ -2,7 +2,7 @@
 // Multi-layered 3D lamp housings: recessed outer bezel, dark/chrome inner mask, faceted reflector bowls,
 // cylindrical projector shrouds, functional light emitters split by channel, and clear optical outer lens.
 // Each function is one part with its node origin at its own center, so scaling it to 0 switches it off.
-import { createMeshBuilder, finalizeMesh, meshCenter, mergeMeshes, pushVertex, recomputeSmoothNormals, relativeToOrigin } from '../../core/geometry/mesh-math';
+import { meshCenter, mergeMeshes, relativeToOrigin } from '../../core/geometry/mesh-math';
 import type { LightChannel, LightChannelId, MeshData, NamedPivot, ParameterRecord, VectorTuple } from '../../model/assets/contract';
 import { readBoolean, readNumber, readString } from '../../model/assets/parameter-schema';
 import { LIGHTS_MODULE_ID, LIGHTS_MODULE_VERSION, type LampRole, type LampSocket } from '../../model/modules/lights';
@@ -21,8 +21,10 @@ import {
   type OutlinePoint,
   type SurfaceFrame,
 } from '../shared/panel';
-import { buildConformalPatch, type HeightField } from '../shared/surface-probe';
+import { buildConformalHousing, buildConformalPatch, type HeightField } from '../shared/surface-probe';
+import { buildLightBar, lightBarOpening, planLightBar, type LightBarPlan } from './lights-bar';
 import { buildPopupPod, popupPocketOutline, retractFrame } from './lights-popup';
+import { isCellTailShape, scaleAround, tailEmitters, tailOutlines, type EmitterPiece } from './lights-tail';
 
 type Rect = { readonly cu: number; readonly cv: number; readonly w: number; readonly h: number };
 
@@ -38,7 +40,7 @@ const CHANNELS: Readonly<Record<LightChannelId, { label: string; color: string; 
   fog: { label: 'Neblina', color: '#ffe4a6', defaultOn: false, blinks: false },
 };
 
-const LENS_COLOR: Readonly<Record<LampRole, string>> = { headlamp: '#ffffff', taillamp: '#a40e0e', fog: '#fff4da' };
+const LENS_COLOR: Readonly<Record<LampRole, string>> = { headlamp: '#ffffff', taillamp: '#a40e0e', fog: '#fff4da', 'light-bar': '#ffffff', 'tail-bar': '#a40e0e' };
 
 function rectOutline(rect: Rect, radius: number, corner: number): OutlinePoint[] {
   return offsetOutline(roundedRectOutline(rect.w, rect.h, radius, corner), rect.cu, rect.cv);
@@ -99,8 +101,11 @@ function lampOutlines(shape: string, socket: LampSocket, segments: number, outer
       const h = Math.min(0.042, maxH * 0.36);
       return [roundedRectOutline(w, h, h * 0.4, corner)];
     }
-    default:
+    default: {
+      const cells = socket.role === 'taillamp' ? tailOutlines(shape, maxW, maxH, segments, outerSign) : null;
+      if (cells) return cells;
       throw new Error(`Unknown lamp shape "${shape}".`);
+    }
   }
 }
 
@@ -148,12 +153,6 @@ function outerSignOf(socket: LampSocket): number {
   if (socket.side === 'center') return 1;
   const facesForward = socket.normal[2] >= 0;
   return (socket.side === 'left') === facesForward ? 1 : -1;
-}
-
-interface EmitterPiece {
-  readonly channel: LightChannelId;
-  readonly outline: OutlinePoint[];
-  readonly proud?: boolean;
 }
 
 /** Builds cylindrical projector shrouds + reflector dividers inside headlamp housing for authentic 3D optics. */
@@ -295,9 +294,19 @@ const OPENING_MARGIN = 0.007;
 
 /** Conformal lens sampling per LOD: edge step (m) and ring scales from the outline to the center. */
 const CONFORMAL_STEP: Readonly<Record<0 | 1 | 2, number>> = { 0: 0.025, 1: 0.1, 2: 0.12 };
+/** The bar is long and thin, so its columns are spaced wider at LOD 0 (5 cm bends within 1 mm on the nose curves). */
+const BAR_STEP: Readonly<Record<0 | 1 | 2, number>> = { 0: 0.05, 1: 0.1, 2: 0.12 };
 const CONFORMAL_RINGS: Readonly<Record<0 | 1 | 2, readonly number[]>> = { 0: [1, 0.72, 0.44], 1: [1], 2: [1] };
+/** A lamp cell whose shorter side is under this (meters) gets a single ring at every LOD. */
+const SMALL_CELL = 0.075;
 /** Laplacian relaxation passes over the lens heights. */
 const LENS_RELAX_PASSES = 6;
+
+/** Scales an outline by a factor and grows it by a margin; multi-cell lamps use their own center, the rest the socket origin. */
+type Resizer = (outline: readonly OutlinePoint[], factor: number, margin?: number) => OutlinePoint[];
+
+/** Outlines of the older shapes scale about the socket origin (frozen by the golden); the cell styles about their own center. */
+const resizerFor = (role: LampRole, shape: string): Resizer => (role === 'taillamp' && isCellTailShape(shape) ? scaleAround : scaleOutline);
 
 interface ConformalLamp {
   readonly lens: MeshData;
@@ -317,36 +326,13 @@ function buildConformalLamp(
   surface: HeightField,
   step: number,
   scales: readonly number[],
+  grow: Resizer = scaleOutline,
 ): ConformalLamp {
-  const { mesh: lens, minW, heightAt: at } = buildConformalPatch(outline, frame, surface, { step, scales, sink: 0.002, relaxPasses: LENS_RELAX_PASSES });
-  const world = (u: number, v: number, w: number): VectorTuple => toWorld(frame, u, v, w);
-
+  const { mesh: lens, minW, heightAt } = buildConformalPatch(outline, frame, surface, { step, scales, sink: 0.002, relaxPasses: LENS_RELAX_PASSES });
   // Housing: walls just outside the opening (hidden under the cut skin edge) down to a back plate behind the optics.
-  const housing = createMeshBuilder();
-  const wallRing = counterClockwise(densifyOutline(scaleOutline(outline, 1, OPENING_MARGIN + 0.002), step));
-  const backW = minW - LAMP_STACK_DEPTH - FLUSH_HOUSING_DEPTH * 0.4;
-  const front = wallRing.map(([u, v]) => {
-    const [x, y, z] = world(u, v, at(u, v) - 0.002);
-    return pushVertex(housing, x, y, z, 0, 0, 1, 0, 1);
-  });
-  const back = wallRing.map(([u, v]) => {
-    const [x, y, z] = world(u, v, backW);
-    return pushVertex(housing, x, y, z, 0, 0, 1, 0, 0);
-  });
-  for (let k = 0; k < wallRing.length; k += 1) {
-    const k1 = (k + 1) % wallRing.length;
-    housing.indices.push(front[k] ?? 0, front[k1] ?? 0, back[k1] ?? 0, front[k] ?? 0, back[k1] ?? 0, back[k] ?? 0);
-  }
-  const plate = wallRing.map(([u, v]) => {
-    const [x, y, z] = world(u, v, backW);
-    return pushVertex(housing, x, y, z, 0, 0, 1, 0, 0);
-  });
-  const wallBox = boundsOf(wallRing);
-  const [px, py, pz] = world(wallBox.cu, wallBox.cv, backW);
-  const plateCenter = pushVertex(housing, px, py, pz, 0, 0, 1, 0.5, 0.5);
-  for (let k = 0; k < plate.length; k += 1) housing.indices.push(plateCenter, plate[k] ?? 0, plate[(k + 1) % plate.length] ?? 0);
-  recomputeSmoothNormals(housing);
-  return { lens, housing: finalizeMesh(housing), minW };
+  const wallRing = counterClockwise(densifyOutline(grow(outline, 1, OPENING_MARGIN + 0.002), step));
+  const housing = buildConformalHousing(wallRing, frame, heightAt, minW - LAMP_STACK_DEPTH - FLUSH_HOUSING_DEPTH * 0.4);
+  return { lens, housing, minW };
 }
 
 function shapeOf(parameters: ParameterRecord, role: LampRole): string {
@@ -362,15 +348,57 @@ export interface LampOpening {
   readonly wMax: number;
 }
 
+/** Round end caps and corners of the bar: at least two segments (one would be a flat triangle). */
+function barCornerSegments(context: BuildContext): number {
+  return Math.max(2, Math.round(resolveSegments(context, 24, 8) / 8));
+}
+
+/**
+ * The bar the `light-bar` socket gets, or null when it is off, cannot exist with these lamps (pop-up headlamps hide in
+ * a pocket on the same fascia) or has no room. It spans from one headlamp to the other, so the lamps decide its length.
+ */
+function lightBarPlanFor(context: BuildContext, socket: LampSocket, sockets: readonly LampSocket[]): LightBarPlan | null {
+  const shape = shapeOf(context.parameters, 'headlamp');
+  if (socket.role !== 'light-bar' || !socket.flush || shape === 'popup' || !readBoolean(context.parameters, 'lights.lightBarFront')) return null;
+  const segments = resolveSegments(context, 24, 8);
+  const innerEdges = sockets
+    .filter((lamp) => lamp.role === 'headlamp')
+    .map((lamp) => {
+      const frame = socketFrame(lamp);
+      return Math.min(...fittedOutlines(context, shape, lamp, segments, outerSignOf(lamp)).flat().map(([u, v]) => Math.abs(toWorld(frame, u, v, 0)[0])));
+    });
+  return planLightBar(socket, innerEdges);
+}
+
+/**
+ * The strip across the lid that joins the two taillamps, or null when the style is not the full-width bar, the socket is
+ * not flush or names no panel (without the lid's group the strip would stay behind when the lid opens). The opening needs
+ * only the plan; building the strip also needs the lid's hinge (`attachOrigin`).
+ */
+function tailBarPlanFor(context: BuildContext, socket: LampSocket): LightBarPlan | null {
+  if (socket.role !== 'tail-bar' || !socket.flush || !socket.attachGroup || shapeOf(context.parameters, 'taillamp') !== 'full-bar') return null;
+  return planLightBar(socket, []);
+}
+
 /**
  * Openings the family must cut in its body for a socket: one per lamp outline (twin-round gives two) on a flush
  * socket, plus the top-surface pocket a pop-up headlamp stows in. Empty when the socket is not flush or the lamp is off.
+ * `sockets` are all the lamp sockets of the vehicle: the light bar is as long as the gap between its headlamps.
  */
-export function lampOpenings(context: BuildContext, socket: LampSocket): LampOpening[] {
+export function lampOpenings(context: BuildContext, socket: LampSocket, sockets: readonly LampSocket[] = [socket]): LampOpening[] {
+  if (socket.role === 'light-bar') {
+    const plan = lightBarPlanFor(context, socket, sockets);
+    return plan ? [{ frame: socketFrame(socket), outlines: [lightBarOpening(plan, 1)], wMin: -0.12, wMax: 0.12 }] : [];
+  }
+  if (socket.role === 'tail-bar') {
+    const plan = tailBarPlanFor(context, socket);
+    return plan ? [{ frame: socketFrame(socket), outlines: [lightBarOpening(plan, 1)], wMin: -0.12, wMax: 0.12 }] : [];
+  }
   const shape = shapeOf(context.parameters, socket.role);
   if (!socket.flush || (socket.role === 'fog' && !readBoolean(context.parameters, 'lights.fogLamps'))) return [];
   const outlines = fittedOutlines(context, shape, socket, resolveSegments(context, 24, 8), outerSignOf(socket));
-  const front: LampOpening = { frame: socketFrame(socket), outlines: outlines.map((outline) => scaleOutline(outline, 1, OPENING_MARGIN)), wMin: -0.12, wMax: 0.12 };
+  const resize = resizerFor(socket.role, shape);
+  const front: LampOpening = { frame: socketFrame(socket), outlines: outlines.map((outline) => resize(outline, 1, OPENING_MARGIN)), wMin: -0.12, wMax: 0.12 };
   if (socket.role !== 'headlamp' || shape !== 'popup' || !socket.retract) return [front];
   // The pocket reaches below the hood's inner seals but not the bay floor.
   return [front, { frame: retractFrame(socket.retract), outlines: [popupPocketOutline(socket.retract)], wMin: -0.14, wMax: 0.05 }];
@@ -387,6 +415,8 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     headlamp: shapeOf(context.parameters, 'headlamp'),
     taillamp: shapeOf(context.parameters, 'taillamp'),
     fog: shapeOf(context.parameters, 'fog'),
+    'light-bar': 'bar',
+    'tail-bar': 'bar',
   };
 
   const bezels = new Map<LampRole, MeshData[]>();
@@ -397,20 +427,50 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
   const push = <K>(map: Map<K, MeshData[]>, key: K, mesh: MeshData): void => {
     map.set(key, [...(map.get(key) ?? []), mesh]);
   };
+  // The rear bar rides the lid's pivot: its meshes are kept apart and built in the lid's node frame (attachGroup).
+  const lid = { group: '', origin: [0, 0, 0] as VectorTuple, bezel: [] as MeshData[], lens: [] as MeshData[], tail: [] as MeshData[] };
   const occupied: string[] = [];
   const popup = { lid: [] as MeshData[], bezel: [] as MeshData[], reflector: [] as MeshData[], lens: [] as MeshData[], pocket: [] as MeshData[], hinges: [] as VectorTuple[], openDegrees: [] as number[] };
 
   for (const socket of sockets) {
     if (socket.role === 'fog' && !fogEnabled) continue;
+    if (socket.role === 'light-bar') {
+      const plan = lightBarPlanFor(context, socket, sockets);
+      if (!plan || !socket.surface) continue;
+      const bar = buildLightBar(plan, socketFrame(socket), socket.surface, BAR_STEP[context.lod], barCornerSegments(context));
+      push(bezels, socket.role, bar.housing);
+      push(lenses, socket.role, bar.lens);
+      push(emitters, 'drl', bar.emitter);
+      occupied.push(socket.id);
+      continue;
+    }
+    if (socket.role === 'tail-bar') {
+      const plan = tailBarPlanFor(context, socket);
+      if (!plan || !socket.surface || !socket.attachGroup || !socket.attachOrigin) continue;
+      const bar = buildLightBar(plan, socketFrame(socket), socket.surface, BAR_STEP[context.lod], barCornerSegments(context));
+      lid.group = socket.attachGroup;
+      lid.origin = socket.attachOrigin;
+      lid.bezel.push(bar.housing);
+      lid.lens.push(bar.lens);
+      lid.tail.push(bar.emitter);
+      occupied.push(socket.id);
+      continue;
+    }
     const frame = socketFrame(socket);
     const outerSign = outerSignOf(socket);
+    const resize = resizerFor(socket.role, shapeFor[socket.role]);
     const outlines = fittedOutlines(context, shapeFor[socket.role], socket, segments, outerSign);
     const indicator: LightChannelId = socket.side === 'right' ? 'indicator-right' : 'indicator-left';
     const isPopup = socket.role === 'headlamp' && shapeFor.headlamp === 'popup';
     // Flush lamps sink the whole stack so the lens front lies on the socket plane, inside the body's opening.
     const isFlush = socket.flush === true;
     // Conformal flush lamps: lens + housing follow the mounting surface; the flat optics sit behind the lens.
-    const conformal = isFlush && socket.surface ? outlines.map((outline) => buildConformalLamp(outline, frame, socket.surface as (u: number, v: number) => number | null, CONFORMAL_STEP[context.lod], CONFORMAL_RINGS[context.lod])) : null;
+    // A small cell (a round lamp, a bar of a tri-bar) is flat to the eye: one ring from the edge to the center is enough.
+    const rings = (outline: readonly OutlinePoint[]): readonly number[] => {
+      const box = boundsOf(outline);
+      return socket.role === 'taillamp' && isCellTailShape(shapeFor.taillamp) && Math.min(box.w, box.h) < SMALL_CELL ? [1] : CONFORMAL_RINGS[context.lod];
+    };
+    const conformal = isFlush && socket.surface ? outlines.map((outline) => buildConformalLamp(outline, frame, socket.surface as (u: number, v: number) => number | null, CONFORMAL_STEP[context.lod], rings(outline), resize)) : null;
     const shallowest = conformal ? Math.min(...conformal.map((lamp) => lamp.minW)) : 0;
     // 0.023 m: front of the projector shrouds above faceOffset; keep them 6 mm behind the lens.
     const faceOffset = conformal ? shallowest - 0.006 - 0.023 : isFlush ? -LAMP_STACK_DEPTH : 0;
@@ -424,7 +484,7 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
         bezels,
         socket.role,
         buildExtrudedOutlineMesh({
-          outline: scaleOutline(outline, 1, 0.011),
+          outline: resize(outline, 1, 0.011),
           frame,
           // Flush: a deep housing whose sides close the gap between the body's cut edge and the lens.
           depth: isFlush ? FLUSH_HOUSING_DEPTH + 0.016 : 0.016,
@@ -433,11 +493,11 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
       );
       if (socket.role === 'headlamp' && !isFlush) {
         // Dark smoked gunmetal inner housing behind bright chrome projector shrouds for 3D jewel depth
-        push(masks, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.94), frame, depth: 0.004, backOffset: faceOffset + 0.012 }));
+        push(masks, socket.role, buildExtrudedOutlineMesh({ outline: resize(outline, 0.94), frame, depth: 0.004, backOffset: faceOffset + 0.012 }));
       } else {
-        push(reflectors, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.93), frame, depth: 0.004, backOffset: faceOffset + 0.013 }));
+        push(reflectors, socket.role, buildExtrudedOutlineMesh({ outline: resize(outline, 0.93), frame, depth: 0.004, backOffset: faceOffset + 0.013 }));
       }
-      if (!conformal) push(lenses, socket.role, buildExtrudedOutlineMesh({ outline: scaleOutline(outline, 0.99), frame, depth: 0.009, backOffset: faceOffset + 0.025 }));
+      if (!conformal) push(lenses, socket.role, buildExtrudedOutlineMesh({ outline: resize(outline, 0.99), frame, depth: 0.009, backOffset: faceOffset + 0.025 }));
     }
     if (socket.role === 'headlamp' && !isPopup && context.lod < 2) {
       for (const shroud of buildHeadlampShrouds(outlines, frame, outerSign, segments, faceOffset)) {
@@ -450,10 +510,11 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
         : socket.role === 'headlamp'
         ? headlampEmitters(outlines, drl, indicator, outerSign, segments)
         : socket.role === 'taillamp'
-          ? taillampEmitters(outlines, indicator, outerSign)
+          ? (tailEmitters(shapeFor.taillamp, outlines, indicator, outerSign, segments, socket.maxWidth, socket.maxHeight) ?? taillampEmitters(outlines, indicator, outerSign))
           : outlines.map((outline): EmitterPiece => ({ channel: 'fog', outline: scaleOutline(outline, 0.72) }));
     for (const piece of pieces) {
-      push(emitters, piece.channel, buildExtrudedOutlineMesh({ outline: piece.outline, frame, depth: 0.004, backOffset: faceOffset + (piece.proud ? 0.021 : 0.018) }));
+      // A flat piece is a single cap on the plane its thick twin would end on: nobody sees an emitter's back or edges.
+      push(emitters, piece.channel, buildExtrudedOutlineMesh({ outline: piece.outline, frame, depth: piece.flat ? 0 : 0.004, backOffset: faceOffset + (piece.proud ? 0.021 : 0.018) + (piece.flat ? 0.004 : 0) }));
     }
     if (isPopup && socket.retract) {
       const pod = buildPopupPod(socket.retract, { step: CONFORMAL_STEP[context.lod], lidRings: CONFORMAL_RINGS[context.lod], segments, outerSign: socket.side === 'right' ? -1 : 1, shrouds: context.lod < 2 });
@@ -471,13 +532,23 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
   }
 
   const parts: AddPartInput[] = [];
+  const bezelMaterial = (): AddPartInput['material'] =>
+    bezelFinish === 'chrome'
+      ? createMaterial(context, { preset: 'chrome', textureSeed: seed('bezel') })
+      : createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('bezel'), color: '#111317' });
+  const lensMaterial = (role: LampRole): AddPartInput['material'] =>
+    createMaterial(context, {
+      preset: 'lamp-lens',
+      variant: role === 'taillamp' || role === 'tail-bar' ? 'taillamp' : 'headlamp',
+      textureSeed: seed(`lens-${role}`),
+      color: LENS_COLOR[role],
+      opacity: role === 'taillamp' || role === 'tail-bar' ? 0.56 : 0.14,
+      agingScale: 0.25,
+    });
   for (const [role, meshes] of bezels) {
     parts.push({
       partId: `lights.${role}.bezel`, label: `Carcaça ${role}`, ownerModule: LIGHTS_MODULE_ID, tags: [role, 'lamp'], materialSlot: 'lamp-bezel',
-      material:
-        bezelFinish === 'chrome'
-          ? createMaterial(context, { preset: 'chrome', textureSeed: seed('bezel') })
-          : createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('bezel'), color: '#111317' }),
+      material: bezelMaterial(),
       mesh: mergeMeshes(meshes),
     });
     const maskMeshes = masks.get(role);
@@ -499,14 +570,7 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     }
     parts.push({
       partId: `lights.${role}.lens`, label: `Lente ${role}`, ownerModule: LIGHTS_MODULE_ID, tags: [role, 'lamp'], materialSlot: `lamp-lens-${role}`,
-      material: createMaterial(context, {
-        preset: 'lamp-lens',
-        variant: role === 'taillamp' ? 'taillamp' : 'headlamp',
-        textureSeed: seed(`lens-${role}`),
-        color: LENS_COLOR[role],
-        opacity: role === 'taillamp' ? 0.56 : 0.14,
-        agingScale: 0.25,
-      }),
+      material: lensMaterial(role),
       mesh: mergeMeshes(lenses.get(role) ?? []),
     });
   }
@@ -528,7 +592,49 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     });
     lightChannels.push({ id: channel, label: spec.label, ownerModule: LIGHTS_MODULE_ID, partIds: [partId], color: spec.color, defaultOn: spec.defaultOn, blinks: spec.blinks });
   }
+  addLidBar(context, lid, parts, lightChannels, { bezel: bezelMaterial(), lens: lensMaterial('tail-bar'), intensity, seed });
   return { parts, pivots: addPopupParts(context, popup, parts, lightChannels), lightChannels, occupiedSocketIds: occupied, groundContacts: [] };
+}
+
+interface LidBar {
+  readonly group: string;
+  readonly origin: VectorTuple;
+  readonly bezel: readonly MeshData[];
+  readonly lens: readonly MeshData[];
+  readonly tail: readonly MeshData[];
+}
+
+/**
+ * The rear bar's parts, in the lid's node frame: they ride the lid's pivot (the family collects them by `attachGroup`), so
+ * the strip opens with the tailgate or trunk. Its emitter keeps its own center (scale 0 switches it off) and joins the
+ * `tail` channel next to the corner lamps' emitter.
+ */
+function addLidBar(
+  context: BuildContext,
+  lid: LidBar,
+  parts: AddPartInput[],
+  channels: LightChannel[],
+  made: { readonly bezel: AddPartInput['material']; readonly lens: AddPartInput['material']; readonly intensity: number; readonly seed: (component: string) => number },
+): void {
+  if (!lid.group || lid.lens.length === 0) return;
+  const attach = { position: lid.origin, attachGroup: lid.group } as const;
+  parts.push(
+    { partId: 'lights.tail-bar.bezel', label: 'Carcaça da barra traseira', ownerModule: LIGHTS_MODULE_ID, tags: ['tail-bar', 'lamp'], materialSlot: 'lamp-bezel', material: made.bezel, mesh: relativeToOrigin(mergeMeshes(lid.bezel), lid.origin), ...attach },
+    { partId: 'lights.tail-bar.lens', label: 'Lente da barra traseira', ownerModule: LIGHTS_MODULE_ID, tags: ['tail-bar', 'lamp'], materialSlot: 'lamp-lens-tail-bar', material: made.lens, mesh: relativeToOrigin(mergeMeshes(lid.lens), lid.origin), ...attach },
+  );
+  const spec = CHANNELS.tail;
+  const merged = mergeMeshes(lid.tail);
+  const center = meshCenter(merged);
+  const partId = 'lights.emitter.tail.lid';
+  parts.push({
+    partId, label: spec.label, ownerModule: LIGHTS_MODULE_ID, tags: ['lamp', 'emitter', 'tail', 'tail-bar'], materialSlot: 'lamp-emitter-tail',
+    material: createMaterial(context, { preset: 'lamp-emitter', textureSeed: made.seed('emitter-tail'), color: spec.color, agingScale: 0, emissiveColor: spec.color, emissiveIntensity: made.intensity }),
+    mesh: relativeToOrigin(merged, center), position: center, attachGroup: lid.group,
+  });
+  const index = channels.findIndex((channel) => channel.id === 'tail');
+  const tail = channels[index];
+  if (tail) channels[index] = { ...tail, partIds: [...tail.partIds, partId] };
+  else channels.push({ id: 'tail', label: spec.label, ownerModule: LIGHTS_MODULE_ID, partIds: [partId], color: spec.color, defaultOn: spec.defaultOn, blinks: spec.blinks });
 }
 
 interface PopupMeshes {

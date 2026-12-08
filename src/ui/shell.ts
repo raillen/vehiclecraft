@@ -15,6 +15,7 @@ import { createViewport, type ViewportController } from '../rendering/viewport/v
 import { focusTargetForParameter, focusTargetForPivot } from './camera-focus';
 import { createEl, createIcon, downloadBlob, FLOAT_BUTTON, FLOAT_CARD, ICON_BUTTON, MENU_ITEM } from './dom';
 import { createInspector, type InspectorController } from './inspector';
+import { dispatchRandomize } from './random-seed';
 
 function formatBytes(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(2).replace('.', ',')} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -276,7 +277,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   randomizeButton.type = 'button';
   randomizeButton.append(createIcon(Shuffle, 14), createEl('span', '', 'Aleatório'));
   randomizeButton.addEventListener('click', () => {
-    if (registry.dispatch('recipe.randomize', {}).ok) showToast('Novas combinações sorteadas');
+    if (dispatchRandomize(registry).ok) showToast('Novas combinações sorteadas');
   });
   const fileWrap = createEl('div', 'relative');
   const fileTrigger = createEl('button', 'h-10 px-4 rounded-xl bg-[#0f6858] hover:bg-[#0c5649] dark:bg-teal-600 dark:hover:bg-teal-500 text-white shadow-sm text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap');

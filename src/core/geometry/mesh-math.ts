@@ -276,30 +276,52 @@ export function roundToPrecision(value: number, step: number): number {
   return Math.round(Math.round(value / step) * step * factor) / factor;
 }
 
+/** Twice-area (m²) below which a face has no direction worth averaging; `pushTriangle` already refuses anything under 1e-10. */
+const MIN_NORMAL_FACE_TWICE_AREA = 1e-12;
+
 /**
- * Replaces vertex normals with area-weighted averages of adjacent face normals.
- * Engines push placeholder normals and call this once, so normals always agree with winding.
+ * Replaces vertex normals with angle-weighted averages of adjacent face normals (Thürmer–Wüthrich): each face
+ * counts by the interior angle it has at the vertex, not by its area. Area weighting lets a long face drown out a
+ * sliver beside it (stations 2 mm apart in a loft), so the normal turns one-sided and shows as a stripe; the angle
+ * is the same no matter how thin the face is. Engines push placeholder normals and call this once, so normals
+ * always agree with winding.
  */
 export function recomputeSmoothNormals(builder: MutableMeshBuilder): void {
   const accumulated = new Float64Array(builder.positions.length);
   const p = builder.positions;
+  const corner = (index: number): VectorTuple => [p[index] ?? 0, p[index + 1] ?? 0, p[index + 2] ?? 0];
   for (let i = 0; i < builder.indices.length; i += 3) {
-    const a = (builder.indices[i] ?? 0) * 3;
-    const b = (builder.indices[i + 1] ?? 0) * 3;
-    const c = (builder.indices[i + 2] ?? 0) * 3;
-    const abx = (p[b] ?? 0) - (p[a] ?? 0);
-    const aby = (p[b + 1] ?? 0) - (p[a + 1] ?? 0);
-    const abz = (p[b + 2] ?? 0) - (p[a + 2] ?? 0);
-    const acx = (p[c] ?? 0) - (p[a] ?? 0);
-    const acy = (p[c + 1] ?? 0) - (p[a + 1] ?? 0);
-    const acz = (p[c + 2] ?? 0) - (p[a + 2] ?? 0);
+    const ids = [(builder.indices[i] ?? 0) * 3, (builder.indices[i + 1] ?? 0) * 3, (builder.indices[i + 2] ?? 0) * 3] as const;
+    const points = [corner(ids[0]), corner(ids[1]), corner(ids[2])] as const;
+    const [pa, pb, pc] = points;
+    const abx = pb[0] - pa[0];
+    const aby = pb[1] - pa[1];
+    const abz = pb[2] - pa[2];
+    const acx = pc[0] - pa[0];
+    const acy = pc[1] - pa[1];
+    const acz = pc[2] - pa[2];
     const fx = aby * acz - abz * acy;
     const fy = abz * acx - abx * acz;
     const fz = abx * acy - aby * acx;
-    for (const v of [a, b, c]) {
-      accumulated[v] = (accumulated[v] ?? 0) + fx;
-      accumulated[v + 1] = (accumulated[v + 1] ?? 0) + fy;
-      accumulated[v + 2] = (accumulated[v + 2] ?? 0) + fz;
+    const faceLength = Math.hypot(fx, fy, fz);
+    if (faceLength < MIN_NORMAL_FACE_TWICE_AREA) continue;
+    for (let k = 0; k < 3; k += 1) {
+      const origin = points[k] as VectorTuple;
+      const next = points[(k + 1) % 3] as VectorTuple;
+      const previous = points[(k + 2) % 3] as VectorTuple;
+      const ux = next[0] - origin[0];
+      const uy = next[1] - origin[1];
+      const uz = next[2] - origin[2];
+      const wx = previous[0] - origin[0];
+      const wy = previous[1] - origin[1];
+      const wz = previous[2] - origin[2];
+      // atan2(|u×w|, u·w) stays accurate for the very thin angles that acos would round away.
+      const cross = Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx);
+      const weight = Math.atan2(cross, ux * wx + uy * wy + uz * wz) / faceLength;
+      const vertex = ids[k] as number;
+      accumulated[vertex] = (accumulated[vertex] ?? 0) + fx * weight;
+      accumulated[vertex + 1] = (accumulated[vertex + 1] ?? 0) + fy * weight;
+      accumulated[vertex + 2] = (accumulated[vertex + 2] ?? 0) + fz * weight;
     }
   }
   for (let v = 0; v < accumulated.length; v += 3) {

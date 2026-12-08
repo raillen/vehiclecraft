@@ -124,11 +124,12 @@ export function focusTargetForParameter(asset: AssetResult, key: string): Camera
     key === 'lights.headlampShape' ||
     key === 'lights.drl' ||
     key === 'lights.fogLamps' ||
+    key === 'lights.lightBarFront' ||
     key === 'lights.bezelStyle' ||
     key === 'lights.headlampColor'
   ) {
     const box =
-      boundsForParts(asset, (part) => part.partId.includes('headlamp') || part.partId.includes('drl') || part.partId.includes('fog') || part.partId.includes('grille'), 0.46) ??
+      boundsForParts(asset, (part) => part.partId.includes('headlamp') || part.partId.includes('drl') || part.partId.includes('light-bar') || part.partId.includes('fog') || part.partId.includes('grille'), 0.46) ??
       fallbackFront(asset);
     return makeTarget(box, [0.44, 0.16, 0.88], 1.16);
   }
@@ -166,14 +167,14 @@ export function focusTargetForParameter(asset: AssetResult, key: string): Camera
     return makeTarget(box, dir, key === 'car.cladding' || key === 'car.sideSkirtStyle' ? 1.48 : 1.24);
   }
 
-  if (key === 'car.mirrors' || key === 'car.mirrorStyle') {
+  if (key.startsWith('car.mirror')) {
     const box =
       boundsForParts(asset, (part) => part.partId.includes('door.front.left.mirror') || part.partId.includes('mirror'), 0.28) ??
       fallbackSide(asset);
     return makeTarget(box, [0.66, 0.22, 0.72], 1.35);
   }
 
-  if (key === 'car.handleStyle' || key === 'car.characterLine' || key === 'car.moldingStyle' || key === 'car.doorCount') {
+  if (key.startsWith('car.handle') || key === 'car.characterLine' || key === 'car.moldingStyle' || key === 'car.doorCount') {
     const box =
       boundsForParts(asset, (part) => part.partId.includes('door.front.left'), 0.62) ??
       fallbackSide(asset);

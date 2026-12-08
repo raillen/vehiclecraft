@@ -1,8 +1,10 @@
 // Side-profile control points of the roof (ADR-13), as data: where the roof peaks along the car and how far it falls
 // from the peak to the rear header. Pure: no geometry, only numbers the layout and the sections read.
 import type { CarBodyStyle, CarEra } from './archetypes';
+import { ERA_REAR_DROP_SCALE } from './tables/roof';
+import type { RearShape } from './tables/types';
 
-export type RearShape = 'upright' | 'sloped' | 'kammback';
+export type { RearShape };
 
 export interface RoofProfilePoint {
   /** Roof apex, % of overall length measured from the nose (dossier Apêndice C.2 band midpoint). */
@@ -40,9 +42,6 @@ export const ROOF_PROFILE: Readonly<Record<CarBodyStyle, Readonly<Record<RearSha
     kammback: { apexFraction: 0.51, rearDropRatio: 0.025 },
   },
 };
-
-/** Eighties roofs are flat slabs; the rest keep the full fall. */
-const ERA_REAR_DROP_SCALE: Readonly<Record<CarEra, number>> = { eighties: 0.6, nineties: 1, 'two-thousands': 1, modern: 1 };
 
 export interface RoofSpan {
   readonly zNose: number;

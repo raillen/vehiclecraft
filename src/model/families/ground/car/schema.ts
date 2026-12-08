@@ -15,6 +15,30 @@ export function hasRearHatch(parameters: ParameterRecord): boolean {
   return style === 'hatch' || style === 'wagon' || style === 'suv';
 }
 
+/** Side doors the body really has: the tailgate of hatch-type bodies counts as a door (3/5) but is not one. */
+export function sideDoorsOf(parameters: ParameterRecord): 2 | 4 {
+  const doors = parameters['car.doorCount'];
+  return doors === '4' || doors === '5' ? 4 : 2;
+}
+
+/** Noses of the cars that really are open cockpits: the single-seater and the 1900 horseless carriage. */
+const COCKPIT_NOSES: readonly string[] = ['aero-formula', 'vintage-brass'];
+
+/**
+ * Whether a roof type exists on these parameters (docs/vehicles/families/ground.car.md §4.6). Open tops need two side
+ * doors: behind the seats lies the stowed top (or the roll hoop), so a rear row of seats and rear doors would sit under
+ * the cover. Wagons and pickups keep their fixed roof; the open cockpit belongs to the F1 and 1900 noses only.
+ */
+export function roofAvailable(roof: string, parameters: ParameterRecord): boolean {
+  if (roof === 'hardtop') return true;
+  if (!bodyIs('sedan', 'hatch', 'suv')(parameters) || sideDoorsOf(parameters) !== 2) return false;
+  if (roof === 'open-cockpit') return bodyIs('sedan', 'hatch')(parameters) && COCKPIT_NOSES.includes(String(parameters['car.noseShape']));
+  return true;
+}
+
+const ROOF_TWO_DOORS_HINT = (label: string): string =>
+  `${label} exige 2 portas laterais (Sedã de 2 portas, Hatch ou SUV de 3 portas): atrás dos bancos ficam o compartimento da capota ou o arco do teto, então não cabem banco traseiro nem portas traseiras. Perua e picape mantêm o teto fixo.`;
+
 const HATCH_DOORS = 'Hatch, perua e SUV contam a tampa traseira: escolha 3 ou 5 portas.';
 const SEDAN_DOORS = 'Sedã e picape não têm tampa traseira contada como porta: escolha 2 ou 4 portas.';
 
@@ -70,10 +94,23 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
     defaultValue: 'hardtop',
     choices: [
       { value: 'hardtop', label: 'Teto rígido', description: 'Capota rígida fechada na cor da carroceria.', icon: 'roof-hardtop', weight: 8 },
-      { value: 'convertible-open', label: 'Conversível aberto', description: 'Sem teto fixo, com cobertura traseira (tonneau) e arcos santantônio.', icon: 'roof-convertible', weight: 0.35, availableWhen: bodyIs('sedan', 'hatch', 'suv'), unavailableHint: 'Conversível aberto disponível em Sedã, Hatch e SUV.' },
-      { value: 'convertible-soft', label: 'Capota de lona', description: 'Conversível com capota de tecido escuro fechada.', icon: 'roof-soft', weight: 0.25, availableWhen: bodyIs('sedan', 'hatch', 'suv'), unavailableHint: 'Capota de lona disponível em Sedã, Hatch e SUV.' },
-      { value: 'targa', label: 'Targa', description: 'Teto aberto sobre os bancos dianteiros com arco traseiro estrutural.', icon: 'roof-targa', weight: 0.25, availableWhen: bodyIs('sedan', 'hatch', 'suv'), unavailableHint: 'Teto Targa disponível em Sedã, Hatch e SUV.' },
-      { value: 'open-cockpit', label: 'Cockpit aberto', description: 'Cabine aberta para monoposto (Fórmula 1) e réplicas pioneiras (1900).', icon: 'roof-cockpit', weight: 0, availableWhen: bodyIs('sedan', 'hatch'), unavailableHint: 'Cockpit aberto disponível em arquiteturas Sedã e Hatch.' },
+      {
+        value: 'convertible-open', label: 'Conversível aberto', description: 'Capota recolhida sob a cobertura (tonneau) atrás dos bancos, com os arcos santantônio logo atrás dos encostos.',
+        icon: 'roof-convertible', weight: 0.35, availableWhen: (p) => roofAvailable('convertible-open', p), unavailableHint: ROOF_TWO_DOORS_HINT('Conversível aberto'),
+      },
+      {
+        value: 'convertible-soft', label: 'Capota de lona', description: 'Conversível com capota de tecido escura levantada.',
+        icon: 'roof-soft', weight: 0.25, availableWhen: (p) => roofAvailable('convertible-soft', p), unavailableHint: ROOF_TWO_DOORS_HINT('Capota de lona'),
+      },
+      {
+        value: 'targa', label: 'Targa', description: 'Painel do teto removido sobre os bancos dianteiros; o arco estrutural fica atrás dos encostos e a traseira segue fechada.',
+        icon: 'roof-targa', weight: 0.25, availableWhen: (p) => roofAvailable('targa', p), unavailableHint: ROOF_TWO_DOORS_HINT('Targa'),
+      },
+      {
+        value: 'open-cockpit', label: 'Cockpit aberto', description: 'Cabine aberta de monoposto (frente Monoposto F1) ou de réplica pioneira (frente Radiador 1900).',
+        icon: 'roof-cockpit', weight: 0, availableWhen: (p) => roofAvailable('open-cockpit', p),
+        unavailableHint: 'Cockpit aberto só existe em monoposto (frente Monoposto F1) e em réplica pioneira (frente Radiador 1900), sempre com 2 portas laterais. Escolha uma dessas frentes e 2 portas em Sedã ou Hatch.',
+      },
     ],
     previewTags: ['body', 'roof'], previewView: 'three-quarter',
     group: 'body', affects: 'geometry', randomPolicy: 'weighted', subSeedComponent: 'ground.car:roof-type', randomOrder: -27,
@@ -356,6 +393,47 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
     previewTags: ['door'], previewView: 'side',
     group: 'details', affects: 'geometry', randomPolicy: 'weighted', subSeedComponent: 'ground.car:handles', randomWeightsWhen: archetypeWeights.handleStyle,
   },
+  // ---- Mirrors and door handles (DrivAerNet++ groups C and F, ADR-19). Fixed (never randomized); 0 = the base shape. ----
+  // The CFD ranges (Table 5) are tiny for the mirror shifts (−10…+20 mm X, −5…+10 mm Z): the studio widens them.
+  {
+    key: 'car.mirrorYawDegrees', type: 'int', owner, label: 'Giro do retrovisor', unit: '°',
+    description: 'Gira a carcaça do retrovisor em torno do eixo vertical da sua base (DrivAerNet C "side mirrors rotation", −20…+20°): positivo vira a ponta para trás, como um retrovisor recolhendo; negativo, para a frente. A base continua presa à porta.',
+    min: -20, max: 20, step: 1, defaultValue: 0,
+    visibleWhen: (p) => p['car.mirrors'] === true,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:mirrors',
+  },
+  {
+    key: 'car.mirrorShiftForwardMm', type: 'int', owner, label: 'Retrovisor: avanço', unit: 'mm',
+    description: 'Avança (+) ou recua (−) a carcaça do retrovisor ao longo do carro (DrivAerNet C "side mirrors translate X", −10…+20 mm; aqui −40…+60 para dar mais curso). O braço acompanha e a base não sai do lugar.',
+    min: -40, max: 60, step: 1, defaultValue: 0,
+    visibleWhen: (p) => p['car.mirrors'] === true,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:mirrors',
+  },
+  {
+    key: 'car.mirrorShiftUpMm', type: 'int', owner, label: 'Retrovisor: altura', unit: 'mm',
+    description: 'Sobe (+) ou desce (−) a carcaça do retrovisor (DrivAerNet C "side mirrors translate Z", −5…+10 mm; aqui −10…+40). O curso para baixo deixa a carcaça sempre acima da porta.',
+    min: -10, max: 40, step: 1, defaultValue: 0,
+    visibleWhen: (p) => p['car.mirrors'] === true,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:mirrors',
+  },
+  {
+    key: 'car.handleThicknessMm', type: 'int', owner, label: 'Maçaneta: espessura', unit: 'mm',
+    description: 'Quanto a maçaneta se projeta da porta, somado ao desenho do estilo (DrivAerNet F "door handles thickness", −20…+30 mm). Negativo achata até uns 2 mm; positivo faz uma alça mais saliente.',
+    min: -20, max: 30, step: 1, defaultValue: 0,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:handles',
+  },
+  {
+    key: 'car.handleShiftForwardMm', type: 'int', owner, label: 'Maçaneta: posição na porta', unit: 'mm',
+    description: 'Avança (+) ou recua (−) a maçaneta ao longo da porta (DrivAerNet F "door handles X position", −50…+50 mm). A concha acompanha e o conjunto segue a curva da lataria.',
+    min: -50, max: 50, step: 1, defaultValue: 0,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:handles',
+  },
+  {
+    key: 'car.handleShiftUpMm', type: 'int', owner, label: 'Maçaneta: altura', unit: 'mm',
+    description: 'Sobe (+) ou desce (−) a maçaneta na porta (DrivAerNet F "door handles Z position", −30…+30 mm). Para cima ela para onde a porta começa a curvar para o ombro; o conjunto gira para acompanhar a lataria.',
+    min: -30, max: 30, step: 1, defaultValue: 0,
+    group: 'details', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:handles',
+  },
   {
     key: 'car.licensePlates', type: 'bool', owner, label: 'Placas',
     description: 'Placas dianteira e traseira no formato Mercosul (400 × 130 mm).',
@@ -413,6 +491,18 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
     description: 'Abaulamento da tampa do sedã ao longo do carro (DrivAerNet G, −0,4…+0,8): positivo faz uma tampa arredondada; negativo, côncava.',
     min: -0.4, max: 0.8, step: 0.05, defaultValue: 0,
     visibleWhen: bodyIs('sedan'),
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
+  },
+  {
+    key: 'car.noseTaperPct', type: 'float', owner, label: 'Afinamento do nariz (planta em gota)', unit: '%',
+    description: 'Quanto a frente afina em planta, em % da meia-largura, a partir de 4 cm depois da caixa de roda dianteira: o nariz fica mais estreito que o meio do carro e os ombros ficam largos sobre as rodas (DrivAer, DrivAerNet). Positivo afina além do padrão (3,4 % no arredondado, 5,2 % na cunha); negativo alivia o afinamento de série até a lateral reta. Não mexe entre os eixos.',
+    min: -2, max: 10, step: 0.5, defaultValue: 0,
+    group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
+  },
+  {
+    key: 'car.tailTaperPct', type: 'float', owner, label: 'Afinamento da traseira (boat tail)', unit: '%',
+    description: 'Quanto a traseira afina em planta, em % da meia-largura, a partir de 4 cm depois da caixa de roda traseira (boat tail do DrivAer). Positivo afina além do padrão (1,2 %); negativo alivia o afinamento de série. Em hatch, perua e SUV a cabine vai até a traseira: o afinamento é limitado para o teto não ficar para fora da lataria (aviso CAR_TAIL_TAPER_LIMITED).',
+    min: -1, max: 10, step: 0.5, defaultValue: 0,
     group: 'body', affects: 'geometry', randomPolicy: 'fixed', subSeedComponent: 'ground.car:aero',
   },
   {

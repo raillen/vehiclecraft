@@ -121,3 +121,16 @@ describe('architecture gates', () => {
     }
   });
 });
+
+describe('size budget of the car generator (Fase 1.5)', () => {
+  /** Soft cap from docs/IMPLEMENTATION_PLAN.md §5: warns, never fails — split the file when it grows past it. */
+  const SOFT_LINE_CAP = 350;
+  it(`warns about files above ${SOFT_LINE_CAP} lines in generators/ground/car`, () => {
+    const oversized = files
+      .filter((file) => rel(file).startsWith('generators/ground/car/'))
+      .map((file) => ({ file: rel(file), lines: fs.readFileSync(file, 'utf8').split('\n').length }))
+      .filter(({ lines }) => lines > SOFT_LINE_CAP);
+    for (const { file, lines } of oversized) console.warn(`aviso: ${file} tem ${lines} linhas (limite brando ${SOFT_LINE_CAP})`);
+    assert.ok(Array.isArray(oversized));
+  });
+});

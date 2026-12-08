@@ -16,7 +16,7 @@ import {
   type ParameterRecord,
   type ParameterValue,
 } from '../model/assets/contract';
-import { isChoiceAvailable, isParameterVisible, PARAMETER_GROUPS, type ParameterDefinition, type ParameterGroupId } from '../model/assets/parameter-schema';
+import { isChoiceAvailable, isParameterVisible, isToggleAvailable, PARAMETER_GROUPS, type ParameterDefinition, type ParameterGroupId } from '../model/assets/parameter-schema';
 import { isPlainObject } from '../model/assets/validation';
 import { VEHICLE_CATALOG } from '../model/catalog';
 import { CAR_FAMILY_ID } from '../model/families/ground/car';
@@ -88,11 +88,12 @@ function describeChoices(definition: ParameterDefinition, parameters: ParameterR
 function describeParameter(definition: ParameterDefinition, recipe: AssetRecipe | null): Record<string, unknown> {
   // Function-valued rules stay in the model; agents and the UI receive their evaluated results.
   const { visibleWhen: _visibleWhen, ...rest } = definition;
-  const { randomRangeWhen: _range, randomWeightsWhen: _weights, ...serializable } = rest as typeof rest & { randomRangeWhen?: unknown; randomWeightsWhen?: unknown };
+  const { randomRangeWhen: _range, randomWeightsWhen: _weights, availableWhen: _available, ...serializable } = rest as typeof rest & { randomRangeWhen?: unknown; randomWeightsWhen?: unknown; availableWhen?: unknown };
   const choices = describeChoices(definition, recipe?.parameters ?? null);
   return {
     ...serializable,
     ...(choices ? { choices } : {}),
+    ...(definition.type === 'bool' && definition.availableWhen ? { available: recipe ? isToggleAvailable(definition, recipe.parameters) : true } : {}),
     visible: recipe ? isParameterVisible(definition, recipe.parameters) : true,
     locked: recipe ? recipe.lockedParameters.includes(definition.key) : false,
   };
@@ -384,7 +385,7 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
     inputSchema: {
       description: 'Opções de randomização.',
       fields: [
-        { name: 'seed', type: 'string', required: false, description: 'Semente explícita; se omitida, deriva a próxima.' },
+        { name: 'seed', type: 'string', required: false, description: 'Semente explícita: mesma semente, mesmo sorteio. Se omitida, deriva a próxima da sessão (reinicia a cada sessão; a interface sempre envia uma semente nova).' },
         { name: 'group', type: 'string', required: false, description: 'Grupo de parâmetros.' },
         { name: 'owner', type: 'string', required: false, description: 'Camada: base, wheel-set, lights, glazing, powertrain ou a família.' },
       ],

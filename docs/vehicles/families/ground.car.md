@@ -1,7 +1,7 @@
 # Ficha de família — `ground.car`
 
 - **Prioridade:** P0 (fatia vertical)
-- **Estado:** implementada — `generatorVersion` 7 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
+- **Estado:** implementada — `generatorVersion` 14 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
 - **Módulos compostos:** [wheel-set](../modules/wheel-set.md) v3, [lights](../modules/lights.md) v3, [glazing](../modules/glazing.md) v3, [powertrain](../modules/powertrain.md) v3, [seating](../modules/seating.md) v1
 - **Código:** `src/model/families/ground/car/{index,schema,layout,archetypes}.ts`, `src/generators/ground/car/{sections,body,details,interior,generate}.ts`
 - **Decisões:** [ADR-08](../../decisoes/adr-08-carroceria-loft.md), [ADR-09](../../decisoes/adr-09-animacao-pivos-luzes.md), [ADR-10](../../decisoes/adr-10-aleatoriedade-coerente.md), [ADR-11](../../decisoes/adr-11-estilos-portas-paineis.md); pesquisa em [vehicle-references](../../research/vehicle-references.md)
@@ -10,7 +10,7 @@
 
 Carro de passeio em cinco carrocerias (`car.bodyStyle`): hatch (3/5 portas), sedã (2/4 — o cupê é o sedã de 2 portas), perua e SUV (3/5) e picape (cabine simples 2 / dupla 4, com caçamba). Quatro épocas de desenho (`car.era`) guiam o sorteio coerente. Exterior completo, interior básico (painel, volante, bancos, forro) visível pelos vidros e portas abertas, e partes animáveis: portas, capô, porta-malas/tampa/caçamba, teto solar, esterço e giro das rodas, luzes por função.
 
-Fora do escopo do v2: suspensão, limpadores, conversível, recortes não convexos nas janelas laterais fixas (ver §9).
+Fora do escopo do v2: suspensão, limpadores, capota dobrável animada (§4.6), recortes não convexos nas janelas laterais fixas (ver §9). Teto aberto (conversível, targa) e cockpit aberto têm regras próprias (§4.6).
 
 ## 2. Referências reais
 
@@ -27,7 +27,7 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 | Grupo | `partId` (exemplos) | Dono | Motor |
 | --- | --- | --- | --- |
 | Carroceria fixa | `body.lower`, `body.greenhouse`, `body.front-face`, `body.rear-face`, `body.bumpers` | ground.car | loft de estações com furos onde há painel móvel ou vidro (ADR-08, ADR-11); para-choques por varredura em planta |
-| Painéis móveis | `door.<linha>.<lado>.skin[-1]`, `hood.skin`, `hatch.skin`, `trunk.skin`, `tailgate.skin` | ground.car | o mesmo loft recortado por faixa de índice, com fresta de 5 mm e casca interna |
+| Painéis móveis | `door.<linha>.<lado>.skin[-1]`, `hood.skin`, `hatch.skin`, `trunk.skin`, `tailgate.skin` | ground.car | o mesmo loft recortado por faixa de índice, com fresta de 2,2 mm (`SHUT_LINE_GAP_METERS`; entre duas portas cada uma cede metade) e casca interna |
 | Detalhes | grade, placas, retrovisores, maçanetas, molduras, forros de caixa de roda, rack, aerofólio, teto solar | ground.car | painéis, varredura, torno |
 | Interior | `interior.dash`, `interior.headliner`, volante, assoalho | ground.car | painéis + casca interna |
 | Bancos | `seating.*` | seating | painéis arredondados |
@@ -70,7 +70,7 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 | `car.moldingStyle` | Frisos laterais | part | `era-default`, `none`, `chrome-spear`, `black-rub`, `sport-blade` |
 | `car.spoiler` | Aerofólio | part | `none`, `roof-lip`, `ducktail`, `wing`, `gt-wing`, `formula-wing` |
 | `car.sunroof` | Teto solar | part | `none`, `sliding`, `panoramic` |
-| `car.archFlareMeters` | Alargador de para-lama | float | 0–0,05 m |
+| `car.archFlareMeters` | Alargador de para-lama | float | −0,025…+0,055 m (flange cheio até a ponta) |
 | `car.twoToneRoof` | Teto em dois tons | bool | sim/não |
 | `car.roofRails` | Rack de teto | bool | sim/não |
 | `car.mirrors` | Retrovisores | bool | sim/não |
@@ -81,9 +81,9 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 ### 4.2 Herdados
 
 - Base universal: 12 chaves `base.*`, incluindo **acabamento da pintura** (brilhante, metálica, perolizada, acetinada, fosca, cromo, camaleão) e **envelopamento** (liso, faixas, faixa lateral, duas cores, degradê, fibra de carbono, camuflado) — [Fundação §1](../FOUNDATION.md), [materiais](../../materials/README.md).
-- `wheel-set` v4 (10 estilos de aro incluindo raios duplos, borda profunda, turbofan aero, raiados clássicos e 8 raios estilo Minilite; ISO do pneu; offset ET e pneu traseiro mais largo (stagger) com bitola traseira própria; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v5 (largura, altura e altura do centro do farol limitadas pela fáscia; largura da lanterna; DRL `eyebrow`, `four-point` e `light-bar`; LED fino abaixo de 75 mm; 6 formatos de farol incluindo escamoteável `popup` estilo RX-7 com bolsão recortado no bico, tampa rente e pivô `headlamps`; DRL; neblina), `glazing` v2, `powertrain` v2 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque), `seating` v2 (altura do ponto H com avisos de teto e de faixa por carroceria) e v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
+- `wheel-set` v6 (pneu fechado com talão no flange do aro; calota sempre dentro do pneu; 10 estilos de aro incluindo raios duplos, borda profunda, turbofan aero, raiados clássicos e 8 raios estilo Minilite; ISO do pneu; offset ET e pneu traseiro mais largo (stagger) com bitola traseira própria; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v7 (12 estilos de lanterna traseira, incluindo a barra de ponta a ponta na tampa; barra de luz dianteira `lightBarFront`; largura, altura e altura do centro do farol limitadas pela fáscia; largura da lanterna; DRL `eyebrow`, `four-point` e `light-bar`; LED fino abaixo de 75 mm; 6 formatos de farol incluindo escamoteável `popup` estilo RX-7 com bolsão recortado no bico, tampa rente e pivô `headlamps`; 12 formatos de lanterna traseira, 8 deles novos e com a barra traseira `full-bar` que cruza a tampa e abre com ela — [pesquisa](../../research/lanternas.md); DRL; neblina), `glazing` v2, `powertrain` v2 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque), `seating` v2 (altura do ponto H com avisos de teto e de faixa por carroceria) e v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
 
-Total: 89 parâmetros (43 próprios + 46 herdados), medidos por `family.describe`.
+Total: 98 parâmetros (51 próprios + 47 herdados), medidos por `family.describe`.
 
 ### 4.3 Sorteio coerente (ADR-10)
 
@@ -108,7 +108,16 @@ Regras de desenho da v3 (cada uma com a origem no comentário do código):
 | Faróis e lanternas | embutidos: `body.lower`, `body.front-face`, `body.rear-face` e `body.bumpers` recortados pelo contorno da lâmpada (corte em prisma) | revisão do mantenedor |
 | Fáscia em faixas | grade entre placa e nariz; placa no topo do para-choque; entrada de ar e difusor abaixo da placa | revisão do mantenedor |
 | Peças internas | vedações, pisos e anteparas seguem a pele real (`skinHalfWidthAt`) | `tests/fitment.test.ts` |
-| Deformações (ADR-14, DrivAerNet++) | `archFlareMeters` (para-lama, −25…+55 mm, some no ombro), `pillarThicknessPct` (colunas A/B/C), `diffuserAngleDegrees` (assoalho sobe entre as rodas traseiras, com aletas), `rampAngleDegrees` (base do para-choque traseiro sobe), `trunklidAngleDegrees` + `trunklidCurvature` (tampa do sedã), `frontBumperCurvature` + `frontBumperLengthMm`, `rearWindowLengthMm`; mais `archClearanceMm` e `beltRiseMm`. Todas `fixed` menos o para-lama; padrão 0 = forma anterior | [ADR-14](../../decisoes/adr-14-deformacoes-carroceria.md), `tests/body-morphs.test.ts` |
+| Deformações (ADR-14, DrivAerNet++) | `archFlareMeters` (para-lama, −25…+55 mm: flange cheio de cada roda até a ponta do carro, some 0,6 m para dentro, rumo às portas, e 75 % no ombro), `pillarThicknessPct` (colunas A/B/C), `diffuserAngleDegrees` (assoalho sobe entre as rodas traseiras, com aletas), `rampAngleDegrees` (base do para-choque traseiro sobe), `trunklidAngleDegrees` + `trunklidCurvature` (tampa do sedã), `frontBumperCurvature` + `frontBumperLengthMm`, `rearWindowLengthMm`; mais `archClearanceMm` e `beltRiseMm`. Todas `fixed` menos o para-lama; padrão 0 = forma anterior | [ADR-14](../../decisoes/adr-14-deformacoes-carroceria.md), `tests/body-morphs.test.ts` |
+| Vinco sob o ombro (ADR-08, emenda 2) | onde o capô ou a tampa cai (para-lama, bico, cauda) a faixa do vinco (`crease`/`creaseTop`) acompanha o ombro: o topo da faixa fica ≥ 20 mm sob o início do ombro (curva suave a partir de 30 mm de folga, sem quina) e a faixa encolhe de 65 para até 22 mm; nenhum segmento do perfil lateral passa de 45° da vertical. Antes, `ascending()` espremia vinco, topo e ombro numa folga de 4 mm e deixava um degrau quase horizontal (65–79°) no canto do para-lama sobre o farol, pior com `car.characterLine`. Nas portas nada muda | `tests/crease-profile.test.ts` |
+| Base da cabine no fim da cauda (ADR-08, emenda 3) | a parede pintada da cabine (quadros laterais e estações do teto) é o plano dos vidros segurado por dentro do T1 da carroceria sob ela (`greenhouseWallX` = `min(greenhouseSideX(y), beltShelfHalfWidthAt(z))`): onde a planta arredonda no canto da cauda a base recua junto, até 11,3 mm nos primeiros ≈ 3 cm do hatch/perua/SUV (antes a cabine passava da carroceria por isso). Vidros ficam no plano exato e longe dessa zona; fora dela nada se move | `tests/crease-profile.test.ts` |
+| Coroa do capô e do teto (ADR-08, emenda 5) | curva contínua `profundidade · h(u)` (`crown.ts`; `h` e `h'` valem 0 no centro, `h'(1) = 0` na borda: tangente ao arco do ombro e ao arco do canto do teto) em vez de 3 e 2 pontos; centro em `yTop`, borda `HOOD_CROWN` (34 mm, capô) / `ROOF_CROWN` (20 mm, teto) abaixo, nenhuma fresta se move. Amostras por curvatura: capô 10 segmentos no LOD 0 (5 / 3 nos LODs 1 / 2), teto 6 (3 / 2); no LOD 0 a dobra entre segmentos fica ≤ 1,4° (limite 3°), a flecha ≤ 0,45 mm (limite 0,5) e o primeiro segmento a ≤ 1° do arco (2,1° no pilar pintado da tampa do hatch). O topo da seção do corpo passa a ter `crownSegments + 1` pontos (`lowerIndices(arc, crown).last`), o do teto `crownSegments` depois do arco; o convés do porta-malas/tampa traseira segue plano e a caçamba reparte os pontos pelas retas do piso. Para-brisa e vidro traseiro seguem a coroa ponto a ponto (26 cantos; 22 no vidro do hatch), sem fresta nova | `tests/crown-profile.test.ts` |
+| Estações da carroceria (ADR-08, emenda 4) | nenhuma fatia de loft abaixo de 5 mm (as estações de painel e de cabine são fundidas por prioridade; as que definem frestas e aberturas ficam inteiras); uma estação por z (as chaves das duas laterais e do pilar B repetiam); nenhum vértice sem triângulo (`compactUnusedVertices`); cantos da planta no nariz e na cauda com a primeira estação onde o canto começa e as demais espaçadas pela **flecha** das facetas (≤ 0,55 mm de desvio do contorno real, na escala do LOD), que dá dobras de ≈ 7–11° nos cantos redondos e poucas estações nos cantos miúdos; os últimos 12 mm antes de uma tampa aceitam fatias de 3 mm; o teto, entre os dois filetes do friso, tem as fatias graduadas para que a normal fique a ≤ 0,25° da superfície (medido ≤ 0,24°); as aberturas das janelas continuam recortadas na amostragem antiga do friso do teto, porque o módulo `glazing` escolhe o estilo da moldura pelo número de cantos da abertura | `tests/station-spacing.test.ts`, `tests/seam-shading.test.ts` |
+| Profundidade da linha de caráter | `eraCrease` limitado a 18 mm (`MAX_CREASE_METERS`, o que a margem da estufa `greenhouseInset` prevê): a época atual somava 4 mm e levava `sculpted` a 20 mm | `tests/crease-profile.test.ts` |
+| Fresta do pilar B | cada porta cede `SHUT_LINE_GAP_METERS` ao corpo e metade dela à porta vizinha, então a fresta entre portas mede 2,2 mm como todas (eram 4,4 mm; `doorEdgeGaps` em `body/panels.ts`) | `tests/crease-profile.test.ts` |
+| Sombreamento da carroceria (ADR-08, emenda) | normal de vértice ponderada pelo ângulo da face (não pela área) e soldada entre painéis: vértices de peças vizinhas a ≤ 4,6 mm com ≤ 25° de diferença, e duplicatas da mesma peça no mesmo ponto (paredes do loft), recebem a mesma normal; aresta mais viva que 25° (cinturão, base do para-brisa, parede do poço da roda) e painéis planos de fechamento ficam como estão. Só normais mudam: posições e índices da pele não (as cascas internas, deslocadas pela normal, mexem até ~9 mm) | `tests/seam-shading.test.ts` |
+| Planta em gota (ADR-14) | `noseTaperPct` (−2…+10 %) e `tailTaperPct` (−1…+10 %): termo quadrático da meia-largura que começa 4 cm depois da caixa de roda (nada muda sobre os arcos nem entre os eixos); positivo soma afinamento, negativo alivia o de série; limitado a 45° no fim, a ponta do nariz ≥ 0,60 m e, em hatch/perua/SUV, ao que a base dos vidros deixa (`CAR_NOSE_TAPER_LIMITED`, `CAR_TAIL_TAPER_LIMITED`, avisos). `A_Car_Green_House_Angle` do DrivAerNet não implementado (ADR-14) | [ADR-14](../../decisoes/adr-14-deformacoes-carroceria.md), `tests/plan-taper.test.ts` |
+| Retrovisores e maçanetas (ADR-19, DrivAerNet++ C/F) | `mirrorYawDegrees` (±20°: a cabeça gira inteira em torno da dobradiça da base; + = ponta para trás), `mirrorShiftForwardMm` (−40…+60) e `mirrorShiftUpMm` (−10…+40) movem só a cabeça e o braço, a base não sai do lugar; `handleThicknessMm` (−20…+30, projeção), `handleShiftForwardMm` (±50) e `handleShiftUpMm` (±30) deslizam a maçaneta e a concha sobre a pele real da porta (a concha tem o anel de trás 0,5 mm atrás da pele em todo vértice, as arestas a ≤ 1,2 mm dela e a face 2 mm sobre ela, em repouso também: cada vértice da concha e da alça lê a pele no seu lugar da porta e a face é um leque a partir de um vértice no meio, também sobre a pele; a alça dobra uns 2° com ela); para cima a maçaneta para onde o ombro começa, medido em todas as portas. O pé do retrovisor apoia na cintura e na superfície real da cabine (a vela segue a coluna do para-brisa; carro aberto leva um calço). Todas `fixed`, padrão 0 = pose neutra | [ADR-19](../../decisoes/adr-19-retrovisores-macanetas.md), `tests/mirrors-handles.test.ts` |
 | Rodas | bitola por eixo: cada pneu fica 12 mm para dentro da lateral (o traseiro largo recua o cubo); caixas e assoalho usam a face interna mais interna (`wheelInnerFaceX`); `CAR_WHEEL_POKE` (aviso) quando o ET joga o pneu para fora da lataria; o sorteio usa ET 28–45 | `tests/wheels.test.ts` |
 
 Verificação visual: `node scripts/capture.mjs` (vistas ortográficas `side`/`front`/`back`/`top` comparáveis a blueprint).
@@ -126,6 +135,32 @@ Verificação visual: `node scripts/capture.mjs` (vistas ortográficas `side`/`f
 | `CAR_REAR_DOOR_TOO_SHORT` | porta traseira estreita demais entre a coluna B e a caixa de roda |
 | `CAR_BED_TOO_SHORT` | picape sem comprimento para caçamba atrás da cabine |
 | `CAR_ELECTRIC_OPEN_GRILLE` (info) | elétrico com grade aberta |
+| `CAR_HANDLE_UP_LIMITED` (aviso, emitido na geração) | `handleShiftUpMm` acima de onde a porta é plana: a maçaneta sobe só até o começo do ombro |
+
+### 4.6 Teto aberto: conversível, targa e cockpit
+
+Regras tiradas de carros reais; o código as aplica em `roofAvailable` (`schema.ts`), em `normalizeCarParameters` e em `buildRearDeckCover` (`details/rear.ts`) e `buildSpecialBodyDetails` (`details/special.ts`). Fontes: [Conversível](https://en.wikipedia.org/wiki/Convertible) (a capota dobrável se guarda atrás dos bancos; a cobertura tonneau esconde o mecanismo; o conversível de 4 portas é raro: Lincoln Continental 1961–67, Cadillac Série 62 1940–41, Jeep Wrangler Unlimited, Ford Bronco), [Targa](https://en.wikipedia.org/wiki/Targa_top) (arco de proteção de largura total atrás dos bancos; vidro traseiro normalmente fixo; o painel do teto sai inteiro: 911 Targa 1966, Honda CR-X del Sol), [Honda CR-X del Sol](https://en.wikipedia.org/wiki/Honda_CR-X_del_Sol) (2 portas, 2 lugares; painel de alumínio de ~11 kg que se guarda no porta-malas) e [Fórmula 1](https://en.wikipedia.org/wiki/Formula_One_car) (um lugar, cockpit aberto; o motor e o airbox ficam atrás do piloto).
+
+| Teto | Regra de carro real | Disponível quando |
+| --- | --- | --- |
+| `convertible-open` (capota recolhida) | A capota dobrada fica atrás dos últimos bancos, sob uma cobertura ao nível da cintura, até a linha do porta-malas; os arcos santantônio ficam logo atrás dos encostos. Nada fica sobre um banco ocupável. | Sedã, Hatch ou SUV com **2 portas laterais** (sedã 2, hatch/SUV 3) |
+| `convertible-soft` (capota de lona levantada) | Mesmo carro, capota fechada: mantém o banco traseiro | idem |
+| `targa` | Painel removível sobre os bancos dianteiros; o arco estrutural fica **atrás dos encostos** (largura de 14 cm, da cintura de um lado à do outro) e a traseira segue fixa | idem |
+| `open-cockpit` | Só o monoposto (frente `aero-formula`: um lugar, cobertura do motor, airbox atrás do capacete e nadadeira dorsal) e a réplica de 1900 (frente `vintage-brass`) | Sedã ou Hatch com 2 portas laterais **e** uma dessas duas frentes |
+
+Antes × depois da disponibilidade: antes, conversível, capota de lona e targa valiam para Sedã, Hatch e SUV com qualquer número de portas, e o cockpit aberto para Sedã e Hatch com qualquer frente. Um hatch de 5 portas conversível punha a cobertura sobre o banco traseiro, o targa deixava um painel solto entre as portas dianteiras e traseiras e a vedação do portal traseiro ficava no ar. Agora uma escolha fora da regra é erro de validação (`PARAM_CHOICE_UNAVAILABLE`, com a dica em português) e, em qualquer edição, `normalizeCarParameters` devolve o teto rígido (trocar para 4/5 portas, perua, picape ou outra frente tira o teto aberto). O conversível de 4 portas (Continental, Wrangler) **não é suportado**: exigiria uma fileira de bancos traseiros sob a cobertura; fica como candidato a um módulo próprio se um dia houver família de limusine ou utilitário aberto.
+
+Geometria (código = fonte das fórmulas):
+
+- **Atrás do último banco.** Os bancos dianteiros alcançam `FRONT_SEAT_BACK_REACH` (0,47 m) atrás do centro da almofada; `frontSeatBackZ(layout)` dá esse z. A cobertura (`buildRearDeckCover`) vai de 2 cm atrás disso até a linha do porta-malas (`zCabinRearBase`), apoiada nas paredes da cintura; nada da capota recolhida, do airbox ou dos arcos passa dali para a frente. Sem banco traseiro no conversível aberto (a cobertura ocupa o lugar dele).
+- **Santantônio** (dois arcos tubulares cromados) com as pernas cravadas na cobertura, 3,5 cm atrás da borda dianteira dela; os calombos (`body.special-paint`) assentam sobre a cobertura logo atrás dos encostos.
+- **Monoposto.** Cobertura do motor da cintura à cauda; airbox alto na frente (boca de admissão voltada para a frente, acima do capacete), nadadeira dorsal que sai do topo do airbox e só desce até a asa traseira (perfil da barbatana de 2008–2010: o airbox é o ponto mais alto, sem vale nem nova subida; `tests/roof-types.test.ts`).
+- **Targa.** `targaArchZ(layout)` = centro do arco, logo atrás dos encostos (e nunca atrás do fim do teto fixo); a borda traseira do painel removido é a borda dianteira do arco (estação própria no loft da cabine).
+- **Vedação do portal traseiro** (`interior.aperture-seals`): só existe com teto fixo atrás dela (em hatch/SUV, não no conversível aberto).
+
+**Lacuna registrada (animação).** A capota de lona não tem pivô nem clipe de dobra. Uma peça rígida não cabe recolhida em 0,5 m (a capota levantada tem 1,2–1,6 m); dobrar exige duas barras articuladas (pivôs com `parentPivotId`) e um `PivotRole` novo (`roof-fold`), ou seja, mudança de contrato e ADR próprio. Hoje o estado fechado e o aberto são as duas escolhas do parâmetro (`convertible-soft` e `convertible-open`).
+
+Testes: `tests/roof-types.test.ts` (disponibilidade e acoplamento, peça solta, recolhimento atrás do encosto, arco do targa, extremos × LOD).
 
 ## 5. Presets
 
@@ -158,9 +193,13 @@ Pintura em três zonas (`lower`, `upper`, `detail`) com o acabamento e o envelop
 
 | LOD | Orçamento (`CAR_TRIANGLE_BUDGET`) |
 | --- | --- |
-| 0 | 36 000 |
-| 1 | 18 000 |
-| 2 | 9 000 |
+| 0 | 40 000 |
+| 1 | 20 000 |
+| 2 | 10 000 |
+
+O orçamento subiu de 36 000 / 18 000 / 9 000 para 40 000 / 20 000 / 10 000 quando os cantos da planta e a coroa do teto ganharam estações próprias (ADR-08, emenda 4): o `car.tuner-rx7` passou de 35 895 para 36 207 triângulos no LOD 0 e a barra de luz dianteira soma mais ≈ 350. Prioridade: superfície sem facetas; a contagem de polígonos não é mais a restrição. Os LODs 1 e 2 seguem mais leves que o LOD 0 em todos os presets (`tests/car.test.ts`).
+
+A coroa do capô e do teto (ADR-08, emenda 5) soma de 2 550 a 4 560 triângulos no LOD 0 (+250…+540 no LOD 1, ±20 no LOD 2): o `car.tuner-rx7` vai de 36 207 para 39 553, 98,9 % do orçamento do LOD 0, que ficou em 40 000 por não ter sido ultrapassado (o próximo recurso que somar mais de ≈ 450 triângulos nesse preset precisa subir `CAR_TRIANGLE_BUDGET`). O que mais cresce: `hood.skin` e `hood.inner` (+700 cada no `car.base`), `body.greenhouse` e `interior.headliner` (+430 cada), `body.lower` (+280), `hatch.inner` (+220), `body.front-face` (+140, o contorno plano ganha os pontos colineares do topo).
 
 ## 9. Critérios de aceite
 
@@ -176,7 +215,7 @@ Pintura em três zonas (`lower`, `upper`, `detail`) com o acabamento e o envelop
 
 ## 10. Testes
 
-`tests/car.test.ts`, `tests/determinism.test.ts`, `tests/schema-and-validation.test.ts`, `tests/export-and-materials.test.ts`, `tests/commands.test.ts` (inclui pose e acoplamentos).
+`tests/car.test.ts`, `tests/seam-shading.test.ts` (sombreamento e emendas da carroceria), `tests/crown-profile.test.ts` (coroa do capô e do teto: dobra, flecha, encontro com o ombro e vidros sem fresta), `tests/crease-profile.test.ts` (vinco, profundidade da linha de caráter e fresta do pilar B), `tests/determinism.test.ts`, `tests/schema-and-validation.test.ts`, `tests/export-and-materials.test.ts`, `tests/commands.test.ts` (inclui pose e acoplamentos), `tests/roof-types.test.ts` (tetos abertos e cockpit, §4.6).
 
 ## 11. Planejamento Futuro: Edição de Interiores e Editor de Vinil em Camadas
 

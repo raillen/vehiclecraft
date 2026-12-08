@@ -1,0 +1,11 @@
+export { buildBodyHardwareFeature } from './body-hardware';
+export { buildBodyPanelsFeature } from './body-panels';
+export { buildBumpersFeature } from './bumpers';
+export { buildDoorHardwareFeature } from './door-hardware';
+export { buildGrilleFeature } from './grille';
+export { buildHoodSkirtsFeature } from './hood-skirts';
+export { buildInteriorFeature } from './interior';
+export { buildPlatesFeature } from './plates';
+export { CAR_FEATURE_BUILDERS } from './registry';
+export { buildSpecialRoofFeature } from './special-roof';
+export type { CarFeatureBuilder, CarFeatureContext, CarSharedMaterials } from './types';
