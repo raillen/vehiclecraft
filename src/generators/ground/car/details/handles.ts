@@ -14,7 +14,7 @@ import { buildPathSweepMesh, type SweepFrame } from '../../../shared/sweep';
 import { halfWidthAt, shoulderStartAt, skinHalfWidthAt } from '../sections';
 
 /**
- * Door handle placement (DrivAerNet++ group F, ADR-17). The rest pose is the original one: centered 0,16 m from the
+ * Door handle placement (DrivAerNet++ group F, ADR-19). The rest pose is the original one: centered 0,16 m from the
  * door's rear edge and 0,095 m under the belt, inside a 0,16 × 0,046 m recess. The three poses of `HandlePose` are
  * measured from it, so zero reproduces the original geometry.
  */
@@ -136,7 +136,7 @@ interface RecessFace {
 }
 
 /**
- * Bends a seated piece onto the door (ADR-17): the flat fit leaves the recess plate's edges floating or buried wherever the
+ * Bends a seated piece onto the door (ADR-19): the flat fit leaves the recess plate's edges floating or buried wherever the
  * skin bends under it (the crease runs through its middle, the fender offset along it), and the grip floats by the same
  * amount over the plate. Every vertex keeps its place on the door (z, y) and its height over the plate's back (read from the
  * unseated `rest` mesh: 0 at the back ring, the plate depth at the front ring), but x is now the skin's own at that place,

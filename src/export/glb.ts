@@ -218,7 +218,12 @@ export function exportAssetToGlb(asset: AssetResult): Uint8Array {
         samplers.push({ input, output: accessors.length - 1, interpolation: track.interpolation });
         channels.push({ sampler: samplers.length - 1, target: { node, path } });
       };
-      if (track.target.kind === 'pivot') {
+      const { target } = track;
+      if (target.kind === 'root') {
+        // Node 0 is the asset root and sits at the origin.
+        if (target.path === 'translation') addSampler(Float32Array.from(track.values), 'VEC3', 0, 'translation');
+        else addSampler(Float32Array.from(track.values.flatMap((value) => axisAngleQuaternion([0, 1, 0], value))), 'VEC4', 0, 'rotation');
+      } else if (track.target.kind === 'pivot') {
         const pivot = pivotById.get(track.target.id);
         const node = pivotNode.get(track.target.id);
         if (!pivot || node === undefined) continue;
@@ -229,7 +234,7 @@ export function exportAssetToGlb(asset: AssetResult): Uint8Array {
           addSampler(Float32Array.from(track.values.flatMap((value) => [0, 1, 2].map((axis) => (rest[axis] ?? 0) + (pivot.axis[axis] ?? 0) * value))), 'VEC3', node, 'translation');
         }
       } else {
-        const channel = asset.metadata.lightChannels.find((candidate) => candidate.id === track.target.id);
+        const channel = asset.metadata.lightChannels.find((candidate) => candidate.id === target.id);
         for (const partId of channel?.partIds ?? []) {
           const node = partNode.get(partId);
           if (node !== undefined) addSampler(Float32Array.from(track.values.flatMap((value) => [value, value, value])), 'VEC3', node, 'scale');

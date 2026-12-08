@@ -15,6 +15,44 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - Evidência: golden inalterado; as 57 saídas preset × LOD têm o mesmo sha1 de `JSON.stringify` antes e depois; `npm test` 362/362; `npm run build` verde. Sem bump de versão.
 - Sobra: `body/build.ts` (818 linhas), `interior/build.ts` (695) e `sections.ts` (572) seguem acima do limite brando.
 
+### Alterado — clipe "Dar uma volta" vira uma manobra (ADR-17)
+
+- **Nova coreografia, 16,1 s:** o carro arranca, **guia um pouco para um lado e para o outro** (zigue-zague de ±2 m, 36 m), segue **em frente**, faz um **drift em meia-volta** (corpo até 38° além do rumo, contra-esterço, traseiras girando mais rápido), volta pela reta e **faz a segunda meia-volta para estacionar onde começou, de frente para onde começou** (posição e rumo fecham em zero). Antes era um círculo rígido de 8 s.
+- **Planejador puro** (`planDrive` em `generators/shared/drive-motion.ts`): rota em metros para um entre-eixos de 2,65 m, escalada pelo carro; velocidades, aceleração e frenagem integradas a 240 Hz e gravadas a 30 chaves/s (posição, rumo, derrapagem, esterço, rolagem das rodas dianteiras e traseiras). `launchCurve` e `driveProgress` foram removidos.
+- **Piso e grade acompanham o carro** durante clipes com movimento (a grade anda em células inteiras para não "deslizar"), já que a rota passa dos 40 m.
+- **Interface:** o interruptor e a linha na aba "Movimento" perderam o "(8 s)" do rótulo.
+- **Evidência:** `tests/drive.test.ts` reescrito (plano fecha em casa, passa pelos dois lados, derrapa com contra-esterço, sem saltos entre quadros; clipe com rodas sempre para a frente, esterço dentro dos limites, escala e eixo); 223/223 testes, typecheck e build verdes; Chrome + SwiftShader tocando o clipe sem erros no console (quadros em 3,6 s, 4,6 s, 6,2 s e o retorno ao ponto inicial). Mapa da rota: [drive-route.svg](docs/research/capturas/drive-route.svg).
+- **Não verificado:** fluidez em GPU real (SwiftShader leva até 10 s para entregar uma captura no meio do clipe, o relógio segue em tempo real); drift visto de lado por muitos quadros; GLB em leitor externo; as rodas internas e externas usam a mesma rolagem na curva.
+
+### Alterado — carro inicial
+
+- **O estúdio abre no "Sedã esportivo (Lancer Evolution)"** (`car.evo-sedan`, `INITIAL_PRESET_ID`): sedã de 4 portas nas proporções do Mitsubishi Lancer Evolution X (4,51 × 1,81 × 1,48 m, entre-eixos 2,65 m), capô ventilado, saias, asa GT, aro 18 de raios duplos com pinças vermelhas, banco esportivo e **pintura limpa** (`base.wear`, `base.dirt` e `base.rust` em 0). Antes abria no padrão do esquema (um hatch com desgaste 0,1 e sujeira 0,15).
+- O padrão do esquema e o preset `Carro base` não mudaram: os outros 19 presets seguem idênticos (golden só ganhou o preset novo).
+- **Evidência:** `tests/initial-car.test.ts`; 220/220 testes, typecheck e build verdes; app aberto em Chrome + SwiftShader sem erros no console ([captura](docs/research/capturas/carro-inicial-evo-2026-12-06.png)). Dois testes de `tests/commands.test.ts` passaram a partir do `Carro base`, porque dependiam do hatch inicial.
+- **Limites:** a silhueta vem do gerador atual; os para-lamas ainda saem como "pontões" (tema da planta em gota, em outro branch).
+- **"Restaurar"** (`session.resetParameters`) volta ao Evolution, mantendo semente, estilo, LOD e parâmetros travados; antes voltava ao padrão do esquema (hatch).
+
+### Adicionado — modo Dirigir (ADR-18)
+
+- Botão **"Dirigir"** na viewport: circuito traçado do desenho do mantenedor, barreiras que seguram o carro e **5 lombadas** que o inclinam e o freiam.
+- **Controles:** W/↑, S/↓ (freia; parado, ré), A D/← →, Espaço/Shift (freio de mão), Esc.
+- **Câmera de corrida:** mola criticamente amortecida, olha para onde o carro vai, recua e abre o campo de visão com a velocidade, olhar livre com o mouse que volta sozinho.
+- **Materiais** portados do GLSL Studies: asfalto, grama, concreto e pintura de lombada ([registro de porte](docs/materials/porting-log.md)).
+- **Ajustes pedidos durante o desenvolvimento:** pista alargada de 10,9 para 15,6 m; a câmera presa ao rumo (que "chicoteava") foi substituída.
+- **Evidência:** `tests/play.test.ts` (física, 400 s de teclas aleatórias sem sair da pista, lombadas, câmera a 30 e 120 qps, texturas sem emenda); Chrome + SwiftShader dirigindo com teclas e mouse, sem erros no console: [capturas](docs/research/capturas/play-2026-12-05.png).
+- **Não verificado:** GPU real, fluidez e sensação de direção; Firefox/Safari; tela de toque; carros muito escalados.
+
+### Adicionado — animações: volta em círculo, menu, loop e câmera (ADR-17)
+
+- **Clipe `drive` ("Dar uma volta"):** na primeira versão, um círculo completo de 8 s (hoje uma manobra de 16 s, veja acima). Exportado no GLB como translação e rotação do nó raiz (`AnimationTarget` `root`).
+- **Menu no botão ▶ da viewport:** só as animações prontas ("Dar uma volta" e "Vitrine: portas e rodas"), cada uma com botão de **loop** e de **play/pause**; mais "Câmera gira com o carro" e "Parar e voltar ao início". A vitrine virou clipe (`showcase`), também no GLB.
+- **Reprodução genérica:** `pose.set { "pose": { "clip": "drive", "paused": false, "loops": { "drive": true } } }`; clipes de abrir seguram o último quadro, ou vão e voltam em loop.
+- **Câmera:** acompanha o carro e aceita arraste e zoom durante a animação; novo ajuste `cameraFollowsHeading`.
+- **Corrigido durante o desenvolvimento:** a câmera parava no meio do retorno por falta de um último quadro.
+- **Histórico do pedido:** a primeira versão era ida e volta em linha reta; foi invertida e depois substituída pela volta em círculo, a pedido do mantenedor.
+- **Evidência:** `tests/drive.test.ts`; Chrome + SwiftShader pelos botões do menu e com arraste de mouse (em pausa, 0 % de pixels mudam em 2 s), sem erros no console: [volta](docs/research/capturas/arrancada-2026-12-05.png), [menu e câmera](docs/research/capturas/animacoes-2026-12-05.png).
+- **Não verificado:** GLB em leitor externo (Blender, Godot); GPU real e fluidez; `prefers-reduced-motion` no navegador; aparência dos clipes de luz tocados por `pose.set`; interruptores de volta e loop na aba "Animação"; telas estreitas.
+
 ### Alterado — modelagem
 
 - **Proporções de dois volumes:** a base do para-brisa recuou para 24–36 % do comprimento (`car.dashToAxleMeters` padrão 0,10 → 0,32 m, faixa até 0,6 m e sorteio por carroceria) e a queda do capô virou fração da altura (borda do capô a 52–70 % de H). Antes, todo carro parecia monovolume.
@@ -65,7 +103,7 @@ Resto da entrega da "lata soldada", pedido do mantenedor em 07/12, com a orienta
 - **Borda do capô sem ondulações.** A causa eram duas estações a 0,9 mm uma da outra e dobras desiguais em sequência, nascidas da grade do painel misturada às estações de canto.
 - **Teto graduado.** As fatias vizinhas crescem aos poucos. O desvio da normal caiu de 0,57° para ≤ 0,24°, e o limite do teste passou de 0,6° para 0,3°, igual ao do capô.
 - **Base da cabine segue a carroceria no fim da cauda.** No hatch, na perua e no SUV a cabine passava até 11,3 mm para fora da base da carroceria nos primeiros 3 cm. A medição anterior, de 6,6 mm, perdia o primeiro centímetro. Agora a margem medida na malha é 0,000 mm em 636 receitas. Os vidros continuam no plano exato.
-- **Concha da maçaneta segue a pele dobrada** ([ADR-17](docs/decisoes/adr-17-retrovisores-macanetas.md)). O vinco passa pelo meio da concha, e antes as bordas ficavam de −3,0 a +5,8 mm da pele. Agora o anel de trás fica a 0,5 mm e as arestas a ≤ 1,2 mm, em 648 portas. A alça dobra junto, cerca de 2°.
+- **Concha da maçaneta segue a pele dobrada** ([ADR-19](docs/decisoes/adr-19-retrovisores-macanetas.md)). O vinco passa pelo meio da concha, e antes as bordas ficavam de −3,0 a +5,8 mm da pele. Agora o anel de trás fica a 0,5 mm e as arestas a ≤ 1,2 mm, em 648 portas. A alça dobra junto, cerca de 2°.
 - **Cauda com porta-malas sem a faceta final larga.** O teste de `fitment` contava a borda da abertura da tampa como fresta aberta e obrigava as estações a ficar a 24 mm da cauda; a última faceta do canto saía com 6–10 mm de flecha nos sedãs, roadsters e cupês. Por decisão do mantenedor, o teste passou a contar só as arestas que cruzam o carro, e essas traseiras seguem a regra dos outros cantos (`tests/station-spacing.test.ts` deixou de pular as traseiras com porta-malas).
 - **Orçamento de triângulos:** de 36 000 / 18 000 / 9 000 para 40 000 / 20 000 / 10 000 (`CAR_TRIANGLE_BUDGET`). Nenhum preset cresceu mais de 665 triângulos no LOD 0.
 - **Testes novos:** `tests/station-spacing.test.ts`; casos novos em `tests/crease-profile.test.ts` e `tests/mirrors-handles.test.ts`.
@@ -91,7 +129,7 @@ Pedido do mantenedor em 06/12: "dá a impressão que o carro é um monte de lata
   As tampas planas e o cinturão ficam de fora da solda, porque a aresta deles é intencional. As cascas internas acompanham as normais novas (até 8,6 mm no forro).
 - **Vinco sem degrau sobre o farol.** Onde o capô ou a tampa caem, o vinco era espremido numa folga de 4 mm e virava um degrau quase horizontal (até 77° da vertical), que crescia com a linha de caráter. Agora ele acompanha o ombro: folga ≥ 20 mm e no máximo 39° da vertical, em 5 carrocerias × 4 linhas × 4 épocas × 3 narizes × para-lama −25/0/+55 mm. A profundidade do vinco por época fica dentro da margem da estufa (`eraCrease` ≤ 18 mm).
 - **Fresta única no pilar B:** 4,4 → 2,2 mm, igual à fresta entre porta e corpo.
-- **Maçaneta assentada** ([ADR-17](docs/decisoes/adr-17-retrovisores-macanetas.md)). A concha pousa 0,5–1,5 mm atrás da pele real da porta, inclinada para o plano dela; antes flutuava 4–22 mm nas épocas 2000 e atual. O limite de subida passa a ser medido em todas as portas.
+- **Maçaneta assentada** ([ADR-19](docs/decisoes/adr-19-retrovisores-macanetas.md)). A concha pousa 0,5–1,5 mm atrás da pele real da porta, inclinada para o plano dela; antes flutuava 4–22 mm nas épocas 2000 e atual. O limite de subida passa a ser medido em todas as portas.
 - **Pé do retrovisor assentado.** Antes pairava à frente do para-brisa em 15 dos 19 presets. Agora segue a coluna e apoia na cabine, a 0,3–0,7 mm, sem invadir o vidro, nas poses extremas do ADR-17.
 - **Calota `steel-hubcap` dentro do pneu.** Saía até 9 mm em pneu 135 com `rimDepth` 0.
 - **Lábio do aro sem dobra.** O erro `GEOM_WINDING_MISMATCH` em aros de 12" e 13" com face rente foi corrigido (`wheel-set` v6).
@@ -149,7 +187,7 @@ Implementado por subagentes em branches isoladas e revisado antes de integrar (d
 
 - **Barra de luz dianteira** (`lights.lightBarFront`, plano 3.2): filete de LED embutido e conforme ao nariz, de um farol ao outro no topo da fáscia, canal `drl`, com a grade cedendo (aviso `CAR_LIGHT_BAR_NO_ROOM` quando não cabe). Indisponível com farol escamoteável e com frentes de Fórmula e Clássica, com o motivo no interruptor (contrato novo: `availableWhen`/`unavailableHint` em opções liga/desliga, erro `PARAM_TOGGLE_UNAVAILABLE`). `tests/light-bar.test.ts` (24).
 - **Planta em gota do DrivAer** (`car.noseTaperPct` −2…+10 %, `car.tailTaperPct` −1…+10 %, ADR-14): nariz e traseira afinam em planta a partir de 4 cm depois das caixas de roda (pneus sempre cobertos), com limites avisados (`CAR_NOSE_TAPER_LIMITED`, `CAR_TAIL_TAPER_LIMITED`). Efeito discreto: a gota completa do DrivAer pede estufa afinando para trás, o que os vidros planos não permitem. `A_Car_Green_House_Angle` não implementado (sem efeito medido no Cd e já coberto por inclinação do para-brisa e tumblehome). `tests/plan-taper.test.ts` (20); detectores de encaixe passam também nos extremos.
-- **Retrovisores e maçanetas** (DrivAerNet++ C e F, [ADR-17](docs/decisoes/adr-17-retrovisores-macanetas.md)): `mirrorYawDegrees`, `mirrorShiftForwardMm`, `mirrorShiftUpMm` (a cabeça gira e anda, a base fica), `handleThicknessMm`, `handleShiftForwardMm`, `handleShiftUpMm` (a maçaneta desliza sobre a pele real da porta; aviso `CAR_HANDLE_UP_LIMITED` no ombro). `tests/mirrors-handles.test.ts` (28).
+- **Retrovisores e maçanetas** (DrivAerNet++ C e F, [ADR-19](docs/decisoes/adr-19-retrovisores-macanetas.md)): `mirrorYawDegrees`, `mirrorShiftForwardMm`, `mirrorShiftUpMm` (a cabeça gira e anda, a base fica), `handleThicknessMm`, `handleShiftForwardMm`, `handleShiftUpMm` (a maçaneta desliza sobre a pele real da porta; aviso `CAR_HANDLE_UP_LIMITED` no ombro). `tests/mirrors-handles.test.ts` (28).
 - Golden: geometria de todos os presets **idêntica** com os padrões; só as texturas mudam pela semente das versões novas.
 - Evidência: 256 testes (a contagem de documentos foi atualizada junto); 18 + 10 + 12 mutações dos subagentes e 3 refeitas pelo revisor; capturas WebGL das três entregas; interruptor desabilitado verificado no navegador.
 

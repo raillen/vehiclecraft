@@ -339,9 +339,13 @@ export interface LightChannel {
   readonly blinks: boolean;
 }
 
-export type AnimationTarget = { readonly kind: 'pivot'; readonly id: string } | { readonly kind: 'light'; readonly id: LightChannelId };
+export type AnimationTarget =
+  | { readonly kind: 'pivot'; readonly id: string }
+  | { readonly kind: 'light'; readonly id: LightChannelId }
+  /** The whole vehicle (ADR-17): `translation` holds x, y, z meters per key; `yaw` degrees about +Y. */
+  | { readonly kind: 'root'; readonly path: 'translation' | 'yaw' };
 
-/** Keyframes: pivot values in degrees/meters, light values 0 (off) or 1 (on). */
+/** Keyframes: pivot values in degrees/meters, root values per its path, light values 0 (off) or 1 (on). */
 export interface AnimationTrack {
   readonly target: AnimationTarget;
   readonly times: readonly number[];
@@ -353,6 +357,8 @@ export interface AnimationClip {
   readonly name: string;
   readonly label: string;
   readonly loop: boolean;
+  /** A scene made to be watched (listed in the viewport menu), not the control of one element. */
+  readonly featured?: boolean;
   readonly tracks: readonly AnimationTrack[];
 }
 

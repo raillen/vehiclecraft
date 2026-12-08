@@ -168,7 +168,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
   const headerActions = createEl('div', 'flex items-center gap-1 shrink-0');
   const resetAll = createEl('button', 'px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0f6858] dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-1.5 transition-colors cursor-pointer');
   resetAll.type = 'button';
-  resetAll.title = 'Restaurar parâmetros destravados para o padrão';
+  resetAll.title = 'Restaurar parâmetros destravados para o carro inicial';
   resetAll.append(createIcon(RotateCcw, 13), createEl('span', '', 'Restaurar'));
   resetAll.addEventListener('click', () => {
     if (registry.dispatch('session.resetParameters').ok) callbacks.onFeedback('Parâmetros restaurados');
@@ -618,6 +618,23 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
         for (const p of curOpenings) pivotSwitches.get(p.id)?.setChecked(p.value !== 0);
       });
     }
+
+    const motion = section('Movimento');
+    const driveSwitch = createSwitch('Dar uma volta', view.pose.clip === 'drive', () => {
+      const curView = registry.dispatch<PoseView>('pose.get').data;
+      if (curView?.pose.clip === 'drive') return setPose({ clip: null });
+      // Everything shuts before the car pulls away.
+      const shut = Object.fromEntries((curView?.pivots ?? []).map((pivot) => [pivot.id, 0]));
+      setPose({ clip: 'drive', wheelsSpinning: false, pivots: shut });
+    });
+    motion.appendChild(line('Dar uma volta', driveSwitch.element).row);
+    liveUpdaters.push((snap) => driveSwitch.setChecked(snap.pose.clip === 'drive'));
+    const loopSwitch = createSwitch('Repetir a volta em loop', view.pose.loops['drive'] === true, () => {
+      const curView = registry.dispatch<PoseView>('pose.get').data;
+      setPose({ loops: { drive: curView?.pose.loops['drive'] !== true } });
+    });
+    motion.appendChild(line('Repetir em loop', loopSwitch.element).row);
+    liveUpdaters.push((snap) => loopSwitch.setChecked(snap.pose.loops['drive'] === true));
 
     const wheels = section('Rodas');
     const steer = view.pivots.filter((pivot) => pivot.role === 'wheel-steer');

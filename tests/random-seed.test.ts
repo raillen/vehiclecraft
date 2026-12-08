@@ -6,7 +6,7 @@ import { createStudioAgent } from '../src/agent/commands';
 import { createMulberry32, generateNextDeterministicSeed } from '../src/core/random/prng';
 import { DEFAULT_SEED, MAX_SEED_LENGTH, validateSeed } from '../src/model/assets/seed';
 import { CAR_FAMILY_ID } from '../src/model/families/ground/car';
-import { listPresetsForFamily } from '../src/model/presets';
+import { findPreset, INITIAL_PRESET_ID, listPresetsForFamily } from '../src/model/presets';
 import { createRandomSeed, dispatchRandomize, type RandomFill } from '../src/ui/random-seed';
 
 const fixedFill = (...bytes: number[]): RandomFill => (buffer) => buffer.set(bytes.slice(0, buffer.length));
@@ -73,9 +73,11 @@ describe('dispatchRandomize', () => {
 
   it('only the randomize buttons draw entropy: a new session and every preset keep their own seed', () => {
     const agent = createStudioAgent();
-    assert.equal(agent.getSnapshot().recipe.seed, DEFAULT_SEED, 'the default car is not seeded at boot');
+    const initialSeed = findPreset(INITIAL_PRESET_ID)?.seed;
+    assert.ok(initialSeed);
+    assert.equal(agent.getSnapshot().recipe.seed, initialSeed, 'the initial car keeps its own seed at boot');
     assert.ok(dispatchRandomize(agent.registry, {}, stubEntropy(5)).ok);
-    assert.notEqual(agent.getSnapshot().recipe.seed, DEFAULT_SEED);
+    assert.notEqual(agent.getSnapshot().recipe.seed, initialSeed);
     const presets = listPresetsForFamily(CAR_FAMILY_ID);
     assert.ok(presets.length > 0);
     for (const preset of presets) {

@@ -89,6 +89,8 @@ A família transforma cada oferta em `SocketRecord` (`provider`, `consumer`, `po
 
 `NamedPivot` em `src/model/assets/contract.ts` (ADR-05, ADR-09): `kind`, `role`, `origin`, `axis`, `limits`, `partIds` e `parentPivotId` (esterço → giro). Peças presas ao pivô por `attachGroup`; o GLB nomeia a hierarquia raiz → pivô → peça. Canais de luz (`LightChannel`) e clipes padrão (`buildStandardAnimations`) saem de pivôs e emissores. Papéis: `wheel-spin`, `wheel-steer`, `door-hinge`, `hood-hinge`, `headlamp-hinge` (faróis escamoteáveis), `trunk-hinge`, `hatch-hinge`, `tailgate-hinge`, `sunroof-slide`; previstos: `propeller-spin`, `rotor-spin`, `rudder`, `aileron`, `landing-gear`, `handlebar-steer`. Limites em graus (rotação) ou metros (translação); ±360 significa sem batente. Só declare pivô de peça que existe como nó próprio. Peças de um pivô têm origem no pivô, exceto emissores de canal de luz (origem no próprio centro, nó filho deslocado).
 
+Um clipe também pode mover o veículo inteiro (`AnimationTarget` `root`: translação em metros e rumo em graus; no GLB, translação e rotação do nó raiz). O clipe `drive` (manobra com zigue-zague, drift e retorno) sai de graça para quem tem rodas em dois eixos ([ADR-17](../decisoes/adr-17-movimento-raiz.md)).
+
 ## 6. Peças, materiais e assembly
 
 - Uma peça (`AddPartInput`): `partId` estável (`<dono>.<parte>[.<lado>]`), `label`, `ownerModule`, `tags`, `materialSlot`, `material`, `mesh` (no frame local) e `position` (origem do nó).
@@ -125,7 +127,7 @@ LOD0 = detalhe completo; LOD1 ≈ metade dos segmentos; LOD2 ≈ um quarto e sem
 
 ## 10. Comandos (UI é cliente)
 
-Todo controle e toda escolha existem como comando em `src/agent/commands.ts`: `catalog.list`, `family.describe`, `recipe.create|validate|patch|randomize|import`, `part.listChoices|select|preview|previewKey`, `preset.list|apply|preview`, `asset.inspect|getParts|getPivots|getSockets|export`, `pose.get|set|reset`, `session.getState|setViewport|resetParameters|undo|redo`. A pose (aberturas, luzes, giro) é estado de sessão: não entra na receita nem no histórico (ADR-09). Cada comando tem teste de sucesso e de erro (`tests/commands.test.ts` falha se faltar).
+Todo controle e toda escolha existem como comando em `src/agent/commands.ts`: `catalog.list`, `family.describe`, `recipe.create|validate|patch|randomize|import`, `part.listChoices|select|preview|previewKey`, `preset.list|apply|preview`, `asset.inspect|getParts|getPivots|getSockets|export`, `pose.get|set|reset`, `session.getState|setViewport|resetParameters|undo|redo`. A pose (aberturas, luzes, giro, clipe em reprodução e loop) é estado de sessão: não entra na receita nem no histórico (ADR-09). Cada comando tem teste de sucesso e de erro (`tests/commands.test.ts` falha se faltar).
 
 ## 11. Como adicionar uma família (resumo; detalhe na skill `vehicle-family-authoring`)
 

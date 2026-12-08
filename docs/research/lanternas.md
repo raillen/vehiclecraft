@@ -45,6 +45,7 @@ Uma linha por preset (`tests/taillamps.test.ts` confere que o estilo da coluna "
 | `car.pioneiro-1900` | Ford Model T (âncora do dossiê) | uma lanterna redonda pequena, a óleo | `round` | alta: o Model T usava lâmpadas a óleo na traseira (Wikipedia: Automotive lighting) |
 | `car.retro-ps1` | hatch estilizado | redonda simples | `round` | estilo antigo mantido |
 | `car.abandonado` | hatch dos anos 80 (Uno, Gol, Brasília) | padrão tricolor da época | `vertical-strip` | padrão da família; o estilo `tricolor-block` fica disponível no card |
+| `car.evo-sedan` | Mitsubishi Lancer Evolution X (2007–2016) | bloco horizontal largo que dobra o canto da carroceria, vermelho com células claras de ré e seta, acima do para-choque e abaixo da tampa | `wraparound` | média, a confirmar: desenho conhecido do Evo X, sem fonte de texto localizada |
 
 ## 3. Gramática: formato × época × carroceria × exemplo × regra de proporção
 

@@ -21,7 +21,7 @@ import { isPlainObject } from '../model/assets/validation';
 import { VEHICLE_CATALOG } from '../model/catalog';
 import { CAR_FAMILY_ID } from '../model/families/ground/car';
 import { applyPosePatch, prunePose, REST_POSE, type VehiclePose } from '../model/pose';
-import { findPreset, listPresetsForFamily } from '../model/presets';
+import { findPreset, INITIAL_PRESET_ID, listPresetsForFamily, type VehiclePreset } from '../model/presets';
 import { DEFAULT_VIEWPORT_SETTINGS, mergeViewportSettings, type ViewportSettings } from '../model/settings';
 
 const MAX_HISTORY = 60;
@@ -105,11 +105,18 @@ function stableHash(text: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+/** Family defaults with the preset's values on top. */
+function recipeFromPreset(family: FamilyDescriptor, preset: VehiclePreset, lod: AssetLod): AssetRecipe {
+  const base = family.createDefaultRecipe(lod, preset.seed);
+  return { ...base, style: preset.style, presetId: preset.id, parameters: { ...base.parameters, ...preset.parameters } };
+}
+
 export function createStudioAgent(generators: GeneratorRegistry = createGeneratorRegistry(), initialFamilyId = CAR_FAMILY_ID): StudioAgent {
   const initialFamily = generators.getFamily(initialFamilyId);
   if (!initialFamily) throw new Error(`Family "${initialFamilyId}" is not registered.`);
 
-  let recipe = initialFamily.createDefaultRecipe(0);
+  const initialPreset = findPreset(INITIAL_PRESET_ID);
+  let recipe = initialPreset?.familyId === initialFamilyId ? recipeFromPreset(initialFamily, initialPreset, 0) : initialFamily.createDefaultRecipe(0);
   let asset = initialFamily.generate(recipe);
   let diagnostics: readonly Diagnostic[] = asset.diagnostics;
   let revision = 1;
@@ -445,8 +452,7 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
       const preset = typeof input(raw)['presetId'] === 'string' ? findPreset(input(raw)['presetId'] as string) : undefined;
       const family = preset ? familyOf(preset.familyId) : undefined;
       if (!preset || !family) return fail('preset.apply', [inputError('presetId', 'Preset desconhecido.', 'Use preset.list para ver os IDs.')]);
-      const base = family.createDefaultRecipe(recipe.lod, preset.seed);
-      return commitResult('preset.apply', { ...base, style: preset.style, presetId: preset.id, parameters: { ...base.parameters, ...preset.parameters } });
+      return commitResult('preset.apply', recipeFromPreset(family, preset, recipe.lod));
     },
   });
 
@@ -553,7 +559,7 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
 
   registry.register({
     name: 'session.setViewport',
-    summary: 'Altera configurações de exibição (grade, wireframe, giro automático, overlays, fundo, painel 3D). Não entra no histórico nem na receita.',
+    summary: 'Altera configurações de exibição (grade, wireframe, giro automático, câmera que gira com o carro, modo de dirigir (playMode), overlays, fundo, painel 3D). Não entra no histórico nem na receita.',
     inputSchema: { description: 'Objeto parcial em "viewport".', fields: [{ name: 'viewport', type: 'object', required: true, description: 'Ex.: { showGrid: false, background: "studio-dark" }.' }] },
     execute: (raw) => {
       const patch = input(raw)['viewport'];
@@ -586,10 +592,10 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
 
   registry.register({
     name: 'pose.set',
-    summary: 'Altera parte da pose: graus/metros por pivô, luzes acesas e giro das rodas. Não muda a receita nem o histórico.',
+    summary: 'Altera parte da pose: graus/metros por pivô, luzes acesas, giro das rodas e a animação em reprodução (clip, paused, loops). Não muda a receita nem o histórico.',
     inputSchema: {
       description: 'Objeto parcial em "pose".',
-      fields: [{ name: 'pose', type: 'object', required: true, description: 'Ex.: { pivots: { "door.front.left": 60 }, lights: { "low-beam": true }, wheelsSpinning: true }.' }],
+      fields: [{ name: 'pose', type: 'object', required: true, description: 'Ex.: { pivots: { "door.front.left": 60 }, lights: { "low-beam": true }, wheelsSpinning: true } ou { clip: "drive", paused: false, loops: { drive: true } }.' }],
     },
     execute: (raw) => {
       const result = applyPosePatch(pose, input(raw)['pose'], asset.metadata);
@@ -613,13 +619,16 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
 
   registry.register({
     name: 'session.resetParameters',
-    summary: 'Restaura os parâmetros destravados para o padrão da família, mantendo semente, estilo e LOD.',
+    summary: 'Restaura os parâmetros destravados para o carro inicial (preset de abertura), mantendo semente, estilo e LOD.',
     inputSchema: { description: 'Sem entrada.', fields: [] },
     execute: () => {
       const family = activeFamily();
-      const defaults = family.createDefaultRecipe(recipe.lod, recipe.seed).parameters;
+      // Back to the car the studio opened with, not to the bare schema defaults.
+      const start = findPreset(INITIAL_PRESET_ID);
+      const startPreset = start?.familyId === family.id ? start : undefined;
+      const defaults = { ...family.createDefaultRecipe(recipe.lod, recipe.seed).parameters, ...startPreset?.parameters };
       const parameters = Object.fromEntries(family.schema.map((definition) => [definition.key, recipe.lockedParameters.includes(definition.key) ? recipe.parameters[definition.key] : defaults[definition.key]]));
-      return commitResult('session.resetParameters', { ...recipe, presetId: undefined, parameters });
+      return commitResult('session.resetParameters', { ...recipe, presetId: startPreset?.id, parameters });
     },
   });
 

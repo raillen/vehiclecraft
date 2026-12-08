@@ -4,10 +4,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { AssetResult, NamedPivot, VectorTuple } from '../../model/assets/contract';
-import { isLightOn, REST_POSE, type VehiclePose } from '../../model/pose';
+import { chaseView, startChase, updateChase, type ChaseCar, type ChaseState } from '../../model/play/chase-camera';
+import { driveBodyOf, FORWARD_VECTORS, forwardSpeed, NO_DRIVE_INPUT, PHYSICS_STEP, rideHeight, stepDrive, type DriveInput, type DriveState } from '../../model/play/drive-physics';
+import { TRACK_START, TRACK_WALLS } from '../../model/play/track';
+import { clipTime, isLightOn, REST_POSE, sampleTrack, type VehiclePose } from '../../model/pose';
 import { CAMERA_PRESETS, DEFAULT_VIEWPORT_SETTINGS, VIEWPORT_BACKGROUNDS, type CameraPresetId, type ViewportSettings } from '../../model/settings';
 import { buildPartsGroup, disposeGroupGeometry, type PartsGroup } from '../adapters/mesh-adapter';
 import { createMaterialFactory } from '../materials/material-factory';
+import { buildTrackScene, type TrackScene } from '../play/track-scene';
 
 export interface CameraFocusTarget {
   readonly center: VectorTuple;
@@ -28,6 +32,8 @@ export interface ViewportController {
   setCameraPreset(preset: CameraPresetId): void;
   /** Smoothly glides and zooms the camera toward the edited vehicle region. */
   focusRegion(target: CameraFocusTarget): void;
+  /** Keys held while driving on the circuit. */
+  setDriveInput(input: DriveInput): void;
   dispose(): void;
 }
 
@@ -246,6 +252,10 @@ const PANEL_TRAVEL_SECONDS = 0.9;
 const WHEEL_DEGREES_PER_SECOND = 720;
 const BLINK_PERIOD_MS = 800;
 const CAMERA_DAMP_LAMBDA = 7.4;
+/** Chase view in the vehicle's own frame: [left, up, forward]. */
+const CHASE_VIEW: VectorTuple = [0.38, 0.5, -0.78];
+/** The camera turns this much later than the car, so the flank shows and the curve reads. */
+const CHASE_LAG_SECONDS = 0.6;
 
 function applyPivot(node: THREE.Object3D, pivot: NamedPivot, value: number, rest: THREE.Vector3): void {
   const axis = new THREE.Vector3(...pivot.axis).normalize();
@@ -262,7 +272,7 @@ function disposeOverlays(group: THREE.Group): void {
   });
 }
 
-export function createViewport(container: HTMLElement): ViewportController {
+export function createViewport(container: HTMLElement, onClipEnd: () => void = () => undefined, onSpeed: (metersPerSecond: number) => void = () => undefined): ViewportController {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   const isSoftwareGl = detectSoftwareGl(renderer);
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
@@ -310,6 +320,8 @@ export function createViewport(container: HTMLElement): ViewportController {
   floor.position.y = -0.003;
   floor.receiveShadow = !isSoftwareGl;
   scene.add(floor);
+  /** Size in meters of one grid cell (16 m over 64 divisions). */
+  const GRID_CELL = 16 / 64;
   let grid = new THREE.GridHelper(16, 64, 0xcfd9e5, 0xdde6f0);
   grid.position.y = -0.001;
   scene.add(grid);
@@ -336,6 +348,19 @@ export function createViewport(container: HTMLElement): ViewportController {
   const materials = createMaterialFactory({ maxAnisotropy });
   let current: PartsGroup | null = null;
   let pose: VehiclePose = REST_POSE;
+  /** Seconds of the current clip already played (null when none plays) and when that was last counted. */
+  let clipSeconds: number | null = null;
+  let clipTick = 0;
+  /** Camera following a clip that moves the vehicle: where the car was last frame and the view to give back. */
+  let follow: { center: THREE.Vector3; heading: number; from: { position: THREE.Vector3; target: THREE.Vector3 }; userMoved: boolean } | null = null;
+  /** Driving on the circuit; null in the studio. */
+  let play: { scene: TrackScene; state: DriveState; chase: ChaseState; tick: number; pending: number; wheelAngle: number; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
+  /** Mouse look while driving: drag to look around, it recentres by itself. */
+  const look = { yaw: 0, pitch: 0, dragging: false };
+  let driveInput: DriveInput = NO_DRIVE_INPUT;
+  const shadowHome = new THREE.Vector3();
+  const keyHome = keyLight.position.clone();
+  scene.add(keyLight.target);
   const pivotValues = new Map<string, number>();
   const restPositions = new Map<string, THREE.Vector3>();
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -352,6 +377,7 @@ export function createViewport(container: HTMLElement): ViewportController {
   let cameraGoal: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
   controls.addEventListener('start', () => {
     cameraGoal = null;
+    if (follow) follow.userMoved = true;
   });
 
   const animateCamera = (seconds: number): boolean => {
@@ -384,14 +410,17 @@ export function createViewport(container: HTMLElement): ViewportController {
     return true;
   };
 
+  const activeClip = () => lastAsset?.metadata.animations.find((candidate) => candidate.name === pose.clip);
+
   /** Advances pivots toward the pose and blinks indicators; returns true while anything still moves. */
   const animatePose = (seconds: number, now: number): boolean => {
     if (!current || !lastAsset) return false;
     let active = false;
     const poseDt = isSoftwareGl ? Math.max(seconds, 0.22) : seconds;
+    const driven = new Set(clipSeconds === null ? [] : activeClip()?.tracks.flatMap((track) => (track.target.kind === 'pivot' ? [track.target.id] : [])));
     for (const pivot of lastAsset.metadata.pivots) {
       const node = current.pivots.get(pivot.id);
-      if (!node) continue;
+      if (!node || driven.has(pivot.id) || (play && (pivot.role === 'wheel-spin' || pivot.role === 'wheel-steer'))) continue;
       const from = pivotValues.get(pivot.id) ?? 0;
       let value = from;
       if (pivot.role === 'wheel-spin') {
@@ -418,6 +447,225 @@ export function createViewport(container: HTMLElement): ViewportController {
     return active;
   };
 
+  /** Moves the camera by what the car moved, never overwriting it: the user can orbit and zoom while it follows. */
+  const carryCamera = (center: THREE.Vector3, heading: number): void => {
+    if (!follow) return;
+    const turn = settings.cameraFollowsHeading ? Math.atan2(Math.sin(heading - follow.heading), Math.cos(heading - follow.heading)) : 0;
+    const delta = center.clone().sub(follow.center);
+    for (const view of [{ position: camera.position, target: controls.target }, ...(cameraGoal ? [cameraGoal] : [])]) {
+      const offset = view.position.clone().sub(view.target).applyAxisAngle(THREE.Object3D.DEFAULT_UP, turn);
+      view.target.add(delta);
+      view.position.copy(view.target).add(offset);
+    }
+    follow.center = center;
+    follow.heading = heading;
+  };
+
+  const startFollow = (): void => {
+    const { center, radius } = boundsCenterAndRadius();
+    cameraGoal = null;
+    follow = { center, heading: 0, from: { position: camera.position.clone(), target: controls.target.clone() }, userMoved: false };
+    if (!settings.cameraFollowsHeading || !lastAsset) return;
+    const [x, z] = FORWARD_VECTORS[lastAsset.metadata.axes.forward];
+    const [left, up, ahead] = CHASE_VIEW;
+    moveCameraToGoal(computeCameraGoal(center, radius, [left * z + ahead * x, up, ahead * z - left * x], 1.3), false);
+  };
+
+  /** Brings the camera home with the car; a user who did not touch it gets the previous view back. */
+  const stopFollow = (): void => {
+    if (!follow) return;
+    carryCamera(boundsCenterAndRadius().center, 0);
+    const { from, userMoved } = follow;
+    follow = null;
+    if (!userMoved) moveCameraToGoal(from, false);
+  };
+
+  /** Applies the playing clip over the pose: pivots, lights and, for a moving clip, car, shadows and camera. */
+  const animateClip = (now: number): boolean => {
+    if (!current || !lastAsset) return false;
+    const clip = activeClip();
+    current.root.position.set(0, 0, 0);
+    let yaw = 0;
+    let done = false;
+    const loop = clip !== undefined && pose.loops[clip.name] === true;
+    if (clip && clipSeconds !== null) {
+      // Wall-clock time, so the clip lasts the same on software GL. Reduced motion jumps straight to the end.
+      if (!pose.paused) clipSeconds += (now - clipTick) / 1000;
+      clipTick = now;
+      const position = reducedMotion.matches ? clipTime(clip, Number.MAX_SAFE_INTEGER, false) : clipTime(clip, clipSeconds, loop);
+      const { time } = position;
+      done = position.done;
+      for (const track of clip.tracks) {
+        const { target } = track;
+        if (target.kind === 'root') {
+          if (target.path === 'yaw') yaw = THREE.MathUtils.degToRad(sampleTrack(track, time));
+          else current.root.position.set(sampleTrack(track, time, 0), sampleTrack(track, time, 1), sampleTrack(track, time, 2));
+        } else if (target.kind === 'pivot') {
+          const pivot = lastAsset.metadata.pivots.find((candidate) => candidate.id === target.id);
+          const node = current.pivots.get(target.id);
+          if (!pivot || !node) continue;
+          const value = sampleTrack(track, time);
+          // Kept as the pivot's value, so stopping eases back to the pose instead of snapping.
+          pivotValues.set(pivot.id, value);
+          applyPivot(node, pivot, value, restPositions.get(pivot.id) ?? node.position);
+        } else {
+          const on = sampleTrack(track, time) > 0.5;
+          for (const partId of lastAsset.metadata.lightChannels.find((channel) => channel.id === target.id)?.partIds ?? []) {
+            const mesh = current.parts.get(partId);
+            if (mesh) mesh.visible = on;
+          }
+        }
+      }
+    }
+    current.root.rotation.y = yaw;
+    // The studio floor travels with the car so a long route never leaves it; the grid moves in whole cells to not slide.
+    const { x: carX, z: carZ } = current.root.position;
+    floor.position.set(carX, floor.position.y, carZ);
+    grid.position.set(Math.round(carX / GRID_CELL) * GRID_CELL, grid.position.y, Math.round(carZ / GRID_CELL) * GRID_CELL);
+    contactShadow.position.copy(shadowHome).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw).add(current.root.position);
+    contactShadow.rotation.z = yaw;
+    keyLight.position.copy(keyHome).add(current.root.position);
+    keyLight.target.position.copy(current.root.position);
+    if (!clip || clipSeconds === null) return false;
+    if (follow) {
+      const { center } = boundsCenterAndRadius();
+      const turn = clip.tracks.find((track) => track.target.kind === 'root' && track.target.path === 'yaw');
+      const late = turn && !done ? THREE.MathUtils.degToRad(sampleTrack(turn, clipTime(clip, Math.max(0, clipSeconds - CHASE_LAG_SECONDS), loop).time)) : yaw;
+      carryCamera(center.applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw).add(current.root.position), late);
+    }
+    if (!done) {
+      const duration = Math.max(0, ...clip.tracks.map((track) => track.times[track.times.length - 1] ?? 0));
+      // A paused or held clip needs no more frames; the camera asks for its own when the user drags.
+      return !pose.paused && (loop || clip.loop || clipSeconds < duration);
+    }
+    clipSeconds = null;
+    stopFollow();
+    onClipEnd();
+    // One more frame to park the car (nothing else would schedule it).
+    return true;
+  };
+
+  /** Runs the physics in fixed steps up to `now` and puts car, wheels, shadows and camera where they belong. */
+  const animatePlay = (now: number): boolean => {
+    if (!play || !current || !lastAsset) return false;
+    const body = driveBodyOf(lastAsset.metadata);
+    // Up to a quarter second per frame, so slow machines still drive in real time.
+    const elapsed = Math.min(0.25, (now - play.tick) / 1000);
+    play.pending += elapsed;
+    play.tick = now;
+    for (; play.pending >= PHYSICS_STEP; play.pending -= PHYSICS_STEP) {
+      play.state = stepDrive(play.state, driveInput, body, TRACK_WALLS);
+      play.wheelAngle += forwardSpeed(play.state) * PHYSICS_STEP;
+    }
+    const { x, z, heading, steer } = play.state;
+    const ride = rideHeight(x, z, heading, body.wheelbase);
+    const [fx, fz] = FORWARD_VECTORS[lastAsset.metadata.axes.forward];
+    const yaw = heading - Math.atan2(fx, fz);
+    const { min, max } = lastAsset.metadata.bounds;
+    // Yaw, then pitch about the car's own left axis: nose up on the way onto a bump.
+    current.root.quaternion
+      .setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(fz, 0, -fx), -Math.atan(ride.slope)));
+    // The physics tracks the middle of the car; the asset origin may be elsewhere (pivot modes).
+    const middle = new THREE.Vector3((min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2).applyQuaternion(current.root.quaternion);
+    current.root.position.set(x - middle.x, ride.height - middle.y, z - middle.z);
+    for (const pivot of lastAsset.metadata.pivots) {
+      const node = current.pivots.get(pivot.id);
+      if (!node || (pivot.role !== 'wheel-spin' && pivot.role !== 'wheel-steer')) continue;
+      const degrees = pivot.role === 'wheel-spin'
+        ? THREE.MathUtils.radToDeg(play.wheelAngle / Math.max(0.05, pivot.origin[1] - min[1])) % 360
+        : THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(steer), pivot.limits[0], pivot.limits[1]);
+      pivotValues.set(pivot.id, degrees);
+      applyPivot(node, pivot, degrees, restPositions.get(pivot.id) ?? node.position);
+    }
+    contactShadow.position.set(x, ride.height + 0.0015, z);
+    contactShadow.rotation.z = yaw;
+    keyLight.position.copy(keyHome).add(current.root.position);
+    keyLight.target.position.copy(current.root.position);
+
+    const car: ChaseCar = { x, y: ride.height, z, heading, vx: play.state.vx, vz: play.state.vz };
+    play.chase = updateChase(play.chase, car, look, Math.max(elapsed, 1e-3), settings.cameraFollowsHeading);
+    if (!look.dragging) {
+      look.yaw = play.chase.look.yaw;
+      look.pitch = play.chase.look.pitch;
+    }
+    const view = chaseView(play.chase, car);
+    camera.position.set(...view.position);
+    controls.target.set(...view.target);
+    camera.fov = view.fov;
+    camera.updateProjectionMatrix();
+    camera.lookAt(controls.target);
+    onSpeed(forwardSpeed(play.state));
+    return true;
+  };
+
+  // Free look: horizontal drag orbits, vertical drag tilts.
+  renderer.domElement.addEventListener('pointerdown', (event) => {
+    if (!play) return;
+    look.dragging = true;
+    renderer.domElement.setPointerCapture(event.pointerId);
+  });
+  renderer.domElement.addEventListener('pointermove', (event) => {
+    if (!play || !look.dragging) return;
+    look.yaw -= event.movementX * 0.006;
+    look.pitch = THREE.MathUtils.clamp(look.pitch + event.movementY * 0.004, -0.3, 0.8);
+  });
+  for (const end of ['pointerup', 'pointercancel'] as const) {
+    renderer.domElement.addEventListener(end, () => {
+      look.dragging = false;
+    });
+  }
+
+  const setPlaying = (on: boolean): void => {
+    if (on === (play !== null)) return;
+    cameraGoal = null;
+    if (on) {
+      stopFollow();
+      const track = buildTrackScene(maxAnisotropy);
+      scene.add(track.group);
+      const state: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0 };
+      play = {
+        scene: track,
+        state,
+        chase: startChase({ ...state, y: 0 }),
+        tick: performance.now(),
+        pending: 0,
+        wheelAngle: 0,
+        from: { position: camera.position.clone(), target: controls.target.clone() },
+      };
+      Object.assign(look, { yaw: 0, pitch: 0, dragging: false });
+      scene.background = new THREE.Color(0x9fc3e6);
+    } else if (play) {
+      scene.remove(play.scene.group);
+      play.scene.dispose();
+      camera.position.copy(play.from.position);
+      controls.target.copy(play.from.target);
+      camera.fov = 38;
+      play = null;
+      driveInput = NO_DRIVE_INPUT;
+      if (current) {
+        current.root.position.set(0, 0, 0);
+        current.root.quaternion.identity();
+      }
+      contactShadow.position.copy(shadowHome);
+      contactShadow.rotation.z = 0;
+      keyLight.position.copy(keyHome);
+      keyLight.target.position.set(0, 0, 0);
+      // Repaints the studio background and grid the circuit replaced.
+      appliedBackground = '';
+      applyBackground();
+    }
+    // The chase camera owns the view while driving.
+    controls.enabled = !on;
+    floor.visible = !on;
+    grid.visible = !on && settings.showGrid;
+    camera.far = on ? 700 : 200;
+    camera.updateProjectionMatrix();
+    const sky = (scene.background as THREE.Color).getHex();
+    scene.fog = new THREE.Fog(sky, on ? 110 : 14, on ? 360 : 38);
+    controls.update();
+  };
+
   const scheduleNext = (delayMs: number): void => {
     if (disposed || frameRequest !== 0 || softPaceTimer !== 0) return;
     if (delayMs > 0) {
@@ -440,10 +688,15 @@ export function createViewport(container: HTMLElement): ViewportController {
     lastFrame = now;
     const gliding = animateCamera(seconds);
     const posing = animatePose(seconds, now);
-    const moving = controls.update();
+    // After the pose, so the playing clip wins over it.
+    const playing = animateClip(now);
+    // After the clip step, which parks the car at the studio origin.
+    const driving = animatePlay(now);
+    // Orbit controls would fight the chase camera.
+    const moving = play ? false : controls.update();
     renderer.render(scene, camera);
     inRender = false;
-    if (gliding || moving || posing || settings.autoRotate) {
+    if (gliding || moving || posing || playing || driving || settings.autoRotate) {
       scheduleNext(isSoftwareGl ? 60 : 0);
     }
   };
@@ -593,15 +846,25 @@ export function createViewport(container: HTMLElement): ViewportController {
       animatePose(0, performance.now());
       const { min, max } = asset.metadata.bounds;
       contactShadow.scale.set((max[0] - min[0]) * 1.48, (max[2] - min[2]) * 1.32, 1);
-      contactShadow.position.set((min[0] + max[0]) / 2, 0.0015, (min[2] + max[2]) / 2);
+      shadowHome.set((min[0] + max[0]) / 2, 0.0015, (min[2] + max[2]) / 2);
+      contactShadow.position.copy(shadowHome);
       applyWireframe();
       rebuildOverlays();
-      if (shouldReframe) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], isInitialAsset);
+      if (shouldReframe && !play) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], isInitialAsset);
       requestRender();
     },
     setPose(next) {
       if (next === pose) return;
+      const changed = next.clip !== pose.clip;
+      if (changed) stopFollow();
+      // Time spent paused does not count.
+      if (!next.paused && pose.paused) clipTick = performance.now();
       pose = next;
+      if (changed) {
+        clipSeconds = next.clip === null ? null : 0;
+        clipTick = performance.now();
+        if (activeClip()?.tracks.some((track) => track.target.kind === 'root')) startFollow();
+      }
       requestRender();
     },
     applySettings(next) {
@@ -609,8 +872,10 @@ export function createViewport(container: HTMLElement): ViewportController {
       settings = next;
       controls.autoRotate = next.autoRotate;
       controls.autoRotateSpeed = 1.4;
-      grid.visible = next.showGrid;
+      grid.visible = next.showGrid && !next.playMode;
       applyBackground();
+      // After the background, whose fog the circuit stretches.
+      setPlaying(next.playMode);
       applyWireframe();
       if (overlaysChanged) rebuildOverlays();
       requestRender();
@@ -621,12 +886,21 @@ export function createViewport(container: HTMLElement): ViewportController {
     },
     zoomIn: () => zoomBy(0.8),
     zoomOut: () => zoomBy(1.25),
-    reframe: () => placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], false),
+    // Studio framing looks at the origin, where the car is not while driving.
+    reframe: () => {
+      if (!play) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], false);
+    },
+    setDriveInput(next) {
+      driveInput = next;
+      requestRender();
+    },
     setCameraPreset(preset) {
+      if (play) return;
       const entry = CAMERA_PRESETS.find((candidate) => candidate.id === preset);
       if (entry) placeCamera(entry.direction, false);
     },
     focusRegion(target) {
+      if (play) return;
       const goal = computeCameraGoal(
         new THREE.Vector3(target.center[0], target.center[1], target.center[2]),
         Math.max(0.25, target.radius),
@@ -642,6 +916,7 @@ export function createViewport(container: HTMLElement): ViewportController {
       observer.disconnect();
       controls.dispose();
       if (current) disposeGroupGeometry(current.root);
+      play?.scene.dispose();
       if (overlays) disposeOverlays(overlays);
       materials.dispose();
       shadowTexture.dispose();

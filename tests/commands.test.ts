@@ -103,11 +103,13 @@ describe('command registry', () => {
 
   it('pose.set never touches the recipe or history, and drops pivots the next asset no longer has', () => {
     const agent = createStudioAgent();
+    // These are about the commands, so they start from the neutral base car, not the studio's initial car.
+    agent.registry.dispatch('preset.apply', { presetId: 'car.base' });
     const before = agent.getSnapshot();
     assert.ok(agent.registry.dispatch('pose.set', { pose: { pivots: { 'door.rear.left': 50, hatch: 80 }, lights: { 'indicator-left': true } } }).ok);
     const posed = agent.getSnapshot();
     assert.equal(posed.recipe, before.recipe);
-    assert.equal(posed.canUndo, false);
+    assert.equal(posed.canUndo, before.canUndo);
     assert.deepEqual(posed.pose.pivots, { 'door.rear.left': 50, hatch: 80 });
     assert.ok(agent.registry.dispatch('part.select', { key: 'car.doorCount', value: '3' }).ok);
     assert.deepEqual(agent.getSnapshot().pose.pivots, { hatch: 80 }, 'a 3-door hatch has no rear door pivot');
@@ -142,13 +144,25 @@ describe('command registry', () => {
     assert.ok(agent.registry.dispatch('session.resetParameters').ok);
     const recipe = agent.getSnapshot().recipe;
     assert.equal(recipe.parameters['car.lengthMeters'], 4.2);
-    assert.equal(recipe.parameters['wheels.rimStyle'], 'steel-hubcap');
+    assert.equal(recipe.parameters['wheels.rimStyle'], 'split-spoke', 'the initial car (Evolution) rims, not the schema default');
     assert.equal(recipe.seed, 'keep-me');
     assert.equal(recipe.lod, 2);
   });
 
+  it('session.resetParameters goes back to the initial car from any other car', () => {
+    const agent = createStudioAgent();
+    agent.registry.dispatch('preset.apply', { presetId: 'car.picape-trabalho' });
+    assert.equal(agent.getSnapshot().recipe.parameters['car.bodyStyle'], 'pickup');
+    assert.ok(agent.registry.dispatch('session.resetParameters').ok);
+    const { recipe } = agent.getSnapshot();
+    assert.equal(recipe.presetId, 'car.evo-sedan');
+    assert.deepEqual([recipe.parameters['car.bodyStyle'], recipe.parameters['car.spoiler'], recipe.parameters['base.dirt']], ['sedan', 'gt-wing', 0]);
+  });
+
   it('part.select is the same as recipe.patch on that key and is undoable', () => {
     const agent = createStudioAgent();
+    // These are about the commands, so they start from the neutral base car, not the studio's initial car.
+    agent.registry.dispatch('preset.apply', { presetId: 'car.base' });
     agent.registry.dispatch('part.select', { key: 'lights.headlampShape', value: 'twin-round' });
     assert.equal(agent.getSnapshot().recipe.parameters['lights.headlampShape'], 'twin-round');
     agent.registry.dispatch('session.undo');

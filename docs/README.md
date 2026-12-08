@@ -19,6 +19,7 @@ Mapa de leitura. Cada fato tem um dono: motivos nos ADRs, contratos na fundaçã
 | [decisoes/](decisoes/README.md) | ADR-01 a ADR-11 |
 | [IMPLEMENTATION_PLAN](IMPLEMENTATION_PLAN.md) | Plano em fases: modelagem, modularidade e materiais do carro (v0.4) |
 | [research/](research/vehicle-references.md) | Pesquisa de referências (v0.2) e [dossiê completo](research/dossie-pesquisa.md) (04/12/2026) |
+| [research/catalogo-pecas](research/catalogo-pecas/README.md) | Catálogo de peças, carrocerias e interiores: análise, matriz e referências (05/12/2026) |
 | [vehicles/README](vehicles/README.md) | Catálogo com prioridades e matriz de reuso |
 | [vehicles/FOUNDATION](vehicles/FOUNDATION.md) | Camadas, schema, sub-seeds, sockets, pivôs, bounds, diagnósticos, exportação |
 | [vehicles/modules/](vehicles/modules/README.md) | Fichas de módulos (5 implementados, 5 propostos) |

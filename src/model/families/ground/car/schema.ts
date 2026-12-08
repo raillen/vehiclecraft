@@ -393,7 +393,7 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
     previewTags: ['door'], previewView: 'side',
     group: 'details', affects: 'geometry', randomPolicy: 'weighted', subSeedComponent: 'ground.car:handles', randomWeightsWhen: archetypeWeights.handleStyle,
   },
-  // ---- Mirrors and door handles (DrivAerNet++ groups C and F, ADR-17). Fixed (never randomized); 0 = the base shape. ----
+  // ---- Mirrors and door handles (DrivAerNet++ groups C and F, ADR-19). Fixed (never randomized); 0 = the base shape. ----
   // The CFD ranges (Table 5) are tiny for the mirror shifts (−10…+20 mm X, −5…+10 mm Z): the studio widens them.
   {
     key: 'car.mirrorYawDegrees', type: 'int', owner, label: 'Giro do retrovisor', unit: '°',

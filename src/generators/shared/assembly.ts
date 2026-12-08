@@ -176,7 +176,7 @@ export function createAssemblyBuilder(): AssemblyBuilder {
         axes: { up: '+y', forward, handedness: 'right', unit: 'meter' },
         pivots: resolvedPivots,
         lightChannels,
-        animations: buildStandardAnimations(resolvedPivots, lightChannels),
+        animations: buildStandardAnimations(resolvedPivots, lightChannels, { forward: transformDirection([0, 0, 1]), groundY: transformPoint([0, 0, 0])[1] }),
         sockets: sockets.map((socket) => ({ ...socket, position: transformPoint(socket.position), normal: transformDirection(socket.normal) })),
         groundContacts: contacts.map(transformPoint),
         collisionBounds: [bounds],

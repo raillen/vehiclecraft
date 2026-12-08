@@ -1,4 +1,4 @@
-# ADR-17 — Retrovisores e maçanetas no estilo DrivAerNet (grupos C e F)
+# ADR-19 — Retrovisores e maçanetas no estilo DrivAerNet (grupos C e F)
 
 - **Status:** aceita (evidência: `tests/mirrors-handles.test.ts` — 35 casos: giro e deslocamento exatos, pé imóvel e apoiado na pele nos 19 presets e nos extremos de pose, cabeça fora do vidro e acima da porta, concha com as bordas rente à pele real da porta e dentro do painel em todos os extremos, alça rente à concha, limite de subida medido em todas as portas, todas as carrocerias × LOD 0/1/2)
 - **Complementa:** [ADR-12](adr-12-encaixe-acessorios.md) (peças leem a pele real) e [ADR-14](adr-14-deformacoes-carroceria.md) (que deixou C e F de fora).

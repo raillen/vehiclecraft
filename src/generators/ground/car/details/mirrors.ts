@@ -118,7 +118,7 @@ function buildMirrorFoot(layout: CarLayout, tumblehome: number, door: DoorSpan, 
 
 /**
  * Sculpted wing mirror with tapered housing, subtle LED turn-signal repeater strip, and swept stalk (DrivAerNet++ group C,
- * ADR-17). The base plate stays on the glass where it was drawn; the head and its arm are what the pose moves: the whole
+ * ADR-19). The base plate stays on the glass where it was drawn; the head and its arm are what the pose moves: the whole
  * head shifts, then swings as one piece about a vertical hinge inside the base (the way a folding mirror does).
  */
 export function buildMirror(

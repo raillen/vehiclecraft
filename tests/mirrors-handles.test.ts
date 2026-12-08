@@ -1,4 +1,4 @@
-// Mirrors and door handles (ADR-17), defined like DrivAerNet++ groups C and F. Each parameter is a pose of an existing
+// Mirrors and door handles (ADR-19), defined like DrivAerNet++ groups C and F. Each parameter is a pose of an existing
 // part: the mirror head swings about a vertical hinge in its base and shifts; the handle slides along the door skin
 // and projects more or less. The tests pin how much and which way each one moves, what must NOT move, and that the
 // parts stay on the door (seated on the skin, inside the panel) at every extreme, at every LOD.
@@ -841,8 +841,8 @@ function distanceToParts(p: Vertex, parts: readonly AssetPart[]): number {
   return best;
 }
 
-describe('mirrors — the foot rests on the door skin or the windshield corner (all 19 presets, ADR-17 extremes, both sides)', () => {
-  /** ADR-17 extremes of the head: the foot must not care. */
+describe('mirrors — the foot rests on the door skin or the windshield corner (all 19 presets, ADR-19 extremes, both sides)', () => {
+  /** ADR-19 extremes of the head: the foot must not care. */
   const POSES: readonly ParameterRecord[] = [
     {},
     { 'car.mirrorYawDegrees': 20, 'car.mirrorShiftForwardMm': 60, 'car.mirrorShiftUpMm': 40 },
