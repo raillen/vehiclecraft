@@ -13,6 +13,10 @@ const PATHS: Readonly<Record<PartIconId, string>> = {
   'rear-upright': `${CAR}M30 10v12`,
   'rear-sloped': 'M4 22h40M44 22v-5l-10-9H20l-8 7H6v7',
   'rear-kamm': 'M4 22h40M44 22v-8l-8-6H20l-8 7H6v7M44 14v8',
+  // Rear opening, side view: the rear face (x 34) is the lid; how it leaves the body is the icon.
+  'hatch-liftgate': 'M4 22h40M6 22v-5l6-7h22M34 22v-3M34 10l9-6',
+  'hatch-side': 'M4 22h40M6 22v-5l6-7h22M34 10v12M34 10l8 3v9l-8 0',
+  'hatch-split': 'M4 22h40M6 22v-5l6-7h22M34 22v-6h9M34 10l8-5',
   'doors-3': `${CAR}M22 10v12`,
   'doors-5': `${CAR}M18 10v12M28 10v12`,
   'rim-steel': `${WHEEL}M24 12a4 4 0 1 0 .01 0Z`,

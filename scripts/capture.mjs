@@ -21,6 +21,8 @@ const width = Number(option('w', '1200'));
 const height = Number(option('h', '700'));
 const extra = option('patch', '');
 const hide = option('hide', '');
+const eye = option('eye', ''); // free camera for the perspective views: --eye x,y,z --at x,y,z
+const at = option('at', '');
 const defaults = ['car.base', 'car.sedan-familiar', 'car.perua', 'car.suv-urbano', 'car.picape-cabine-dupla'].flatMap((p) => [`${p}:side`, `${p}:three-quarter`]);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -67,6 +69,7 @@ for (const shot of shots.length ? shots : defaults) {
   const query = new URLSearchParams({ preset, view, lod, open, w: String(width), h: String(height) });
   if (extra) query.set('patch', extra);
   if (hide) query.set('hide', hide);
+  if (eye && at) { query.set('eye', eye); query.set('at', at); }
   await send('Page.navigate', { url: `${base}/tools/capture/capture.html?${query}` });
   let state = null;
   for (let attempt = 0; attempt < 240 && !state?.ready; attempt += 1) {

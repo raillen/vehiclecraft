@@ -20,9 +20,13 @@ export const buildPlatesFeature: CarFeatureBuilder = ({ build: context, layout, 
   const bandMaterial = createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('plate-band'), color: '#1c3f94' });
   const rearPlate = { partId: 'body.plate-rear', label: 'Placa traseira', ownerModule: OWNER, tags: ['plate'], materialSlot: 'plate', material: plateMaterial, mesh: plates.rear.plate };
   const rearBand = { partId: 'body.plate-rear-band', label: 'Faixa da placa', ownerModule: OWNER, tags: ['plate'], materialSlot: 'plate-band', material: bandMaterial, mesh: plates.rear.band };
-  const rearClosure =
-    layout.rearOpening === 'hatch' && body.groupOrigins.has('hatch')
-      ? 'hatch'
+  // A plate on the bumper stays put; only one on the panel above rides the lid (else it swings off with it).
+  const rearClosure = rearPlateY !== null
+    ? null
+    : body.groupOrigins.has('hatch-lower')
+      ? 'hatch-lower'
+      : layout.rearOpening === 'hatch' && body.groupOrigins.has('hatch')
+        ? 'hatch'
       : layout.rearOpening === 'trunk' && body.groupOrigins.has('trunk')
         ? 'trunk'
         : null;

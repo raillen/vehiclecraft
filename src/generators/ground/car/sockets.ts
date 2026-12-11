@@ -44,7 +44,8 @@ interface RearBarPlan {
  */
 function planRearBar(layout: CarLayout): RearBarPlan | null {
   if (layout.rearOpening === 'tailgate') return null;
-  const group = layout.rearOpening;
+  // A split tailgate's lower half is the one at bar height.
+  const group = layout.hatchStyle === 'split' ? 'hatch-lower' : layout.rearOpening;
   const tailTop = lowerTopAt(layout, layout.zTail);
   const bumperTop = bumperTopY(layout, -1);
   const usual = tailTop - Math.max(0.085, Math.min(0.2, tailTop - bumperTop - 0.04)) * 0.55 - 0.026;

@@ -2,7 +2,7 @@
 // geometry can be compared against blueprints. Driven by scripts/capture.mjs through Chrome + SwiftShader.
 // Query: ?preset=car.base&view=side&lod=0&style=realistic-pbr&open=0&w=1200&h=700 (open=1 opens every panel to 85 %;
 // open=<pivot id> opens just that pivot fully, e.g. open=headlamps)
-// Views: side, front, back, top (orthographic, blueprint-like), three-quarter, rear-three-quarter, interior, cabin.
+// Views: side, front, back, top (orthographic, blueprint-like), three-quarter, rear-three-quarter, interior, cabin, bay, cargo.
 import * as THREE from 'three';
 import { createStudioAgent } from '../../src/agent/commands';
 import type { AssetResult, NamedPivot } from '../../src/model/assets/contract';
@@ -29,6 +29,13 @@ const height = Number(params.get('h') ?? '700');
 const patch = params.get('patch');
 /** Comma-separated part ids (or id prefixes ending in *) to hide, for isolating a defect. */
 const hidden = (params.get('hide') ?? '').split(',').filter(Boolean);
+/** Free camera (eye=x,y,z&at=x,y,z) for the perspective views, to aim at one seam. */
+const vector = (key: string): THREE.Vector3 | null => {
+  const values = (params.get(key) ?? '').split(',').map(Number);
+  return values.length === 3 && values.every(Number.isFinite) ? new THREE.Vector3().fromArray(values) : null;
+};
+const eyeOverride = vector('eye');
+const atOverride = vector('at');
 
 function fail(message: string): void {
   window.__CAPTURE__ = { ready: true, error: message, info: {} };
@@ -96,6 +103,11 @@ function placeCamera(box: THREE.Box3, asset: AssetResult): THREE.Camera {
     return camera;
   }
   const camera = new THREE.PerspectiveCamera(view === 'cabin' ? 70 : 32, aspect, 0.02, 100);
+  if (eyeOverride && atOverride) {
+    camera.position.copy(eyeOverride);
+    camera.lookAt(atOverride);
+    return camera;
+  }
   if (view === 'interior' || view === 'cabin') {
     // Driver eye point from the seating sockets when present; otherwise a rough estimate.
     const seat = asset.metadata.sockets.find((socket) => socket.id === 'seat.front.left') ?? asset.metadata.sockets.find((socket) => socket.consumer === 'seating');
@@ -109,6 +121,14 @@ function placeCamera(box: THREE.Box3, asset: AssetResult): THREE.Camera {
       camera.position.set(center.x + size.x * 1.25, eye.y + 0.12, eye.z + 0.15);
       camera.lookAt(0, eye.y - 0.32, eye.z + 0.45);
     }
+    return camera;
+  }
+  if (view === 'bay' || view === 'cargo') {
+    // Close, high look into the engine bay or the cargo opening, for hunting see-through gaps.
+    const front = view === 'bay';
+    const target = new THREE.Vector3(0, box.min.y + size.y * 0.45, front ? box.max.z - size.z * 0.2 : box.min.z + size.z * 0.16);
+    camera.position.set(size.x * 1.05, box.min.y + size.y * 2.1, target.z + (front ? 1.7 : -1.7));
+    camera.lookAt(target);
     return camera;
   }
   const direction = view === 'rear-three-quarter' ? new THREE.Vector3(0.62, 0.3, -0.72) : new THREE.Vector3(0.62, 0.3, 0.72);

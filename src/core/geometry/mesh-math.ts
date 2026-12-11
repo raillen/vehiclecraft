@@ -408,6 +408,55 @@ export function buildInnerShell(mesh: MeshData, distance: number): MeshData {
   return { positions, normals, uvs: new Float32Array(mesh.uvs), indices: Uint32Array.from(kept) };
 }
 
+/**
+ * The folded edge that closes the slot between a panel's skins and their `buildInnerShell` copy: one outward-facing
+ * strip per open edge, from the skin edge down to the matching inner-shell edge (same per-vertex offset). Edges are
+ * counted across every skin at once, so a seam where two skins of the panel meet stays closed. One rim per skin, in
+ * order, so each takes its skin's material.
+ */
+export function buildPanelRims(meshes: readonly MeshData[], distance: number): MeshData[] {
+  const keyOf = (mesh: MeshData, v: number): string =>
+    `${Math.round((mesh.positions[v * 3] ?? 0) * 1e5)},${Math.round((mesh.positions[v * 3 + 1] ?? 0) * 1e5)},${Math.round((mesh.positions[v * 3 + 2] ?? 0) * 1e5)}`;
+  const edgeKey = (ka: string, kb: string): string => (ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`);
+  const uses = new Map<string, number>();
+  const forEachEdge = (visit: (mesh: MeshData, a: number, b: number, key: string) => void): void => {
+    for (const mesh of meshes) {
+      for (let i = 0; i < mesh.indices.length; i += 3) {
+        for (let k = 0; k < 3; k += 1) {
+          const a = mesh.indices[i + k] ?? 0;
+          const b = mesh.indices[i + ((k + 1) % 3)] ?? 0;
+          visit(mesh, a, b, edgeKey(keyOf(mesh, a), keyOf(mesh, b)));
+        }
+      }
+    }
+  };
+  forEachEdge((_mesh, _a, _b, key) => uses.set(key, (uses.get(key) ?? 0) + 1));
+  const builders = new Map(meshes.map((mesh) => [mesh, createMeshBuilder()]));
+  forEachEdge((mesh, a, b, key) => {
+    if (uses.get(key) !== 1) return; // shared (2) or non-manifold (>2): not an open edge
+    const builder = builders.get(mesh) as MutableMeshBuilder;
+    const at = (v: number, axis: number): number => mesh.positions[v * 3 + axis] ?? 0;
+    const offset = (v: number, axis: number): number => at(v, axis) - (mesh.normals[v * 3 + axis] ?? 0) * distance;
+    const pa: VectorTuple = [at(a, 0), at(a, 1), at(a, 2)];
+    const pb: VectorTuple = [at(b, 0), at(b, 1), at(b, 2)];
+    const pa2: VectorTuple = [offset(a, 0), offset(a, 1), offset(a, 2)];
+    const pb2: VectorTuple = [offset(b, 0), offset(b, 1), offset(b, 2)];
+    // Each triangle carries its own face normal (for a CCW skin triangle it points out of the edge): where the skin
+    // normals at a and b diverge the quad twists, and one shared normal would flip the second triangle. Slivers with no
+    // area (a collapsed edge, a vanishing normal) are skipped.
+    const face = (p: VectorTuple, pu: number, pv: number, q: VectorTuple, qu: number, qv: number, r: VectorTuple, ru: number, rv: number): void => {
+      const e1 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]] as const;
+      const e2 = [r[0] - p[0], r[1] - p[1], r[2] - p[2]] as const;
+      const n: VectorTuple = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      if (Math.hypot(...n) <= 1e-8) return;
+      pushTriangle(builder, pushVertex(builder, ...p, ...n, pu, pv), pushVertex(builder, ...q, ...n, qu, qv), pushVertex(builder, ...r, ...n, ru, rv));
+    };
+    face(pa, 0, 0, pb2, 1, 1, pb, 1, 0);
+    face(pa, 0, 0, pa2, 0, 1, pb2, 1, 1);
+  });
+  return meshes.map((mesh) => finalizeMesh(builders.get(mesh) as MutableMeshBuilder));
+}
+
 /** Expresses a world-space mesh relative to a node origin (for parts whose node sits on a hinge). */
 export function relativeToOrigin(mesh: MeshData, origin: VectorTuple): MeshData {
   return translateMesh(mesh, -origin[0], -origin[1], -origin[2]);

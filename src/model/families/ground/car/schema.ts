@@ -36,6 +36,19 @@ export function roofAvailable(roof: string, parameters: ParameterRecord): boolea
   return true;
 }
 
+/**
+ * Whether a rear-lid opening exists on these parameters (docs/vehicles/families/ground.car.md §4.10). The roof-hinged
+ * liftgate fits every tailgate body; a split or side-hinged door needs the tall, boxy tail of a wagon or SUV, and the
+ * side door also an upright rear (a sloped one would swing its top corner through the roof), the split lid a closed roof
+ * (its upper half is the rear glass).
+ */
+export function hatchStyleAvailable(style: string, parameters: ParameterRecord): boolean {
+  if (style === 'liftgate') return true;
+  if (!bodyIs('wagon', 'suv')(parameters)) return false;
+  if (style === 'split') return parameters['car.roofType'] !== 'convertible-open';
+  return style === 'side-swing' && parameters['car.rearShape'] === 'upright';
+}
+
 const ROOF_TWO_DOORS_HINT = (label: string): string =>
   `${label} exige 2 portas laterais (Sedã de 2 portas, Hatch ou SUV de 3 portas): atrás dos bancos ficam o compartimento da capota ou o arco do teto, então não cabem banco traseiro nem portas traseiras. Perua e picape mantêm o teto fixo.`;
 
@@ -197,6 +210,25 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
     previewTags: ['body'], previewView: 'side',
     visibleWhen: (p) => p['car.bodyStyle'] !== 'pickup',
     group: 'body', affects: 'geometry', randomPolicy: 'weighted', subSeedComponent: 'ground.car:rear', randomWeightsWhen: archetypeWeights.rearShape,
+  },
+  {
+    key: 'car.hatchStyle', type: 'part', owner, label: 'Abertura traseira',
+    description: 'Como a tampa traseira de hatch, perua e SUV abre.',
+    defaultValue: 'liftgate',
+    choices: [
+      { value: 'liftgate', label: 'Basculante', description: 'Tampa única presa no teto, sobe inteira.', icon: 'hatch-liftgate', weight: 0.7 },
+      {
+        value: 'side-swing', label: 'Porta lateral', description: 'Porta presa na lateral direita, abre como porta de armário (SUV clássico).', icon: 'hatch-side', weight: 0.15,
+        availableWhen: (p) => hatchStyleAvailable('side-swing', p), unavailableHint: 'Porta lateral existe só em perua e SUV com traseira vertical.',
+      },
+      {
+        value: 'split', label: 'Bipartida', description: 'Vidro sobe preso no teto; a parte de baixo desce como uma caçamba.', icon: 'hatch-split', weight: 0.15,
+        availableWhen: (p) => hatchStyleAvailable('split', p), unavailableHint: 'Tampa bipartida existe só em perua e SUV de teto fechado.',
+      },
+    ],
+    previewTags: ['body'], previewView: 'rear',
+    visibleWhen: hasRearHatch,
+    group: 'body', affects: 'geometry', randomPolicy: 'weighted', subSeedComponent: 'ground.car:hatch-style',
   },
   {
     key: 'car.deckLengthMeters', type: 'float', owner, label: 'Tampa do porta-malas', unit: 'm',

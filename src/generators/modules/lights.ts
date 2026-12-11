@@ -1,6 +1,6 @@
-// Geometry of capability module `lights` v2 (docs/vehicles/modules/lights.md, ADR-09).
-// Multi-layered 3D lamp housings: recessed outer bezel, dark/chrome inner mask, faceted reflector bowls,
-// cylindrical projector shrouds, functional light emitters split by channel, and clear optical outer lens.
+// Geometry of capability module `lights` v8 (docs/vehicles/modules/lights.md, ADR-09).
+// Multi-layered 3D lamp housings: bezel ring, deep dark mask, parabolic reflector bowls, domed emitters with projector
+// collars, functional light emitters split by channel, and a clear optical lens that bulges (lights-optics.ts).
 // Each function is one part with its node origin at its own center, so scaling it to 0 switches it off.
 import { meshCenter, mergeMeshes, relativeToOrigin } from '../../core/geometry/mesh-math';
 import type { LightChannel, LightChannelId, MeshData, NamedPivot, ParameterRecord, VectorTuple } from '../../model/assets/contract';
@@ -23,6 +23,7 @@ import {
 } from '../shared/panel';
 import { buildConformalHousing, buildConformalPatch, type HeightField } from '../shared/surface-probe';
 import { buildLightBar, lightBarOpening, planLightBar, type LightBarPlan } from './lights-bar';
+import { buildBand, buildCap, bulgeLens, shrinkAround } from './lights-optics';
 import { buildPopupPod, popupPocketOutline, retractFrame } from './lights-popup';
 import { isCellTailShape, scaleAround, tailEmitters, tailOutlines, type EmitterPiece } from './lights-tail';
 
@@ -250,6 +251,53 @@ function headlampEmitters(outlines: readonly OutlinePoint[][], drl: string, side
   return pieces;
 }
 
+/** Bowl and dome sampling per LOD (rings from the rim to the center). */
+/** Height of a headlamp lens bulge over its edge, and how far the whole lens drops first so it crowns at the old surface (meters). */
+const LENS_BULGE = 0.004;
+const LENS_SINK = 0.003;
+const BOWL_RINGS: Readonly<Record<0 | 1 | 2, number>> = { 0: 4, 1: 2, 2: 1 };
+const DOME_RINGS: Readonly<Record<0 | 1 | 2, number>> = { 0: 3, 1: 1, 2: 1 };
+
+/**
+ * Optics of a flush headlamp, as heights from `f` (the lens back sits at f + 0.029): every low/high beam gets a parabolic
+ * reflector bowl (rim at f + 0.012) with a domed emitter sitting in it; round-lens styles use a deep bowl, projector styles
+ * a shallow one plus a collar ring (LOD 0). The turn signal gets its own small cup and dome. Returns the dome for a piece
+ * (null for pieces that stay flat, like DRLs) and hands the reflector meshes it needs to `addReflector`.
+ */
+function headlampOptics(frame: SurfaceFrame, f: number, shape: string, lod: 0 | 1 | 2, ringSteps: number, indicator: LightChannelId, addReflector: (mesh: MeshData) => void): (piece: EmitterPiece) => MeshData | null {
+  const projector = shape !== 'round' && shape !== 'twin-round';
+  const depth = projector ? 0.02 : 0.03;
+  const reach = projector ? 1.22 : 1.3;
+  const rimW = f + 0.012;
+  const rings = BOWL_RINGS[lod];
+  const wAt = (s: number): number => rimW - depth * (1 - s * s);
+  /** Height of the (piecewise linear at low LOD) bowl at a fraction `t` of its rim radius. */
+  const bowlHeight = (t: number): number => {
+    for (let k = 0; k < rings; k += 1) {
+      const a = 1 - k / rings;
+      const b = 1 - (k + 1) / rings;
+      if (t >= b) return wAt(a) + (wAt(b) - wAt(a)) * ((a - t) / (a - b));
+    }
+    return rimW - depth;
+  };
+  return (piece) => {
+    const box = boundsOf(piece.outline);
+    if (piece.channel === 'low-beam' || piece.channel === 'high-beam') {
+      const radius = box.w / 2;
+      const rim = radius * reach;
+      addReflector(buildCap(offsetOutline(ellipseOutline(rim * 2, rim * 2, ringSteps), box.cu, box.cv), frame, rimW, -depth, rings));
+      const base = bowlHeight(1 / reach);
+      if (projector && lod === 0) {
+        addReflector(buildBand(shrinkAround(piece.outline, 1.15), piece.outline, frame, base + 0.007, bowlHeight(1.15 / reach) - 0.002));
+      }
+      return buildCap(piece.outline, frame, base + 0.001, 0.01, DOME_RINGS[lod]);
+    }
+    if (piece.channel !== indicator) return null;
+    addReflector(buildCap(shrinkAround(piece.outline, 1.22), frame, f + 0.01, -0.011, lod === 0 ? 3 : 1));
+    return buildCap(piece.outline, frame, f + 0.008, 0.006, lod === 0 ? 2 : 1);
+  };
+}
+
 /** Pop-up cars keep only the turn signal (outer) and a position lamp (inner, when a DRL is chosen) on the fascia. */
 function popupSlotEmitters(outline: readonly OutlinePoint[], drl: string, sideIndicator: LightChannelId, outerSign: number): EmitterPiece[] {
   const box = boundsOf(outline);
@@ -474,10 +522,14 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
     const shallowest = conformal ? Math.min(...conformal.map((lamp) => lamp.minW)) : 0;
     // 0.023 m: front of the projector shrouds above faceOffset; keep them 6 mm behind the lens.
     const faceOffset = conformal ? shallowest - 0.006 - 0.023 : isFlush ? -LAMP_STACK_DEPTH : 0;
-    for (const lamp of conformal ?? []) {
+    // A flush headlamp is a real optic: dark deep cavity, parabolic bowls with domed emitters, a bezel ring and a bulged lens.
+    const rich = socket.role === 'headlamp' && isFlush && !isPopup;
+    const bulge = Math.min(...outlines.flatMap((outline) => [boundsOf(outline).w, boundsOf(outline).h])) * 0.5;
+    (conformal ?? []).forEach((lamp, index) => {
       push(bezels, socket.role, lamp.housing);
-      push(lenses, socket.role, lamp.lens);
-    }
+      const outline = outlines[index];
+      push(lenses, socket.role, rich && outline && context.lod === 0 ? bulgeLens(lamp.lens, frame, [outline], LENS_BULGE, bulge, LENS_SINK) : lamp.lens);
+    });
     for (const outline of outlines) {
       // Stepped outer housing bezel + deep dark smoked inner optical mask + clear outer glass cover
       if (!conformal) push(
@@ -491,7 +543,10 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
           backOffset: isFlush ? faceOffset - FLUSH_HOUSING_DEPTH : 0,
         }),
       );
-      if (socket.role === 'headlamp' && !isFlush) {
+      if (rich) {
+        push(masks, socket.role, buildExtrudedOutlineMesh({ outline: resize(outline, 0.97), frame, depth: 0.003, backOffset: faceOffset - 0.022 }));
+        if (context.lod === 0) push(bezels, socket.role, buildBand(shrinkAround(outline, 0.985), shrinkAround(outline, 0.9), frame, faceOffset + 0.022, faceOffset));
+      } else if (socket.role === 'headlamp' && !isFlush) {
         // Dark smoked gunmetal inner housing behind bright chrome projector shrouds for 3D jewel depth
         push(masks, socket.role, buildExtrudedOutlineMesh({ outline: resize(outline, 0.94), frame, depth: 0.004, backOffset: faceOffset + 0.012 }));
       } else {
@@ -499,7 +554,8 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
       }
       if (!conformal) push(lenses, socket.role, buildExtrudedOutlineMesh({ outline: resize(outline, 0.99), frame, depth: 0.009, backOffset: faceOffset + 0.025 }));
     }
-    if (socket.role === 'headlamp' && !isPopup && context.lod < 2) {
+    const optic = rich ? headlampOptics(frame, faceOffset, shapeFor.headlamp, context.lod, Math.max(8, Math.round(segments * 0.6)), indicator, (mesh) => push(reflectors, socket.role, mesh)) : null;
+    if (socket.role === 'headlamp' && !isPopup && !rich && context.lod < 2) {
       for (const shroud of buildHeadlampShrouds(outlines, frame, outerSign, segments, faceOffset)) {
         push(reflectors, socket.role, shroud);
       }
@@ -513,6 +569,11 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
           ? (tailEmitters(shapeFor.taillamp, outlines, indicator, outerSign, segments, socket.maxWidth, socket.maxHeight) ?? taillampEmitters(outlines, indicator, outerSign))
           : outlines.map((outline): EmitterPiece => ({ channel: 'fog', outline: scaleOutline(outline, 0.72) }));
     for (const piece of pieces) {
+      const dome = optic?.(piece);
+      if (dome) {
+        push(emitters, piece.channel, dome);
+        continue;
+      }
       // A flat piece is a single cap on the plane its thick twin would end on: nobody sees an emitter's back or edges.
       push(emitters, piece.channel, buildExtrudedOutlineMesh({ outline: piece.outline, frame, depth: piece.flat ? 0 : 0.004, backOffset: faceOffset + (piece.proud ? 0.021 : 0.018) + (piece.flat ? 0.004 : 0) }));
     }

@@ -13,12 +13,12 @@ import type { CarSockets } from './sockets';
 /** Fixed body shells a flush lamp can sit in (movable panels never carry lamps). */
 // Every opening also clears what lies inside it: the hood (pop-up pockets open its front corners, like the cutouts
 // of a real FD hood), its inner shell and seals, and the engine bay behind a lamp housing.
-const LAMP_CUT_PARTS: ReadonlySet<string> = new Set(['body.lower', 'body.front-face', 'body.rear-face', 'body.bumpers', 'hood.skin', 'hood.inner', 'interior.aperture-seals', 'interior.bays']);
+const LAMP_CUT_PARTS: ReadonlySet<string> = new Set(['body.lower', 'body.front-face', 'body.rear-face', 'body.bumpers', 'hood.skin', 'hood.inner', 'hood.edge', 'interior.aperture-seals', 'interior.bays']);
 /**
  * What the rear bar's opening cuts: the lid it crosses (skins and their inner shell), the cargo shells behind it. The corner
  * lamps' openings never reach the lid, and the bar's never reaches the fixed body.
  */
-const LID_CUT_PARTS = (partId: string): boolean => partId.startsWith('hatch.') || partId.startsWith('trunk.') || partId === 'interior.bays' || partId === 'interior.aperture-seals';
+const LID_CUT_PARTS = (partId: string): boolean => partId.startsWith('hatch.') || partId.startsWith('hatch-lower.') || partId.startsWith('trunk.') || partId === 'interior.bays' || partId === 'interior.aperture-seals';
 
 /** A body opening and the parts it may cut (the default set is `LAMP_CUT_PARTS`). */
 interface LampCut extends PrismCut {

@@ -158,8 +158,10 @@ export function buildRoofCap(layout: CarLayout, tumblehome: number, crownSegment
   const { front: rF, rear: rR } = roofFilletRadii(layout);
   const z0 = layout.zRoofRear + Math.max(0.05, rR * 0.55);
   const z1 = layout.zRoofFront - Math.max(0.05, rF * 0.55);
-  const stations: LoftStation[] = [0, 0.25, 0.5, 0.75, 1].map((t) => {
-    const z = z0 + (z1 - z0) * t;
+  // Dense stations: 5 linear ones let the greenhouse below poke through the chords (up to 3 mm) near the fillets.
+  const count = Math.max(8, Math.ceil((z1 - z0) / 0.04));
+  const stations: LoftStation[] = Array.from({ length: count + 1 }, (_, i) => {
+    const z = z0 + ((z1 - z0) * i) / count;
     // From the end of the cant-rail arc (the last of its 3 points) to the center: the same crown samples as the roof under it.
     const sec = cabinSection(layout, tumblehome, cabinTopAt(layout, z) + 0.004, 2, undefined, 0, crownSegments);
     return { z, points: sec.slice(1 + 2) as ProfilePoint[] };

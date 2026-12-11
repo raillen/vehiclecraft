@@ -2,7 +2,7 @@
 import type { MeshData, NamedPivot, VectorTuple } from '../../../../model/assets/contract';
 import type { ApertureSocket } from '../../../../model/modules/glazing';
 import type { AddPartInput } from '../../../shared/assembly';
-import { buildInnerShell, mergeMeshes, relativeToOrigin } from '../../../../core/geometry/mesh-math';
+import { buildInnerShell, buildPanelRims, combineBounds, computeMeshBounds, mergeMeshes, relativeToOrigin } from '../../../../core/geometry/mesh-math';
 import { SHUT_LINE_GAP_METERS as GAP, TARGA_ARCH_HALF_WIDTH, targaArchZ, type CarLayout } from '../../../../model/families/ground/car';
 import { BELT_RISE_BOXY, ERA_BELT_RISE } from '../../../../model/families/ground/car/tables';
 import { buildStationLoftGroups, compactUnusedVertices, type LoftStation, type ProfilePoint } from '../../../shared/loft';
@@ -391,9 +391,21 @@ export function buildCarBody(
     }
     // The offset drops the faces it flips (tight corners), which leaves their vertices unused.
     const inner = compactUnusedVertices(mergeMeshes(skins.map((skin) => buildInnerShell(skin.mesh, INNER_SHELL))));
+    // A hood or deck lid's inner frame is stamped steel painted with the body; doors and hatches carry a trim panel.
+    const paintedInner = skins[0] && (tags.includes('hood') || tags.includes('trunk')) ? skins[0] : null;
     parts.push({
-      partId: `${group}.inner`, label: `${label} (lado interno)`, ownerModule: OWNER, tags: ['interior', ...tags], materialSlot: 'interior', material: materials.inner,
+      partId: `${group}.inner`, label: `${label} (lado interno)`, ownerModule: OWNER, tags: [paintedInner ? 'body' : 'interior', ...tags],
+      materialSlot: paintedInner ? paintedInner.slot : 'interior', material: paintedInner ? paintedInner.material : materials.inner,
       mesh: relativeToOrigin(inner, origin), position: origin, attachGroup: group,
+    });
+    // Folded edge between skin and inner shell: without it the open lid shows a see-through slot (FrontSide materials).
+    buildPanelRims(skins.map((skin) => skin.mesh), INNER_SHELL).forEach((rim, index) => {
+      const skin = skins[index];
+      if (!skin || rim.indices.length === 0) return;
+      parts.push({
+        partId: `${group}.edge${index === 0 ? '' : `-${index}`}`, label: `${label} (borda dobrada)`, ownerModule: OWNER, tags: ['body', ...tags],
+        materialSlot: skin.slot, material: skin.material, mesh: relativeToOrigin(rim, origin), position: origin, attachGroup: group,
+      });
     });
   };
 
@@ -704,19 +716,36 @@ export function buildCarBody(
           }).get('main')
         : undefined;
     const panel = buildRearLowerClosurePanel();
-    const origin: VectorTuple = isOpenRoof
-      ? [0, layout.yBelt, layout.zCabinRearBase - GAP]
-      : [0, cabinTopAt(layout, layout.zRoofRear), layout.zRoofRear];
-    const skins: PanelSkin[] = [
-      ...(hatchSkin ? [{ mesh: hatchSkin, material: materials.upper, slot: 'paint-upper' }] : []),
+    const upperSkins: PanelSkin[] = hatchSkin ? [{ mesh: hatchSkin, material: materials.upper, slot: 'paint-upper' }] : [];
+    const lowerSkins: PanelSkin[] = [
       ...(hatchDeck ? [{ mesh: hatchDeck, material: materials.lower, slot: 'paint' }] : []),
       ...(panel ? [{ mesh: panel, material: materials.lower, slot: 'paint', flat: true }] : []),
     ];
-    addPanel('hatch', 'Tampa traseira', skins, origin, ['hatch']);
-    pivots.push({
-      pivot: { id: 'hatch', label: 'Tampa traseira', parentPivotId: null, kind: 'rotation', role: 'hatch-hinge', ownerModule: OWNER, origin, axis: [1, 0, 0], limits: [0, 82], partIds: [] },
-      groups: ['hatch'],
+    const roofHinge: VectorTuple = isOpenRoof
+      ? [0, layout.yBelt, layout.zCabinRearBase - GAP]
+      : [0, cabinTopAt(layout, layout.zRoofRear), layout.zRoofRear];
+    const hatchPivot = (id: string, label: string, origin: VectorTuple, axis: VectorTuple, maxDeg: number): { pivot: NamedPivot; groups: string[] } => ({
+      pivot: { id, label, parentPivotId: null, kind: 'rotation', role: 'hatch-hinge', ownerModule: OWNER, origin, axis, limits: [0, maxDeg], partIds: [] },
+      groups: [id],
     });
+    if (layout.hatchStyle === 'split' && upperSkins.length > 0 && lowerSkins.length > 0) {
+      // Split tailgate (Range Rover, Suburban): the glass half lifts on the roof, the lower half drops on a hinge at the bumper.
+      const lowerHinge: VectorTuple = [0, splitY + GAP, layout.zTail];
+      addPanel('hatch', 'Tampa traseira', upperSkins, roofHinge, ['hatch']);
+      addPanel('hatch-lower', 'Tampa traseira inferior', lowerSkins, lowerHinge, ['hatch']);
+      pivots.push(hatchPivot('hatch', 'Tampa traseira', roofHinge, [1, 0, 0], 82), hatchPivot('hatch-lower', 'Tampa traseira inferior', lowerHinge, [-1, 0, 0], 90));
+    } else if (layout.hatchStyle === 'side-swing') {
+      // Side-hinged door (vans, Jeep-style SUVs): hinge line along the right rear corner, following the rear's rake up to the roof.
+      const skins = [...upperSkins, ...lowerSkins];
+      const hingeX = Math.min(-hatchInnerHalfWidth, combineBounds(skins.map((skin) => computeMeshBounds(skin.mesh))).min[0]);
+      const bottom: VectorTuple = [hingeX, splitY, layout.zTail];
+      const top: VectorTuple = isOpenRoof ? [hingeX, layout.yBelt, layout.zTail] : [hingeX, cabinTopAt(layout, layout.zRoofRear), layout.zRoofRear];
+      addPanel('hatch', 'Tampa traseira', skins, bottom, ['hatch']);
+      pivots.push(hatchPivot('hatch', 'Tampa traseira', bottom, normalize([top[0] - bottom[0], top[1] - bottom[1], top[2] - bottom[2]]), 95));
+    } else {
+      addPanel('hatch', 'Tampa traseira', [...upperSkins, ...lowerSkins], roofHinge, ['hatch']);
+      pivots.push(hatchPivot('hatch', 'Tampa traseira', roofHinge, [1, 0, 0], 82));
+    }
   }
 
   // ---- Pickup tailgate ----

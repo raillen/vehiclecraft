@@ -231,7 +231,8 @@ describe('the stowed top lies behind the last seat', () => {
         // Geometry facts: the cover starts behind the seats and ends at the trunk line.
         assert.ok(cover.zFront < seatBack, `${name}: cover front ${cover.zFront.toFixed(3)} must stay behind the seat back ${seatBack.toFixed(3)}`);
         assert.ok(cover.zRear >= layout.zCabinRearBase, `${name}: cover must not enter the trunk (${cover.zRear.toFixed(3)} < ${layout.zCabinRearBase.toFixed(3)})`);
-        for (const lid of asset.parts.filter((part) => /^(trunk|hatch|tailgate)\./.test(part.partId) && !part.partId.endsWith('.inner'))) {
+        // The inner shell and the folded edge (skin → inner shell) are the lid's thickness, offset inward along its normal.
+        for (const lid of asset.parts.filter((part) => /^(trunk|hatch|tailgate)\./.test(part.partId) && !/\.(inner|edge(-\d+)?)$/.test(part.partId))) {
           assert.ok(lid.bounds.max[2] <= cover.zRear + 1e-6 || lid.bounds.min[2] >= cover.zFront, `${name}: ${lid.partId} overlaps the cover in z`);
         }
         // The generated parts are what the function promises.
