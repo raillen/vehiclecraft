@@ -70,7 +70,29 @@ function noRoomDiagnostics(layout: CarLayout, sockets: CarSockets): Diagnostic[]
         relatedPaths: ['lights.taillampShape', 'car.heightMeters', 'car.licensePlates'],
       }]
     : [];
-  return [...noRoom, ...noTailBarRoom];
+  return [...noRoom, ...noTailBarRoom, ...headlampHeightDiagnostics(sockets)];
+}
+
+/** Legal headlamp center height, meters: ECE R48 low beam 0,5–1,2 m ∩ FMVSS 108 0,559–1,372 m (dossier Apêndice B.2). */
+const HEADLAMP_HEIGHT_BAND = [0.55, 1.2] as const;
+
+// shortcut: a pop-up lamp is measured at its socket (closed); raised it sits a few centimeters higher.
+function headlampHeightDiagnostics(sockets: CarSockets): Diagnostic[] {
+  const lamp = sockets.lamps.find((socket) => socket.role === 'headlamp');
+  if (!lamp) return [];
+  const height = lamp.position[1];
+  if (height >= HEADLAMP_HEIGHT_BAND[0] && height <= HEADLAMP_HEIGHT_BAND[1]) return [];
+  const cm = (value: number): string => `${Math.round(value * 100)} cm`;
+  return [{
+    code: 'CAR_HEADLAMP_HEIGHT',
+    severity: 'info',
+    path: 'parameters.lights.headlampShape',
+    message: `O centro do farol fica a ${cm(height)} do chão; as normas de homologação (ECE R48, FMVSS 108) pedem entre ${cm(HEADLAMP_HEIGHT_BAND[0])} e ${cm(HEADLAMP_HEIGHT_BAND[1])}.`,
+    hint: height < HEADLAMP_HEIGHT_BAND[0]
+      ? 'Farol baixo demais ofusca menos, mas ilumina pouco a pista: aumente o vão livre ou a altura do carro. É só uma referência; carros de pista ignoram a regra.'
+      : 'Farol alto demais ofusca quem vem de frente: abaixe a altura do carro ou o vão livre. É só uma referência.',
+    relatedPaths: ['lights.headlampShape', 'car.groundClearanceMeters', 'car.heightMeters', 'car.noseShape'],
+  }];
 }
 
 /** Builds the five modules, adds their parts, pivots, light channels, ground contacts and socket records; returns the car's own "no room" warnings. */
