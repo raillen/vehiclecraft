@@ -1,4 +1,4 @@
-// Geometry of capability module `glazing` v2 (docs/vehicles/modules/glazing.md, ADR-08, ADR-09).
+// Geometry of capability module `glazing` v4 (docs/vehicles/modules/glazing.md, ADR-08, ADR-09).
 // Supports both planar apertures (side doors, quarter windows, sunroofs) and 3D crowned curved apertures
 // (windshields & rear windows matching curved roof arches with zero gap).
 // Glass on a movable panel is emitted in the panel's attach group with the panel hinge as node origin.
@@ -17,7 +17,7 @@ import { readNumber, readString } from '../../model/assets/parameter-schema';
 import { GLAZING_MODULE_ID, GLAZING_MODULE_VERSION, type ApertureSocket } from '../../model/modules/glazing';
 import type { AddPartInput } from '../shared/assembly';
 import { createMaterial, createPaintMaterial, deriveComponentSeed, type BuildContext, type ModuleBuildOutput } from '../shared/build-context';
-import { buildExtrudedOutlineMesh, cross, normalize, type OutlinePoint, type SurfaceFrame } from '../shared/panel';
+import { buildExtrudedOutlineMesh, cross, normalize, toWorld, type OutlinePoint, type SurfaceFrame } from '../shared/panel';
 
 function sub3(a: VectorTuple, b: VectorTuple): VectorTuple {
   return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -210,6 +210,91 @@ function pushCurvedRibbon(
   }
 }
 
+/** One cross-section sample of a gasket: `s` 0 = outer edge of the opening, 1 = inner edge; `h` = height along the normal. */
+interface BeadSample {
+  readonly s: number;
+  readonly h: number;
+}
+
+/** How the trim of the style stands off the glass: peak of the rounded bead, and the inner lip that meets the glass. */
+interface TrimSpec {
+  readonly peak: number;
+  readonly lip: number;
+  readonly buried: number;
+  /** Raises the seal lip (canopies sit 5 mm higher than side glass); peak, lip and buried already include it. */
+  readonly lift: number;
+  readonly lod: number;
+  /** A rubber lip beyond the inner edge, for styles whose frame is not rubber itself (chrome, body colour). */
+  readonly seal: boolean;
+}
+
+/** Bead peak (m over the aperture plane) per frame style. */
+const BEAD_PEAK: Readonly<Record<string, number>> = { 'rubber-black': 0.008, 'chrome-trim': 0.0055, 'body-color': 0.0065, flush: 0.003 };
+/** Rubber seal lip reaches this far (m) past the inner edge of a chrome / body-colour frame. */
+const SEAL_EXTRA = 0.006;
+/** Fraction of the frame width the seal starts at, so it tucks under the trim. */
+const SEAL_START = 0.75;
+
+/** Rounded gasket section, outer edge to inner lip (LOD1 keeps 4 samples, LOD2 a single bevel). */
+function beadProfile(trim: TrimSpec): BeadSample[] {
+  const { peak, lip, buried, lod } = trim;
+  const mid = (t: number): number => lip + (peak - lip) * t;
+  if (lod >= 2) return [{ s: 0, h: peak * 0.8 }, { s: 1, h: lip }];
+  if (lod === 1) return [{ s: 0, h: buried }, { s: 0.12, h: peak * 0.85 }, { s: 0.45, h: peak }, { s: 1, h: lip }];
+  return [
+    { s: 0, h: buried }, { s: 0.04, h: peak * 0.3 }, { s: 0.12, h: peak * 0.75 }, { s: 0.28, h: peak * 0.97 }, { s: 0.45, h: peak },
+    { s: 0.65, h: peak * 0.9 }, { s: 0.82, h: mid(0.45) }, { s: 0.93, h: mid(0.15) }, { s: 1, h: lip },
+  ];
+}
+
+/** Low rubber lip of the seal; `trimShare` is where the trim's inner edge falls along the seal's own width. */
+function sealProfile(trim: TrimSpec, trimShare: number): BeadSample[] {
+  const { lift, lip } = trim;
+  if (trim.lod === 1) return [{ s: 0, h: 0.0012 + lift }, { s: trimShare, h: 0.002 + lift }, { s: 1, h: lip }];
+  return [{ s: 0, h: 0.0012 + lift }, { s: trimShare, h: 0.002 + lift }, { s: trimShare + (1 - trimShare) * 0.5, h: 0.0023 + lift }, { s: 1, h: lip }];
+}
+
+/** True when any triangle of the builder faces against its own vertex normals (a corner the inset folded over). */
+function hasFoldedFaces(builder: MutableMeshBuilder): boolean {
+  const { positions: p, normals: n, indices: ix } = builder;
+  for (let i = 0; i < ix.length; i += 3) {
+    const [a, b, c] = [ix[i]! * 3, ix[i + 1]! * 3, ix[i + 2]! * 3];
+    const ux = p[b]! - p[a]!, uy = p[b + 1]! - p[a + 1]!, uz = p[b + 2]! - p[a + 2]!;
+    const vx = p[c]! - p[a]!, vy = p[c + 1]! - p[a + 1]!, vz = p[c + 2]! - p[a + 2]!;
+    const side = (uy * vz - uz * vy) * (n[a]! + n[b]! + n[c]!) + (uz * vx - ux * vz) * (n[a + 1]! + n[b + 1]! + n[c + 1]!) + (ux * vy - uy * vx) * (n[a + 2]! + n[b + 2]! + n[c + 2]!);
+    if (side < 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Closed strip between two paired loops of world points (outer edge of the opening, inner edge), shaped by
+ * `samples`. Faces look toward `normal` whichever way the loops run; smooth normals give the bead its roundness.
+ */
+function pushBeadRing(builder: MutableMeshBuilder, outerLoop: readonly VectorTuple[], innerLoop: readonly VectorTuple[], normal: VectorTuple, samples: readonly BeadSample[], smooth = true): void {
+  const count = Math.min(outerLoop.length, innerLoop.length);
+  if (count < 3 || samples.length < 2) return;
+  let area: VectorTuple = [0, 0, 0];
+  for (let j = 0; j < count; j += 1) area = add3(area, cross(outerLoop[j] as VectorTuple, outerLoop[(j + 1) % count] as VectorTuple));
+  const order = Array.from({ length: count }, (_, j) => (dot3(area, normal) < 0 ? count - 1 - j : j));
+  const rows = samples.map((sample) =>
+    order.map((j, column) => {
+      const p = add3(lerp3(outerLoop[j] as VectorTuple, innerLoop[j] as VectorTuple, sample.s), scale3(normal, sample.h));
+      return pushVertex(builder, p[0], p[1], p[2], normal[0], normal[1], normal[2], column / count, sample.s);
+    }),
+  );
+  for (let r = 0; r < rows.length - 1; r += 1) {
+    const here = rows[r] as number[];
+    const next = rows[r + 1] as number[];
+    for (let j = 0; j < count; j += 1) {
+      const k = (j + 1) % count;
+      pushQuad(builder, here[j]!, here[k]!, next[k]!, next[j]!);
+    }
+  }
+  // The low seal lip keeps the flat plane normal: smoothing across its tiny corner quads can tip them past the winding check.
+  if (smooth) recomputeSmoothNormals(builder);
+}
+
 /**
  * Watertight 3D curved aperture builder for crowned windshields & rear windows:
  * receives an even-count paired loop `[B0, T0..T_{k-1}, B_{k-1}..B1]` (k >= 3) matching exact
@@ -218,7 +303,7 @@ function pushCurvedRibbon(
  */
 function buildCurvedAperture(
   aperture: ApertureSocket,
-  isFlush: boolean,
+  trim: TrimSpec,
   trimWidth: number,
   group: GroupMeshes,
 ): boolean {
@@ -261,29 +346,36 @@ function buildCurvedAperture(
   recomputeSmoothNormals(glassBuilder);
   group.glass.push(finalizeMesh(glassBuilder));
 
-  // Perimeter rubber/ceramic frit gasket following the exact 3D curved roof arch and cowl
+  // Perimeter gasket: one closed bead along the exact 3D roof arch, cowl and pillars (outer loop = the expanded opening).
   const spanV = Math.max(0.15, Math.hypot(...sub3(top[0]!, bottom[0]!)));
   const spanU = Math.max(0.25, Math.hypot(...sub3(bottom[k - 1]!, bottom[0]!)));
   const tV = Math.min(0.18, trimWidth / spanV);
   const tU = Math.min(0.14, trimWidth / spanU);
   const { bOut: outerB, tOut: outerT } = expandCurve(bottom, top, 0.006, 0.007);
-  const innerB = bottom.map((bp, i) => lerp3(bp, top[i]!, tV));
-  const innerT = top.map((tp, i) => lerp3(tp, bottom[i]!, tV));
-  const trimDepth = isFlush ? 0.003 : 0.0055;
-  const trimBack = -0.001;
-
+  const insetB = bottom.map((bp, i) => lerp3(bp, top[i]!, tV));
+  const insetT = top.map((tp, i) => lerp3(tp, bottom[i]!, tV));
+  // The pillar edges step inward by `tU` of the opening width.
+  const innerB = insetB.map((p, i) => (i === 0 ? lerp3(p, insetB[k - 1]!, tU) : i === k - 1 ? lerp3(p, insetB[0]!, tU) : p));
+  const innerT = insetT.map((p, i) => (i === 0 ? lerp3(p, insetT[k - 1]!, tU) : i === k - 1 ? lerp3(p, insetT[0]!, tU) : p));
+  const loop = (b: readonly VectorTuple[], t: readonly VectorTuple[]): VectorTuple[] => [b[0]!, ...t, ...b.slice(1).reverse()];
+  const outerLoop = loop(outerB, outerT);
+  const innerLoop = loop(innerB, innerT);
   const frameBuilder = createMeshBuilder();
-  // Top & bottom curved gasket bands
-  pushCurvedRibbon(frameBuilder, innerT, outerT, normal, trimBack, trimDepth, true);
-  pushCurvedRibbon(frameBuilder, outerB, innerB, normal, trimBack, trimDepth, true);
-  // Left & right pillar gasket bands
-  const leftInnerB = lerp3(innerB[0]!, innerB[k - 1]!, tU);
-  const leftInnerT = lerp3(innerT[0]!, innerT[k - 1]!, tU);
-  pushCurvedRibbon(frameBuilder, [outerB[0]!, leftInnerB], [outerT[0]!, leftInnerT], normal, trimBack, trimDepth, true);
-  const rightInnerB = lerp3(innerB[k - 1]!, innerB[0]!, tU);
-  const rightInnerT = lerp3(innerT[k - 1]!, innerT[0]!, tU);
-  pushCurvedRibbon(frameBuilder, [rightInnerB, outerB[k - 1]!], [rightInnerT, outerT[k - 1]!], normal, trimBack, trimDepth, true);
+  pushBeadRing(frameBuilder, outerLoop, innerLoop, normal, beadProfile(trim));
   group.frames.push(finalizeMesh(frameBuilder));
+  if (trim.seal) {
+    const sealEnd = 1 + SEAL_EXTRA / trimWidth;
+    const sealBuilder = createMeshBuilder();
+    pushBeadRing(
+      sealBuilder,
+      outerLoop.map((p, j) => lerp3(p, innerLoop[j]!, SEAL_START)),
+      outerLoop.map((p, j) => lerp3(p, innerLoop[j]!, sealEnd)),
+      normal,
+      sealProfile(trim, (1 - SEAL_START) / (sealEnd - SEAL_START)),
+      false,
+    );
+    if (!hasFoldedFaces(sealBuilder)) group.seals.push(finalizeMesh(sealBuilder));
+  }
   return true;
 }
 
@@ -294,20 +386,28 @@ interface GroupMeshes {
   readonly glass: MeshData[];
   readonly backing: MeshData[];
   readonly frames: MeshData[];
+  /** Rubber lip under chrome / body-colour trim (empty for rubber and flush frames). */
+  readonly seals: MeshData[];
 }
 
 export function buildGlazing(context: BuildContext, apertures: readonly ApertureSocket[]): ModuleBuildOutput {
   const frameStyle = readString(context.parameters, 'glazing.frameStyle');
   const isFlush = frameStyle === 'flush';
   const frameWidth = FRAME_WIDTH[frameStyle] ?? 0.015;
+  const needsSeal = (frameStyle === 'chrome-trim' || frameStyle === 'body-color') && context.lod <= 1;
+  const peak = BEAD_PEAK[frameStyle] ?? 0.004;
+  // Glass front sits 1 mm (flat openings) or 1.5 mm (crowned ones) over the aperture plane; the lip stops just above it.
+  const trimFor = (curved: boolean, lift = 0): TrimSpec => ({
+    peak: peak + (curved ? 0.0005 : 0) + lift, lip: (curved ? 0.0019 : 0.0014) + lift, buried: -0.002 + lift, lift, lod: context.lod, seal: needsSeal,
+  });
   const seed = (component: string): number => deriveComponentSeed(context, GLAZING_MODULE_ID, GLAZING_MODULE_VERSION, component);
   const groups = new Map<string, GroupMeshes>();
   for (const aperture of apertures) {
     const key = aperture.attachGroup ?? 'fixed';
-    const group = groups.get(key) ?? { origin: aperture.attachOrigin ?? [0, 0, 0], glass: [], backing: [], frames: [] };
+    const group = groups.get(key) ?? { origin: aperture.attachOrigin ?? [0, 0, 0], glass: [], backing: [], frames: [], seals: [] };
     groups.set(key, group);
     const trimWidth = aperture.role === 'windshield' || aperture.role === 'rear' ? Math.max(frameWidth, 0.022) : frameWidth;
-    if ((aperture.role === 'windshield' || aperture.role === 'rear') && aperture.corners.length >= 6 && buildCurvedAperture(aperture, isFlush, trimWidth, group)) {
+    if ((aperture.role === 'windshield' || aperture.role === 'rear') && aperture.corners.length >= 6 && buildCurvedAperture(aperture, trimFor(true), trimWidth, group)) {
       continue;
     }
     const apertureLayout = apertureFrame(aperture);
@@ -321,13 +421,27 @@ export function buildGlazing(context: BuildContext, apertures: readonly Aperture
     group.glass.push(buildExtrudedOutlineMesh({ outline: pruneShortEdges(pane.outline, MIN_OUTLINE_EDGE_METERS), frame, depth: 0.004, backOffset: baseOffset }));
     const innerFit = safeInset(outline, trimWidth);
     if (trimWidth > 0 && innerFit.fitted) {
-      const inner = innerFit.outline;
-      const trimDepth = isFlush ? 0.0025 : 0.005;
-      const trimBack = baseOffset + 0.0005;
-      for (let k = 0; k < outline.length; k += 1) {
-        const next = (k + 1) % outline.length;
-        const quad = [outline[k], outline[next], inner[next], inner[k]].filter((p): p is OutlinePoint => p !== undefined);
-        group.frames.push(buildExtrudedOutlineMesh({ outline: quad, frame, depth: trimDepth, backOffset: trimBack }));
+      const trim = trimFor(false, isCanopy ? 0.005 : 0);
+      const world = (loop: readonly OutlinePoint[]): VectorTuple[] => loop.map(([u, v]) => toWorld(frame, u, v, 0));
+      const outer = world(outline);
+      const inner = world(innerFit.outline);
+      const frameBuilder = createMeshBuilder();
+      pushBeadRing(frameBuilder, outer, inner, frame.normal, beadProfile(trim));
+      group.frames.push(finalizeMesh(frameBuilder));
+      const sealEnd = 1 + SEAL_EXTRA / trimWidth;
+      const sealFit = trim.seal ? safeInset(outline, trimWidth + SEAL_EXTRA) : undefined;
+      if (sealFit?.fitted && sealFit.outline.length === outline.length) {
+        const sealBuilder = createMeshBuilder();
+        const sealInner = world(sealFit.outline);
+        pushBeadRing(
+          sealBuilder,
+          outer.map((p, j) => lerp3(p, inner[j]!, SEAL_START)),
+          sealInner,
+          frame.normal,
+          sealProfile(trim, (1 - SEAL_START) / (sealEnd - SEAL_START)),
+          false,
+        );
+        if (!hasFoldedFaces(sealBuilder)) group.seals.push(finalizeMesh(sealBuilder));
       }
     }
   }
@@ -343,6 +457,7 @@ export function buildGlazing(context: BuildContext, apertures: readonly Aperture
         ? createPaintMaterial(context, { color: context.palette.primary, textureSeed: seed('frame'), applyWrap: false })
         : createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('frame'), color: '#111317' });
   const backingMaterial = createMaterial(context, { preset: 'interior-dark', textureSeed: seed('backing'), agingScale: 0 });
+  const sealMaterial = createMaterial(context, { preset: 'plastic-trim', textureSeed: seed('seal'), color: '#0c0d10' });
 
   const parts: AddPartInput[] = [];
   for (const [key, group] of groups) {
@@ -357,6 +472,7 @@ export function buildGlazing(context: BuildContext, apertures: readonly Aperture
     add('backing', 'Fundo dos vidros', 'glass-backing', backingMaterial, group.backing);
     add('glass', `Vidros (${key})`, 'glass', glassMaterial, group.glass);
     add('frame', `Molduras (${key})`, 'glass-frame', frameMaterial, group.frames);
+    add('seal', `Borrachas de vedação (${key})`, 'glass-seal', sealMaterial, group.seals);
   }
   return { parts, pivots: [], lightChannels: [], occupiedSocketIds: apertures.map((aperture) => aperture.id), groundContacts: [] };
 }

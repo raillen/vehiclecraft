@@ -25,7 +25,7 @@ import { buildConformalHousing, buildConformalPatch, type HeightField } from '..
 import { buildLightBar, lightBarOpening, planLightBar, type LightBarPlan } from './lights-bar';
 import { buildBand, buildCap, bulgeLens, shrinkAround } from './lights-optics';
 import { buildPopupPod, popupPocketOutline, retractFrame } from './lights-popup';
-import { isCellTailShape, scaleAround, tailEmitters, tailOutlines, type EmitterPiece } from './lights-tail';
+import { isCellTailShape, scaleAround, tailEmitters, tailInterior, tailOutlines, type EmitterPiece } from './lights-tail';
 
 type Rect = { readonly cu: number; readonly cv: number; readonly w: number; readonly h: number };
 
@@ -576,6 +576,11 @@ export function buildLights(context: BuildContext, sockets: readonly LampSocket[
       }
       // A flat piece is a single cap on the plane its thick twin would end on: nobody sees an emitter's back or edges.
       push(emitters, piece.channel, buildExtrudedOutlineMesh({ outline: piece.outline, frame, depth: piece.flat ? 0 : 0.004, backOffset: faceOffset + (piece.proud ? 0.021 : 0.018) + (piece.flat ? 0.004 : 0) }));
+    }
+    if (socket.role === 'taillamp' && context.lod === 0) {
+      const inside = tailInterior(outlines, pieces, frame, faceOffset);
+      for (const mesh of inside.reflector) push(reflectors, socket.role, mesh);
+      for (const mesh of inside.bezel) push(bezels, socket.role, mesh);
     }
     if (isPopup && socket.retract) {
       const pod = buildPopupPod(socket.retract, { step: CONFORMAL_STEP[context.lod], lidRings: CONFORMAL_RINGS[context.lod], segments, outerSign: socket.side === 'right' ? -1 : 1, shrouds: context.lod < 2 });

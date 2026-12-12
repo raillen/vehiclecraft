@@ -181,9 +181,15 @@ export type ProportionSegment = keyof typeof PROPORTION_BANDS;
  * open-cockpit F1 or the 1900 pioneer have no modern band).
  */
 export function classifyProportionSegment(parameters: ParameterRecord): ProportionSegment | null {
-  // TODO(human): map car.bodyStyle (+ length, height, noseShape, roofType) to a ProportionSegment.
-  void parameters;
-  return null;
+  if (readString(parameters, 'car.roofType') === 'open-cockpit') return null;
+  const style = readString(parameters, 'car.bodyStyle');
+  if (style === 'suv' || style === 'wagon' || style === 'pickup') return style;
+  const length = Number(parameters['car.lengthMeters']);
+  const height = Number(parameters['car.heightMeters']);
+  // shortcut: coupé = qualquer hatch/sedan baixo (< 1,40 m); sem noção de portas, só silhueta. Refinar se um preset baixo e familiar aparecer.
+  if (height < 1.4) return 'coupe-sport';
+  if (style === 'sedan') return 'sedan';
+  return length < 4.0 ? 'hatch-city' : 'hatch';
 }
 
 function proportionWarnings(parameters: ParameterRecord, layout: CarLayout): Diagnostic[] {

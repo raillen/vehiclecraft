@@ -21,4 +21,4 @@ Fonte: [GLSL Studies](https://github.com/gokayfem/glsl-studies) (MIT, © 2026 G�
 | `urban/lib/03_retroreflective_road_paint_beads.glsl` | amarelo termoplástico gasto com microesferas | idem (`bump`; lombadas) | listras diagonais alternadas com borracha preta; microesferas como pontos, sem refração |
 | `fungi_marine/lib/04_sphagnum_moss_star_carpet.glsl` | rosetas em estrela de 5–6 braços com turfa escura nos vãos | idem (`grass`; gramado) | padrão 2D por célula no lugar do SDF 3D; cores esverdeadas de grama |
 
-As receitas `rubber-tread`, `honeycomb-grille` e os gráficos de wrap são código original.
+As receitas `rubber-tread`, `honeycomb-grille` e os gráficos de wrap são código original. Também são originais, sem fonte portada, a cavidade da pintura (Laplaciano da altura, Fase 4.4) e a ferrugem de borda de cima do painel (12/12/2026).

@@ -1,5 +1,4 @@
 import {
-  GEOMETRY_EPSILON,
   type BoundingBox3D,
   type MeshData,
   type VectorTuple,
@@ -34,7 +33,8 @@ export function pushVertex(
 ): number {
   const vertexIndex = builder.positions.length / 3;
   const len = Math.hypot(nx, ny, nz);
-  const invLen = len > GEOMETRY_EPSILON ? 1 / len : 1;
+  // Any non-zero normal is made unit (glTF requires it); a tiny face cross product is still a valid direction.
+  const invLen = len > 0 ? 1 / len : 1;
   builder.positions.push(px, py, pz);
   builder.normals.push(nx * invLen, ny * invLen, nz * invLen);
   builder.uvs.push(u, v);
@@ -333,6 +333,9 @@ export function recomputeSmoothNormals(builder: MutableMeshBuilder): void {
       builder.normals[v] = nx / length;
       builder.normals[v + 1] = ny / length;
       builder.normals[v + 2] = nz / length;
+    } else if (Math.hypot(builder.normals[v] ?? 0, builder.normals[v + 1] ?? 0, builder.normals[v + 2] ?? 0) === 0) {
+      // A vertex no kept triangle uses (its degenerate quad was dropped): it never shades, but glTF still wants a unit normal.
+      builder.normals[v + 1] = 1;
     }
   }
 }

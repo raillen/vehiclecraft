@@ -38,3 +38,12 @@ Regras do porte:
 ## Reversão
 
 Se for preciso efeito de vista na textura, adicionar um shader **opcional** no rendering, mantendo o bake da CPU como fonte da verdade da exportação (vira opção c com regra explícita de qual prevalece).
+
+## Adendo — efeito de viewport PS1 (11/12/2026, Fase 4.6)
+
+O estilo `retro-ps1` pedia dois traços que o bake não carrega: **vértices presos à grade da tela** e **UV afim** (textura que "nada" com a câmera). Os dois dependem da vista, então caem no gatilho de revisão acima e seguem a regra de reversão: um shader **opcional, só no viewport**.
+
+- **Regra de precedência:** a exportação continua sendo o bake da CPU (texturas 64 px RGB555, dither 4×4, filtro nearest, geometria exata). O shader nunca entra no GLB; ele só muda como o viewport desenha.
+- **Como funciona** (`src/rendering/materials/ps1-viewport.ts`, via `onBeforeCompile`): depois de `project_vertex`, `gl_Position.xy/w` é arredondado para uma grade de 240 linhas (o passo horizontal segue o aspecto da câmera). Para o UV afim, o vertex multiplica `vMapUv` por `w` e o fragment divide de volta. Isso funciona porque o WebGL2 não tem `noperspective`. Os materiais PS1 compartilham um programa (`customProgramCacheKey = 'ps1-viewport'`) e perdem os mapas PBR e o verniz.
+- **Evidência:** `tests/ps1-viewport.test.ts` (3/3) aplica o patch no shader físico do three.js 0.187. O teste também recusa um shader sem âncora, em vez de compilar pela metade. No navegador (SwiftShader), 6 programas de vértice levam `ps1Grid` e 6 de fragmento levam `vMapUv / vPs1W`, sem erro de compilação. Um A/B do mesmo quadro com e sem o patch (640×480, `car.retro-ps1`, três-quartos) muda 23,5 % dos pixels, 2,25 % com diferença forte (> 60 de 255). Captura: [ps1-viewport-2026-12-11.png](../research/capturas/ps1-viewport-2026-12-11.png).
+- **Limites:** sombras e profundidade usam os materiais de sombra do three.js, então não são presos à grade. Não há render target de 320×240 (a grade só emula essa resolução). O tremido dos vértices aparece sobretudo com a câmera em movimento, não em captura parada.

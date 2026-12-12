@@ -2,7 +2,7 @@
 // WebGL verification captures (AGENTS.md "Verificação"): drives tools/capture/capture.html in headless Chrome
 // with SwiftShader through the DevTools protocol. No dependency: Node's global WebSocket + fetch.
 // Usage: node scripts/capture.mjs --out <dir> [--base http://127.0.0.1:3010] [--chrome <bin>]
-//          --shot "<preset>:<view>[:lod[:open]]" ... (default: a small set over every body style)
+//          [--style <artistic style>] --shot "<preset>:<view>[:lod[:open]]" ... (default: a small set over every body style)
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,6 +23,7 @@ const extra = option('patch', '');
 const hide = option('hide', '');
 const eye = option('eye', ''); // free camera for the perspective views: --eye x,y,z --at x,y,z
 const at = option('at', '');
+const style = option('style', ''); // artistic style override, e.g. --style retro-ps1
 const defaults = ['car.base', 'car.sedan-familiar', 'car.perua', 'car.suv-urbano', 'car.picape-cabine-dupla'].flatMap((p) => [`${p}:side`, `${p}:three-quarter`]);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -69,6 +70,7 @@ for (const shot of shots.length ? shots : defaults) {
   const query = new URLSearchParams({ preset, view, lod, open, w: String(width), h: String(height) });
   if (extra) query.set('patch', extra);
   if (hide) query.set('hide', hide);
+  if (style) query.set('style', style);
   if (eye && at) { query.set('eye', eye); query.set('at', at); }
   await send('Page.navigate', { url: `${base}/tools/capture/capture.html?${query}` });
   let state = null;
@@ -77,7 +79,7 @@ for (const shot of shots.length ? shots : defaults) {
     const evaluated = await send('Runtime.evaluate', { expression: 'JSON.stringify(window.__CAPTURE__ ?? null)', returnByValue: true });
     state = JSON.parse(evaluated.result.value ?? 'null');
   }
-  const name = `${preset.replace(/^car\./, '')}_${view}${lod !== '0' ? `_lod${lod}` : ''}${open === '1' ? '_open' : open !== '0' ? `_open-${open}` : ''}.png`;
+  const name = `${preset.replace(/^car\./, '')}_${view}${lod !== '0' ? `_lod${lod}` : ''}${open === '1' ? '_open' : open !== '0' ? `_open-${open}` : ''}${style ? `_${style}` : ''}.png`;
   if (!state?.ready || state.error) {
     report.push({ shot, error: state?.error ?? 'timeout' });
     continue;

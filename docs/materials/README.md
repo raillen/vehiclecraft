@@ -43,11 +43,12 @@ O modo Dirigir assa quatro texturas repetíveis (asfalto, grama, concreto e lomb
 
 - **Desgaste:** riscos direcionais e lascas nas bordas (wear/01).
 - **Sujeira:** poeira de estrada que engrossa para a soleira (V 0), com tons de silte, torrões e **canais lavados pela chuva** com sedimento nas bordas (wear/09). A poeira deixa a superfície fosca (rugosidade → 0,95) e tira metalicidade.
-- **Ferrugem:** frente de oxidação que sobe de baixo (wear/12); onde há óxido, metalicidade 0 e rugosidade 0,92 (faixas do [dossiê](../research/dossie-pesquisa.md), Apêndice B.4).
+- **Ferrugem:** frente de oxidação que sobe de baixo (wear/12) e, mais fraca, desce da borda de cima do painel (V ≥ 0,9), onde a tinta também lasca; onde há óxido, metalicidade 0 e rugosidade 0,92 (faixas do [dossiê](../research/dossie-pesquisa.md), Apêndice B.4).
+- **Cavidade (Fase 4.4):** um Laplaciano da altura com 4 vizinhos (com volta em U/V) acha o fundo dos riscos e lascas; ali a rugosidade só sobe (rumo a 0,6) e a cor escurece até 30 %. A força escala com min(1, desgaste + sujeira): pintura limpa e fibra de carbono nova não mudam. Original (sem fonte portada).
 
 ## Calibração PBR (v0.4)
 
-Cromo 0,04 de rugosidade (faixa real 0,01–0,05) e couro 0,64 (medido), conforme o Apêndice B.4 do dossiê. A pintura metálica continua com metalicidade de camada única (0,62) + clearcoat: aproximação consciente registrada no [plano](../IMPLEMENTATION_PLAN.md) (item 4.1, ADR-13 pendente).
+Valores e regras no [ADR-16](../decisoes/adr-16-convencao-pbr.md): metal binário por pixel fora da pintura (0 ou 1), metal nu com luminância linear ≥ 0,456, pintura em camadas (base + verniz com rugosidade 0,05 por padrão; flocos limitados a 0,95), pneu cinza-escuro `#2e2e30` e o mapa assado como verdade (fatores 1 no viewport e no GLB). Cromo 0,04 de rugosidade (faixa real 0,01–0,05) e couro 0,64, conforme o Apêndice B.4 do dossiê. `tests/pbr-convention.test.ts` reprova preset ou peça fora disso.
 
 ## Convenções de UV
 

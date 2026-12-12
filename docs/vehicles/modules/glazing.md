@@ -1,4 +1,14 @@
-# Módulo `glazing` (v3)
+# Módulo `glazing` (v4)
+
+**v4 (Fase 3 — molduras e vedações):** a moldura deixa de ser uma tira plana de 4 trapézios e vira uma **borracha de vedação arredondada** em volta de cada vidro (para-brisa, vidro traseiro e laterais). É um anel entre o contorno da abertura e o contorno recuado, com seção em arco (borda enterrada na pintura, crista suave, lábio baixo encostado no vidro); as normais são suavizadas para a borracha "redonda" pegar luz. O vidro continua assentado dentro da moldura, sem fresta: o lábio termina logo acima da face do vidro (+1 mm nas abertura planas, +1,5 mm nas de coroa; em `canopy` o anel sobe 5 mm junto com o vidro). Sem parâmetros novos nem mudança de schema; muda só a geometria (e a semente dos materiais, por causa da versão).
+
+- Crista (m sobre o plano): borracha 8 mm, cromo 5,5 mm, cor do carro 6,5 mm, faceado 3 mm (+0,5 mm nas aberturas curvas).
+- Perfil por LOD: LOD0 9 amostras na seção; LOD1 4; LOD2 2 (um chanfro). Mais leve que o v3 em LOD1/LOD2; o detalhe extra mora no LOD0.
+- **Vedação** (`glazing.<chave>.seal`, slot `glass-seal`, borracha preta `#0c0d10`): só em `chrome-trim` e `body-color`, LOD ≤ 1. Faixa baixa que passa 6 mm da borda interna do friso, para o cromo/pintura não parecer colado direto no vidro. Se o recuo dobrar um canto curto, a vedação daquela abertura é descartada (o anel principal fica).
+- Para-brisa e vidro traseiro curvos usam o mesmo anel (laços de cantos pareados; pilares laterais ficam mais largos que topo/base).
+- Estilos preservados: `rubber-black`, `chrome-trim`, `body-color`, `flush`.
+- **Fora do escopo:** acabamento preto da coluna B (o módulo só desenha aberturas, não a região entre elas).
+
 
 **v3 (v0.4):** contornos têm arestas menores que 5 mm podadas uma vez antes do recuo (o quadro mantém o pareamento de vértices) e o vidro cai para o contorno sem recuo quando até 2 mm dobrariam (lascas agudas à frente de um pilar A inclinado). Corrige `GEOM_WINDING_MISMATCH` em sorteios.
 
@@ -22,11 +32,11 @@ Vidros planos quadriláteros sobre aberturas oferecidas pela família: fundo esc
 
 ## Geometria
 
-Por abertura: fundo (`interior-dark`, 1,5 mm), vidro (contorno recuado 60% da moldura, 4 mm de espessura, a 2 mm), moldura (4 trapézios entre contorno e contorno recuado; largura 22 mm borracha, 12 mm cromo, 30 mm cor do carro, 0 faceado). Recuo de polígono convexo por bissetriz (`insetConvexOutline`).
+Por abertura: fundo (`interior-dark`, 1,5 mm), vidro (contorno recuado 60% da moldura, 4 mm de espessura, a 2 mm), moldura (v3: 4 trapézios; v4: anel arredondado entre contorno e contorno recuado; largura 22 mm borracha, 12 mm cromo, 30 mm cor do carro, 0 faceado). Recuo de polígono convexo por bissetriz (`insetConvexOutline`).
 
 ## Materiais e peças
 
-`glazing.backing`, `glazing.glass` (`glass-tinted`, opacidade do schema → `alphaMode: BLEND` no GLB), `glazing.frame` (ausente em `flush`). Tag: `glazing`. Sem pivôs.
+`glazing.backing`, `glazing.glass` (`glass-tinted`, opacidade do schema → `alphaMode: BLEND` no GLB), `glazing.frame` (ausente em `flush`), `glazing.<chave>.seal` (v4; só `chrome-trim`/`body-color`, LOD ≤ 1). Tag: `glazing`. Sem pivôs.
 
 ## Testes exigidos
 

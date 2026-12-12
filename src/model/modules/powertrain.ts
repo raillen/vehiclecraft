@@ -5,7 +5,7 @@ import type { ParameterRecord, VectorTuple } from '../assets/contract';
 import { readString, type ParameterDefinition } from '../assets/parameter-schema';
 
 export const POWERTRAIN_MODULE_ID = 'powertrain';
-export const POWERTRAIN_MODULE_VERSION = 3;
+export const POWERTRAIN_MODULE_VERSION = 4;
 
 export interface ExhaustSocket {
   readonly id: string;

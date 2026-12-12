@@ -164,6 +164,8 @@ export function buildExtrudedOutlineMesh(options: ExtrudedOutlineOptions): MeshD
       const [u1, v1] = outline[(k + 1) % outline.length] ?? [0, 0];
       const edgeU = u1 - u0;
       const edgeV = v1 - v0;
+      // A repeated outline point makes a side with no area and no direction: skip it (glTF wants unit normals).
+      if (Math.hypot(edgeU, edgeV) < 1e-9) continue;
       // Outward side normal of a CCW outline edge in (u, v): rotate the edge by −90°.
       const sideNormal = normalize(addScaled(addScaled([0, 0, 0], frame.right, edgeV), frame.up, -edgeU));
       pushFlatQuad(

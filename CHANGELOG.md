@@ -4,7 +4,44 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 14; `lights` v7; `seating` v2; `wheel-set` v6; `glazing` e `powertrain` v3.
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 15; `lights` v8; `seating` v2; `wheel-set` v7; `glazing` e `powertrain` v4.
+
+### Alterado — convenção PBR (Fase 4.1/4.2/4.4, ADR-16, 11–12/12/2026)
+
+- [ADR-16](docs/decisoes/adr-16-convencao-pbr.md): fora da pintura, `metalness` é 0 ou 1 por pixel; metal nu tem luminância linear ≥ 0,456; a pintura é base + verniz (rugosidade do verniz 0,05 por padrão, flocos até 0,95); o mapa assado manda (fatores 1 no viewport e no GLB, canal B = metalness, G = rugosidade).
+- Presets e acabamentos recalibrados pelas faixas do dossiê (tabela "Valores que mudaram" do ADR): pintura sólida 0,32 → 0,06, metálica 0,28 → 0,12, `metal-dark` vira dielétrico, cor do motor `#8c9196` → `#b4b8bc`, pneu `#1b1b1c` → `#2e2e30` (cinza-escuro, não preto).
+- Bakes: ferro fundido do disco e ponteira passam a ser metal nu; fibra de carbono e vinil ficam dielétricos.
+- **Fase 4.4:** cavidade da pintura (Laplaciano da altura com volta em U/V: no fundo de riscos e lascas a rugosidade sobe rumo a 0,6 e a cor escurece até 30 %, na força de min(1, desgaste + sujeira)) e ferrugem também na borda de cima do painel (V ≥ 0,9).
+- **Evidência:** `tests/pbr-convention.test.ts` com 35 casos. Mutações (cada uma reprova um caso e foi desfeita): cavidade desligada → "só 0 pixels com rugosidade acima de 0,57"; termo da ferrugem de borda revertido → "só 0 pixels enferrujados nas linhas de cima"; pneu `#1b1b1c` → luminância 0,011 fora de [0,02; 0,05]; trava de desgaste/sujeira removida → 4.032 pixels da fibra de carbono limpa sujos. Golden: 1.584 das 2.695 impressões de material mudaram em relação a `47bd491`; `tests/golden/car-geometry.json` idêntico byte a byte. SUITE_TOTALS. [Captura antes/depois](docs/research/capturas/adr16-pbr-2026-12-11.jpg) em WebGL com SwiftShader, 8 tomadas, triângulos idênticos.
+- **Achado e correção (12/12):** a sonda mostrou que a cavidade sujava 7–25 % dos pixels de uma fibra de carbono **limpa** (o sulco da trama também é cavidade); a trava por desgaste + sujeira resolveu e o teste novo cobre a volta do erro.
+- **Não verificado:** a pintura metálica lê mais escura no estúdio do viewport (cinza médio 80,9 → 65,9 no compacto; causa no ADR-16); o GLB não foi aberto no Blender; a 64–128 px (LOD 1–2, PS1) a cavidade perde riscos mais finos que o texel.
+
+### Corrigido — normais unitárias no GLB (11/12/2026)
+
+- O [glTF-Validator](https://github.com/KhronosGroup/glTF-Validator) acusava `ACCESSOR_VECTOR3_NON_UNIT` (normal com comprimento ≠ 1) em 500 lugares nos 60 GLBs (20 presets × 3 LODs). Eram três causas:
+  - vértices de torno que nenhum triângulo usava nas rodas (aro e disco), com normal zero: `recomputeSmoothNormals` agora dá a eles uma normal padrão;
+  - normais muito curtas (< 1e-5) na borda das portas, que `pushVertex` deixava sem normalizar: agora normaliza qualquer normal não nula;
+  - lados de comprimento zero na extrusão do refletor da lanterna do `car.eletrico-urbano` (ponto repetido no contorno): `buildExtrudedOutlineMesh` pula esses lados.
+- O GLB deixou de gravar `iridescenceThicknessMinimum`: só vale com textura de espessura (o viewport segue com 250 nm). Isso zerou os 42 avisos informativos.
+- **Evidência:** validador 2.0.0-dev.3.10 nos 60 GLBs: erros 500 → 0, infos 42 → 0. Restam 6462 avisos, todos `MESH_PRIMITIVE_GENERATED_TANGENT_SPACE` (o GLB não traz tangentes; three.js e Blender as geram ao carregar — conhecido e aceito). Teste novo em `tests/export-and-materials.test.ts` exige |n| = 1 em todo vértice de todo preset e LOD (12/12). Golden: mudaram só as 3 impressões de `lights.taillamp.reflector` do `car.eletrico-urbano` (LOD 0/1/2), pelos vértices órfãos removidos.
+- **Não verificado:** tangentes não foram adicionadas ao GLB.
+
+### Adicionado — estilo PS1 completo no viewport (Fase 4.6, 11/12/2026)
+
+- **Vértices encaixados** numa grade de 240 linhas da tela (o passo horizontal segue o aspecto) e **UV afim** no mapa de cor: o vertex shader multiplica a UV pelo `w` do clip e o fragment divide de volta, porque o WebGL2 não tem `noperspective`. Novo `src/rendering/materials/ps1-viewport.ts`, ligado só no estilo `retro-ps1`; todos os materiais PS1 compartilham um programa (`customProgramCacheKey`).
+- No PS1 o viewport descarta os mapas de normal e de rugosidade: sobra o mapa de cor de 64 px RGB555 com filtro `Nearest`.
+- O GLB não muda: geometria exata e as mesmas texturas. Decisão no adendo do ADR-02.
+- `scripts/capture.mjs` ganhou `--style <estilo>` (o nome do arquivo leva o estilo).
+- **Evidência:** `tests/ps1-viewport.test.ts` (3/3: o patch cai nas âncoras do shader físico do three.js, recusa shader sem âncora, só o `retro-ps1` recebe); Chrome + SwiftShader sem erro no console ([captura](docs/research/capturas/ps1-viewport-2026-12-11.png)).
+- **Não verificado:** GPU real; profundidade e sombras não são encaixadas (a sombra fica "lisa" sob um carro que treme).
+
+### Adicionado — índice de refração do vidro e das lentes (Fase 4.3, 11/12/2026)
+
+- `textureIor` em `model/assets/contract.ts`: vidro 1,52, lente de lâmpada 1,56, demais 1,5 (o padrão do glTF). O viewport usa o mesmo valor (`ior` do `MeshPhysicalMaterial`).
+- O GLB grava `KHR_materials_ior` só onde o IOR difere de 1,5, e declara a extensão em `extensionsUsed`.
+- **Sem `KHR_materials_volume`, de propósito:** o vidro é uma casca fina com `BLEND`; volume pediria espessura e transmissão, que mudariam o aspecto em todos os leitores.
+- **Evidência:** `tests/export-and-materials.test.ts` 11/11 (teste novo lê o IOR por receita no GLB); golden 2/2 sem mudança; `npx tsc --noEmit` limpo.
+- **Não verificado:** aparência em leitores externos (Blender, three.js editor).
 
 ### Refatorado — Fase 1 (saída idêntica, 07/12/2026)
 

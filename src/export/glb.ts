@@ -3,10 +3,12 @@
 //   its origin, so rotating/translating it animates its parts in any glTF consumer.
 // - Animations: one glTF animation per clip (rotation/translation on pivot nodes, scale on light emitters).
 // - PBR maps baked on the CPU: baseColor, normal and metallicRoughness PNGs; clearcoat, iridescence and
-//   emissive strength through core-supported KHR extensions.
+//   emissive strength through core-supported KHR extensions; glass (1.52) and lamp lenses (1.56) carry
+//   KHR_materials_ior so a consumer gets the right Fresnel reflectance (no KHR_materials_volume: the panes are
+//   thin-walled and blend, not transmit).
 import { encodePngRgba } from '../core/encoding/png';
 import { bakeMaterialMaps, createTextureBakeInput, textureCacheKey, type TextureImage } from '../core/materials/texture-recipes';
-import { getStyleDescriptor, type AssetPart, type AssetResult, type NamedPivot, type VectorTuple } from '../model/assets/contract';
+import { getStyleDescriptor, textureIor, type AssetPart, type AssetResult, type NamedPivot, type VectorTuple } from '../model/assets/contract';
 
 const GLB_MAGIC = 0x46546c67;
 const CHUNK_JSON = 0x4e4f534a;
@@ -107,9 +109,11 @@ export function exportAssetToGlb(asset: AssetResult): Uint8Array {
       extensions['KHR_materials_clearcoat'] = { clearcoatFactor: m.clearcoat, clearcoatRoughnessFactor: m.paint?.clearcoatRoughness ?? 0.05 };
     }
     if ((m.paint?.iridescence ?? 0) > 0) {
-      extensions['KHR_materials_iridescence'] = { iridescenceFactor: m.paint?.iridescence, iridescenceIor: 1.6, iridescenceThicknessMinimum: 250, iridescenceThicknessMaximum: 650 };
+      extensions['KHR_materials_iridescence'] = { iridescenceFactor: m.paint?.iridescence, iridescenceIor: 1.6, iridescenceThicknessMaximum: 650 }; // the minimum only applies with a thickness texture
     }
     if (m.emissiveIntensity > 0) extensions['KHR_materials_emissive_strength'] = { emissiveStrength: 1 + m.emissiveIntensity * 5 };
+    const ior = textureIor(m.texture);
+    if (ior !== 1.5) extensions['KHR_materials_ior'] = { ior };
     if (Object.keys(extensions).length > 0) {
       entry['extensions'] = extensions;
       for (const name of Object.keys(extensions)) extensionsUsed.add(name);

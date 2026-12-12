@@ -79,12 +79,13 @@ describe('materials ported in v0.4 (GLSL Studies)', () => {
     return sum / (data.length / 4) / 255;
   };
 
-  it('cast-iron discs are matte and less metallic than plain turned metal (metals/05)', () => {
+  it('cast-iron discs are matte bare metal, rougher than plain turned metal (metals/05, ADR-16)', () => {
     const plain = bakeMaterialMaps(metal);
     const iron = bakeMaterialMaps({ ...metal, variant: 'cast-iron' });
     assert.deepEqual(iron.baseColor.data, bakeMaterialMaps({ ...metal, variant: 'cast-iron' }).baseColor.data);
     assert.ok(average(iron.metallicRoughness.data, 1) > average(plain.metallicRoughness.data, 1) + 0.15, 'cast iron must be rougher');
-    assert.ok(average(iron.metallicRoughness.data, 2) < 0.65, 'cast iron must be only partly metallic');
+    // ADR-16 reverses the old "partly metallic" rule: bare iron is metal; only the light flash-rust patina lowers it.
+    assert.ok(average(iron.metallicRoughness.data, 2) >= 0.9, 'cast iron is bare metal');
   });
 
   it('heat-tint exhaust tips shift color along the profile (thermal/02)', () => {
@@ -105,5 +106,35 @@ describe('materials ported in v0.4 (GLSL Studies)', () => {
     const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
     const brighter = values.filter((value) => value > mean + 18).length;
     assert.ok(brighter >= 2, 'expected washed channels revealing the blue paint under the dust');
+  });
+
+  // Fase 4.4: the wheel and exhaust UVs wrap around U, so column W−1 must meet column 0 like any neighbor pair.
+  it('the ported recipes tile in U: the wrap seam is no larger than a typical neighbor step', () => {
+    const seamRatio = (image: { width: number; height: number; data: Uint8ClampedArray }): number => {
+      const w = image.width;
+      let seam = 0;
+      let neighbors = 0;
+      for (let y = 0; y < image.height; y += 1) {
+        for (let c = 0; c < 3; c += 1) {
+          const at = (x: number): number => image.data[(y * w + x) * 4 + c] ?? 0;
+          seam += Math.abs(at(w - 1) - at(0));
+          for (let x = 1; x < w; x += 1) neighbors += Math.abs(at(x) - at(x - 1));
+        }
+      }
+      return seam / Math.max(1e-6, neighbors / (w - 1));
+    };
+    const cases: Record<string, TextureBakeInput> = {
+      'cast-iron': { ...metal, variant: 'cast-iron', resolution: 128 },
+      'heat-tint': { ...metal, baseColor: '#c8ccd2', variant: 'heat-tint', resolution: 128 },
+      'dust (wear/09)': { ...metal, recipe: 'paint', variant: 'solid', baseColor: '#1d3f8a', roughness: 0.06, metalness: 0, dirt: 1, resolution: 128, zone: 'lower' },
+      'paint wear+rust (4.4)': { ...metal, recipe: 'paint', variant: 'solid', baseColor: '#5d6b78', roughness: 0.06, metalness: 0.62, wear: 1, rust: 0.6, resolution: 128, zone: 'lower' },
+    };
+    for (const [label, input] of Object.entries(cases)) {
+      const maps = bakeMaterialMaps(input);
+      for (const [map, image] of Object.entries({ baseColor: maps.baseColor, metallicRoughness: maps.metallicRoughness, normal: maps.normal })) {
+        const ratio = seamRatio(image);
+        assert.ok(ratio <= 1.5, `${label} ${map}: seam is ${ratio.toFixed(2)}× the mean neighbor step`);
+      }
+    }
   });
 });

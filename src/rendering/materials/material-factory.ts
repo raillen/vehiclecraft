@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import { valueNoise } from '../../core/materials/noise';
 import { bakeMaterialMaps, createTextureBakeInput, textureCacheKey, type MaterialMaps, type TextureImage } from '../../core/materials/texture-recipes';
-import type { ArtisticStyleId, PartMaterialSpec } from '../../model/assets/contract';
+import { textureIor, type ArtisticStyleId, type PartMaterialSpec } from '../../model/assets/contract';
+import { enablePs1Viewport } from './ps1-viewport';
 
 export interface MaterialFactory {
   get(material: PartMaterialSpec, style: ArtisticStyleId): THREE.Material;
@@ -205,6 +206,8 @@ export function createMaterialFactory(options?: MaterialFactoryOptions): Materia
       const isPaint = material.texture === 'paint';
       const transparent = material.opacity < 0.999;
       const detailed = material.texture !== 'flat';
+      // The console had no normal or roughness maps (dossier B.4): PS1 keeps the color map and the scalar factors.
+      const pbrMaps = detailed && !isGlass && !nearest;
       const repeat = repeatFor(material);
       const set = texturesFor(material, style, nearest, repeat);
       const iridescence = material.paint?.iridescence ?? 0;
@@ -224,7 +227,7 @@ export function createMaterialFactory(options?: MaterialFactoryOptions): Materia
           ? 0.02
           : isLeather
             ? 0.36
-            : (material.paint?.clearcoatRoughness ?? 0.032);
+            : (material.paint?.clearcoatRoughness ?? 0.05);
 
       // Subtle two-layer clearcoat orange peel on glossy/metallic/pearl car paint (skip for retro-ps1 or matte)
       const useClearcoatPeel =
@@ -233,7 +236,7 @@ export function createMaterialFactory(options?: MaterialFactoryOptions): Materia
       const created = new THREE.MeshPhysicalMaterial({
         map: set.map,
         ...(isGlass ? { color: new THREE.Color(0x9cb0bd) } : {}),
-        ...(detailed && !isGlass
+        ...(pbrMaps
           ? {
               normalMap: set.normalMap,
               normalScale: new THREE.Vector2(normalScaleValue, normalScaleValue),
@@ -241,8 +244,8 @@ export function createMaterialFactory(options?: MaterialFactoryOptions): Materia
               metalnessMap: set.metalRoughMap,
             }
           : {}),
-        roughness: isGlass ? 0.018 : detailed ? 1 : material.roughness,
-        metalness: isGlass ? 0.06 : detailed ? 1 : material.metalness,
+        roughness: isGlass ? 0.018 : pbrMaps ? 1 : material.roughness,
+        metalness: isGlass ? 0.06 : pbrMaps ? 1 : material.metalness,
         clearcoat,
         clearcoatRoughness,
         ...(useClearcoatPeel
@@ -251,7 +254,7 @@ export function createMaterialFactory(options?: MaterialFactoryOptions): Materia
               clearcoatNormalScale: new THREE.Vector2(0.012, 0.012),
             }
           : {}),
-        ior: isGlass ? 1.52 : isLens ? 1.56 : 1.5,
+        ior: textureIor(material.texture),
         reflectivity: isGlass ? 1.0 : isLens ? 0.96 : 0.75,
         specularIntensity: isGlass || isPaint || isLens ? 1.0 : 0.65,
         envMapIntensity: envIntensityFor(material),
@@ -275,6 +278,7 @@ export function createMaterialFactory(options?: MaterialFactoryOptions): Materia
         emissiveIntensity: material.emissiveIntensity * 2.2,
         flatShading: nearest,
       });
+      if (nearest) enablePs1Viewport(created);
       materials.set(key, created);
       return created;
     },
