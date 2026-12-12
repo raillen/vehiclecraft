@@ -1,7 +1,7 @@
 # Ficha de família — `ground.car`
 
 - **Prioridade:** P0 (fatia vertical)
-- **Estado:** implementada — `generatorVersion` 15 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
+- **Estado:** implementada — `generatorVersion` 16 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md), rodas de cinco presets recalibradas na v16; receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
 - **Módulos compostos:** [wheel-set](../modules/wheel-set.md) v3, [lights](../modules/lights.md) v3, [glazing](../modules/glazing.md) v3, [powertrain](../modules/powertrain.md) v3, [seating](../modules/seating.md) v1
 - **Código:** `src/model/families/ground/car/{index,schema,layout,archetypes}.ts`, `src/generators/ground/car/{sections,body,details,interior,generate}.ts`
 - **Decisões:** [ADR-08](../../decisoes/adr-08-carroceria-loft.md), [ADR-09](../../decisoes/adr-09-animacao-pivos-luzes.md), [ADR-10](../../decisoes/adr-10-aleatoriedade-coerente.md), [ADR-11](../../decisoes/adr-11-estilos-portas-paineis.md); pesquisa em [vehicle-references](../../research/vehicle-references.md)
@@ -168,6 +168,18 @@ Testes: `tests/roof-types.test.ts` (disponibilidade e acoplamento, peça solta, 
 - `car.base` (Carro base), `car.evo-sedan` (Sedã esportivo, proporções do Mitsubishi Lancer Evolution X, pintura limpa; carro inicial)
 - `car.popular-classico`, `car.compacto-moderno`, `car.hot-hatch`, `car.tuner-rx7` (Tuner Pop-Up RX-7), `car.conversivel-roadster` (Roadster conversível), `car.eletrico-urbano`, `car.aventureiro`, `car.sedan-familiar`, `car.cupe-classico`, `car.perua` (Perua 6 lugares), `car.suv-urbano`, `car.picape-cabine-dupla`, `car.picape-trabalho`, `car.envelopado`, `car.formula-1` (Fórmula 1 Monoposto), `car.pioneiro-1900` (Pioneiro clássico 1900), `car.retro-ps1`, `car.abandonado`.
 
+**Rodas recalibradas (v16, 12/12/2026).** O validador de proporções (`CAR_PROPORTION_HEIGHT_TIRE`, altura do teto ÷ diâmetro do pneu, banda ±0,05) apontava cinco presets com pneu fora da silhueta. Diâmetro = aro × 25,4 + 2 × largura × perfil; o corpo não mudou.
+
+| Preset | Pneu antes → depois | Ø (mm) | Altura/pneu | Banda |
+| --- | --- | --- | --- | --- |
+| `car.tuner-rx7` | 17" 225/40 → 19" 255/40 | 611,8 → 686,6 | 2,256 → 2,010 | coupé 1,9–2,1 |
+| `car.conversivel-roadster` | 17" 225/40 → 19" 245/40 | 611,8 → 678,6 | 2,256 → 2,034 | coupé 1,9–2,1 |
+| `car.cupe-classico` | 14" 185/70 → 15" 205/75 | 614,6 → 688,5 | 2,245 → 2,004 | coupé 1,9–2,1 |
+| `car.eletrico-urbano` | 17" 205/55 → 16" 185/55 | 657,3 → 609,9 | 2,358 → 2,541 | hatch urbano 2,5–2,6 |
+| `car.aventureiro` | 15" 205/70 → 15" 175/70 | 668,0 → 626,0 | 2,395 → 2,556 | hatch urbano 2,5–2,6 |
+
+`car.retro-ps1` (13" 155/70, Ø 547,2 mm, 2,668) é a única exceção declarada em `tests/proportions.test.ts`: aro pequeno e carroceria alta são a estética PS1 do preset.
+
 ## 6. Pivôs, canais de luz e sockets
 
 Carro padrão (hatch 5 portas):
@@ -201,7 +213,9 @@ O orçamento subiu de 36 000 / 18 000 / 9 000 para 40 000 / 20 000 / 10 000 quan
 
 **Regra (11/12/2026, pedido do mantenedor):** o orçamento do LOD 0 é o dobro do anterior, 80 000 triângulos; LOD 1 e 2 seguem em 20 000 e 10 000. O LOD 0 é o de estúdio e prioriza superfície e detalhe; quem precisa de malha leve escolhe LOD 1 ou 2. O motivo imediato: a capa do teto bicolor ganhou estações a cada 4 cm (o greenhouse furava a capa em até 3 mm) e um preset passou de 40 000 (40 445).
 
-A coroa do capô e do teto (ADR-08, emenda 5) soma de 2 550 a 4 560 triângulos no LOD 0 (+250…+540 no LOD 1, ±20 no LOD 2): o `car.tuner-rx7` vai de 36 207 para 39 553, 98,9 % do orçamento do LOD 0, que ficou em 40 000 por não ter sido ultrapassado (o próximo recurso que somar mais de ≈ 450 triângulos nesse preset precisa subir `CAR_TRIANGLE_BUDGET`). O que mais cresce: `hood.skin` e `hood.inner` (+700 cada no `car.base`), `body.greenhouse` e `interior.headliner` (+430 cada), `body.lower` (+280), `hatch.inner` (+220), `body.front-face` (+140, o contorno plano ganha os pontos colineares do topo).
+A coroa do capô e do teto (ADR-08, emenda 5) soma de 2 550 a 4 560 triângulos no LOD 0 (+250…+540 no LOD 1, ±20 no LOD 2): o `car.tuner-rx7` foi de 36 207 para 39 553 (histórico: na época o LOD 0 era 40 000; o orçamento atual é 80 000). O que mais cresce: `hood.skin` e `hood.inner` (+700 cada no `car.base`), `body.greenhouse` e `interior.headliner` (+430 cada), `body.lower` (+280), `hatch.inner` (+220), `body.front-face` (+140, o contorno plano ganha os pontos colineares do topo).
+
+**Rodas da v16 (12/12/2026):** nenhum orçamento subiu. Triângulos LOD 0 / 1 / 2 antes → depois da recalibração: `car.tuner-rx7` 47 473 / 18 491 / 8 813 → 47 357 / 18 521 / 8 837; `car.conversivel-roadster` 50 876 / 16 416 / 7 955 → 50 810 / 16 370 / 7 937; `car.cupe-classico` 49 645 / 17 172 / 7 344 → 49 731 / 17 216 / 7 291; `car.eletrico-urbano` 44 104 / 16 121 / 8 179 → 43 976 / 16 099 / 8 179; `car.aventureiro` 46 058 / 18 249 / 8 520 → 46 655 / 18 327 / 8 546. O maior uso (menor folga) é o do LOD 1 do `car.tuner-rx7` (18 521 de 20 000, 92,6 %) e o do LOD 2 (8 837 de 10 000, 88,4 %); o maior LOD 0 é o do `car.conversivel-roadster` (50 810 de 80 000).
 
 ## 9. Critérios de aceite
 
@@ -212,6 +226,7 @@ A coroa do capô e do teto (ADR-08, emenda 5) soma de 2 550 a 4 560 triângulos 
 - [x] Pose (`pose.set`) não altera receita nem histórico e descarta pivôs que deixam de existir.
 - [x] Verificação visual WebGL (Chrome + SwiftShader): carrocerias fechadas e abertas sem vãos no cofre ou no porta-malas, conversível, F1, RX-7 pop-up e pioneiro 1900.
 - [x] v0.4: proporções do dossiê testadas em `tests/design-and-migration.test.ts` (cowl, borda do capô, nariz em planta e em perfil) e capturas antes/depois de hatch, sedã, SUV e cabine.
+- [x] Altura/pneu dentro da banda do segmento em todos os presets, exceto `car.retro-ps1` (exceção declarada em `tests/proportions.test.ts`): rodas de cinco presets recalibradas na v16 (12/12/2026). Pendente: conferir o visual em WebGL.
 - [ ] Janelas laterais fixas (quarter) ainda ficam sobre pintura, sem furo.
 - [ ] Revisão estética do mantenedor.
 

@@ -4,7 +4,36 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 15; `lights` v8; `seating` v2; `wheel-set` v7; `glazing` e `powertrain` v4.
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 16; `lights` v8; `seating` v2; `wheel-set` v7; `glazing` e `powertrain` v4.
+
+### Adicionado — validador de proporções por segmento (Fase 2.1, 12/12/2026)
+
+- `classifyProportionSegment` (`model/families/ground/car/index.ts`) escolhe o segmento (hatch urbano, hatch, coupé, sedã, perua, SUV, picape) por `bodyStyle`, comprimento e altura; `proportionWarnings` compara entre-eixos/comprimento (±0,005) e altura/diâmetro do pneu (±0,05) com as bandas do dossiê (C.3). Os avisos `CAR_PROPORTION_WHEELBASE` e `CAR_PROPORTION_HEIGHT_TIRE` são `warning`: nunca bloqueiam a geração.
+- Limiares: hatch urbano abaixo de 4,0 m; coupé = altura abaixo de 1,40 m (atalho registrado no código); teto aberto monoposto fica fora.
+- **Exceções declaradas** (altura/pneu, sem mudar preset nem golden): `tuner-rx7`, `conversivel-roadster`, `cupe-classico` (2,25–2,26 contra 1,9–2,1), `eletrico-urbano`, `aventureiro` (2,36–2,40 contra 2,5–2,6) e `retro-ps1` (2,67). Pneu pequeno para a silhueta; recalibrar fica na Fase 5 (feito em 12/12/2026, ver "Alterado — rodas dos presets recalibradas", abaixo; só `retro-ps1` segue como exceção).
+- **Evidência:** `tests/proportions.test.ts` 6/6 (o caso do hatch a 55 % deixou de ser `todo`); `tests/light-bar.test.ts` ignora `CAR_PROPORTION_*` nos corpos sintéticos.
+- **Não verificado:** WebGL (só diagnósticos mudaram).
+
+### Alterado — rodas dos presets recalibradas (Fase 5, Tarefa 1, 12/12/2026)
+
+- Cinco presets trocam aro, largura e perfil do pneu para entrar na banda de altura/pneu do dossiê (C.3, tolerância ±0,05); os valores são tamanhos comerciais de mercado e o corpo (`yRoof`, comprimento, entre-eixos) não mudou. Alvo: o meio da banda. Diâmetro = aro × 25,4 + 2 × largura × perfil; altura/pneu = `yRoof` ÷ diâmetro.
+
+| Preset | Pneu antes → depois | Ø (mm) | Altura/pneu | Banda |
+| --- | --- | --- | --- | --- |
+| `car.tuner-rx7` | 17" 225/40 → 19" 255/40 (semi-slick) | 611,8 → 686,6 | 2,256 → 2,010 | coupé 1,9–2,1 |
+| `car.conversivel-roadster` | 17" 225/40 → 19" 245/40 | 611,8 → 678,6 | 2,256 → 2,034 | coupé 1,9–2,1 |
+| `car.cupe-classico` | 14" 185/70 → 15" 205/75 (calota de aço, cromo, faixa branca) | 614,6 → 688,5 | 2,245 → 2,004 | coupé 1,9–2,1 |
+| `car.eletrico-urbano` | 17" 205/55 → 16" 185/55 | 657,3 → 609,9 | 2,358 → 2,541 | hatch urbano 2,5–2,6 |
+| `car.aventureiro` | 15" 205/70 → 15" 175/70 (`all-terrain`) | 668,0 → 626,0 | 2,395 → 2,556 | hatch urbano 2,5–2,6 |
+
+- **Sentido da correção.** Os três coupés ficavam com pneu pequeno demais e ganharam diâmetro (+67 a +75 mm). O `eletrico-urbano` (3,95 m de comprimento, teto 1,55 m) e o `aventureiro` (3,90 m, teto 1,60 m) caem no hatch urbano e tinham pneu **grande** demais: o diâmetro diminui (−47 e −42 mm). Escolhas medidas: no `eletrico-urbano`, 16" 185/55 deixa a parede em 101,75 mm (era 112,75) e o aro uma polegada menor; 17" 195/45 também cabia (2,552), mas cortaria a parede em 22 % e daria ar esportivo. No `aventureiro`, 15" 175/70 mantém o aro e o perfil alto do preset e só estreita o pneu; 15" 185/65 (2,574) e 16" 185/60 (2,546) perdiam parede.
+- **`car.retro-ps1` segue como exceção declarada** (13" 155/70, Ø 547,2 mm, altura/pneu 2,668 contra 2,5–2,6): rodas pequenas e carroceria alta são a estética PS1 do preset. A justificativa foi reescrita em `tests/proportions.test.ts`; as outras cinco entradas e seus comentários saíram da lista.
+- `CAR_GENERATOR_VERSION` 15 → 16. Receitas salvas na versão 15 migram com `RECIPE_MIGRATED`.
+- **Golden:** `tests/golden/car-geometry.json` mudou só nos cinco presets: além das rodas, `body.lower`, `body.greenhouse`, portas e demais peças do corpo mudam porque cavas e assoalho acompanham o raio do pneu (nenhum parâmetro de corpo foi editado). `tests/golden/materials.json` mudou nos **20** presets porque a semente de cada textura deriva de `CAR_GENERATOR_VERSION` (`deriveComponentSeed`): a troca 15 → 16 refaz os mapas assados de todos, mesmo os de geometria igual; no `aventureiro` soma-se a troca do pneu. Regerados com `GOLDEN_UPDATE=1 npx tsx --test tests/golden.test.ts` depois de conferir o diff por preset e por peça.
+- **Triângulos (LOD 0 / 1 / 2), antes → depois:** `tuner-rx7` 47 473 / 18 491 / 8 813 → 47 357 / 18 521 / 8 837; `conversivel-roadster` 50 876 / 16 416 / 7 955 → 50 810 / 16 370 / 7 937; `cupe-classico` 49 645 / 17 172 / 7 344 → 49 731 / 17 216 / 7 291; `eletrico-urbano` 44 104 / 16 121 / 8 179 → 43 976 / 16 099 / 8 179; `aventureiro` 46 058 / 18 249 / 8 520 → 46 655 / 18 327 / 8 546. Orçamento (`CAR_TRIANGLE_BUDGET` 80 000 / 20 000 / 10 000) intacto: o maior LOD 0 é 50 810 (roadster), o maior LOD 1 é 18 521 (92,6 %, `tuner-rx7`) e o maior LOD 2 é 8 837 (88,4 %).
+- **Diagnósticos:** antes, os cinco tinham `CAR_PROPORTION_HEIGHT_TIRE` (`warning`) e o `tuner-rx7` também `CAR_HEADLAMP_HEIGHT` (`info`, já existia). Depois: só o `info` do `tuner-rx7`; nenhum aviso novo (cava, altura do assoalho, pneu largo, balanço).
+- **Evidência (comandos rodados em 12/12/2026):** `npm test` completo = 458 testes, 458 passam, 0 falham, 0 cancelados (exit 0; a linha de base antes da mudança era 458/0); `npx tsx --test tests/golden.test.ts tests/proportions.test.ts` = 8/8; os 10 arquivos que tocam as rodas (car, popup, taillamps, light-bar, design-and-migration, commands, wheels, schema-and-validation, body-morphs, docs-drift) = 202/202; `GOLDEN_UPDATE=1 npx tsx --test tests/golden.test.ts` regenerou os dois goldens e a rodada seguinte, sem a variável, passou; `npm run build` (`tsc --noEmit` + `vite build`) = exit 0, só o aviso antigo de chunk > 500 kB.
+- **Não verificado:** aparência em WebGL (capturas dos cinco presets ficam com a verificação da Fase 5) e a correspondência dos tamanhos com carros reais (só a aritmética acima foi checada).
 
 ### Alterado — convenção PBR (Fase 4.1/4.2/4.4, ADR-16, 11–12/12/2026)
 
