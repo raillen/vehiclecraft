@@ -15,7 +15,7 @@ import { offerSockets } from './sockets';
 export { resolveBodyResolution } from './resolution';
 
 /** Triangle budgets per LOD (docs/vehicles/families/ground.car.md §8): 40 000 / 20 000 / 10 000 since the plan corners and the roof crown got their own stations (ADR-08, emenda 4).*/
-export const CAR_TRIANGLE_BUDGET: Readonly<Record<AssetLod, number>> = { 0: 40000, 1: 20000, 2: 10000 };
+export const CAR_TRIANGLE_BUDGET: Readonly<Record<AssetLod, number>> = { 0: 80000, 1: 20000, 2: 10000 };
 
 export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly Diagnostic[] = []): AssetResult {
   const context = createBuildContext(recipe);

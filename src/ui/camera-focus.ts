@@ -228,7 +228,7 @@ export function focusTargetForPivot(asset: AssetResult, pivotId: string): Camera
       fallbackSide(asset);
     return makeTarget(box, [-0.84, 0.34, -0.42], 1.12);
   }
-  if (pivotId === 'trunk' || pivotId === 'hatch' || pivotId === 'tailgate') {
+  if (pivotId === 'trunk' || pivotId === 'hatch' || pivotId === 'hatch-lower' || pivotId === 'tailgate') {
     const rearParts = partIdsForPivot(asset, pivotId);
     const box =
       boundsForParts(asset, (part) => rearParts.has(part.partId) || part.partId.includes('taillamp') || part.partId.includes('plate-rear'), 0.64) ??

@@ -25,6 +25,8 @@ import type { NoseShape, RearShape } from './tables/types';
 
 export type { NoseShape, RearShape } from './tables/types';
 export type RearOpening = 'hatch' | 'trunk' | 'tailgate';
+/** How a rear hatch opens: one roof-hinged lid, a side-hinged door, or a glass lid over a drop-down lower gate. */
+export type HatchStyle = 'liftgate' | 'side-swing' | 'split';
 
 export interface DoorSpan {
   /** `door.<row>.<left|right>`; also the pivot id and the attach group of every part on the door. */
@@ -135,6 +137,8 @@ export interface CarLayout {
   readonly noseShape: NoseShape;
   readonly rearShape: RearShape;
   readonly rearOpening: RearOpening;
+  /** Only meaningful when `rearOpening` is 'hatch'; 'liftgate' otherwise. */
+  readonly hatchStyle: HatchStyle;
   readonly sideDoorCount: 2 | 4;
   readonly doors: readonly DoorSpan[];
   /** z of the B pillar (rear edge of the front doors). */
@@ -252,6 +256,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   }
 
   const rearOpening: RearOpening = bodyStyle === 'sedan' ? 'trunk' : bodyStyle === 'pickup' ? 'tailgate' : 'hatch';
+  const hatchStyle = ((rearOpening === 'hatch' && readString(parameters, 'car.hatchStyle')) || 'liftgate') as HatchStyle;
   let zCabinRearBase = zTail + 0.06;
   let bed: BedLayout | null = null;
   if (bodyStyle === 'sedan') {
@@ -364,6 +369,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     noseShape,
     rearShape,
     rearOpening,
+    hatchStyle,
     sideDoorCount,
     doors,
     zBPillar,

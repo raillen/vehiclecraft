@@ -87,6 +87,10 @@ const OXIDE_DARK_B = 0.072;
 const OXIDE_LIGHT_R = 0.614;
 const OXIDE_LIGHT_G = 0.315;
 const OXIDE_LIGHT_B = 0.153;
+// Iron F0 (linear 0.531/0.512/0.496, physicallybased.info) in sRGB: a bare metal needs a metal albedo (ADR-16).
+const IRON_R = 0.757;
+const IRON_G = 0.745;
+const IRON_B = 0.735;
 
 export function parseHexColor(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -168,7 +172,8 @@ function applyAging(
     }
   }
   if (rust > 0) {
-    const field = fbm(u, v, 4, seed + 3, 3) * 0.65 + (1 - v) * 0.55;
+    // A ferrugem sobe da soleira (V 0) e também nasce na borda de cima do painel (V 1), onde a água para.
+    const field = fbm(u, v, 4, seed + 3, 3) * 0.65 + Math.max(1 - v, smoothstep(0.9, 1, v) * 0.9) * 0.55;
     const front = field - (1.2 - rust);
     if (front > 0) {
       const grit = fbm(u, v, 24, seed + 29, 3);
@@ -307,7 +312,7 @@ function applyWrap(
       const microFiber = 0.92 + 0.08 * Math.sin(along * Math.PI * 6);
       sample.height += tow * 0.42;
       sample.roughness = 0.14 + 0.16 * (1 - tow);
-      sample.metalness = 0.18;
+      sample.metalness = 0;
       const shade = (horizontal ? 0.145 : 0.088) * (0.76 + 0.34 * tow) * microFiber;
       sample.r = shade;
       sample.g = shade * 1.01;
@@ -490,10 +495,10 @@ function applyCastIron(sample: MutableSample, u: number, v: number, seed: number
   voronoi2D(u * 155, v * 155, 0.85, seed + 71, 155, 155, cell);
   const finePebble = smoothstep(0.16, 0.64, cell.f1);
   const crest = sandPit * 0.6 + finePebble * 0.4;
-  scaleInto(sample, 0.72 + 0.42 * crest);
+  scaleInto(sample, 0.88 + 0.2 * crest);
   sample.height += (crest - 0.5) * 0.3;
   sample.roughness = 0.84 + (0.68 - 0.84) * (sandPit * 0.55 + finePebble * 0.45);
-  sample.metalness = 0.38 + 0.2 * crest;
+  sample.metalness = 1;
   const patina = 0.22 * smoothstep(0.45, 0.78, fbm(u, v, 7, seed + 73, 3));
   if (patina > 0.002) {
     mixInto(sample, OXIDE_LIGHT_R, OXIDE_LIGHT_G, OXIDE_LIGHT_B, patina);
@@ -503,6 +508,12 @@ function applyCastIron(sample: MutableSample, u: number, v: number, seed: number
 }
 
 function shadeTurnedMetal(sample: MutableSample, u: number, v: number, input: TextureBakeInput, cell: VoronoiSample): void {
+  // Cast iron and a heat-tinted tip are bare metal (ADR-16): start from the metal's F0, not a coated preset's dark tint.
+  if (input.variant === 'cast-iron') mixInto(sample, IRON_R, IRON_G, IRON_B, 1);
+  else if (input.variant === 'heat-tint' && sample.metalness < 1) {
+    mixInto(sample, STEEL_R, STEEL_G, STEEL_B, 1);
+    sample.metalness = 1;
+  }
   const fineGroove = valueNoise(u * 12, v * 256, input.seed, 12, 256) - 0.5;
   const microScratch = valueNoise(u * 48, v * 192, input.seed + 19, 48, 192) - 0.5;
   const band = valueNoise(u * 4, v * 32, input.seed + 3, 4, 32) - 0.5;
@@ -629,7 +640,7 @@ function shadeLeather(
   sample.height += (pebbleHeight - 0.75) * relief - crease * (vinyl ? 0.03 : 0.09);
   const valleyAo = 1 - (1 - valMask) * (vinyl ? 0.05 : 0.11) - crease * 0.035;
   scaleInto(sample, valleyAo * (0.985 + 0.03 * c1.cellId));
-  const baseRough = vinyl ? 0.32 : Math.min(0.48, sample.roughness);
+  const baseRough = vinyl ? 0.46 : Math.min(0.48, sample.roughness);
   sample.roughness = Math.min(0.76, Math.max(0.24, baseRough + (1 - valMask) * 0.14 - dome * 0.07));
   if (input.wear > 0 || input.dirt > 0) {
     applyAging(sample, u, v, input.wear, input.dirt, 0, input.seed, sample.r * 1.25, sample.g * 1.25, sample.b * 1.25);
@@ -811,6 +822,32 @@ export function bakeMaterialMaps(input: TextureBakeInput): MaterialMaps {
       heights[rowOffset + x] = h;
       if (h < minHeight) minHeight = h;
       if (h > maxHeight) maxHeight = h;
+    }
+  }
+
+  // Fase 4.4: sujeira e verniz quebrado assentam onde a superfície afunda (risco, borda de lascado, sulco da trama).
+  // shortcut: Laplaciano por texel, então um risco mais fino que o texel só conta onde ele baixa o texel inteiro; superamostrar a altura se os riscos sumirem a 64–128 px.
+  // Sem desgaste nem sujeira não há o que assentar: o sulco da trama de carbono nova fica limpo.
+  const grime = Math.min(1, input.wear + input.dirt);
+  if (input.recipe === 'paint' && grime > 0) {
+    for (let y = 0; y < size; y += 1) {
+      const yUp = ((y + 1) % size) * size;
+      const yDn = ((y - 1 + size) % size) * size;
+      const yRow = y * size;
+      for (let x = 0; x < size; x += 1) {
+        const h = heights[yRow + x] ?? 0.5;
+        const around = (heights[yRow + ((x + 1) % size)] ?? h) + (heights[yRow + ((x - 1 + size) % size)] ?? h) + (heights[yUp + x] ?? h) + (heights[yDn + x] ?? h);
+        const cavity = smoothstep(0.06, 0.25, around * 0.25 - h) * grime;
+        if (cavity <= 0) continue;
+        const idx = (yRow + x) * 4;
+        const darken = 1 - 0.3 * cavity;
+        color[idx] = Math.round((color[idx] ?? 0) * darken);
+        color[idx + 1] = Math.round((color[idx + 1] ?? 0) * darken);
+        color[idx + 2] = Math.round((color[idx + 2] ?? 0) * darken);
+        const rough = (mr[idx + 1] ?? 0) / 255;
+        // Sujeira só fosqueia: sobre a ferrugem (0,92) a cavidade não pode devolver brilho.
+        mr[idx + 1] = clampByte(Math.max(rough, rough + (0.6 - rough) * cavity));
+      }
     }
   }
 

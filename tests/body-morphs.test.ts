@@ -508,7 +508,7 @@ describe('body morphs — robustness', () => {
   });
 
   it('with a steep diffuser and ramp nothing hangs under the raised underbody (only wheels, strakes and exhaust tips)', () => {
-    const ALLOWED = (partId: string): boolean => partId.startsWith('wheel.') || partId === 'body.diffuser-strakes' || partId === 'powertrain.exhaust';
+    const ALLOWED = (partId: string): boolean => partId.startsWith('wheel.') || partId === 'body.diffuser-strakes' || partId.startsWith('powertrain.exhaust');
     for (const [bodyStyle, taper] of STYLES.flatMap((style) => [...TAPER_EXTREMES, {}].map((extreme) => [style, extreme] as const))) {
       const asset = generateValid(recipeWith({ 'car.bodyStyle': bodyStyle, 'car.doorCount': DOORS[bodyStyle], 'car.diffuserAngleDegrees': 15, 'car.rampAngleDegrees': 15, ...taper }));
       const layout = computeCarLayout(asset.recipe.parameters);

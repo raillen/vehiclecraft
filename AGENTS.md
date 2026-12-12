@@ -43,3 +43,7 @@ README = mapa e comandos; ROADMAP = estado e aceite; CHANGELOG = histórico fact
 ## Verificação
 
 `npm test` e `npm run build` sempre. Para geometria e UI, verifique também no navegador com WebGL (uma sessão por vez). Sem GPU, use Chrome headless com SwiftShader (`--use-angle=swiftshader --enable-unsafe-swiftshader`). Registre o que não pôde ser verificado.
+
+## Padrão de engenharia
+
+Antes de escrever ou revisar código, carregue a skill `engineering-standards` (global, em `~/.claude/skills/`). As regras deste arquivo têm precedência; a skill preenche o que ele omite.

@@ -1,7 +1,7 @@
 # Ficha de família — `ground.car`
 
 - **Prioridade:** P0 (fatia vertical)
-- **Estado:** implementada — `generatorVersion` 14 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
+- **Estado:** implementada — `generatorVersion` 15 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md); receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
 - **Módulos compostos:** [wheel-set](../modules/wheel-set.md) v3, [lights](../modules/lights.md) v3, [glazing](../modules/glazing.md) v3, [powertrain](../modules/powertrain.md) v3, [seating](../modules/seating.md) v1
 - **Código:** `src/model/families/ground/car/{index,schema,layout,archetypes}.ts`, `src/generators/ground/car/{sections,body,details,interior,generate}.ts`
 - **Decisões:** [ADR-08](../../decisoes/adr-08-carroceria-loft.md), [ADR-09](../../decisoes/adr-09-animacao-pivos-luzes.md), [ADR-10](../../decisoes/adr-10-aleatoriedade-coerente.md), [ADR-11](../../decisoes/adr-11-estilos-portas-paineis.md); pesquisa em [vehicle-references](../../research/vehicle-references.md)
@@ -83,7 +83,7 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 - Base universal: 12 chaves `base.*`, incluindo **acabamento da pintura** (brilhante, metálica, perolizada, acetinada, fosca, cromo, camaleão) e **envelopamento** (liso, faixas, faixa lateral, duas cores, degradê, fibra de carbono, camuflado) — [Fundação §1](../FOUNDATION.md), [materiais](../../materials/README.md).
 - `wheel-set` v6 (pneu fechado com talão no flange do aro; calota sempre dentro do pneu; 10 estilos de aro incluindo raios duplos, borda profunda, turbofan aero, raiados clássicos e 8 raios estilo Minilite; ISO do pneu; offset ET e pneu traseiro mais largo (stagger) com bitola traseira própria; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v7 (12 estilos de lanterna traseira, incluindo a barra de ponta a ponta na tampa; barra de luz dianteira `lightBarFront`; largura, altura e altura do centro do farol limitadas pela fáscia; largura da lanterna; DRL `eyebrow`, `four-point` e `light-bar`; LED fino abaixo de 75 mm; 6 formatos de farol incluindo escamoteável `popup` estilo RX-7 com bolsão recortado no bico, tampa rente e pivô `headlamps`; 12 formatos de lanterna traseira, 8 deles novos e com a barra traseira `full-bar` que cruza a tampa e abre com ela — [pesquisa](../../research/lanternas.md); DRL; neblina), `glazing` v2, `powertrain` v2 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque), `seating` v2 (altura do ponto H com avisos de teto e de faixa por carroceria) e v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
 
-Total: 98 parâmetros (51 próprios + 47 herdados), medidos por `family.describe`.
+Total: 99 parâmetros (52 próprios + 47 herdados), medidos por `family.describe`.
 
 ### 4.3 Sorteio coerente (ADR-10)
 
@@ -193,11 +193,13 @@ Pintura em três zonas (`lower`, `upper`, `detail`) com o acabamento e o envelop
 
 | LOD | Orçamento (`CAR_TRIANGLE_BUDGET`) |
 | --- | --- |
-| 0 | 40 000 |
+| 0 | 80 000 |
 | 1 | 20 000 |
 | 2 | 10 000 |
 
 O orçamento subiu de 36 000 / 18 000 / 9 000 para 40 000 / 20 000 / 10 000 quando os cantos da planta e a coroa do teto ganharam estações próprias (ADR-08, emenda 4): o `car.tuner-rx7` passou de 35 895 para 36 207 triângulos no LOD 0 e a barra de luz dianteira soma mais ≈ 350. Prioridade: superfície sem facetas; a contagem de polígonos não é mais a restrição. Os LODs 1 e 2 seguem mais leves que o LOD 0 em todos os presets (`tests/car.test.ts`).
+
+**Regra (11/12/2026, pedido do mantenedor):** o orçamento do LOD 0 é o dobro do anterior, 80 000 triângulos; LOD 1 e 2 seguem em 20 000 e 10 000. O LOD 0 é o de estúdio e prioriza superfície e detalhe; quem precisa de malha leve escolhe LOD 1 ou 2. O motivo imediato: a capa do teto bicolor ganhou estações a cada 4 cm (o greenhouse furava a capa em até 3 mm) e um preset passou de 40 000 (40 445).
 
 A coroa do capô e do teto (ADR-08, emenda 5) soma de 2 550 a 4 560 triângulos no LOD 0 (+250…+540 no LOD 1, ±20 no LOD 2): o `car.tuner-rx7` vai de 36 207 para 39 553, 98,9 % do orçamento do LOD 0, que ficou em 40 000 por não ter sido ultrapassado (o próximo recurso que somar mais de ≈ 450 triângulos nesse preset precisa subir `CAR_TRIANGLE_BUDGET`). O que mais cresce: `hood.skin` e `hood.inner` (+700 cada no `car.base`), `body.greenhouse` e `interior.headliner` (+430 cada), `body.lower` (+280), `hatch.inner` (+220), `body.front-face` (+140, o contorno plano ganha os pontos colineares do topo).
 

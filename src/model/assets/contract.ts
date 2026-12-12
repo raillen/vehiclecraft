@@ -109,6 +109,11 @@ export type TextureRecipeId =
   | 'leather'
   | 'flat';
 
+/** Index of refraction per recipe, shared by the viewport and the GLB (KHR_materials_ior). 1.5 is glTF's default. */
+export function textureIor(texture: TextureRecipeId): number {
+  return texture === 'glass' ? 1.52 : texture === 'lamp-lens' ? 1.56 : 1.5;
+}
+
 export type MaterialPresetId =
   | 'paint-solid'
   | 'paint-metallic'
@@ -138,28 +143,36 @@ export interface MaterialPresetDescriptor {
   readonly clearcoat: number;
 }
 
+/**
+ * PBR convention (ADR-16): metallic is binary per pixel (dielectric 0, bare metal 1); only paint
+ * keeps an average flake coverage, which the paint bake re-varies per pixel. Paint follows the
+ * layered model (UE Clear Coat / Principled Coat): a near-mirror varnish over the base. Roughness
+ * bands and finish ranges come from the dossier's PBR section; tests/pbr-convention.test.ts guards them.
+ */
 export const MATERIAL_PRESETS: readonly MaterialPresetDescriptor[] = [
-  { id: 'paint-solid', label: 'Pintura sólida', texture: 'paint', defaultColor: '#c8302a', roughness: 0.32, metalness: 0, clearcoat: 1 },
-  { id: 'paint-metallic', label: 'Pintura metálica', texture: 'paint', defaultColor: '#5d6b78', roughness: 0.28, metalness: 0.55, clearcoat: 1 },
+  { id: 'paint-solid', label: 'Pintura sólida', texture: 'paint', defaultColor: '#c8302a', roughness: 0.06, metalness: 0, clearcoat: 1 },
+  { id: 'paint-metallic', label: 'Pintura metálica', texture: 'paint', defaultColor: '#5d6b78', roughness: 0.12, metalness: 0.62, clearcoat: 1 },
   { id: 'plastic-trim', label: 'Plástico texturizado', texture: 'plastic-grain', defaultColor: '#1d1f22', roughness: 0.72, metalness: 0, clearcoat: 0 },
-  { id: 'rubber-tire', label: 'Borracha de pneu', texture: 'rubber-tread', defaultColor: '#1b1b1c', roughness: 0.9, metalness: 0, clearcoat: 0 },
+  { id: 'rubber-tire', label: 'Borracha de pneu', texture: 'rubber-tread', defaultColor: '#2e2e30', roughness: 0.9, metalness: 0, clearcoat: 0 },
   { id: 'chrome', label: 'Cromado', texture: 'turned-metal', defaultColor: '#d9dee4', roughness: 0.04, metalness: 1, clearcoat: 0 },
-  { id: 'aluminum-machined', label: 'Alumínio usinado', texture: 'turned-metal', defaultColor: '#b9c0c7', roughness: 0.3, metalness: 0.9, clearcoat: 0 },
-  { id: 'steel-painted', label: 'Aço pintado', texture: 'paint', defaultColor: '#2b2d30', roughness: 0.5, metalness: 0.3, clearcoat: 0 },
-  { id: 'metal-dark', label: 'Metal escurecido', texture: 'turned-metal', defaultColor: '#3a3c40', roughness: 0.45, metalness: 0.85, clearcoat: 0 },
+  { id: 'aluminum-machined', label: 'Alumínio usinado', texture: 'turned-metal', defaultColor: '#b9c0c7', roughness: 0.3, metalness: 1, clearcoat: 0 },
+  { id: 'steel-painted', label: 'Aço pintado', texture: 'paint', defaultColor: '#2b2d30', roughness: 0.5, metalness: 0, clearcoat: 0 },
+  // Blackened (oxide/soot) coating: its albedo sits below any real metal's F0, so it is a dielectric.
+  { id: 'metal-dark', label: 'Metal escurecido', texture: 'turned-metal', defaultColor: '#3a3c40', roughness: 0.45, metalness: 0, clearcoat: 0 },
   { id: 'glass-tinted', label: 'Vidro', texture: 'glass', defaultColor: '#22303a', roughness: 0.05, metalness: 0, clearcoat: 0 },
-  { id: 'lamp-lens', label: 'Lente de lanterna', texture: 'lamp-lens', defaultColor: '#e9eef2', roughness: 0.08, metalness: 0, clearcoat: 0 },
+  { id: 'lamp-lens', label: 'Lente de lanterna', texture: 'lamp-lens', defaultColor: '#e9eef2', roughness: 0.05, metalness: 0, clearcoat: 0 },
   { id: 'lamp-emitter', label: 'Emissor de luz', texture: 'flat', defaultColor: '#fff6e0', roughness: 0.4, metalness: 0, clearcoat: 0 },
-  { id: 'interior-dark', label: 'Interior escuro', texture: 'flat', defaultColor: '#0d0f12', roughness: 0.95, metalness: 0, clearcoat: 0 },
-  { id: 'grille-mesh', label: 'Tela de grade', texture: 'honeycomb-grille', defaultColor: '#16181b', roughness: 0.6, metalness: 0.2, clearcoat: 0 },
+  { id: 'interior-dark', label: 'Interior escuro', texture: 'flat', defaultColor: '#0d0f12', roughness: 0.9, metalness: 0, clearcoat: 0 },
+  { id: 'grille-mesh', label: 'Tela de grade', texture: 'honeycomb-grille', defaultColor: '#16181b', roughness: 0.6, metalness: 0, clearcoat: 0 },
   { id: 'interior-plastic', label: 'Plástico interno', texture: 'plastic-grain', defaultColor: '#2a2c30', roughness: 0.8, metalness: 0, clearcoat: 0 },
-  { id: 'seat-fabric', label: 'Tecido de banco', texture: 'fabric', defaultColor: '#3a3d44', roughness: 0.92, metalness: 0, clearcoat: 0 },
+  { id: 'seat-fabric', label: 'Tecido de banco', texture: 'fabric', defaultColor: '#3a3d44', roughness: 0.9, metalness: 0, clearcoat: 0 },
   { id: 'seat-leather', label: 'Couro de banco', texture: 'leather', defaultColor: '#4a2e22', roughness: 0.64, metalness: 0, clearcoat: 0 },
 ] as const;
 
 /**
  * Paint finishes (base.paintFinish). Values follow common OEM paint and vinyl-wrap families
  * (docs/research/vehicle-references.md): gloss, metallic, pearl, satin, matte, chrome, color shift.
+ * `roughness` is the base under the varnish, `clearcoatRoughness` the varnish itself (ADR-16).
  */
 export type PaintFinishId = 'gloss' | 'metallic' | 'pearl' | 'satin' | 'matte' | 'chrome' | 'chameleon';
 
@@ -176,13 +189,13 @@ export interface PaintFinishDescriptor {
 }
 
 export const PAINT_FINISHES: readonly PaintFinishDescriptor[] = [
-  { id: 'gloss', roughness: 0.16, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 0, flake: 0 },
-  { id: 'metallic', roughness: 0.34, metalness: 0.62, clearcoat: 1, clearcoatRoughness: 0.05, iridescence: 0, flake: 1 },
-  { id: 'pearl', roughness: 0.26, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, iridescence: 0.35, flake: 0.5 },
-  { id: 'satin', roughness: 0.44, metalness: 0.1, clearcoat: 0.35, clearcoatRoughness: 0.35, iridescence: 0, flake: 0 },
-  { id: 'matte', roughness: 0.74, metalness: 0, clearcoat: 0, clearcoatRoughness: 1, iridescence: 0, flake: 0 },
-  { id: 'chrome', roughness: 0.04, metalness: 1, clearcoat: 0.2, clearcoatRoughness: 0.05, iridescence: 0, flake: 0 },
-  { id: 'chameleon', roughness: 0.22, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 1, flake: 0.6 },
+  { id: 'gloss', roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 0, flake: 0 },
+  { id: 'metallic', roughness: 0.12, metalness: 0.62, clearcoat: 1, clearcoatRoughness: 0.05, iridescence: 0, flake: 1 },
+  { id: 'pearl', roughness: 0.08, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, iridescence: 0.35, flake: 0.5 },
+  { id: 'satin', roughness: 0.32, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.22, iridescence: 0, flake: 0 },
+  { id: 'matte', roughness: 0.74, metalness: 0, clearcoat: 0, clearcoatRoughness: 0.35, iridescence: 0, flake: 0 },
+  { id: 'chrome', roughness: 0.04, metalness: 1, clearcoat: 0, clearcoatRoughness: 0.05, iridescence: 0, flake: 0 },
+  { id: 'chameleon', roughness: 0.08, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 1, flake: 0.6 },
 ] as const;
 
 export function getPaintFinish(id: string): PaintFinishDescriptor {

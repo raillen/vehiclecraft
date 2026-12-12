@@ -21,6 +21,7 @@ const BODIES: Readonly<Record<string, ParameterRecord>> = {
   'suv 5p': { 'car.bodyStyle': 'suv', 'car.doorCount': '5' },
   'pickup 2p': { 'car.bodyStyle': 'pickup', 'car.doorCount': '2' },
 };
+// Corpos sintéticos (estilo trocado sobre as medidas padrão) não são carros reais: o aviso de proporção não se aplica aqui.
 const LODS = [0, 1, 2] as const;
 const BAR_ON: ParameterRecord = { 'lights.lightBarFront': true };
 const BAR_PARTS = ['lights.light-bar.bezel', 'lights.light-bar.lens'];
@@ -387,7 +388,7 @@ describe('light bar — every body, LOD, lamp shape and width', () => {
       for (const lod of LODS) {
         const asset = withBar({}, body, lod);
         assert.ok(part(asset, 'lights.light-bar.lens'), `${name} lod${lod}: bar built`);
-        assert.deepEqual(asset.diagnostics.filter((d) => d.severity !== 'info').map((d) => d.code), [], `${name} lod${lod}`);
+        assert.deepEqual(asset.diagnostics.filter((d) => d.severity !== 'info' && !d.code.startsWith('CAR_PROPORTION_')).map((d) => d.code), [], `${name} lod${lod}`);
         assert.ok(triangles(asset) <= asset.metadata.triangleBudget, `${name} lod${lod}: ${triangles(asset)} > ${asset.metadata.triangleBudget}`);
         for (const id of BAR_PARTS) assert.ok(Array.from(part(asset, id)?.mesh.positions ?? []).every(Number.isFinite), `${name} lod${lod} ${id}`);
         counts.push(triangles(asset));
@@ -403,7 +404,7 @@ describe('light bar — every body, LOD, lamp shape and width', () => {
           const asset = withBar({ 'lights.headlampShape': shape, 'lights.headlampWidthFrac': frac }, BODIES['wagon 5p'], lod);
           const label = `${shape} ${frac} lod${lod}`;
           assert.ok(part(asset, 'lights.light-bar.lens'), label);
-          assert.deepEqual(asset.diagnostics.filter((d) => d.severity !== 'info').map((d) => d.code), [], label);
+          assert.deepEqual(asset.diagnostics.filter((d) => d.severity !== 'info' && !d.code.startsWith('CAR_PROPORTION_')).map((d) => d.code), [], label);
           assert.ok(triangles(asset) <= asset.metadata.triangleBudget, `${label}: ${triangles(asset)}`);
         }
       }

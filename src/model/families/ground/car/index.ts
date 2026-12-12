@@ -13,14 +13,14 @@ import { SEATED_HEAD_CLEARANCE, SEATING_MODULE } from '../../../modules/seating'
 import { WHEEL_SET_MODULE } from '../../../modules/wheel-set';
 import { archetypeRange, archetypeWeights, type CarBodyStyle } from './archetypes';
 import { computeCarLayout, computeHoodHeightAt, lightBarAvailable, MIN_NOSE_TIP_HALF_WIDTH, STEERING_WHEEL_ABOVE_BELT, type CarLayout } from './layout';
-import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch, roofAvailable } from './schema';
+import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch, hatchStyleAvailable, roofAvailable } from './schema';
 
 export { CAR_FAMILY_ID } from './schema';
 export * from './layout';
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 14;
+export const CAR_GENERATOR_VERSION = 15;
 
 /**
  * Taillamp styles that need a rear column wide enough for several cells or a lid for the bar. A pickup's lamp sits on the
@@ -136,6 +136,8 @@ export function normalizeCarParameters(parameters: ParameterRecord): ParameterRe
   // Open tops need two side doors and a body that has them; the cockpit also needs its own nose (roofAvailable).
   const roof = String(next['car.roofType'] ?? 'hardtop');
   if (!roofAvailable(roof, next)) next['car.roofType'] = 'hardtop';
+  // After the roof: a split lid needs the rear glass a closed roof carries.
+  if (!hatchStyleAvailable(String(next['car.hatchStyle'] ?? 'liftgate'), next)) next['car.hatchStyle'] = 'liftgate';
   if (next['car.roofType'] && next['car.roofType'] !== 'hardtop') {
     next['car.sunroof'] = 'none';
     next['car.roofRails'] = false;
@@ -179,9 +181,15 @@ export type ProportionSegment = keyof typeof PROPORTION_BANDS;
  * open-cockpit F1 or the 1900 pioneer have no modern band).
  */
 export function classifyProportionSegment(parameters: ParameterRecord): ProportionSegment | null {
-  // TODO(human): map car.bodyStyle (+ length, height, noseShape, roofType) to a ProportionSegment.
-  void parameters;
-  return null;
+  if (readString(parameters, 'car.roofType') === 'open-cockpit') return null;
+  const style = readString(parameters, 'car.bodyStyle');
+  if (style === 'suv' || style === 'wagon' || style === 'pickup') return style;
+  const length = Number(parameters['car.lengthMeters']);
+  const height = Number(parameters['car.heightMeters']);
+  // shortcut: coupé = qualquer hatch/sedan baixo (< 1,40 m); sem noção de portas, só silhueta. Refinar se um preset baixo e familiar aparecer.
+  if (height < 1.4) return 'coupe-sport';
+  if (style === 'sedan') return 'sedan';
+  return length < 4.0 ? 'hatch-city' : 'hatch';
 }
 
 function proportionWarnings(parameters: ParameterRecord, layout: CarLayout): Diagnostic[] {

@@ -4,8 +4,9 @@
 // the innermost one, three vertical bars, a thin LED strip and the wedge that leads into the full-width bar.
 // Outlines are convex pieces (a lamp with several cells is several pieces, like twin-round headlamps): the body is cut by
 // prism along each piece (ADR-12). Everything is headless: pure geometry in the socket frame (u = right, v = up).
-import type { LightChannelId } from '../../model/assets/contract';
-import { counterClockwise, ellipseOutline, offsetOutline, roundedRectOutline, type OutlinePoint } from '../shared/panel';
+import type { LightChannelId, MeshData } from '../../model/assets/contract';
+import { buildExtrudedOutlineMesh, counterClockwise, ellipseOutline, offsetOutline, roundedRectOutline, type OutlinePoint, type SurfaceFrame } from '../shared/panel';
+import { buildBand } from './lights-optics';
 
 export interface EmitterPiece {
   readonly channel: LightChannelId;
@@ -306,4 +307,107 @@ export function tailEmitters(shape: string, outlines: readonly OutlinePoint[][],
     default:
       return null;
   }
+}
+
+/** Extra meshes of a lamp's inside: the cup walls join the reflector part, the frames and ribs join the bezel part. */
+export interface TailInterior {
+  readonly reflector: MeshData[];
+  readonly bezel: MeshData[];
+}
+
+/** Top of an emitter, measured from `faceOffset` (the flat cap or the extruded front, whichever the piece uses). */
+const emitterTop = (piece: EmitterPiece): number => (piece.proud ? 0.025 : 0.022);
+
+const areaOf = (outline: readonly OutlinePoint[]): number =>
+  Math.abs(outline.reduce((sum, [u, v], k) => {
+    const [nu, nv] = outline[(k + 1) % outline.length] ?? [u, v];
+    return sum + (u * nv - nu * v);
+  }, 0)) / 2;
+
+/** Span of a convex outline along the line `axis = at` (axis 0: u fixed, returns the v range; axis 1: v fixed, returns the u range). */
+function chordAt(outline: readonly OutlinePoint[], axis: 0 | 1, at: number): readonly [number, number] | null {
+  const other = axis === 0 ? 1 : 0;
+  const hits: number[] = [];
+  outline.forEach((a, k) => {
+    const b = outline[(k + 1) % outline.length] ?? a;
+    const da = a[axis] - at;
+    const db = b[axis] - at;
+    if (da * db > 0 || da === db) return;
+    hits.push(a[other] + ((b[other] - a[other]) * da) / (da - db));
+  });
+  return hits.length < 2 ? null : [Math.min(...hits), Math.max(...hits)];
+}
+
+/**
+ * Layers behind the lens of a taillamp (LOD 0 only): a reflector cup with walls, a dark frame lip at the lens edge, a
+ * frame around every emitter (each function in its own chamber) and, inside the larger ones, ribs across a rectangular
+ * emitter or a ring on a round one, so the lit area reads as segmented LED optics and not as a flat red slab.
+ * Everything stays behind the lens: tops are at most 2.7 mm behind the plane the stack is measured from.
+ */
+export function tailInterior(outlines: readonly OutlinePoint[][], pieces: readonly EmitterPiece[], frame: SurfaceFrame, faceOffset: number): TailInterior {
+  const reflector: MeshData[] = [];
+  const bezel: MeshData[] = [];
+  const sizeOf = (outline: readonly OutlinePoint[]): { w: number; h: number; cu: number; cv: number } => {
+    const [cu, cv] = centerOf(outline);
+    const us = outline.map(([u]) => u);
+    const vs = outline.map(([, v]) => v);
+    return { w: Math.max(...us) - Math.min(...us), h: Math.max(...vs) - Math.min(...vs), cu, cv };
+  };
+  for (const outline of outlines) {
+    const { w, h } = sizeOf(outline);
+    const m = Math.min(0.006, Math.min(w, h) * 0.12);
+    if (m < 0.002) continue;
+    reflector.push(buildBand(growOutline(outline, -m * 1.3), growOutline(outline, -m * 1.9), frame, faceOffset + 0.0245, faceOffset + 0.013));
+    bezel.push(buildBand(growOutline(outline, -m * 0.3), growOutline(outline, -m * 1.3), frame, faceOffset + 0.0265, faceOffset + 0.02));
+    // Dark louvers on the cup floor along the long side, every 8 mm: through the translucent lens they read as molded flutes behind the lit chambers.
+    const horizontal = w >= h;
+    const pitch = 0.008;
+    const inner = growOutline(outline, -m * 2.2);
+    const count = Math.floor((horizontal ? h : w) / pitch) - 1;
+    const [cu, cv] = centerOf(outline);
+    for (let k = 0; k < count; k += 1) {
+      const at = (horizontal ? cv : cu) + (k - (count - 1) / 2) * pitch;
+      const span = chordAt(inner, horizontal ? 1 : 0, at);
+      if (!span || span[1] - span[0] < 0.01) continue;
+      const half = 0.0006;
+      const box: OutlinePoint[] = horizontal
+        ? [[span[0], at - half], [span[1], at - half], [span[1], at + half], [span[0], at + half]]
+        : [[at - half, span[0]], [at + half, span[0]], [at + half, span[1]], [at - half, span[1]]];
+      bezel.push(buildExtrudedOutlineMesh({ outline: box, frame, depth: 0.0016, backOffset: faceOffset + 0.0165 }));
+    }
+  }
+  // Front of the aluminium plate behind the emitters (lights.ts: back 0.013 + depth 0.004): the floor every chamber stands on.
+  const floor = faceOffset + 0.017;
+  for (const piece of pieces) {
+    const { w, h, cu, cv } = sizeOf(piece.outline);
+    const small = Math.min(w, h);
+    const top = faceOffset + emitterTop(piece);
+    const rim = Math.max(0.0012, Math.min(0.004, small * 0.25));
+    // Chamber wall: a dark frame that rises from the floor to just above the emitter, so each function sits in its own pocket.
+    bezel.push(buildBand(growOutline(piece.outline, rim), growOutline(piece.outline, 0.0003), frame, top + 0.002, floor));
+    // Reflector bowl: two bright terraces stepping down from the wall to the floor (the lit halo that gives the pocket depth).
+    const step = Math.max(0.0015, Math.min(0.004, small * 0.18));
+    reflector.push(buildBand(growOutline(piece.outline, rim + step), growOutline(piece.outline, rim), frame, top - 0.0035, floor));
+    reflector.push(buildBand(growOutline(piece.outline, rim + step * 2), growOutline(piece.outline, rim + step), frame, top - 0.0065, floor));
+    if (small < 0.02) continue;
+    if (areaOf(piece.outline) > w * h * 0.95) {
+      // Ribs cut the long side into cells about 20 mm each.
+      const horizontal = w >= h;
+      const length = horizontal ? w : h;
+      const cells = Math.max(2, Math.min(6, Math.round(length / 0.02)));
+      for (let k = 1; k < cells; k += 1) {
+        const t = -length / 2 + (length * k) / cells;
+        const half = 0.0007;
+        const span = (horizontal ? h : w) * 0.45;
+        const [u0, u1, v0, v1] = horizontal ? [cu + t - half, cu + t + half, cv - span, cv + span] : [cu - span, cu + span, cv + t - half, cv + t + half];
+        bezel.push(buildExtrudedOutlineMesh({ outline: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], frame, depth: 0.0018, backOffset: top }));
+      }
+    } else {
+      // Round or wedge: stepped rings and a bulb seat at the center, like the stepped reflector of a round lamp.
+      bezel.push(buildBand(scaleAround(piece.outline, 0.72), scaleAround(piece.outline, 0.62), frame, top + 0.0018, top - 0.0005));
+      bezel.push(buildBand(scaleAround(piece.outline, 0.46), scaleAround(piece.outline, 0.4), frame, top + 0.0018, top - 0.0005));
+      bezel.push(buildExtrudedOutlineMesh({ outline: scaleAround(piece.outline, 0.16), frame, depth: 0.0018, backOffset: top }));
+    }
+  }
+  return { reflector, bezel };
 }

@@ -46,6 +46,35 @@ describe('GLB export round-trip', () => {
     assert.equal(nodes[parent.get(tire) ?? -1]?.name, 'wheel.front.left.spin', 'the tire rides on the spin pivot');
   });
 
+  it('writes KHR_materials_ior on glass (1.52) and lamp lenses (1.56), and nowhere at the glTF default (Fase 4.3)', () => {
+    const json = parseGlb(exportAssetToGlb(generateValid(car.createDefaultRecipe(2)))).json;
+    type GlbMaterial = { alphaMode?: string; extras?: { texture?: string }; extensions?: { KHR_materials_ior?: { ior: number } } };
+    const materials = json['materials'] as GlbMaterial[];
+    const iorOf = (texture: string): number[] => materials.filter((m) => m.extras?.texture === texture).map((m) => m.extensions?.KHR_materials_ior?.ior ?? 1.5);
+    assert.ok(iorOf('glass').length > 0 && iorOf('lamp-lens').length > 0, 'the default car exports glass and lenses');
+    assert.deepEqual([...new Set(iorOf('glass'))], [1.52]);
+    assert.deepEqual([...new Set(iorOf('lamp-lens'))], [1.56]);
+    assert.ok(materials.filter((m) => m.extras?.texture === 'glass').every((m) => m.alphaMode === 'BLEND'), 'glass still blends');
+    for (const material of materials.filter((m) => m.extras?.texture !== 'glass' && m.extras?.texture !== 'lamp-lens')) {
+      assert.equal(material.extensions?.KHR_materials_ior, undefined, material.extras?.texture);
+    }
+    assert.ok((json['extensionsUsed'] as string[]).includes('KHR_materials_ior'));
+  });
+
+  it('gives every vertex of every preset and LOD a unit normal, as glTF requires (ACCESSOR_VECTOR3_NON_UNIT)', () => {
+    for (const preset of PRESETS) {
+      for (const lod of [0, 1, 2] as const) {
+        for (const part of generateValid(presetRecipe(preset, lod)).parts) {
+          const normals = part.mesh.normals;
+          for (let i = 0; i < normals.length; i += 3) {
+            const length = Math.hypot(normals[i] ?? 0, normals[i + 1] ?? 0, normals[i + 2] ?? 0);
+            if (Math.abs(length - 1) > 5e-4) assert.fail(`${preset.id} LOD${lod} ${part.partId} vértice ${i / 3}: |n| = ${length}`);
+          }
+        }
+      }
+    }
+  });
+
   it('rejects corrupted GLB bytes', () => {
     const bytes = exportAssetToGlb(generateValid(car.createDefaultRecipe(2)));
     const corrupted = bytes.slice();
