@@ -10,14 +10,8 @@ const PROPORTION_CODES = ['CAR_PROPORTION_WHEELBASE', 'CAR_PROPORTION_HEIGHT_TIR
 
 /** Presets allowed outside a band, and why (dossier Apêndice C: stylized cars or measured divergence). */
 const DECLARED_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
-  // Medido pelo validador: altura = 2,26 pneus (coupé real: 1,9–2,1). Rodas do preset pequenas para o corpo; recalibrar
-  // aro/perfil muda geometria e goldens, então fica como pendência da Fase 5 (ROADMAP) e não é escondido.
-  'car.tuner-rx7': ['CAR_PROPORTION_HEIGHT_TIRE'],
-  // Roadster de 1,38 m com capota aberta: a silhueta cai na faixa de coupé, mas o pneu do preset é pequeno demais para ela.
-  'car.conversivel-roadster': ['CAR_PROPORTION_HEIGHT_TIRE'],
-  // Cupê 2 portas de 1,38 m com pneu de perfil alto de época: mesmo desvio do tuner, mesma pendência de recalibração.
-  'car.cupe-classico': ['CAR_PROPORTION_HEIGHT_TIRE'],
-  // Preset retrô estilizado (PS1): 2,67 pneus de altura contra 2,5–2,6 do citycar; o excesso é intencional, não erro de medida.
+  // Citycar estilizado (PS1): aro de 13" e pneu 155/70 dão altura de 2,67 pneus contra 2,5–2,6 do citycar. As rodas
+  // pequenas e a carroceria alta fazem parte da estética PS1 do preset, então o excesso é intencional, não erro de medida.
   'car.retro-ps1': ['CAR_PROPORTION_HEIGHT_TIRE'],
 };
 
