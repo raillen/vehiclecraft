@@ -5,7 +5,7 @@ import type { AssetMetadata, AxisConvention } from '../assets/contract';
 import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../physics/suspension';
 import { BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND, driveDynamicsFromPhysicsSummary, type DriveDynamics } from './drive-dynamics';
 import { stepDriveDynamics } from './drive-dynamics-step';
-import { TRACK_BUMPS, type TrackBump, type TrackPoint } from './track';
+import { surfaceAt, TRACK_BUMPS, type TrackBump, type TrackPoint, type TrackSurface } from './track';
 
 export interface DriveInput {
   readonly throttle: boolean;
@@ -105,6 +105,8 @@ const HANDBRAKE_GRIP = 1.6;
 const DEGREES_PER_HALF_TURN = 180;
 /** Speed (m/s) at which the steering range is half of the parked one. */
 const STEER_FADE_SPEED = 14;
+/** Share of the front surface grip (`μ·g`) the steering may demand laterally; `design-range` feel calibration. */
+const STEER_GRIP_FRACTION = 0.9;
 const STEER_RATE = 2.5;
 const BOUNCE = 0.25;
 const SCRAPE = 1.5;
@@ -213,6 +215,8 @@ export interface StepDriveInput {
   readonly body: DriveBody;
   readonly walls: readonly (readonly TrackPoint[])[];
   readonly dtSeconds?: number;
+  /** Surface sampler by world position; defaults to the circuit's surfaces. Tests inject a constant one. */
+  readonly surfaceOf?: (x: number, z: number) => TrackSurface;
 }
 
 interface SteerInput {
@@ -221,16 +225,32 @@ interface SteerInput {
   readonly body: DriveBody;
   readonly aheadSpeed: number;
   readonly dtSeconds: number;
+  /** Front-axle grip limit for the dynamic model; absent in the arcade model (fade only). */
+  readonly gripLimit?: SteeringGripLimit;
 }
 
-/** Wheel angle (rad) a held key asks for at this speed: it shrinks with speed so the car does not spin out at the top. */
-export function steerRangeRadians(body: Pick<DriveBody, 'maxSteerRadians'>, aheadSpeed: number): number {
-  return body.maxSteerRadians / (1 + (aheadSpeed / STEER_FADE_SPEED) ** 2);
+interface SteeringGripLimit {
+  readonly frictionCoefficient: number;
+  readonly wheelbaseMeters: number;
+}
+
+/**
+ * Wheel angle (rad) a held key asks for at this speed: it shrinks with speed so the car does not spin out at the top.
+ * With a grip limit, also capped so the kinematic lateral demand (`v²·tan(δ)/L`) stays within the front
+ * surface grip — full lock at speed otherwise asks for several g the tire cannot give, and the car only slides.
+ */
+export function steerRangeRadians(body: Pick<DriveBody, 'maxSteerRadians'>, aheadSpeed: number, gripLimit?: SteeringGripLimit): number {
+  const fadedRange = body.maxSteerRadians / (1 + (aheadSpeed / STEER_FADE_SPEED) ** 2);
+  if (!gripLimit) return fadedRange;
+  const speedSquared = aheadSpeed * aheadSpeed;
+  if (speedSquared === 0) return fadedRange;
+  const gripRange = Math.atan((STEER_GRIP_FRACTION * gripLimit.frictionCoefficient * GRAVITY_METERS_PER_SECOND_SQUARED * gripLimit.wheelbaseMeters) / speedSquared);
+  return Math.min(fadedRange, gripRange);
 }
 
 /** The wheel angle follows the key at a fixed rate. */
-function nextSteer({ state, input, body, aheadSpeed, dtSeconds }: SteerInput): number {
-  const range = steerRangeRadians(body, aheadSpeed);
+function nextSteer({ state, input, body, aheadSpeed, dtSeconds, gripLimit }: SteerInput): number {
+  const range = steerRangeRadians(body, aheadSpeed, gripLimit);
   const wanted = (Number(input.left) - Number(input.right)) * range;
   return state.steer + Math.max(-STEER_RATE * dtSeconds, Math.min(STEER_RATE * dtSeconds, wanted - state.steer));
 }
@@ -240,7 +260,7 @@ function aheadSpeedOnBump(aheadSpeed: number, slope: number, dtSeconds: number):
   return slow(aheadSpeed - GRAVITY_METERS_PER_SECOND_SQUARED * slope * dtSeconds, BUMP_DRAG * dtSeconds);
 }
 
-function stepArcade({ state, input, body, walls, dtSeconds }: Required<StepDriveInput>): DriveState {
+function stepArcade({ state, input, body, walls, dtSeconds, surfaceOf }: Required<StepDriveInput>): DriveState {
   const fx = Math.sin(state.heading);
   const fz = Math.cos(state.heading);
   // Left of the car, in the same convention as the wheel steering (+ = toward +X when facing +Z).
@@ -258,8 +278,13 @@ function stepArcade({ state, input, body, walls, dtSeconds }: Required<StepDrive
   if (input.handbrake) ahead = slow(ahead, HANDBRAKE * dtSeconds);
   const ground = groundHeightAtAxles(state.x, state.z, state.heading, body.wheelbase);
   if (ground.heightMeters > 0) ahead = aheadSpeedOnBump(ahead, ground.slope, dtSeconds);
-  ahead = slow(ahead, (ROLLING_DRAG + AIR_DRAG * ahead * ahead) * dtSeconds);
-  side *= Math.exp(-(input.handbrake ? HANDBRAKE_GRIP : GRIP) * dtSeconds);
+  const halfWheelbase = body.wheelbase / 2;
+  const frontSurface = surfaceOf(state.x + fx * halfWheelbase, state.z + fz * halfWheelbase);
+  const rearSurface = surfaceOf(state.x - fx * halfWheelbase, state.z - fz * halfWheelbase);
+  const surfaceFrictionFactor = (frontSurface.frictionFactor + rearSurface.frictionFactor) / 2;
+  const surfaceRollingFactor = (frontSurface.rollingResistanceFactor + rearSurface.rollingResistanceFactor) / 2;
+  ahead = slow(ahead, (ROLLING_DRAG * surfaceRollingFactor + AIR_DRAG * ahead * ahead) * dtSeconds);
+  side *= Math.exp(-(input.handbrake ? HANDBRAKE_GRIP : GRIP) * surfaceFrictionFactor * dtSeconds);
 
   const steer = nextSteer({ state, input, body, aheadSpeed: ahead, dtSeconds });
   const turn = ((ahead * Math.tan(steer)) / body.wheelbase) * (input.handbrake ? 1.5 : 1);
@@ -277,10 +302,23 @@ function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): 
   const lx = fz;
   const lz = -fx;
   const aheadSpeed = state.vx * fx + state.vz * fz;
-  const steer = nextSteer({ state, input: input.input, body, aheadSpeed, dtSeconds });
+  const frontSurface = input.surfaceOf(state.x + fx * dynamics.centerOfMassToFrontAxleMeters, state.z + fz * dynamics.centerOfMassToFrontAxleMeters);
+  const rearSurface = input.surfaceOf(state.x - fx * dynamics.centerOfMassToRearAxleMeters, state.z - fz * dynamics.centerOfMassToRearAxleMeters);
+  const steer = nextSteer({
+    state,
+    input: input.input,
+    body,
+    aheadSpeed,
+    dtSeconds,
+    gripLimit: { frictionCoefficient: dynamics.frictionCoefficient * frontSurface.frictionFactor, wheelbaseMeters: body.wheelbase },
+  });
   const result = stepDriveDynamics({
     dynamics,
     controls: input.input,
+    surface: {
+      frictionFactors: [frontSurface.frictionFactor, rearSurface.frictionFactor],
+      rollingResistanceFactors: [frontSurface.rollingResistanceFactor, rearSurface.rollingResistanceFactor],
+    },
     motion: {
       aheadSpeedMetersPerSecond: aheadSpeed,
       sideSpeedMetersPerSecond: state.vx * lx + state.vz * lz,
@@ -321,6 +359,6 @@ function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): 
 
 /** One physics step. Dynamics when the body has them, the arcade model otherwise. */
 export function stepDrive(request: StepDriveInput): DriveState {
-  const input = { ...request, dtSeconds: request.dtSeconds ?? PHYSICS_STEP };
+  const input = { ...request, dtSeconds: request.dtSeconds ?? PHYSICS_STEP, surfaceOf: request.surfaceOf ?? surfaceAt };
   return input.body.dynamics ? stepDynamic(input, input.body.dynamics) : stepArcade(input);
 }

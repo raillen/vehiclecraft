@@ -2,7 +2,9 @@
 // - `owner`: the layer that declares the key (`base`, a capability module id, or a family id);
 // - the `part` kind: a choice of vehicle part rendered as a card grid, never as a dropdown.
 // See docs/decisoes/adr-01-parametros-em-camadas.md.
-import type { ParameterRecord, ParameterValue } from './contract';
+import type { ParameterRecord, ParameterValue, PhysicsProvenanceLabel } from './contract';
+
+export type { PhysicsProvenanceLabel };
 
 export type ParameterKind = 'float' | 'int' | 'enum' | 'bool' | 'color' | 'part';
 
@@ -14,6 +16,7 @@ export type ParameterGroupId =
   | 'lights'
   | 'glazing'
   | 'powertrain'
+  | 'chassis'
   | 'details'
   | 'materials'
   | 'wear'
@@ -309,11 +312,25 @@ export const PARAMETER_GROUPS: readonly ParameterGroupMeta[] = [
   { id: 'lights', label: 'Faróis e Iluminação' },
   { id: 'glazing', label: 'Vidros e Molduras' },
   { id: 'powertrain', label: 'Motorização e Escapamentos' },
+  { id: 'chassis', label: 'Chassi e Suspensão' },
   { id: 'details', label: 'Cabine, Assentos e Acabamentos' },
   { id: 'materials', label: 'Pintura e Adesivos' },
   { id: 'wear', label: 'Envelhecimento e Clima' },
   { id: 'export', label: 'Pivô e Eixos' },
 ] as const;
+
+/** Keys of `ground.car` whose slider carries a recommended band that depends on the body style (the module cannot know it: ADR-01). */
+export type RecommendedRangeKey = 'chassis.massTrimPercent' | 'suspension.rideFrequencyHertz' | 'suspension.dampingRatio';
+
+export interface RecommendedRange {
+  readonly min: number;
+  readonly max: number;
+  /** Portuguese name of the style the band was taken from, e.g. "Cupê esportivo". */
+  readonly label: string;
+  readonly provenance: PhysicsProvenanceLabel;
+  /** Where the band comes from: the mass class table of the family, or a design table per style. */
+  readonly source: 'CAR_MASS_CLASSES' | 'design-range';
+}
 
 export function namespaceOf(key: string): string {
   const dot = key.indexOf('.');

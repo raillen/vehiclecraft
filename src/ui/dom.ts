@@ -46,6 +46,49 @@ export function formatBytes(bytes: number): string {
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
+/** Groups the integer part with '.' every three digits (pt-BR thousands separator). */
+function groupIntegerPartPtBr(integerPart: string): string {
+  return integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+/**
+ * Formats a number in pt-BR: '.' as thousands separator and ',' as decimal separator.
+ * Non-finite values render as '—' (the missing-value marker used across the studio).
+ */
+export function formatDecimalPtBr(value: number, decimalPlaces: number): string {
+  if (!Number.isFinite(value)) return '—';
+  const clampedDecimalPlaces = Number.isFinite(decimalPlaces)
+    ? Math.min(6, Math.max(0, Math.trunc(decimalPlaces)))
+    : 0;
+  // Rounding first keeps '-0,00' out: a value that rounds to zero renders unsigned.
+  const roundedValue = Number(value.toFixed(clampedDecimalPlaces));
+  const signPrefix = roundedValue < 0 ? '-' : '';
+  const [integerPart = '0', fractionPart] = Math.abs(roundedValue)
+    .toFixed(clampedDecimalPlaces)
+    .split('.');
+  const groupedIntegerPart = groupIntegerPartPtBr(integerPart);
+  return fractionPart === undefined
+    ? `${signPrefix}${groupedIntegerPart}`
+    : `${signPrefix}${groupedIntegerPart},${fractionPart}`;
+}
+
+/** Formats a number as a pt-BR integer with thousands separator, rounding to the nearest integer. */
+export function formatIntegerPtBr(value: number): string {
+  return formatDecimalPtBr(value, 0);
+}
+
+/** Formats a delta with an explicit '+' when positive; zero renders unsigned ('0', '0,0', ...). */
+export function formatSignedDeltaPtBr(value: number, decimalPlaces = 0): string {
+  if (!Number.isFinite(value)) return '—';
+  const clampedDecimalPlaces = Number.isFinite(decimalPlaces)
+    ? Math.min(6, Math.max(0, Math.trunc(decimalPlaces)))
+    : 0;
+  const roundedValue = Number(value.toFixed(clampedDecimalPlaces));
+  return roundedValue > 0
+    ? `+${formatDecimalPtBr(roundedValue, clampedDecimalPlaces)}`
+    : formatDecimalPtBr(roundedValue, clampedDecimalPlaces);
+}
+
 export function meshBytes(parts: readonly AssetPart[]): number {
   return parts.reduce(
     (sum, part) =>

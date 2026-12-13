@@ -32,7 +32,7 @@ Namespace `suspension.*` · Versão 1 · Estado: implementado na Fase 2 do plano
 - **`suspension.travelClass`** escolhe a faixa de curso e os ângulos iniciais da tabela abaixo. Não é a classe de massa (essa vem do consumidor).
 - **`rideFrequencyHertz`** e **`dampingRatio`** são sliders. Os limites do schema são largos de propósito (o módulo serve de caminhão a carro de corrida); a **faixa de rua** 1,35–1,6 Hz e ζ 0,30–0,32 é `design-range` e fica nos presets e nos testes de aceite, não no schema (lacuna 6).
 - **Sem chave de altura de rodagem.** A altura vem da família (em `ground.car`, `car.groundClearanceMeters`) e entra na derivação como **entrada**, como o vão visual. Decisão abaixo.
-- Cada chave leva `label` e `description` em português, `unit` (onde couber), `group`, `affects: 'metadata'` (nenhuma altera peça nem material) e `subSeedComponent` (`suspension:<componente>`). O grupo de UI "Chassi e Suspensão" só nasce na Fase 5 do plano.
+- Cada chave leva `label` e `description` em português, `unit` (onde couber), `group`, `affects: 'metadata'` (nenhuma altera peça nem material) e `subSeedComponent` (`suspension:<componente>`). Na **Fase 5** (13/12/2026), as cinco chaves saíram do grupo provisório `powertrain` para **`chassis` ("Chassi e Suspensão")**, exibido na aba **Chassi** com faixas recomendadas por estilo calculadas na família (`ground.car`).
 
 ## Valores derivados
 

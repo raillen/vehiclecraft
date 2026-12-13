@@ -486,7 +486,7 @@ export interface AssetMetadata {
   readonly lod: AssetLod;
   readonly triangleBudget: number;
   readonly styleTags: readonly string[];
-  /** Present only for families that derive physics; the others leave it out. Not written to the GLB. */
+  /** Present only for families that derive physics; the others leave it out. Written to the GLB as `extras.vehiclecraft.physics`. */
   readonly physics?: VehiclePhysicsSummary;
 }
 

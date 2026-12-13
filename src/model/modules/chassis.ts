@@ -44,7 +44,7 @@ const CHASSIS_SCHEMA: readonly ParameterDefinition[] = [
     // No part of the generated car shows the structure, so the card uses its SVG icon only.
     previewTags: [],
     previewView: 'side',
-    group: 'powertrain',
+    group: 'chassis',
     affects: 'metadata',
     randomPolicy: 'weighted',
     subSeedComponent: 'chassis:structure',
@@ -60,7 +60,7 @@ const CHASSIS_SCHEMA: readonly ParameterDefinition[] = [
     max: MASS_TRIM_MAX_PERCENT,
     step: 1,
     defaultValue: 0,
-    group: 'powertrain',
+    group: 'chassis',
     affects: 'metadata',
     randomPolicy: 'fixed',
     subSeedComponent: 'chassis:mass-trim',

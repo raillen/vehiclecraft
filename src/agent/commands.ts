@@ -16,11 +16,44 @@ import {
   type Diagnostic,
   type ParameterRecord,
   type ParameterValue,
+  type PhysicsProvenanceLabel,
+  type VehiclePhysicsSuspensionAxle,
+  type VehiclePhysicsSummary,
 } from '../model/assets/contract';
-import { isChoiceAvailable, isParameterVisible, isToggleAvailable, PARAMETER_GROUPS, type ParameterDefinition, type ParameterGroupId } from '../model/assets/parameter-schema';
+import {
+  isChoiceAvailable,
+  isParameterVisible,
+  isToggleAvailable,
+  PARAMETER_GROUPS,
+  type ParameterDefinition,
+  type ParameterGroupId,
+  type RecommendedRange,
+  type RecommendedRangeKey,
+} from '../model/assets/parameter-schema';
 import { isPlainObject } from '../model/assets/validation';
 import { VEHICLE_CATALOG } from '../model/catalog';
 import { CAR_FAMILY_ID } from '../model/families/ground/car';
+import { deriveCarDrivetrain, CAR_FALLBACK_DRAG_AREA_SQUARE_METERS, type CarDrivetrainProperties } from '../model/families/ground/car/drivetrain';
+import { CAR_MASS_CLASSES, deriveCarMassProperties, describeCarLayout, recommendedRangesFor } from '../model/families/ground/car/physics';
+import type { ProportionSegment } from '../model/families/ground/car/proportions';
+import { readGearingProfile } from '../model/modules/powertrain';
+import { readSuspensionFrontType, readSuspensionRearType, readSuspensionTravelClass } from '../model/modules/suspension';
+import { readTreadPattern } from '../model/modules/wheel-set';
+import {
+  clipSamplesToMark,
+  DEFAULT_SAMPLE_INTERVAL_SECONDS,
+  DYNO_STEP_SECONDS,
+  runDynoPull,
+  simulateStraightLineRun,
+  simulateStraightLineRunWithSamples,
+  type DynoEnginePoint,
+  type DynoPeak,
+  type DynoPullResult,
+  type DynoWheelPoint,
+  type StraightLineRunResult,
+  type StraightLineSample,
+} from '../model/physics/dyno';
+import type { AxleLoads, FrontWeightFraction } from '../model/physics/mass';
 import { applyPosePatch, prunePose, REST_POSE, type VehiclePose } from '../model/pose';
 import { findPreset, INITIAL_PRESET_ID, listPresetsForFamily, type VehiclePreset } from '../model/presets';
 import { DEFAULT_VIEWPORT_SETTINGS, mergeViewportSettings, type ViewportSettings } from '../model/settings';
@@ -88,14 +121,28 @@ function describeChoices(definition: ParameterDefinition, parameters: ParameterR
   });
 }
 
-function describeParameter(definition: ParameterDefinition, recipe: AssetRecipe | null): Record<string, unknown> {
+function isRecommendedRangeKey(key: string): key is RecommendedRangeKey {
+  return (
+    key === 'chassis.massTrimPercent' ||
+    key === 'suspension.rideFrequencyHertz' ||
+    key === 'suspension.dampingRatio'
+  );
+}
+
+function describeParameter(
+  definition: ParameterDefinition,
+  recipe: AssetRecipe | null,
+  recommendedRanges?: Readonly<Record<RecommendedRangeKey, RecommendedRange>>,
+): Record<string, unknown> {
   // Function-valued rules stay in the model; agents and the UI receive their evaluated results.
   const { visibleWhen: _visibleWhen, ...rest } = definition;
   const { randomRangeWhen: _range, randomWeightsWhen: _weights, availableWhen: _available, ...serializable } = rest as typeof rest & { randomRangeWhen?: unknown; randomWeightsWhen?: unknown; availableWhen?: unknown };
   const choices = describeChoices(definition, recipe?.parameters ?? null);
+  const recommendedRange = recommendedRanges && isRecommendedRangeKey(definition.key) ? recommendedRanges[definition.key] : undefined;
   return {
     ...serializable,
     ...(choices ? { choices } : {}),
+    ...(recommendedRange ? { recommendedRange } : {}),
     ...(definition.type === 'bool' && definition.availableWhen ? { available: recipe ? isToggleAvailable(definition, recipe.parameters) : true } : {}),
     visible: recipe ? isParameterVisible(definition, recipe.parameters) : true,
     locked: recipe ? recipe.lockedParameters.includes(definition.key) : false,
@@ -113,6 +160,352 @@ function recipeFromPreset(family: FamilyDescriptor, preset: VehiclePreset, lod: 
   const base = family.createDefaultRecipe(lod, preset.seed);
   return { ...base, style: preset.style, presetId: preset.id, parameters: { ...base.parameters, ...preset.parameters } };
 }
+
+export type { StraightLineSample };
+
+export type PhysicsDynoMode = 'dyno-pull' | 'zero-to-hundred' | 'quarter-mile';
+const PHYSICS_DYNO_MODES: readonly PhysicsDynoMode[] = ['dyno-pull', 'zero-to-hundred', 'quarter-mile'];
+
+export interface PhysicsDescribeInput {
+  readonly recipe?: AssetRecipe;
+  readonly presetId?: string;
+  /** false skips the straight-line run (live readings of the Chassi tab). Default: true. */
+  readonly includePerformance?: boolean;
+}
+
+export interface PhysicsDescription {
+  readonly version: 1;
+  readonly familyId: string;
+  readonly presetId: string | null;
+  /** The asset's `metadata.physics` verbatim, with the provenance map by path. */
+  readonly physics: VehiclePhysicsSummary;
+  readonly mass: {
+    readonly kilograms: number;
+    readonly classId: string;
+    readonly classLabel: string;
+    readonly classRangeKilograms: readonly [number, number];
+    readonly provenance: PhysicsProvenanceLabel;
+    readonly classRangeProvenance: 'design-range';
+  };
+  readonly weightDistribution: {
+    readonly frontFraction: number;
+    readonly frontPercent: number;
+    readonly rearPercent: number;
+    readonly frontAxleKilograms: number;
+    readonly rearAxleKilograms: number;
+    readonly layoutLabel: string;
+    readonly provenance: PhysicsProvenanceLabel;
+  };
+  readonly centerOfMass: {
+    readonly heightMeters: number;
+    readonly provenance: PhysicsProvenanceLabel;
+  };
+  readonly engine: {
+    readonly type: 'combustion' | 'hybrid' | 'electric';
+    readonly outputClass: string;
+    readonly peakPowerKilowatts: number;
+    readonly peakTorqueNewtonMeters: number;
+    readonly idleRevolutionsPerMinute: number;
+    readonly redlineRevolutionsPerMinute: number;
+    /** Keys of `physics.provenance` under `engine.`, without the prefix. */
+    readonly provenance: Readonly<Record<string, PhysicsProvenanceLabel>>;
+  };
+  readonly gearing: {
+    /** `single` for an electric, which has one fixed ratio and no profile to pick. */
+    readonly profile: string;
+    readonly gearRatios: readonly number[];
+    readonly finalDriveRatio: number;
+    readonly efficiency: number;
+  };
+  readonly tire: {
+    readonly treadPattern: string;
+    readonly frictionCoefficient: number;
+    readonly rollingResistanceCoefficient: number;
+    readonly frontRadiusMeters: number;
+    readonly rearRadiusMeters: number;
+    readonly drivenRadiusMeters: number;
+  };
+  readonly aero: {
+    /** false when the Cd estimator refused the car: the three estimates are null and the drag area is the fixed fallback. */
+    readonly estimated: boolean;
+    readonly dragCoefficient: number | null;
+    readonly uncertainty: number | null;
+    readonly frontalAreaSquareMeters: number | null;
+    readonly dragAreaSquareMeters: number;
+  };
+  readonly suspension: {
+    readonly frontType: string;
+    readonly rearType: string;
+    readonly travelClass: string;
+    readonly front: VehiclePhysicsSuspensionAxle;
+    readonly rear: VehiclePhysicsSuspensionAxle;
+  };
+  /** Dyno peaks (`runDynoPull`): the only carriers of the rpm of each peak. */
+  readonly dynoPeaks: {
+    readonly dynoGear: number;
+    readonly dynoGearRatio: number;
+    readonly finalDriveRatio: number;
+    readonly efficiency: number;
+    readonly engineTorque: DynoPeak;
+    readonly enginePower: DynoPeak;
+    readonly wheelTorque: DynoPeak;
+    readonly wheelPower: DynoPeak;
+  };
+  /** Null when `includePerformance` is false. A null field means the mark was not reached in 60 s. */
+  readonly performance: (StraightLineRunResult & { readonly stepSeconds: number; readonly provenance: 'derived' }) | null;
+  readonly recommendedRanges: Readonly<Record<RecommendedRangeKey, RecommendedRange>>;
+  /** Non-error diagnostics of the asset plus one `PHYSICS_RUN_NOT_REACHED` per mark the run did not reach. */
+  readonly warnings: readonly Diagnostic[];
+}
+
+export interface PhysicsDynoResultBase {
+  readonly version: 1;
+  readonly familyId: string;
+  readonly mode: PhysicsDynoMode;
+  /** `physics.provenance` of the asset. */
+  readonly provenance: Readonly<Record<string, PhysicsProvenanceLabel>>;
+  /** Non-error diagnostics of the asset; the straight-line modes add `PHYSICS_RUN_NOT_REACHED` for each mark not reached. */
+  readonly warnings: readonly Diagnostic[];
+}
+
+export type PhysicsDynoResult =
+  | (PhysicsDynoResultBase & {
+      readonly mode: 'dyno-pull';
+      readonly dynoGear: number;
+      readonly dynoGearRatio: number;
+      readonly finalDriveRatio: number;
+      readonly efficiency: number;
+      readonly engineCurve: readonly DynoEnginePoint[];
+      readonly wheelCurve: readonly DynoWheelPoint[];
+      readonly peaks: {
+        readonly engineTorque: DynoPeak;
+        readonly enginePower: DynoPeak;
+        readonly wheelTorque: DynoPeak;
+        readonly wheelPower: DynoPeak;
+      };
+    })
+  | (PhysicsDynoResultBase & {
+      readonly mode: 'zero-to-hundred' | 'quarter-mile';
+      readonly marks: StraightLineRunResult;
+      readonly stepSeconds: number;
+      readonly sampleIntervalSeconds: number;
+      /** Cut at the mode's mark and ended by one exact sample of it; every sample of the 60 s when the mark was not reached. */
+      readonly samples: readonly StraightLineSample[];
+    });
+
+/** What a physics command needs from an asset, already proved to have a powertrain layout. */
+interface CarPhysicsContext {
+  readonly asset: AssetResult;
+  readonly physics: VehiclePhysicsSummary;
+  readonly parameters: ParameterRecord;
+  readonly drivetrain: CarDrivetrainProperties;
+  readonly mass: {
+    readonly classId: ProportionSegment;
+    readonly kilograms: number;
+    readonly frontWeight: FrontWeightFraction;
+    readonly axleLoads: AxleLoads;
+    readonly centerOfMassHeightMeters: number;
+  };
+}
+
+/** Null when the asset has no `physics` or the layout is unavailable (the drivetrain and the distribution are then unknown). */
+function buildCarPhysicsContext(asset: AssetResult): CarPhysicsContext | null {
+  const physics = asset.metadata.physics;
+  if (!physics) return null;
+  const parameters = asset.recipe.parameters;
+  const mass = deriveCarMassProperties(parameters);
+  const drivetrain = deriveCarDrivetrain(parameters);
+  if (!mass.frontWeight || !mass.axleLoads || !mass.centerOfMass || !drivetrain) return null;
+  return {
+    asset,
+    physics,
+    parameters,
+    drivetrain,
+    mass: { classId: mass.massClass, kilograms: mass.massKilograms, frontWeight: mass.frontWeight, axleLoads: mass.axleLoads, centerOfMassHeightMeters: mass.centerOfMass.y },
+  };
+}
+
+// Every dotted path read by `describePhysics` is always populated on `VehiclePhysicsSummary`; the fallback keeps strict lookup safe.
+const provenanceOf = (physics: VehiclePhysicsSummary, path: string): PhysicsProvenanceLabel => physics.provenance[path] ?? 'design-range';
+
+function provenanceUnder(physics: VehiclePhysicsSummary, prefix: string): Readonly<Record<string, PhysicsProvenanceLabel>> {
+  return Object.fromEntries(Object.entries(physics.provenance).filter(([path]) => path.startsWith(prefix)).map(([path, label]) => [path.slice(prefix.length), label]));
+}
+
+const RUN_RELATED_PATHS = ['powertrain.outputClass', 'powertrain.gearingProfile', 'chassis.massTrimPercent'];
+
+/** One entry per mark a run can miss: the field, what to tell the user and how to fix it. */
+const RUN_MARKS_NOT_REACHED: readonly { readonly field: keyof StraightLineRunResult; readonly message: string; readonly hint: string }[] = [
+  { field: 'zeroToHundredSeconds', message: 'Este carro não chega a 100 km/h em 60 s.', hint: 'Escolha uma classe de potência maior, marchas mais curtas ou reduza o "Ajuste de massa".' },
+  { field: 'quarterMileSeconds', message: 'Este carro não completa os 400 m em 60 s.', hint: 'Escolha uma classe de potência maior, marchas mais curtas ou reduza o "Ajuste de massa".' },
+  { field: 'topSpeedKilometersPerHour', message: 'Este carro não tem velocidade máxima calculável: a resistência vence a tração em qualquer velocidade.', hint: 'Escolha uma classe de potência maior ou confira o arrasto e o peso do carro.' },
+];
+
+/** One warning per missed mark (or a single mark in `onlyField`); `pathPrefix` is where those marks sit in the output. */
+function runNotReachedWarnings(
+  run: StraightLineRunResult,
+  pathPrefix: string,
+  onlyField?: keyof StraightLineRunResult,
+): readonly Diagnostic[] {
+  return RUN_MARKS_NOT_REACHED.filter(({ field }) => (!onlyField || field === onlyField) && run[field] === null).map(({ field, message, hint }) => ({
+    code: 'PHYSICS_RUN_NOT_REACHED',
+    severity: 'warning',
+    path: `${pathPrefix}.${field}`,
+    message,
+    hint,
+    relatedPaths: RUN_RELATED_PATHS,
+  }));
+}
+
+const assetWarnings = (asset: AssetResult): readonly Diagnostic[] => asset.diagnostics.filter((diagnostic) => diagnostic.severity !== 'error');
+
+function describeAero(context: CarPhysicsContext): PhysicsDescription['aero'] {
+  const { aero } = context.physics;
+  if (!aero) return { estimated: false, dragCoefficient: null, uncertainty: null, frontalAreaSquareMeters: null, dragAreaSquareMeters: CAR_FALLBACK_DRAG_AREA_SQUARE_METERS };
+  return { estimated: true, dragCoefficient: aero.dragCoefficient, uncertainty: aero.uncertainty, frontalAreaSquareMeters: aero.frontalAreaSquareMeters, dragAreaSquareMeters: aero.dragAreaSquareMeters };
+}
+
+interface DynoPeaksSummary {
+  readonly engineTorque: DynoPeak;
+  readonly enginePower: DynoPeak;
+  readonly wheelTorque: DynoPeak;
+  readonly wheelPower: DynoPeak;
+}
+
+function dynoPeaksOf(pull: DynoPullResult): DynoPeaksSummary {
+  return {
+    engineTorque: pull.peakEngineTorque,
+    enginePower: pull.peakEnginePower,
+    wheelTorque: pull.peakWheelTorque,
+    wheelPower: pull.peakWheelPower,
+  };
+}
+
+function describeDynoPeaks(context: CarPhysicsContext): PhysicsDescription['dynoPeaks'] {
+  const pull = runDynoPull(context.drivetrain.dynoPullInput);
+  return {
+    dynoGear: pull.dynoGear,
+    dynoGearRatio: pull.dynoGearRatio,
+    finalDriveRatio: context.physics.gearing.finalDriveRatio,
+    efficiency: context.physics.gearing.efficiency,
+    ...dynoPeaksOf(pull),
+  };
+}
+
+function describePhysics(context: CarPhysicsContext, includePerformance: boolean): PhysicsDescription {
+  const { asset, physics, parameters, drivetrain, mass } = context;
+  const massClass = CAR_MASS_CLASSES[mass.classId];
+  const run = includePerformance ? simulateStraightLineRun(drivetrain.straightLineRunInput) : null;
+  return {
+    version: 1,
+    familyId: asset.recipe.generatorId,
+    presetId: asset.recipe.presetId ?? null,
+    physics,
+    mass: {
+      kilograms: mass.kilograms,
+      classId: mass.classId,
+      classLabel: massClass.label,
+      classRangeKilograms: massClass.massRangeKilograms,
+      provenance: provenanceOf(physics, 'massKilograms'),
+      classRangeProvenance: 'design-range',
+    },
+    weightDistribution: {
+      frontFraction: mass.frontWeight.fraction,
+      frontPercent: mass.frontWeight.fraction * 100,
+      rearPercent: (1 - mass.frontWeight.fraction) * 100,
+      frontAxleKilograms: mass.axleLoads.frontAxleLoadKilograms,
+      rearAxleKilograms: mass.axleLoads.rearAxleLoadKilograms,
+      layoutLabel: describeCarLayout(parameters),
+      provenance: provenanceOf(physics, 'frontWeightFraction'),
+    },
+    centerOfMass: { heightMeters: mass.centerOfMassHeightMeters, provenance: provenanceOf(physics, 'centerOfMassMeters') },
+    engine: {
+      type: physics.engine.type,
+      outputClass: drivetrain.engine.outputClass,
+      peakPowerKilowatts: physics.engine.peakPowerKilowatts,
+      peakTorqueNewtonMeters: physics.engine.peakTorqueNewtonMeters,
+      idleRevolutionsPerMinute: physics.engine.idleRevolutionsPerMinute,
+      redlineRevolutionsPerMinute: physics.engine.redlineRevolutionsPerMinute,
+      provenance: provenanceUnder(physics, 'engine.'),
+    },
+    gearing: {
+      profile: physics.engine.type === 'electric' ? 'single' : readGearingProfile(parameters),
+      gearRatios: physics.gearing.gearRatios,
+      finalDriveRatio: physics.gearing.finalDriveRatio,
+      efficiency: physics.gearing.efficiency,
+    },
+    tire: {
+      treadPattern: readTreadPattern(parameters),
+      frictionCoefficient: physics.tire.frictionCoefficient,
+      rollingResistanceCoefficient: physics.tire.rollingResistanceCoefficient,
+      frontRadiusMeters: physics.tire.frontRadiusMeters,
+      rearRadiusMeters: physics.tire.rearRadiusMeters,
+      drivenRadiusMeters: drivetrain.dynoPullInput.tireRadiusMeters,
+    },
+    aero: describeAero(context),
+    suspension: {
+      frontType: readSuspensionFrontType(parameters),
+      rearType: readSuspensionRearType(parameters),
+      travelClass: readSuspensionTravelClass(parameters),
+      front: physics.suspension.front,
+      rear: physics.suspension.rear,
+    },
+    dynoPeaks: describeDynoPeaks(context),
+    performance: run ? { ...run, stepSeconds: DYNO_STEP_SECONDS, provenance: 'derived' } : null,
+    recommendedRanges: recommendedRangesFor(parameters),
+    warnings: [...assetWarnings(asset), ...(run ? runNotReachedWarnings(run, 'performance') : [])],
+  };
+}
+
+function runPhysicsDyno(context: CarPhysicsContext, mode: PhysicsDynoMode): PhysicsDynoResult {
+  const { asset, physics, drivetrain } = context;
+  const base = { version: 1, familyId: asset.recipe.generatorId, provenance: physics.provenance } as const;
+  if (mode === 'dyno-pull') {
+    const pull = runDynoPull(drivetrain.dynoPullInput);
+    return {
+      ...base,
+      mode,
+      dynoGear: pull.dynoGear,
+      dynoGearRatio: pull.dynoGearRatio,
+      finalDriveRatio: physics.gearing.finalDriveRatio,
+      efficiency: physics.gearing.efficiency,
+      engineCurve: pull.engineCurve,
+      wheelCurve: pull.wheelCurve,
+      peaks: dynoPeaksOf(pull),
+      warnings: assetWarnings(asset),
+    };
+  }
+  const { samples, ...marks } = simulateStraightLineRunWithSamples(drivetrain.straightLineRunInput);
+  const onlyField = mode === 'zero-to-hundred' ? 'zeroToHundredSeconds' : 'quarterMileSeconds';
+  return {
+    ...base,
+    mode,
+    marks,
+    stepSeconds: DYNO_STEP_SECONDS,
+    sampleIntervalSeconds: DEFAULT_SAMPLE_INTERVAL_SECONDS,
+    samples: clipSamplesToMark({ ...marks, samples }, mode),
+    warnings: [...assetWarnings(asset), ...runNotReachedWarnings(marks, 'marks', onlyField)],
+  };
+}
+
+const isPhysicsDynoMode = (value: unknown): value is PhysicsDynoMode => PHYSICS_DYNO_MODES.some((mode) => mode === value);
+
+const physicsFamilyUnsupported = (familyId: string): Diagnostic => ({
+  code: 'PHYSICS_FAMILY_UNSUPPORTED',
+  severity: 'error',
+  path: 'familyId',
+  message: `A família "${familyId}" ainda não tem física derivada.`,
+  hint: `A derivação existe hoje para "${CAR_FAMILY_ID}"; use uma receita ou um preset dessa família.`,
+});
+
+const physicsLayoutUnavailable = (): Diagnostic => ({
+  code: 'PHYSICS_LAYOUT_UNAVAILABLE',
+  severity: 'error',
+  path: 'parameters.powertrain.drivenAxles',
+  message: 'Esta combinação de motor e tração não tem distribuição de peso conhecida, então a física não pode ser derivada.',
+  hint: 'Troque a "Posição do motor" ou a "Tração" por uma combinação que o carro suporta.',
+  relatedPaths: ['powertrain.enginePosition'],
+});
 
 export function createStudioAgent(generators: GeneratorRegistry = createGeneratorRegistry(), initialFamilyId = CAR_FAMILY_ID): StudioAgent {
   const initialFamily = generators.getFamily(initialFamilyId);
@@ -140,6 +533,12 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
   const familyOf = (generatorId: unknown): FamilyDescriptor | undefined =>
     typeof generatorId === 'string' ? generators.getFamily(generatorId) : undefined;
 
+  /** Couplings (door parity, kammback availability) are applied before validation, for every editing path. */
+  const withCouplings = (family: FamilyDescriptor, candidate: Record<string, unknown>): Record<string, unknown> => {
+    const rawParameters = candidate['parameters'];
+    return isPlainObject(rawParameters) ? { ...candidate, parameters: family.normalizeParameters(rawParameters as ParameterRecord) } : candidate;
+  };
+
   /** Transactional commit: validate → generate → swap. Errors never replace the last valid asset. */
   const commit = (candidate: unknown, recordUndo: boolean): readonly Diagnostic[] | null => {
     if (!isPlainObject(candidate)) return [inputError('$', 'A receita enviada não é um objeto.', 'Envie uma receita completa com família, semente e parâmetros.')];
@@ -151,10 +550,7 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
         hint: 'Use catalog.list para ver as famílias com implemented = true.',
       }];
     }
-    // Couplings (door parity, kammback availability) are applied before validation, for every editing path.
-    const rawParameters = candidate['parameters'];
-    const coupled = isPlainObject(rawParameters) ? { ...candidate, parameters: family.normalizeParameters(rawParameters as ParameterRecord) } : candidate;
-    const validation = family.validateRecipe(coupled);
+    const validation = family.validateRecipe(withCouplings(family, candidate));
     if (!validation.normalizedRecipe) return validation.diagnostics;
     const generated = family.generate(validation.normalizedRecipe, validation.diagnostics);
     if (generated.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) return generated.diagnostics;
@@ -206,13 +602,14 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
       const family = familyOf(input(raw)['familyId']);
       if (!family) return fail('family.describe', [inputError('familyId', 'Família desconhecida ou não implementada.', 'Use catalog.list para ver os IDs.')]);
       const active = family.id === recipe.generatorId ? recipe : null;
+      const recommendedRanges = active && family.id === CAR_FAMILY_ID ? recommendedRangesFor(active.parameters) : undefined;
       return ok('family.describe', {
         id: family.id,
         version: family.version,
         label: family.label,
         modules: family.modules.map(({ id, version, namespace, label }) => ({ id, version, namespace, label })),
         groups: PARAMETER_GROUPS,
-        parameters: family.schema.map((definition) => describeParameter(definition, active)),
+        parameters: family.schema.map((definition) => describeParameter(definition, active, recommendedRanges)),
         presets: listPresetsForFamily(family.id),
       });
     },
@@ -575,10 +972,122 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
     },
   });
 
+  /** An asset to describe and the family that makes it, before it is validated; `diagnostics` when the request names none. */
+  interface PhysicsCandidate {
+    readonly family: FamilyDescriptor;
+    readonly candidate: Record<string, unknown>;
+  }
+
+  const physicsCandidateFromRecipe = (rawRecipe: Record<string, unknown>): PhysicsCandidate | readonly Diagnostic[] => {
+    const family = familyOf(rawRecipe['generatorId']);
+    if (!family) return [inputError('recipe.generatorId', 'A receita não indica uma família implementada.', 'Preencha generatorId, ex.: "ground.car".')];
+    return { family, candidate: rawRecipe };
+  };
+
+  // The preset builds a recipe the same way `preset.apply` does, at the session's LOD, but nothing is applied.
+  const physicsCandidateFromPreset = (presetId: string): PhysicsCandidate | readonly Diagnostic[] => {
+    const preset = findPreset(presetId);
+    if (!preset) {
+      return [{ code: 'PHYSICS_PRESET_NOT_FOUND', severity: 'error', path: 'presetId', message: `O preset "${presetId}" não existe.`, hint: 'Use preset.list para ver os IDs dos presets oficiais.' }];
+    }
+    const family = familyOf(preset.familyId);
+    if (!family) return [physicsFamilyUnsupported(preset.familyId)];
+    return { family, candidate: { ...recipeFromPreset(family, preset, recipe.lod) } };
+  };
+
+  const carPhysicsOf = (target: AssetResult): CarPhysicsContext | readonly Diagnostic[] => {
+    if (target.recipe.generatorId !== CAR_FAMILY_ID) return [physicsFamilyUnsupported(target.recipe.generatorId)];
+    return buildCarPhysicsContext(target) ?? [physicsLayoutUnavailable()];
+  };
+
+  /** Shared by `physics.describe` and `physics.dyno`: the asset of the session, of a recipe or of a preset, or why none can be described. */
+  const resolveCarPhysics = (args: Record<string, unknown>, allowPreset: boolean): CarPhysicsContext | readonly Diagnostic[] => {
+    const rawRecipe = args['recipe'];
+    if (!allowPreset && args['presetId'] !== undefined) {
+      return [
+        inputError(
+          'presetId',
+          'O comando "physics.dyno" não aceita "presetId".',
+          'Envie "recipe" ou use "physics.describe" com "presetId" para consultar um preset sem aplicá-lo.',
+        ),
+      ];
+    }
+    const rawPresetId = allowPreset ? args['presetId'] : undefined;
+    if (rawRecipe !== undefined && !isPlainObject(rawRecipe)) {
+      return [inputError('recipe', '"recipe" precisa ser uma receita completa (objeto).', 'Envie uma AssetRecipe, como a "recipe" de session.getState, ou omita para usar a receita ativa.')];
+    }
+    if (rawPresetId !== undefined && typeof rawPresetId !== 'string') {
+      return [inputError('presetId', '"presetId" precisa ser o texto de um preset.', 'Ex.: "car.hot-hatch". Use preset.list para ver os IDs.')];
+    }
+    if (rawRecipe !== undefined && rawPresetId !== undefined) {
+      return [{ ...inputError('recipe', 'Envie "recipe" ou "presetId", não os dois.', 'Use "recipe" para uma receita sua e "presetId" para um preset oficial.'), relatedPaths: ['presetId'] }];
+    }
+    if (rawRecipe === undefined && rawPresetId === undefined) return carPhysicsOf(asset);
+    const resolved = typeof rawPresetId === 'string' ? physicsCandidateFromPreset(rawPresetId) : physicsCandidateFromRecipe(rawRecipe as Record<string, unknown>);
+    if (!('family' in resolved)) return resolved;
+    const { family, candidate } = resolved;
+    if (family.id !== CAR_FAMILY_ID) return [physicsFamilyUnsupported(family.id)];
+    const validation = family.validateRecipe(withCouplings(family, candidate));
+    if (!validation.normalizedRecipe) return validation.diagnostics;
+    const generated = family.generate(validation.normalizedRecipe, validation.diagnostics);
+    return generated.diagnostics.some((diagnostic) => diagnostic.severity === 'error') ? generated.diagnostics : carPhysicsOf(generated);
+  };
+
+  registry.register({
+    name: 'physics.describe',
+    summary: 'Descreve a física derivada de um veículo: massa, distribuição, motor, marchas, pneus, aerodinâmica, suspensão, picos do dinamômetro, desempenho em linha reta e faixas recomendadas. Usa a receita ativa, uma receita enviada ou um preset, sem aplicar nada.',
+    inputSchema: {
+      description: 'Receita ou preset opcionais (não os dois); sem nenhum, usa a receita ativa.',
+      fields: [
+        { name: 'recipe', type: 'object', required: false, description: 'AssetRecipe completa a descrever, sem ativar.' },
+        { name: 'presetId', type: 'string', required: false, description: 'Preset oficial a descrever, sem aplicar. Ex.: car.hot-hatch.' },
+        { name: 'includePerformance', type: 'boolean', required: false, description: 'false pula a simulação em linha reta (0–100, 400 m, velocidade máxima). Padrão: true.' },
+      ],
+    },
+    execute: (raw) => {
+      if (raw !== undefined && !isPlainObject(raw)) {
+        return fail('physics.describe', [inputError('$', 'A entrada precisa ser um objeto.', 'Omita a entrada para usar a receita ativa ou envie { ... }.')]);
+      }
+      const args = input(raw);
+      const includePerformance = args['includePerformance'];
+      if (includePerformance !== undefined && typeof includePerformance !== 'boolean') {
+        return fail('physics.describe', [inputError('includePerformance', '"includePerformance" precisa ser verdadeiro ou falso.', 'Use false para pular a simulação em linha reta; omita para calculá-la.')]);
+      }
+      const resolved = resolveCarPhysics(args, true);
+      if (!('asset' in resolved)) return fail('physics.describe', resolved);
+      return ok('physics.describe', describePhysics(resolved, includePerformance ?? true));
+    },
+  });
+
+  registry.register({
+    name: 'physics.dyno',
+    summary: 'Roda o dinamômetro de um veículo: a puxada de potência e torque (dyno-pull) ou uma arrancada em linha reta com amostras no tempo (zero-to-hundred, quarter-mile). Usa a receita ativa ou a enviada, sem aplicar nada.',
+    inputSchema: {
+      description: 'Modo obrigatório e receita opcional; sem receita, usa a receita ativa.',
+      fields: [
+        { name: 'mode', type: 'string', required: true, description: 'dyno-pull, zero-to-hundred ou quarter-mile.' },
+        { name: 'recipe', type: 'object', required: false, description: 'AssetRecipe completa a rodar, sem ativar.' },
+      ],
+    },
+    execute: (raw) => {
+      if (raw !== undefined && !isPlainObject(raw)) {
+        return fail('physics.dyno', [inputError('$', 'A entrada precisa ser um objeto.', 'Envie { "mode": "dyno-pull" | "zero-to-hundred" | "quarter-mile" }.')]);
+      }
+      const args = input(raw);
+      const mode = args['mode'];
+      if (!isPhysicsDynoMode(mode)) {
+        return fail('physics.dyno', [inputError('mode', `"mode" precisa ser um destes: ${PHYSICS_DYNO_MODES.join(', ')}.`, 'Use dyno-pull para a curva, zero-to-hundred ou quarter-mile para a arrancada.')]);
+      }
+      const resolved = resolveCarPhysics(args, false);
+      if (!('asset' in resolved)) return fail('physics.dyno', resolved);
+      return ok('physics.dyno', runPhysicsDyno(resolved, mode));
+    },
+  });
+
   registry.register({
     name: 'session.setViewport',
-    summary: 'Altera configurações de exibição (grade, wireframe, giro automático, projeção, ferramenta orbit/pan, tema, ocultar UI, overlays, fundo, painel 3D). Não entra no histórico nem na receita.',
-    inputSchema: { description: 'Objeto parcial em "viewport".', fields: [{ name: 'viewport', type: 'object', required: true, description: 'Ex.: { showGrid: false, background: "studio-dark", cameraProjection: "orthographic", navigationTool: "pan", showChrome: false, theme: "dark" }.' }] },
+    summary: 'Altera configurações de exibição (grade, wireframe, giro automático, projeção, ferramenta orbit/pan, tema, ocultar UI, overlays, fundo, painel 3D, modo de condução playMode, sala do dinamômetro dynoMode). playMode e dynoMode são exclusivos: ligar um desliga o outro. Não entra no histórico nem na receita.',
+    inputSchema: { description: 'Objeto parcial em "viewport".', fields: [{ name: 'viewport', type: 'object', required: true, description: 'Ex.: { showGrid: false, background: "studio-dark", cameraProjection: "orthographic", navigationTool: "pan", showChrome: false, theme: "dark", dynoMode: true }.' }] },
     execute: (raw) => {
       const patch = input(raw)['viewport'];
       if (!isPlainObject(patch)) {

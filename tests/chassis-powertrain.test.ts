@@ -28,11 +28,11 @@ describe('module versions and schema', () => {
     assert.equal(POWERTRAIN_MODULE_VERSION, 6);
   });
 
-  it('composes the four new keys as metadata-only cards or sliders in the provisional powertrain group', () => {
+  it('composes the four new keys as metadata-only cards or sliders in the chassis group', () => {
     for (const key of ['chassis.structure', 'chassis.massTrimPercent', 'powertrain.enginePosition', 'powertrain.drivenAxles']) {
       const definition = car.schema.find((candidate) => candidate.key === key);
       assert.ok(definition, key);
-      assert.equal(definition.group, 'powertrain', key);
+      assert.equal(definition.group, 'chassis', key);
       assert.equal(definition.affects, 'metadata', key);
     }
     assert.equal(partDefinition('chassis.structure').owner, 'chassis');

@@ -1,6 +1,6 @@
 # ADR-21 — Física por carro: peso, suspensão, tração e motor derivados da receita (arcade, sem biblioteca)
 
-- **Status:** provisória (caminho A **confirmado pelo mantenedor em 12/12/2026** — ver "Resposta do mantenedor"; ainda sem código. Vira `aceita` quando houver testes e captura citados em "Evidência")
+- **Status:** aceita (13/12/2026 — caminho A confirmado pelo mantenedor em 12/12/2026, ver "Resposta do mantenedor"; evidência em "Evidência")
 - **Data:** 12/12/2026
 - **Revisar se:** o jogo pedir simulação fiel (Pacejka, diferencial, fluxo de ar), colisão entre carros com resposta de massa, ou se as lacunas de dados do [dossiê](../research/fisica-veicular.md) não puderem ser fechadas por fonte externa.
 - **Relaciona-se com:** [ADR-18](adr-18-modo-dirigir.md) (estende; o limite "desempenho igual para todos os carros" deixa de valer quando este ADR for aceito) · [ADR-01](adr-01-parametros-em-camadas.md) (camadas de parâmetros) · [ADR-03](adr-03-eletrico-variante.md).
@@ -44,6 +44,10 @@ O AGENTS.md exige perguntar antes de seguir um caminho que condiciona o resto. A
 
 ## Evidência
 
-Nenhuma ainda: só documentos (dossiê, plano, fichas da Fase 0). O status vira `aceita` quando houver testes e captura citados aqui.
+Fases 1–6 implementadas e a calibração pós-4b (esterço limitado pelo grip, superfícies por zona, pista Interlagos) no commit da Fase 5 desta branch (`fisica/peso-suspensao-tracao-motor`, 13/12/2026), sobre `2c3c048` (Fase 3), `825e9a8` (Fase 4a + glazing v5) e `3cb317b` (Fase 4b).
+
+- **Testes:** `npm run typecheck` e `npm run build` limpos (2.346 módulos); `npm test` completo em 13/12/2026: **966 testes, 964 passam, 0 falham, 2 `todo`** (as duas pendências de decisão do mantenedor: faixa 8–14 s do 0–100 em `tests/dyno.test.ts` e `TODO(human)` da massa girante). Destaques: Camadas A/B da direção contra o arcade e o dinamômetro (`tests/drive-physics.test.ts`), regressão arcade pinada na pista nova, superfícies (`tests/play.test.ts`, suíte `surfaces`), comandos `physics.*` (`tests/physics-commands.test.ts`), drift de docs e arquitetura.
+- **Navegador** (Chrome headless + SwiftShader, Vite no worktree): tela principal com 6 abas e pontos diegéticos; aba Chassi com faixas recomendadas; sala de dinamômetro 3D com puxada executada (gráfico torque×potência e resultados) e curva-fantasma; ficha técnica comparativa com selos de procedência; modo Dirigir na pista nova (HUD de velocidade/marcha/giro/aderência, cascalho e grama visíveis, cenário FloraGen/PropCraft/PolyCraft). Console só com o `404 /favicon.ico` pré-existente.
+- **Não verificado:** a sensação subjetiva da direção em GPU real segue com o mantenedor (lacuna 10) — a calibração foi medida por números (raio, frenagem, limites de aderência), não por julgamento ao volante.
 
 Pesquisa de apoio: [7 repositórios externos avaliados](../research/referencias-fisica-externas.md) (12/12/2026). Nenhum serve como dependência (nenhum é TypeScript determinístico sem DOM), o que reforça o caminho A. As fórmulas úteis serão reescritas a partir da forma de livro, não copiadas.

@@ -1,22 +1,25 @@
-// "Personalização" panel, laid out like PropCraft's parameter inspector: header, 5 tabs, collapsible section
+// "Personalização" panel, laid out like PropCraft's parameter inspector: header, 6 tabs, collapsible section
 // cards with randomize/lock, rows with lock/reset. Uses in-place DOM patching whenever the panel structure
 // hasn't changed so editing sliders, part cards, colors, or poses NEVER flashes or reloads the UI.
 import {
-  Car, Check, ChevronDown, ChevronRight, Copy, Layers, Lock, LockOpen, Palette, Play, RotateCcw, Shuffle, TriangleAlert, Wrench, X,
+  Car, Check, ChevronDown, ChevronRight, Cog, Copy, Layers, Lock, LockOpen, Palette, Play, RotateCcw, Shuffle, TriangleAlert, Wrench, X,
   type IconNode,
 } from 'lucide';
-import type { SessionSnapshot, StudioAgent } from '../agent/commands';
+import type { PhysicsDescription, SessionSnapshot, StudioAgent } from '../agent/commands';
 import { VEHICLE_CATALOG, VEHICLE_CATEGORIES } from '../model/catalog';
 import type { Diagnostic } from '../model/assets/contract';
-import { PARAMETER_GROUPS, type ParameterDefinition, type ParameterGroupId, type PartChoice } from '../model/assets/parameter-schema';
+import { PARAMETER_GROUPS, type ParameterDefinition, type ParameterGroupId, type PartChoice, type RecommendedRange } from '../model/assets/parameter-schema';
 import type { VehiclePreset } from '../model/presets';
-import { createEl, createIcon } from './dom';
+import { createEl, createIcon, formatDecimalPtBr, formatIntegerPtBr } from './dom';
 import { createPartCardGrid, type PartCardGrid } from './part-card-grid';
 import { dispatchRandomize } from './random-seed';
 import { filterPresetsByQuery, PARAMETER_GROUP_TABS } from './studio-search';
+import { createProvenanceChip, headlineNumbersOf } from './tech-sheet';
 
 type Described<T> = T extends unknown ? Omit<T, 'visibleWhen'> & { readonly visible: boolean } : never;
-type DescribedParameter = Described<ParameterDefinition>;
+/** `family.describe` adds `recommendedRange` to the three sliders whose band depends on the body style. */
+type DescribedParameter = Described<ParameterDefinition> & { readonly recommendedRange?: RecommendedRange };
+type NumericParameter = Extract<DescribedParameter, { readonly type: 'float' | 'int' }>;
 
 interface FamilyDescription {
   readonly id: string;
@@ -25,12 +28,13 @@ interface FamilyDescription {
   readonly presets: readonly VehiclePreset[];
 }
 
-export type InspectorTabId = 'models' | 'geometry' | 'structure' | 'appearance' | 'animation';
+export type InspectorTabId = 'models' | 'geometry' | 'structure' | 'dynamics' | 'appearance' | 'animation';
 
 const TABS: readonly { id: InspectorTabId; label: string; icon: IconNode }[] = [
   { id: 'models', label: 'Modelos', icon: Layers },
   { id: 'geometry', label: 'Carroceria', icon: Car },
   { id: 'structure', label: 'Equipamentos', icon: Wrench },
+  { id: 'dynamics', label: 'Chassi', icon: Cog },
   { id: 'appearance', label: 'Pintura', icon: Palette },
   { id: 'animation', label: 'Animação', icon: Play },
 ];
@@ -49,6 +53,7 @@ const PRESET_FILTERS: readonly { id: PresetFilterId; label: string; match: (cat:
 const TAB_GROUPS: Readonly<Record<Exclude<InspectorTabId, 'models' | 'animation'>, readonly ParameterGroupId[]>> = {
   geometry: ['dimensions', 'body'],
   structure: ['wheels', 'lights', 'glazing', 'powertrain', 'details'],
+  dynamics: ['chassis'],
   appearance: ['materials', 'wear', 'universal', 'export'],
 };
 
@@ -65,6 +70,8 @@ export interface InspectorCallbacks {
   readonly onFocusPivot?: (pivotId: string) => void;
   /** Clears external search query when user clicks "Limpar busca" in the Modelos empty state. */
   readonly onClearSearch?: () => void;
+  /** Opens the technical sheet modal; the trigger gets the focus back when it closes. */
+  readonly onOpenTechSheet?: (trigger: HTMLElement) => void;
 }
 
 export interface InspectorController {
@@ -86,8 +93,8 @@ const LOD_OPTIONS = [
 
 const ROW_BUTTON = 'p-1 rounded-md transition-colors cursor-pointer text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800';
 const LOCKED_BUTTON = 'p-1 rounded-md transition-colors cursor-pointer text-[#0f6858] dark:text-teal-300 bg-[#e6f4f0] dark:bg-teal-950/60';
-const TAB_ACTIVE = 'relative flex flex-col items-center justify-center gap-1 px-1 py-2 text-[10.5px] sm:text-[11px] font-semibold min-w-0 whitespace-nowrap border-b-2 transition-colors cursor-pointer border-[#0f6858] dark:border-teal-400 text-[#0f6858] dark:text-teal-300 bg-[#e9f5f2]/65 dark:bg-teal-950/30 rounded-t-lg';
-const TAB_IDLE = 'relative flex flex-col items-center justify-center gap-1 px-1 py-2 text-[10.5px] sm:text-[11px] font-semibold min-w-0 whitespace-nowrap border-b-2 transition-colors cursor-pointer border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200';
+const TAB_ACTIVE = 'relative flex flex-col items-center justify-center gap-1 px-0.5 py-2 text-[10px] tracking-tight font-semibold min-w-0 whitespace-nowrap border-b-2 transition-colors cursor-pointer border-[#0f6858] dark:border-teal-400 text-[#0f6858] dark:text-teal-300 bg-[#e9f5f2]/65 dark:bg-teal-950/30 rounded-t-lg';
+const TAB_IDLE = 'relative flex flex-col items-center justify-center gap-1 px-0.5 py-2 text-[10px] tracking-tight font-semibold min-w-0 whitespace-nowrap border-b-2 transition-colors cursor-pointer border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200';
 
 interface PoseView {
   readonly pose: SessionSnapshot['pose'];
@@ -140,6 +147,36 @@ function pathKey(path: string): string {
   return path.replace(/^parameters\./, '');
 }
 
+/** What leaving the recommended band means in plain words, per slider (data, not a chain of ifs). */
+const RANGE_DIRECTION_WORDS: ReadonlyMap<string, { readonly below: string; readonly above: string }> = new Map([
+  ['chassis.massTrimPercent', { below: 'a massa fica abaixo da faixa da classe', above: 'a massa passa da faixa da classe' }],
+  ['suspension.rideFrequencyHertz', { below: 'mais macio que o habitual neste estilo', above: 'mais firme que o habitual neste estilo' }],
+  ['suspension.dampingRatio', { below: 'menos amortecimento que o habitual neste estilo', above: 'mais amortecimento que o habitual neste estilo' }],
+]);
+
+const UNIT_WORDS: Readonly<Record<string, string>> = { '%': 'por cento', Hz: 'hertz' };
+
+/** Warnings of the physics layer that point at a control; each opens the parameter it names. */
+const FOCUSABLE_WARNING_CODES: ReadonlySet<string> = new Set(['CAR_MASS_OUT_OF_CLASS', 'CAR_SUSPENSION_ARCH_CLASH']);
+
+const AMBER_NUMBER_CLASSES = 'border-amber-500 text-amber-800 dark:border-amber-400 dark:text-amber-200';
+const NEUTRAL_NUMBER_CLASSES = 'border-slate-200 dark:border-slate-700 focus:border-[#0f6858] dark:focus:border-teal-400 text-slate-800 dark:text-slate-100';
+const ERROR_NUMBER_CLASSES = 'border-red-500 dark:border-red-400 text-slate-800 dark:text-slate-100';
+const RANGE_NOTE_NEUTRAL = 'text-[11px] leading-snug text-slate-600 dark:text-slate-300';
+const RANGE_NOTE_WARNING = 'rounded-lg border border-amber-300 bg-amber-50/70 px-2.5 py-1.5 text-[11px] leading-snug text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/25 dark:text-amber-100';
+
+function decimalsOfStep(step: number): number {
+  const text = String(step);
+  const dot = text.indexOf('.');
+  return dot < 0 ? 0 : text.length - dot - 1;
+}
+
+const clampFraction = (fraction: number): number => Math.min(1, Math.max(0, fraction));
+/** A recommended band narrower than this share of the slider prints as one label instead of two. */
+const NARROW_BAND_FRACTION = 0.22;
+/** Short-label choice grids that fit one row; the default three columns would orphan the fourth card. */
+const FOUR_CHOICE_GRID_COLUMNS: ReadonlyMap<string, string> = new Map([['powertrain.enginePosition', 'grid-cols-4']]);
+
 type LiveUpdater = (current: SessionSnapshot, description: FamilyDescription) => void;
 
 export function createInspector(agent: StudioAgent, callbacks: InspectorCallbacks): InspectorController {
@@ -156,6 +193,8 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
   let seedOpen = false;
   let technicalOpen = false;
   let renderedStructure = '';
+  /** Live readings of the Chassi tab (`physics.describe` without the straight-line run); null off that tab. */
+  let physicsView: PhysicsDescription | null = null;
   const collapsed = new Set<string>();
   const presetThumbs = new Map<string, string>();
   /** Stale-while-revalidate map of last rendered part thumbnail per `key::value` so cards never flash blank SVG icons. */
@@ -184,34 +223,52 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
   header.append(headerLeft, headerActions);
 
   // Persistent Tab Bar (built ONCE, toggled in place so tabs never flicker)
-  const tabBar = createEl('div', 'grid grid-cols-5 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#151a24] px-1.5 shrink-0');
+  const tabBar = createEl('div', 'grid grid-cols-6 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#151a24] px-1.5 shrink-0');
   tabBar.setAttribute('role', 'tablist');
   tabBar.setAttribute('aria-label', 'Seções de personalização');
   const tabButtons = new Map<InspectorTabId, HTMLButtonElement>();
-  for (const tab of TABS) {
+  const selectTab = (id: InspectorTabId): void => {
+    if (activeTab === id) return;
+    activeTab = id;
+    renderedStructure = '';
+    syncPanel();
+  };
+  TABS.forEach((tab, index) => {
     const button = createEl('button', TAB_IDLE);
     button.type = 'button';
+    button.id = `inspector-tab-${tab.id}`;
+    button.title = tab.label;
     button.setAttribute('role', 'tab');
     button.setAttribute('aria-selected', 'false');
-    button.append(createIcon(tab.icon, 13), createEl('span', '', tab.label));
-    button.addEventListener('click', () => {
-      if (activeTab === tab.id) return;
-      activeTab = tab.id;
-      renderedStructure = '';
-      syncPanel();
+    button.setAttribute('aria-controls', 'inspector-tabpanel');
+    button.append(createIcon(tab.icon, 13), createEl('span', 'max-w-full truncate', tab.label));
+    button.addEventListener('click', () => selectTab(tab.id));
+    button.addEventListener('keydown', (event) => {
+      const edge = event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : null;
+      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (edge === null && step === 0) return;
+      event.preventDefault();
+      const target = TABS[edge ?? (index + step + TABS.length) % TABS.length];
+      if (!target) return;
+      selectTab(target.id);
+      tabButtons.get(target.id)?.focus();
     });
     tabBar.appendChild(button);
     tabButtons.set(tab.id, button);
-  }
+  });
+
+  const content = createEl('div', 'flex-1 overflow-y-auto studio-scroll px-4 py-4 space-y-4 bg-white dark:bg-[#151a24]');
+  content.id = 'inspector-tabpanel';
+  content.setAttribute('role', 'tabpanel');
   const syncTabs = (): void => {
     for (const [id, button] of tabButtons) {
       const selected = id === activeTab;
       button.className = selected ? TAB_ACTIVE : TAB_IDLE;
       button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
     }
+    content.setAttribute('aria-labelledby', `inspector-tab-${activeTab}`);
   };
-
-  const content = createEl('div', 'flex-1 overflow-y-auto studio-scroll px-4 py-4 space-y-4 bg-white dark:bg-[#151a24]');
   root.append(header, tabBar, content);
 
   const describe = (): FamilyDescription | null => {
@@ -258,6 +315,194 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       .join(',');
     return `${activeTab}|${current.recipe.generatorId}|${technicalOpen}|${visibleKeys}|${errorSig}|${noteSig}`;
   };
+
+
+  // ---- numeric slider with an optional recommended band --------------------------------------------------------
+  const renderNumericControl = (definition: NumericParameter, current: SessionSnapshot, isPrimary: boolean, inputId: string): HTMLElement => {
+    const stored = current.recipe.parameters[definition.key];
+    const numeric = typeof stored === 'number' ? stored : definition.defaultValue;
+    const decimals = decimalsOfStep(definition.step);
+    const unitWord = definition.unit ? (UNIT_WORDS[definition.unit] ?? definition.unit) : '';
+    const noteId = `${inputId}-range-note`;
+    const span = definition.max - definition.min;
+    const fractionOf = (value: number): number => clampFraction((value - definition.min) / span);
+    const formatValue = (value: number): string => formatDecimalPtBr(value, decimals);
+    const withUnit = (value: number): string => (unitWord ? `${formatValue(value)} ${unitWord}` : formatValue(value));
+    // A dash would read as a minus sign next to a negative limit.
+    const formatBand = (minimum: number, maximum: number): string =>
+      minimum < 0 ? `${formatValue(minimum)} a ${formatValue(maximum)}` : `${formatValue(minimum)}–${formatValue(maximum)}`;
+
+    const wrap = createEl('div', 'space-y-1');
+    const line = createEl('div', 'flex items-center gap-2.5');
+    const field = createEl('div', 'studio-range-field flex-1');
+    const rail = createEl('span', 'studio-range-rail');
+    const segment = createEl('span', 'studio-range-segment hidden');
+    rail.setAttribute('aria-hidden', 'true');
+    segment.setAttribute('aria-hidden', 'true');
+    const range = createEl('input', 'cursor-pointer');
+    range.type = 'range';
+    range.min = String(definition.min);
+    range.max = String(definition.max);
+    range.step = String(definition.step);
+    range.value = String(numeric);
+    range.setAttribute('aria-label', `${definition.label} slider`);
+    field.append(rail, segment, range);
+    const number = createEl('input', 'w-20 px-2 py-1 text-xs font-mono tabular-nums text-right bg-slate-50 dark:bg-[#11151d] border rounded-lg');
+    number.id = inputId;
+    number.type = 'number';
+    number.min = String(definition.min);
+    number.max = String(definition.max);
+    number.step = String(definition.step);
+    number.value = String(numeric);
+    if (isPrimary) number.setAttribute('aria-invalid', 'true');
+    line.append(field, number);
+
+    const limits = createEl('div', 'relative hidden h-3 font-mono text-[9.5px] tabular-nums text-slate-500 dark:text-slate-400');
+    limits.setAttribute('aria-hidden', 'true');
+    const note = createEl('p', RANGE_NOTE_NEUTRAL);
+    note.id = noteId;
+    note.hidden = true;
+    wrap.append(line, limits, note);
+
+    const placeLimit = (value: number, alignment: 'start' | 'center' | 'end', text = formatValue(value)): void => {
+      const label = createEl('span', 'absolute top-0 whitespace-nowrap', text);
+      const offset = `calc(7.5px + (100% - 15px) * ${fractionOf(value)})`;
+      label.style.left = alignment === 'end' ? 'auto' : offset;
+      if (alignment === 'end') label.style.right = '0';
+      label.style.transform = alignment === 'center' ? 'translateX(-50%)' : '';
+      limits.appendChild(label);
+    };
+
+    let activeRange: RecommendedRange | undefined;
+    let drawnRangeKey = '';
+    const drawRange = (recommended: RecommendedRange | undefined): void => {
+      activeRange = recommended;
+      const rangeKey = recommended ? `${recommended.min}|${recommended.max}|${recommended.label}` : '';
+      if (rangeKey === drawnRangeKey) return;
+      drawnRangeKey = rangeKey;
+      limits.replaceChildren();
+      segment.classList.toggle('hidden', !recommended);
+      limits.classList.toggle('hidden', !recommended);
+      if (!recommended) return;
+      segment.style.setProperty('--range-start', String(fractionOf(recommended.min)));
+      segment.style.setProperty('--range-end', String(fractionOf(recommended.max)));
+      const ownsLowerEdge = recommended.min > definition.min;
+      const ownsUpperEdge = recommended.max < definition.max;
+      const isNarrowBand = fractionOf(recommended.max) - fractionOf(recommended.min) < NARROW_BAND_FRACTION;
+      if (!isNarrowBand || ownsLowerEdge) placeLimit(definition.min, 'start');
+      if (isNarrowBand) {
+        // Two printed limits this close would overprint each other: one label for the whole band.
+        placeLimit((recommended.min + recommended.max) / 2, 'center', formatBand(recommended.min, recommended.max));
+      } else {
+        if (ownsLowerEdge) placeLimit(recommended.min, 'center');
+        if (ownsUpperEdge) placeLimit(recommended.max, 'center');
+      }
+      if (!isNarrowBand || ownsUpperEdge) placeLimit(definition.max, 'end');
+    };
+
+    const paintValue = (value: number): void => {
+      const recommended = activeRange;
+      const words = RANGE_DIRECTION_WORDS.get(definition.key);
+      const outside = recommended !== undefined && (value < recommended.min || value > recommended.max);
+      number.className = `w-20 px-2 py-1 text-xs font-mono tabular-nums text-right bg-slate-50 dark:bg-[#11151d] border rounded-lg ${isPrimary ? ERROR_NUMBER_CLASSES : outside ? AMBER_NUMBER_CLASSES : NEUTRAL_NUMBER_CLASSES}`;
+      note.hidden = !recommended;
+      if (!recommended) {
+        range.removeAttribute('aria-describedby');
+        number.removeAttribute('aria-describedby');
+        range.setAttribute('aria-valuetext', withUnit(value));
+        return;
+      }
+      range.setAttribute('aria-describedby', noteId);
+      number.setAttribute('aria-describedby', noteId);
+      const bandText = formatBand(recommended.min, recommended.max);
+      range.setAttribute('aria-valuetext', `${withUnit(value)}; ${outside ? 'fora da' : 'dentro da'} faixa recomendada ${bandText} para ${recommended.label}`);
+      note.replaceChildren();
+      if (outside) {
+        const reason = words ? (value < recommended.min ? words.below : words.above) : 'fora do habitual neste estilo';
+        note.className = RANGE_NOTE_WARNING;
+        note.textContent = `⚠ Fora da faixa recomendada para ${recommended.label} (${bandText}${definition.unit ? ` ${definition.unit}` : ''}): ${reason}. O valor continua valendo — só avisa.`;
+        return;
+      }
+      note.className = `${RANGE_NOTE_NEUTRAL} flex flex-wrap items-center gap-1.5`;
+      note.append(document.createTextNode(`Faixa recomendada ${bandText}${definition.unit ? ` ${definition.unit}` : ''} para ${recommended.label}`), createProvenanceChip(recommended.provenance));
+    };
+
+    drawRange(definition.recommendedRange);
+    paintValue(numeric);
+    range.addEventListener('pointerdown', () => callbacks.onFocusParameter?.(definition.key));
+    range.addEventListener('input', () => {
+      number.value = range.value;
+      paintValue(Number(range.value));
+    });
+    range.addEventListener('change', () => patch(definition.key, Number(range.value)));
+    number.addEventListener('focus', () => callbacks.onFocusParameter?.(definition.key));
+    number.addEventListener('input', () => {
+      if (number.value !== '') paintValue(Number(number.value));
+    });
+    number.addEventListener('change', () => patch(definition.key, Number(number.value)));
+    liveUpdaters.push((snap, desc) => {
+      const raw = snap.recipe.parameters[definition.key];
+      const next = typeof raw === 'number' ? raw : definition.defaultValue;
+      if (document.activeElement !== range) range.value = String(next);
+      if (document.activeElement !== number) number.value = String(next);
+      drawRange(desc.parameters.find((candidate) => candidate.key === definition.key)?.recommendedRange);
+      paintValue(next);
+    });
+    return wrap;
+  };
+
+  // ---- derived readings that sit under the controls they depend on (Chassi tab) -----------------------------------
+  const READING_CLASSES = 'rounded-lg bg-slate-50 dark:bg-slate-800/50 px-2.5 py-2 text-[11px] leading-snug text-slate-700 dark:text-slate-200';
+
+  const renderMassReading = (): HTMLElement => {
+    const reading = createEl('p', `${READING_CLASSES} flex flex-wrap items-center gap-x-1.5 gap-y-1`);
+    const fill = (view: PhysicsDescription | null): void => {
+      reading.replaceChildren();
+      if (!view) return;
+      const { mass } = view;
+      const [low, high] = mass.classRangeKilograms;
+      const inside = Math.round(mass.kilograms) >= low && Math.round(mass.kilograms) <= high;
+      reading.append(
+        document.createTextNode('Massa estimada '),
+        createEl('strong', 'font-mono tabular-nums', `${formatIntegerPtBr(mass.kilograms)} kg`),
+        document.createTextNode(` · ${inside ? 'dentro da' : 'fora da'} faixa de ${mass.classLabel} (${formatIntegerPtBr(low)}–${formatIntegerPtBr(high)} kg)`),
+        createProvenanceChip(mass.classRangeProvenance),
+      );
+    };
+    fill(physicsView);
+    liveUpdaters.push(() => fill(physicsView));
+    return reading;
+  };
+
+  const renderWeightDistributionReading = (): HTMLElement => {
+    const reading = createEl('div', `${READING_CLASSES} space-y-1.5`);
+    const fill = (view: PhysicsDescription | null): void => {
+      reading.replaceChildren();
+      if (!view) return;
+      const split = view.weightDistribution;
+      const text = createEl('p', 'flex flex-wrap items-center gap-x-1.5 gap-y-1');
+      text.append(
+        document.createTextNode('Distribuição estimada: '),
+        createEl('strong', 'font-mono tabular-nums', `${formatIntegerPtBr(split.frontPercent)}% dianteira · ${formatIntegerPtBr(split.rearPercent)}% traseira`),
+        document.createTextNode(` (${formatIntegerPtBr(split.frontAxleKilograms)} / ${formatIntegerPtBr(split.rearAxleKilograms)} kg por eixo) — ${split.layoutLabel}`),
+        createProvenanceChip(split.provenance),
+      );
+      const bar = createEl('div', 'flex h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700');
+      bar.setAttribute('aria-hidden', 'true');
+      const front = createEl('div', 'h-full bg-[#0f6858] dark:bg-teal-400');
+      front.style.width = `${split.frontPercent}%`;
+      bar.appendChild(front);
+      reading.append(text, bar);
+    };
+    fill(physicsView);
+    liveUpdaters.push(() => fill(physicsView));
+    return reading;
+  };
+
+  const ROW_READINGS: ReadonlyMap<string, () => HTMLElement> = new Map([
+    ['chassis.massTrimPercent', renderMassReading],
+    ['powertrain.drivenAxles', renderWeightDistributionReading],
+  ]);
 
   // ---- parameter rows (with in-place live updaters!) --------------------------------------------------------
   const renderRow = (definition: DescribedParameter, current: SessionSnapshot, keys: ReturnType<typeof errorKeys>): HTMLElement => {
@@ -334,6 +579,8 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
           },
           `${inputId}-label`,
         );
+        const columns = FOUR_CHOICE_GRID_COLUMNS.get(definition.key);
+        if (columns) grid.element.classList.replace('grid-cols-3', columns);
         grid.setSelected(String(value));
         grids.set(definition.key, grid);
         for (const choice of grid.values) {
@@ -352,37 +599,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       }
       case 'float':
       case 'int': {
-        const numeric = typeof value === 'number' ? value : definition.defaultValue;
-        const wrap = createEl('div', 'flex items-center gap-2.5');
-        const range = createEl('input', 'flex-1 cursor-pointer');
-        range.type = 'range';
-        range.min = String(definition.min);
-        range.max = String(definition.max);
-        range.step = String(definition.step);
-        range.value = String(numeric);
-        range.setAttribute('aria-label', `${definition.label} slider`);
-        const number = createEl('input', `w-20 px-2 py-1 text-xs font-mono tabular-nums text-right bg-slate-50 dark:bg-[#11151d] border rounded-lg text-slate-800 dark:text-slate-100 ${isPrimary ? 'border-red-500 dark:border-red-400' : 'border-slate-200 dark:border-slate-700 focus:border-[#0f6858] dark:focus:border-teal-400'}`);
-        number.id = inputId;
-        number.type = 'number';
-        number.min = String(definition.min);
-        number.max = String(definition.max);
-        number.step = String(definition.step);
-        number.value = String(numeric);
-        if (isPrimary) number.setAttribute('aria-invalid', 'true');
-        range.addEventListener('pointerdown', () => callbacks.onFocusParameter?.(definition.key));
-        range.addEventListener('input', () => {
-          number.value = range.value;
-        });
-        range.addEventListener('change', () => patch(definition.key, Number(range.value)));
-        number.addEventListener('focus', () => callbacks.onFocusParameter?.(definition.key));
-        number.addEventListener('change', () => patch(definition.key, Number(number.value)));
-        liveUpdaters.push((snap) => {
-          const nextNum = typeof snap.recipe.parameters[definition.key] === 'number' ? Number(snap.recipe.parameters[definition.key]) : definition.defaultValue;
-          if (document.activeElement !== range) range.value = String(nextNum);
-          if (document.activeElement !== number) number.value = String(nextNum);
-        });
-        wrap.append(range, number);
-        row.appendChild(wrap);
+        row.appendChild(renderNumericControl(definition, current, isPrimary, inputId));
         break;
       }
       case 'bool': {
@@ -480,6 +697,8 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
         break;
       }
     }
+    const reading = ROW_READINGS.get(definition.key);
+    if (reading) row.appendChild(reading());
     return row;
   };
 
@@ -971,6 +1190,29 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     content.appendChild(card);
   };
 
+  const focusParameter = (key: string): void => {
+    const description = describe();
+    const definition = description?.parameters.find((param) => param.key === key && param.visible);
+    if (!definition) return;
+    activeTab = PARAMETER_GROUP_TABS[definition.group];
+    collapsed.delete(definition.group);
+    renderedStructure = '';
+    syncPanel();
+    const row = content.querySelector<HTMLElement>(`[data-param-row="${CSS.escape(key)}"]`);
+    if (row) {
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      row.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+      row.classList.remove('studio-focus-flash');
+      void row.offsetWidth;
+      row.classList.add('studio-focus-flash');
+      const control = row.querySelector<HTMLElement>(
+        'input, button[role="radio"][tabindex="0"], button[role="radio"], button[role="switch"], select',
+      );
+      control?.focus({ preventScroll: true });
+    }
+    callbacks.onFocusParameter?.(key);
+  };
+
   const renderBanner = (): void => {
     const blocking = errors.filter((diagnostic) => diagnostic.severity === 'error');
     const notes = (snapshot?.diagnostics ?? []).filter((diagnostic) => diagnostic.severity !== 'error');
@@ -993,11 +1235,72 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       content.appendChild(banner);
     }
     for (const note of notes) {
-      const line = createEl('div', `rounded-xl border px-3 py-2 text-[11px] leading-snug ${note.severity === 'warning' ? 'border-amber-300 bg-amber-50/70 text-amber-900 dark:bg-amber-950/25 dark:text-amber-100 dark:border-amber-500/40' : 'border-slate-200 bg-slate-50 text-slate-600 dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700'}`);
+      const tone = note.severity === 'warning' ? 'border-amber-300 bg-amber-50/70 text-amber-900 dark:bg-amber-950/25 dark:text-amber-100 dark:border-amber-500/40' : 'border-slate-200 bg-slate-50 text-slate-600 dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700';
+      const text = note.hint ? `${note.message} ${note.hint}` : note.message;
+      if (FOCUSABLE_WARNING_CODES.has(note.code)) {
+        const target = pathKey(note.path);
+        const link = createEl('button', `block w-full cursor-pointer rounded-xl border px-3 py-2 text-left text-[11px] leading-snug transition-colors hover:brightness-95 ${tone}`);
+        link.type = 'button';
+        link.dataset['warningCode'] = note.code;
+        link.append(document.createTextNode(`${text} `), createEl('strong', 'font-semibold underline underline-offset-2', 'Ir ao controle'));
+        link.addEventListener('click', () => focusParameter(target));
+        content.appendChild(link);
+        continue;
+      }
+      const line = createEl('div', `rounded-xl border px-3 py-2 text-[11px] leading-snug ${tone}`);
       line.setAttribute('role', 'status');
-      line.textContent = note.hint ? `${note.message} ${note.hint}` : note.message;
+      line.textContent = text;
       content.appendChild(line);
     }
+  };
+
+  // ---- "Ficha técnica" card at the end of the Chassi tab ------------------------------------------------------------
+  const HEADLINE_DELAY_MILLISECONDS = 200;
+  let headlineTimer: number | undefined;
+  /** Last full reading (with the straight-line run) and the recipe it belongs to, so a rebuild repaints it at once. */
+  let headlineCache: { readonly key: string; readonly view: PhysicsDescription } | null = null;
+  const renderTechSheetCard = (): void => {
+    const card = createEl('section', 'rounded-xl border overflow-hidden bg-white dark:bg-[#191f2b] border-slate-200/90 dark:border-slate-700/80');
+    const head = createEl('div', 'px-3.5 py-2.5 border-b bg-slate-50/80 dark:bg-[#1d2432] border-slate-200/70 dark:border-slate-700/70');
+    head.appendChild(createEl('h3', 'text-xs font-semibold text-slate-800 dark:text-slate-100', 'Ficha técnica'));
+    const body = createEl('div', 'px-3.5 py-3 space-y-3');
+    const numbers = createEl('dl', 'grid grid-cols-2 gap-x-3 gap-y-2');
+    const paintNumbers = (view: PhysicsDescription | null): void => {
+      numbers.replaceChildren();
+      if (!view) return;
+      for (const headline of headlineNumbersOf(view)) {
+        const item = createEl('div', 'min-w-0');
+        item.append(createEl('dt', 'text-[10.5px] font-medium text-slate-500 dark:text-slate-400', headline.label), createEl('dd', 'font-mono text-[13px] tabular-nums text-slate-900 dark:text-slate-100', headline.text));
+        numbers.appendChild(item);
+      }
+    };
+    const refreshNumbers = (snap: SessionSnapshot): void => {
+      const key = `${snap.recipe.generatorId}:${JSON.stringify(snap.recipe.parameters)}`;
+      if (headlineCache?.key === key) {
+        paintNumbers(headlineCache.view);
+        return;
+      }
+      paintNumbers(physicsView);
+      window.clearTimeout(headlineTimer);
+      // The straight-line run is the costly part, so it waits until the sliders stop moving.
+      headlineTimer = window.setTimeout(() => {
+        const result = registry.dispatch<PhysicsDescription>('physics.describe', {});
+        if (!result.ok || !result.data) return;
+        headlineCache = { key, view: result.data };
+        paintNumbers(result.data);
+      }, HEADLINE_DELAY_MILLISECONDS);
+    };
+    refreshNumbers(snapshot ?? agent.getSnapshot());
+    liveUpdaters.push((snap) => refreshNumbers(snap));
+    body.append(numbers, createEl('p', 'text-[11px] text-slate-500 dark:text-slate-400', 'Valores derivados da receita atual. 0–100 e velocidade máxima são simulações, não medições.'));
+    if (callbacks.onOpenTechSheet) {
+      const open = createEl('button', 'w-full px-3 py-2 rounded-lg border border-[#0f6858] dark:border-teal-400 text-xs font-semibold text-[#0f6858] dark:text-teal-300 hover:bg-[#e9f5f2] dark:hover:bg-teal-950/35 transition-colors cursor-pointer', 'Ver ficha técnica');
+      open.type = 'button';
+      open.addEventListener('click', () => callbacks.onOpenTechSheet?.(open));
+      body.appendChild(open);
+    }
+    card.append(head, body);
+    content.appendChild(card);
   };
 
   const restoreFocus = (before: Element | null): void => {
@@ -1016,6 +1319,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     subtitle.textContent = 'Configuração e Modelos do Veículo';
     if (!description) return;
 
+    physicsView = activeTab === 'dynamics' ? (registry.dispatch<PhysicsDescription>('physics.describe', { includePerformance: false }).data ?? null) : null;
     const nextStructure = computeStructureSignature(description, snapshot);
     if (nextStructure === renderedStructure && liveUpdaters.length > 0) {
       // Zero-flicker fast path: update every mounted control in place without touching the DOM tree!
@@ -1025,6 +1329,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     }
 
     // Full structural rebuild (only when switching tabs, family, visibility, collapse state, or error state)
+    window.clearTimeout(headlineTimer);
     const scrollTop = content.scrollTop;
     const focused = document.activeElement;
     grids = new Map();
@@ -1035,8 +1340,12 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     if (activeTab === 'models') renderModels(description, snapshot);
     else if (activeTab === 'animation') renderAnimation();
     else {
-      renderSections(TAB_GROUPS[activeTab], description, snapshot);
+      const rendered = renderSections(TAB_GROUPS[activeTab], description, snapshot);
       if (activeTab === 'appearance') renderTechnical(snapshot);
+      if (activeTab === 'dynamics') {
+        if (rendered === 0) content.appendChild(createEl('p', 'text-xs text-slate-500 dark:text-slate-400', 'Esta família ainda não tem chassi configurável.'));
+        else renderTechSheetCard();
+      }
     }
     renderedStructure = nextStructure;
     content.scrollTop = scrollTop;
@@ -1060,28 +1369,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       searchQuery = query;
       if (activeTab === 'models') refreshPresetFilter?.();
     },
-    focusParameterInPanel(key) {
-      const description = describe();
-      const definition = description?.parameters.find((param) => param.key === key && param.visible);
-      if (!definition) return;
-      activeTab = PARAMETER_GROUP_TABS[definition.group];
-      collapsed.delete(definition.group);
-      renderedStructure = '';
-      syncPanel();
-      const row = content.querySelector<HTMLElement>(`[data-param-row="${CSS.escape(key)}"]`);
-      if (row) {
-        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        row.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
-        row.classList.remove('studio-focus-flash');
-        void row.offsetWidth;
-        row.classList.add('studio-focus-flash');
-        const control = row.querySelector<HTMLElement>(
-          'input, button[role="radio"][tabindex="0"], button[role="radio"], button[role="switch"], select',
-        );
-        control?.focus({ preventScroll: true });
-      }
-      callbacks.onFocusParameter?.(key);
-    },
+    focusParameterInPanel: focusParameter,
     setPresetThumbnail(presetId, dataUrl) {
       presetThumbs.set(presetId, dataUrl);
       const stage = content.querySelector<HTMLElement>(`[data-thumb-key="${CSS.escape(presetId)}"]`);

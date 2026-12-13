@@ -186,11 +186,22 @@ function slipAnglesOf(dynamics: DriveDynamics, motion: DynamicsMotion): SlipAngl
 /** Below the minimum slip speed the slip angle means nothing: the lateral forces fade out and the kinematic model takes over. */
 const kinematicBlendOf = (aheadSpeedMetersPerSecond: number): number => clamp(Math.abs(aheadSpeedMetersPerSecond) / MINIMUM_SLIP_SPEED_METERS_PER_SECOND, 0, 1);
 
-const resistanceNewtonsOf = (dynamics: DriveDynamics, aheadSpeedMetersPerSecond: number): number =>
-  -(
+/** Air drag on the whole car plus rolling resistance summed per axle, each with its surface multiplier. */
+function resistanceNewtonsOf(
+  dynamics: DriveDynamics,
+  aheadSpeedMetersPerSecond: number,
+  axleLoadsNewtons: AxlePair,
+  rollingResistanceFactors: WheelPair,
+): number {
+  const rollingNewtons =
+    (axleLoadsNewtons[0] * rollingResistanceFactors[0] + axleLoadsNewtons[1] * rollingResistanceFactors[1]) *
+    dynamics.rollingResistanceCoefficient *
+    Math.sign(aheadSpeedMetersPerSecond);
+  return -(
     0.5 * AIR_DENSITY_KILOGRAMS_PER_CUBIC_METER * dynamics.dragAreaSquareMeters * aheadSpeedMetersPerSecond * Math.abs(aheadSpeedMetersPerSecond) +
-    dynamics.rollingResistanceCoefficient * weightNewtonsOf(dynamics) * Math.sign(aheadSpeedMetersPerSecond)
+    rollingNewtons
   );
+}
 
 function revolutionsForDisplay(dynamics: DriveDynamics, mode: PedalMode, gearIndex: number, speedMetersPerSecond: number): number {
   const { idleRevolutionsPerMinute, redlineRevolutionsPerMinute } = dynamics.drivetrain.engine;
@@ -210,10 +221,12 @@ interface AxleSetInput {
   readonly motion: DynamicsMotion;
   readonly demand: LongitudinalDemand;
   readonly axleLoadsNewtons: AxlePair;
+  /** Friction share each axle keeps on its surface (front, rear). */
+  readonly frictionFactors: WheelPair;
 }
 
 /** Forces of both axles: the lateral load transfer is split by the static weight of each axle and the handbrake softens the rear tires. */
-function axleSetOf({ dynamics, controls, motion, demand, axleLoadsNewtons }: AxleSetInput): AxleSet {
+function axleSetOf({ dynamics, controls, motion, demand, axleLoadsNewtons, frictionFactors }: AxleSetInput): AxleSet {
   const rollTransferNewtons = (dynamics.massKilograms * motion.previousLateralAccelerationMetersPerSecondSquared * dynamics.centerOfMassHeightMeters) / dynamics.averageTrackMeters;
   const slip = slipAnglesOf(dynamics, motion);
   const cornering = (motion.aheadSpeedMetersPerSecond < 0 ? -1 : 1) * kinematicBlendOf(motion.aheadSpeedMetersPerSecond);
@@ -223,13 +236,13 @@ function axleSetOf({ dynamics, controls, motion, demand, axleLoadsNewtons }: Axl
       wheelLoadsNewtons: wheelLoadsOf(axleLoadsNewtons[0], rollTransferNewtons * dynamics.frontWeightFraction),
       longitudinalDemandNewtons: demand.axleNewtons[0],
       lateralDemandNewtons: cornering * dynamics.frontCorneringStiffnessNewtonsPerRadian * slip.front,
-      frictionCoefficient: dynamics.frictionCoefficient,
+      frictionCoefficient: dynamics.frictionCoefficient * frictionFactors[0],
     }),
     rear: axleForcesOf({
       wheelLoadsNewtons: wheelLoadsOf(axleLoadsNewtons[1], rollTransferNewtons * (1 - dynamics.frontWeightFraction)),
       longitudinalDemandNewtons: demand.axleNewtons[1],
       lateralDemandNewtons: cornering * rearStiffnessScale * dynamics.rearCorneringStiffnessNewtonsPerRadian * slip.rear,
-      frictionCoefficient: dynamics.frictionCoefficient,
+      frictionCoefficient: dynamics.frictionCoefficient * frictionFactors[1],
     }),
   };
 }
@@ -240,14 +253,25 @@ interface BodyForces {
   readonly yawMomentNewtonMeters: number;
 }
 
+interface BodyForcesInput {
+  readonly dynamics: DriveDynamics;
+  readonly axles: AxleSet;
+  readonly motion: DynamicsMotion;
+  readonly axleLoadsNewtons: AxlePair;
+  readonly rollingResistanceFactors: WheelPair;
+}
+
 /** The front wheel plane is turned by the steering, so its forces reach the body rotated by that angle. */
-function bodyForcesOf(dynamics: DriveDynamics, axles: AxleSet, motion: DynamicsMotion): BodyForces {
+function bodyForcesOf({ dynamics, axles, motion, axleLoadsNewtons, rollingResistanceFactors }: BodyForcesInput): BodyForces {
   const steerCosine = Math.cos(motion.steerAngleRadians);
   const steerSine = Math.sin(motion.steerAngleRadians);
   const frontForwardNewtons = axles.front.longitudinalNewtons * steerCosine - axles.front.lateralNewtons * steerSine;
   const frontLeftNewtons = axles.front.longitudinalNewtons * steerSine + axles.front.lateralNewtons * steerCosine;
   return {
-    forwardNewtons: frontForwardNewtons + axles.rear.longitudinalNewtons + resistanceNewtonsOf(dynamics, motion.aheadSpeedMetersPerSecond),
+    forwardNewtons:
+      frontForwardNewtons +
+      axles.rear.longitudinalNewtons +
+      resistanceNewtonsOf(dynamics, motion.aheadSpeedMetersPerSecond, axleLoadsNewtons, rollingResistanceFactors),
     leftNewtons: frontLeftNewtons + axles.rear.lateralNewtons,
     yawMomentNewtonMeters: dynamics.centerOfMassToFrontAxleMeters * frontLeftNewtons - dynamics.centerOfMassToRearAxleMeters * axles.rear.lateralNewtons,
   };
@@ -297,18 +321,20 @@ function equivalentMassOf(dynamics: DriveDynamics, mode: PedalMode, gearIndex: n
   return dynamics.massKilograms * rotationalMassFactor(overallGearRatio(dynamics.drivetrain.gearing, mode === 'reverse' ? 0 : gearIndex));
 }
 
-export function stepDriveDynamics({ dynamics, controls, motion, dtSeconds }: DynamicsStepInput): DynamicsStepResult {
+export function stepDriveDynamics({ dynamics, controls, motion, dtSeconds, surface }: DynamicsStepInput): DynamicsStepResult {
   const ahead = motion.aheadSpeedMetersPerSecond;
   const speed = Math.abs(ahead);
   const mode = pedalModeOf(controls, ahead);
   const gearIndex = selectGear(dynamics, motion.gearIndex, speed);
   const axleLoadsNewtons = axleLoadsOf(dynamics, motion.previousLongitudinalAccelerationMetersPerSecondSquared);
   const demand = longitudinalDemandOf({ dynamics, controls, mode, aheadSpeedMetersPerSecond: ahead, gearIndex, axleLoadsNewtons });
-  const axles = axleSetOf({ dynamics, controls, motion, demand, axleLoadsNewtons });
+  const frictionFactors: WheelPair = surface?.frictionFactors ?? [1, 1];
+  const rollingResistanceFactors: WheelPair = surface?.rollingResistanceFactors ?? [1, 1];
+  const axles = axleSetOf({ dynamics, controls, motion, demand, axleLoadsNewtons, frictionFactors });
   const next = integrateMotion({
     dynamics,
     motion,
-    forces: bodyForcesOf(dynamics, axles, motion),
+    forces: bodyForcesOf({ dynamics, axles, motion, axleLoadsNewtons, rollingResistanceFactors }),
     equivalentMassKilograms: equivalentMassOf(dynamics, mode, gearIndex),
     isDriveForceApplied: demand.isDriveForceApplied,
     dtSeconds,

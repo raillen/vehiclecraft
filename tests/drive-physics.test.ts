@@ -16,7 +16,7 @@ import {
   type DriveInput,
   type DriveState,
 } from '../src/model/play/drive-physics';
-import { TRACK_WALLS } from '../src/model/play/track';
+import { surfaceAt, TRACK_START, TRACK_WALLS } from '../src/model/play/track';
 import { generateValid, PRESETS, presetRecipe, recipeWith } from './helpers';
 
 const STEPS_PER_SECOND = Math.round(1 / PHYSICS_STEP);
@@ -47,12 +47,15 @@ function dynamicsOf(driven: DriveBody): DriveDynamics {
 /** Heading 0 looks along +Z, so a car at `speed` just has `vz`. */
 const atRest = (speed = 0): DriveState => ({ x: 0, z: 0, heading: 0, vx: 0, vz: speed, steer: 0, ...AT_REST_DRIVE_TELEMETRY });
 
-const step = (state: DriveState, input: Partial<DriveInput>, driven: DriveBody = body): DriveState =>
-  stepDrive({ state, input: { ...NO_DRIVE_INPUT, ...input }, body: driven, walls: [] });
+/** Layer A/B measure the car on asphalt only: the surface is injected constant, position stays irrelevant. */
+const ASPHALT_SURFACE = surfaceAt(TRACK_START.x, TRACK_START.z);
+type SurfaceOf = (x: number, z: number) => ReturnType<typeof surfaceAt>;
+const step = (state: DriveState, input: Partial<DriveInput>, driven: DriveBody = body, surfaceOf: SurfaceOf = () => ASPHALT_SURFACE): DriveState =>
+  stepDrive({ state, input: { ...NO_DRIVE_INPUT, ...input }, body: driven, walls: [], surfaceOf });
 
-function advance(state: DriveState, input: Partial<DriveInput>, seconds: number, driven: DriveBody = body): DriveState {
+function advance(state: DriveState, input: Partial<DriveInput>, seconds: number, driven: DriveBody = body, surfaceOf?: SurfaceOf): DriveState {
   let next = state;
-  for (let count = 0; count < seconds * STEPS_PER_SECOND; count += 1) next = step(next, input, driven);
+  for (let count = 0; count < seconds * STEPS_PER_SECOND; count += 1) next = step(next, input, driven, surfaceOf);
   return next;
 }
 
@@ -106,10 +109,12 @@ function steadyTurn(driven: DriveBody, kilometersPerHour: number, steerFraction:
   return { radiusMeters: distance / Math.abs(heading), yawRate: heading / (STEADY_TURN_SECONDS - STEADY_TURN_SETTLED_FROM_SECONDS) };
 }
 
-/** Seconds a held key takes to bring the wheels to 63 % of the range at that speed. */
+/** Seconds a held key takes to bring the wheels to 63 % of the range at that speed (grip cap included, as the car steers). */
 function steerResponseSeconds(driven: DriveBody, kilometersPerHour: number): number {
   const target = kilometersPerHour / KILOMETERS_PER_HOUR;
-  const goal = 0.63 * steerRangeRadians(driven, target);
+  const dynamics = driven.dynamics;
+  const range = steerRangeRadians(driven, target, dynamics ? { frictionCoefficient: dynamics.frictionCoefficient, wheelbaseMeters: driven.wheelbase } : undefined);
+  const goal = 0.63 * range;
   let state = atRest(target);
   for (let count = 0; count < 2 * STEPS_PER_SECOND; count += 1) state = step(state, holdingSpeed(state, target), driven);
   for (let count = 1; count <= 2 * STEPS_PER_SECOND; count += 1) {
@@ -209,9 +214,13 @@ describe('layer B: the physics of the car against the dynamometer', () => {
 });
 
 describe('layer A: the feel the arcade car had', () => {
-  it('turns the wheels at the arcade rate: 63 % of the range in about 0.065 s at 60 km/h', () => {
+  it('turns the wheels at the arcade rate: 63 % of the grip-capped range at the arcade slew rate', () => {
+    const dynamics = dynamicsOf(body);
+    const range = steerRangeRadians(body, 60 / KILOMETERS_PER_HOUR, { frictionCoefficient: dynamics.frictionCoefficient, wheelbaseMeters: body.wheelbase });
+    const expectedSeconds = (0.63 * range) / 2.5; // 2.5 rad/s: the arcade steering slew rate, unchanged by the grip cap
     const seconds = steerResponseSeconds(body, 60);
-    assert.ok(seconds >= 0.052 && seconds <= 0.078, `${seconds}`);
+    // Two steps of slack: at the small capped range the response is only a few 1/120 s steps long.
+    assert.ok(seconds >= expectedSeconds * 0.8 && seconds <= expectedSeconds + 2 * PHYSICS_STEP, `${seconds} vs ${expectedSeconds}`);
   });
 
   it('half lock at 30 km/h draws a circle of about 10.8 m, within 15 %', () => {
@@ -327,7 +336,7 @@ describe('stability', () => {
   it('is deterministic: the same keys give the same state, bit for bit', () => {
     const drive = (): string => {
       const rng = createMulberry32(21);
-      let state = atRest();
+      let state: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0, ...AT_REST_DRIVE_TELEMETRY };
       for (let second = 0; second < 60; second += 1) {
         const input = { throttle: rng.nextFloat() < 0.8, brake: rng.nextFloat() < 0.15, left: rng.nextFloat() < 0.35, right: rng.nextFloat() < 0.35, handbrake: rng.nextFloat() < 0.1 };
         for (let count = 0; count < STEPS_PER_SECOND; count += 1) state = stepDrive({ state, input: { ...NO_DRIVE_INPUT, ...input }, body, walls: TRACK_WALLS });
@@ -340,7 +349,7 @@ describe('stability', () => {
   it('stays finite and under the top speed whatever the keys do, walls included', () => {
     for (const { name, driven } of COMPARED_CARS) {
       const rng = createMulberry32(12345);
-      let state = atRest();
+      let state: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0, ...AT_REST_DRIVE_TELEMETRY };
       for (let second = 0; second < 200; second += 1) {
         const input = { throttle: rng.nextFloat() < 0.8, brake: rng.nextFloat() < 0.15, left: rng.nextFloat() < 0.35, right: rng.nextFloat() < 0.35, handbrake: rng.nextFloat() < 0.1 };
         for (let count = 0; count < STEPS_PER_SECOND; count += 1) {
@@ -358,5 +367,28 @@ describe('stability', () => {
     const backing = advance(advance(atRest(), { throttle: true }, 2, arcade), { brake: true }, 6, arcade);
     assert.ok(forwardSpeed(backing) < -3 && forwardSpeed(backing) >= -6);
     assert.deepEqual({ ...backing, ...AT_REST_DRIVE_TELEMETRY }, backing, 'telemetry stays at rest');
+  });
+});
+
+describe('surfaces', () => {
+  it('grass cuts the launch grip and adds rolling drag', () => {
+    const grass = surfaceAt(1000, 1000);
+    assert.equal(grass.kind, 'grass');
+    const onGrass = (): SurfaceOf => () => grass;
+    const onAsphaltSpeed = forwardSpeed(advance(atRest(), { throttle: true }, 3));
+    const onGrassSpeed = forwardSpeed(advance(atRest(), { throttle: true }, 3, body, onGrass()));
+    assert.ok(onGrassSpeed < onAsphaltSpeed * 0.7, `${onGrassSpeed.toFixed(1)} vs ${onAsphaltSpeed.toFixed(1)} m/s`);
+  });
+
+  it('the steering range shrinks with the surface grip at speed', () => {
+    const dynamics = dynamicsOf(body);
+    const speed = 60 / KILOMETERS_PER_HOUR;
+    const asphaltRange = steerRangeRadians(body, speed, { frictionCoefficient: dynamics.frictionCoefficient, wheelbaseMeters: body.wheelbase });
+    const grass = surfaceAt(1000, 1000);
+    const grassRange = steerRangeRadians(body, speed, { frictionCoefficient: dynamics.frictionCoefficient * grass.frictionFactor, wheelbaseMeters: body.wheelbase });
+    assert.ok(grassRange < asphaltRange, `${grassRange} vs ${asphaltRange}`);
+    // The demand at the capped range stays within the front grip share.
+    const demanded = (speed * speed * Math.tan(asphaltRange)) / body.wheelbase;
+    assert.ok(demanded <= 0.9 * dynamics.frictionCoefficient * GRAVITY * 1.05, `${demanded} m/s²`);
   });
 });

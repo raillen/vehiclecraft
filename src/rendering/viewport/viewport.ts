@@ -31,6 +31,7 @@ import {
 } from '../../model/settings';
 import { buildPartsGroup, disposeGroupGeometry, type PartsGroup } from '../adapters/mesh-adapter';
 import { createMaterialFactory } from '../materials/material-factory';
+import { buildDynoScene, type DynoScene } from '../play/dyno-scene';
 import { buildTrackScene, type TrackScene } from '../play/track-scene';
 
 export interface CameraFocusTarget {
@@ -60,6 +61,26 @@ export interface ViewportFrameSize {
 /** Called after a render in which the camera (or its speed) changed, with a projector for world anchors. */
 export type ViewportFrameCallback = (projectAnchor: ProjectAnchor, viewportSize: ViewportFrameSize, isCameraMovingFast: boolean) => void;
 
+/** What the driving HUD shows, read from the real drive state; a field is null when the car has no dynamics to report it. */
+export interface DriveHudState {
+  readonly speedKilometersPerHour: number;
+  readonly reversing: boolean;
+  readonly revolutionsPerMinute: number | null;
+  readonly redlineRevolutionsPerMinute: number | null;
+  /** 0-based, as in the drive state; the HUD shows it plus one. */
+  readonly gearIndex: number | null;
+  readonly gearCount: number | null;
+  /** 0 = no grip used, 1 = at the friction limit; may exceed 1 while sliding (the drive model caps it at 4). */
+  readonly gripUtilization: number | null;
+  readonly slipping: boolean;
+}
+
+/** One frame of a dynamometer run: the driven wheels turn by `wheelAngleRadians` and the rollers run at `rollerSpeedKilometersPerHour`. */
+export interface DynoPlaybackFrame {
+  readonly wheelAngleRadians: number;
+  readonly rollerSpeedKilometersPerHour: number;
+}
+
 export interface ViewportController {
   setAsset(asset: AssetResult, reframe: boolean): void;
   /** Registers the per-frame projection callback (null clears it); fires only when the camera moved. */
@@ -83,6 +104,8 @@ export interface ViewportController {
   focusRegion(target: CameraFocusTarget): void;
   /** Keys held while driving on the circuit. */
   setDriveInput(input: DriveInput): void;
+  /** Spins the driven wheels and rollers of the dynamometer room; null puts everything back at rest. No effect outside the room. */
+  setDynoPlayback(frame: DynoPlaybackFrame | null): void;
   dispose(): void;
 }
 
@@ -312,6 +335,47 @@ const CHASE_VIEW: VectorTuple = [0.38, 0.5, -0.78];
 /** The camera turns this much later than the car, so the flank shows and the curve reads. */
 const CHASE_LAG_SECONDS = 0.6;
 
+const KILOMETERS_PER_HOUR_PER_METER_PER_SECOND = 3.6;
+const REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND = -0.1;
+/** Dynamometer room camera: direction from the car and how far back, so the rollers under the driven wheels read. */
+const DYNO_CAMERA_DIRECTION: VectorTuple = [0.95, 0.24, 0.46];
+const DYNO_CAMERA_DISTANCE_MULTIPLIER = 1.3;
+/** The car sits above the middle of the screen: the results chart takes the bottom, so the camera looks this share of the radius lower. */
+const DYNO_CAMERA_LOOK_DROP_RADIUS_FRACTION = 0.34;
+
+/** Everything the HUD needs from one drive step; cars without dynamics (arcade model) report only the speed. */
+function driveHudStateOf(state: DriveState, body: DriveBody, physics: AssetMetadata['physics']): DriveHudState {
+  const signedSpeed = forwardSpeed(state);
+  const speedKilometersPerHour = Math.abs(signedSpeed) * KILOMETERS_PER_HOUR_PER_METER_PER_SECOND;
+  const reversing = signedSpeed < REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND;
+  if (!body.dynamics || !physics) {
+    return { speedKilometersPerHour, reversing, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false };
+  }
+  return {
+    speedKilometersPerHour,
+    reversing,
+    revolutionsPerMinute: state.engineRevolutionsPerMinute,
+    redlineRevolutionsPerMinute: physics.engine.redlineRevolutionsPerMinute,
+    gearIndex: state.gearIndex,
+    gearCount: physics.gearing.gearRatios.length,
+    gripUtilization: state.gripUtilization,
+    slipping: state.slipping,
+  };
+}
+
+/** The `wheel-spin` pivots of the axle(s) the engine drives: the ones that turn on the rollers. Front is the end towards the forward axis. */
+function drivenWheelPivotIdentifiers(metadata: AssetMetadata): ReadonlySet<string> {
+  const wheels = metadata.pivots.filter((pivot) => pivot.role === 'wheel-spin');
+  const drivenAxles = metadata.physics?.drivenAxles ?? 'rear';
+  if (drivenAxles === 'all') return new Set(wheels.map((pivot) => pivot.id));
+  const [forwardX, forwardZ] = FORWARD_VECTORS[metadata.axes.forward];
+  const longitudinalOf = (pivot: NamedPivot): number => pivot.origin[0] * forwardX + pivot.origin[2] * forwardZ;
+  const positions = wheels.map(longitudinalOf);
+  const middle = (Math.min(...positions) + Math.max(...positions)) / 2;
+  const wantsFront = drivenAxles === 'front';
+  return new Set(wheels.filter((pivot) => longitudinalOf(pivot) > middle === wantsFront).map((pivot) => pivot.id));
+}
+
 function applyPivot(node: THREE.Object3D, pivot: NamedPivot, value: number, rest: THREE.Vector3): void {
   const axis = new THREE.Vector3(...pivot.axis).normalize();
   if (pivot.kind === 'rotation') node.quaternion.setFromAxisAngle(axis, THREE.MathUtils.degToRad(value));
@@ -327,7 +391,7 @@ function disposeOverlays(group: THREE.Group): void {
   });
 }
 
-export function createViewport(container: HTMLElement, onClipEnd: () => void = () => undefined, onSpeed: (metersPerSecond: number) => void = () => undefined): ViewportController {
+export function createViewport(container: HTMLElement, onClipEnd: () => void = () => undefined, onDriveHud: (state: DriveHudState) => void = () => undefined): ViewportController {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   const isSoftwareGl = detectSoftwareGl(renderer);
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
@@ -482,6 +546,9 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   let follow: { center: THREE.Vector3; heading: number; from: { position: THREE.Vector3; target: THREE.Vector3; zoom?: number }; userMoved: boolean } | null = null;
   /** Driving on the circuit; null in the studio. */
   let play: { scene: TrackScene; state: DriveState; chase: ChaseState; tick: number; pending: number; wheelAngle: number; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
+  /** In the dynamometer room; null in the studio and on the circuit. `drivenWheels` are the wheel-spin pivots the playback turns. */
+  let dyno: { scene: DynoScene; drivenWheels: ReadonlySet<string>; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
+  let dynoFrame: DynoPlaybackFrame | null = null;
   /** Mouse look while driving: drag to look around, it recentres by itself. */
   const look = { yaw: 0, pitch: 0, dragging: false };
   let driveInput: DriveInput = NO_DRIVE_INPUT;
@@ -648,6 +715,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     for (const pivot of lastAsset.metadata.pivots) {
       const node = current.pivots.get(pivot.id);
       if (!node || driven.has(pivot.id) || (play && (pivot.role === 'wheel-spin' || pivot.role === 'wheel-steer'))) continue;
+      if (dynoFrame && dyno?.drivenWheels.has(pivot.id)) continue;
       const from = pivotValues.get(pivot.id) ?? 0;
       let value = from;
       if (pivot.role === 'wheel-spin') {
@@ -841,8 +909,39 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     camera.fov = view.fov;
     camera.updateProjectionMatrix();
     camera.lookAt(controls.target);
-    onSpeed(forwardSpeed(play.state));
+    onDriveHud(driveHudStateOf(play.state, body, lastAsset.metadata.physics));
     return true;
+  };
+
+  const resetDynoDrivenWheels = (wheelIds: ReadonlySet<string>): void => {
+    if (!current || !lastAsset) return;
+    for (const pivot of lastAsset.metadata.pivots) {
+      const node = current.pivots.get(pivot.id);
+      if (!node || !wheelIds.has(pivot.id)) continue;
+      pivotValues.delete(pivot.id);
+      applyPivot(node, pivot, 0, restPositions.get(pivot.id) ?? node.position);
+    }
+  };
+
+  /** Turns the rollers and the driven wheels to the frame the room sent; nothing here moves on its own. */
+  const animateDyno = (): void => {
+    if (!dyno || !current || !lastAsset) return;
+    dyno.scene.setDriveState({
+      wheelAngleRadians: dynoFrame?.wheelAngleRadians ?? 0,
+      speedMetersPerSecond: (dynoFrame?.rollerSpeedKilometersPerHour ?? 0) / KILOMETERS_PER_HOUR_PER_METER_PER_SECOND,
+      reducedMotion: reducedMotion.matches,
+    });
+    if (!dynoFrame) {
+      resetDynoDrivenWheels(dyno.drivenWheels);
+      return;
+    }
+    const degrees = THREE.MathUtils.radToDeg(dynoFrame.wheelAngleRadians) % 360;
+    for (const pivot of lastAsset.metadata.pivots) {
+      const node = current.pivots.get(pivot.id);
+      if (!node || !dyno.drivenWheels.has(pivot.id)) continue;
+      pivotValues.set(pivot.id, degrees);
+      applyPivot(node, pivot, degrees, restPositions.get(pivot.id) ?? node.position);
+    }
   };
 
   // Free look: horizontal drag orbits, vertical drag tilts.
@@ -915,6 +1014,62 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     emitAzimuth();
   };
 
+  const buildDynoRoom = (asset: AssetResult): DynoScene =>
+    buildDynoScene({
+      bounds: asset.metadata.bounds,
+      pivots: asset.metadata.pivots,
+      drivenAxles: asset.metadata.physics?.drivenAxles ?? 'rear',
+      forwardAxis: asset.metadata.axes.forward,
+      maxAnisotropy,
+    });
+
+  const frameDynoRoom = (): void => {
+    const { center, radius } = boundsCenterAndRadius();
+    const goal = computeCameraGoal(center, radius, DYNO_CAMERA_DIRECTION, DYNO_CAMERA_DISTANCE_MULTIPLIER);
+    const drop = new THREE.Vector3(0, radius * DYNO_CAMERA_LOOK_DROP_RADIUS_FRACTION, 0);
+    goal.position.sub(drop);
+    goal.target.sub(drop);
+    moveCameraToGoal(goal, true);
+  };
+
+  /** Swaps the studio for the dynamometer room, as `setPlaying` does for the circuit; the camera and projection come back on exit. */
+  const setDynoRoom = (on: boolean): void => {
+    if (on === (dyno !== null) || (on && !lastAsset)) return;
+    cameraGoal = null;
+    if (on && lastAsset) {
+      stopFollow();
+      applyProjection('perspective', true);
+      const room = buildDynoRoom(lastAsset);
+      scene.add(room.group);
+      dyno = { scene: room, drivenWheels: drivenWheelPivotIdentifiers(lastAsset.metadata), from: { position: camera.position.clone(), target: controls.target.clone() } };
+      frameDynoRoom();
+    } else if (dyno) {
+      resetDynoDrivenWheels(dyno.drivenWheels);
+      scene.remove(dyno.scene.group);
+      dyno.scene.dispose();
+      camera.position.copy(dyno.from.position);
+      controls.target.copy(dyno.from.target);
+      dyno = null;
+      dynoFrame = null;
+      controls.update();
+      if (!play) applyProjection(settings.cameraProjection, false);
+    }
+    emitAzimuth();
+    requestRender();
+  };
+
+  /** A regenerated car keeps the room open: the rollers follow its new wheels and the playback restarts from rest. */
+  const rebuildDynoRoom = (asset: AssetResult): void => {
+    if (!dyno) return;
+    resetDynoDrivenWheels(dyno.drivenWheels);
+    scene.remove(dyno.scene.group);
+    dyno.scene.dispose();
+    const room = buildDynoRoom(asset);
+    scene.add(room.group);
+    dyno = { ...dyno, scene: room, drivenWheels: drivenWheelPivotIdentifiers(asset.metadata) };
+    dynoFrame = null;
+  };
+
   const scheduleNext = (delayMs: number): void => {
     if (disposed || frameRequest !== 0 || softPaceTimer !== 0) return;
     if (delayMs > 0) {
@@ -949,6 +1104,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     const playing = animateClip(now);
     // After the clip step, which parks the car at the studio origin.
     const driving = animatePlay(now);
+    animateDyno();
     // Orbit controls would fight the chase camera.
     const moving = play ? false : controls.update();
     renderer.render(scene, activeCamera);
@@ -1122,6 +1278,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       current = next;
       scene.add(next.root);
       lastAsset = asset;
+      rebuildDynoRoom(asset);
       // A regenerated car keeps the pose it had: pivots that survive start where they were, new ones at target.
       restPositions.clear();
       for (const [id, node] of next.pivots) restPositions.set(id, node.position.clone());
@@ -1134,7 +1291,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       contactShadow.position.copy(shadowHome);
       applyWireframe();
       rebuildOverlays();
-      if (shouldReframe && !play) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], isInitialAsset);
+      if (shouldReframe && !play && !dyno) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], isInitialAsset);
       forceFrameNotification = true;
       requestRender();
     },
@@ -1165,12 +1322,16 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       settings = next;
       controls.autoRotate = next.autoRotate;
       controls.autoRotateSpeed = 1.4;
-      grid.visible = next.showGrid && !next.playMode;
+      grid.visible = next.showGrid && !next.playMode && !next.dynoMode;
       applyBackground();
       applyNavigationTool(next.navigationTool);
       // After the background, whose fog the circuit stretches.
+      // Exit the old exclusive mode before entering the new one so camera save/restore never crosses.
+      if (!next.dynoMode) setDynoRoom(false);
       setPlaying(next.playMode);
-      if (!next.playMode) applyProjection(next.cameraProjection, false);
+      if (next.dynoMode) setDynoRoom(true);
+      grid.visible = next.showGrid && !next.playMode && !next.dynoMode;
+      if (!next.playMode && !next.dynoMode) applyProjection(next.cameraProjection, false);
       applyWireframe();
       if (overlaysChanged) rebuildOverlays();
       requestRender();
@@ -1183,10 +1344,16 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     zoomOut: () => zoomBy(1.25),
     // Studio framing looks at the origin, where the car is not while driving.
     reframe: () => {
-      if (!play) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], false);
+      if (dyno) frameDynoRoom();
+      else if (!play) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], false);
     },
     setDriveInput(next) {
       driveInput = next;
+      requestRender();
+    },
+    setDynoPlayback(frame) {
+      if (!dyno) return;
+      dynoFrame = frame;
       requestRender();
     },
     setCameraPreset(preset) {
@@ -1233,6 +1400,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       controls.dispose();
       if (current) disposeGroupGeometry(current.root);
       play?.scene.dispose();
+      dyno?.scene.dispose();
       if (overlays) disposeOverlays(overlays);
       materials.dispose();
       shadowTexture.dispose();

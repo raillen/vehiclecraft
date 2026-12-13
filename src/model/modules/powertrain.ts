@@ -144,7 +144,7 @@ const POWERTRAIN_SCHEMA: readonly ParameterDefinition[] = [
     previewView: 'side',
     // An electric motor sits on the axle it drives, so the position carries no choice there.
     visibleWhen: (parameters) => parameters['powertrain.type'] !== 'electric',
-    group: 'powertrain',
+    group: 'chassis',
     affects: 'metadata',
     randomPolicy: 'weighted',
     subSeedComponent: 'powertrain:engine-position',
@@ -165,7 +165,7 @@ const POWERTRAIN_SCHEMA: readonly ParameterDefinition[] = [
     ],
     previewTags: [],
     previewView: 'side',
-    group: 'powertrain',
+    group: 'chassis',
     affects: 'metadata',
     randomPolicy: 'weighted',
     subSeedComponent: 'powertrain:driven-axles',

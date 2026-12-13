@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createStudioAgent, type ExportPayload } from '../src/agent/commands';
-import { exportAssetToGlb } from '../src/export/glb';
+import { exportAssetToGlb, parseGlb } from '../src/export/glb';
 import { createAssemblyBuilder } from '../src/generators/shared/assembly';
 import type { AssetResult, VehiclePhysicsSummary } from '../src/model/assets/contract';
 import { deriveCarDrivetrain } from '../src/model/families/ground/car/drivetrain';
@@ -129,11 +129,17 @@ describe('metadata.physics frame and scale', () => {
 });
 
 describe('metadata.physics stays out of everything else', () => {
-  it('does not reach the GLB, which writes explicit metadata fields only', () => {
+  it('reaches the GLB only under root extras.vehiclecraft.physics, without leaking into other nodes', () => {
     const asset = generateValid(presetRecipe(PRESETS[0] ?? assert.fail('no preset')));
     assert.ok(asset.metadata.physics);
-    const text = new TextDecoder().decode(exportAssetToGlb(asset));
-    for (const forbidden of ['physics', 'massKilograms', 'yawInertia', 'dragCoefficient']) assert.ok(!text.includes(forbidden), forbidden);
+    const json = parseGlb(exportAssetToGlb(asset)).json;
+    const nodes = json['nodes'] as { extras?: Record<string, unknown> }[];
+    const rootVehicleCraft = (nodes[0]?.extras as { vehiclecraft?: Record<string, unknown> } | undefined)?.vehiclecraft;
+    assert.deepStrictEqual(rootVehicleCraft?.['physics'], JSON.parse(JSON.stringify(asset.metadata.physics)));
+    for (const node of nodes.slice(1)) {
+      const nodeText = JSON.stringify(node.extras ?? {});
+      for (const forbidden of ['physics', 'massKilograms', 'yawInertia', 'dragCoefficient']) assert.ok(!nodeText.includes(forbidden), forbidden);
+    }
   });
 
   it('is not a parameter: the schema has no physics key and the recipe carries no copy of the record', () => {

@@ -4,9 +4,16 @@
 // Fase 4a: the floor of the SUV mass range and the center-of-mass fractions were recalibrated against primary sources
 // (docs/research/fisica-veicular.md §6, gaps 1 and 2); densities, the other ranges and travel/arch-gap thresholds stay `design-range`.
 import type { Diagnostic, ParameterRecord } from '../../../assets/contract';
-import { readNumber } from '../../../assets/parameter-schema';
-import { readChassisStructure, readMassTrimPercent } from '../../../modules/chassis';
-import { readDrivenAxles, readEnginePosition, readOutputClass, readPowertrainType } from '../../../modules/powertrain';
+import { readNumber, type RecommendedRange, type RecommendedRangeKey } from '../../../assets/parameter-schema';
+import { MASS_TRIM_MAX_PERCENT, MASS_TRIM_MIN_PERCENT, readChassisStructure, readMassTrimPercent } from '../../../modules/chassis';
+import {
+  readDrivenAxles,
+  readEnginePosition,
+  readOutputClass,
+  readPowertrainType,
+  type DrivenAxles,
+  type EnginePosition,
+} from '../../../modules/powertrain';
 import {
   readDampingRatio,
   readRideFrequencyHertz,
@@ -218,4 +225,67 @@ export function suspensionArchClashWarning(parameters: ParameterRecord): Diagnos
     hint: `Aumente "Folga da caixa de roda" para pelo menos ${minimumArchGapMillimeters} mm ou escolha outro curso em "Curso da suspensão".`,
     relatedPaths: ['car.archClearanceMm', 'suspension.travelClass'],
   };
+}
+
+/** Ride frequency and damping ratio a real car of each class is tuned to; `design-range` until a primary source replaces them. */
+const SUSPENSION_DESIGN_RANGES: Readonly<
+  Record<ProportionSegment, { readonly rideFrequencyHertz: readonly [number, number]; readonly dampingRatio: readonly [number, number] }>
+> = {
+  'hatch-city': { rideFrequencyHertz: [1.3, 1.55], dampingRatio: [0.3, 0.32] },
+  hatch: { rideFrequencyHertz: [1.35, 1.6], dampingRatio: [0.3, 0.32] },
+  sedan: { rideFrequencyHertz: [1.35, 1.6], dampingRatio: [0.3, 0.32] },
+  wagon: { rideFrequencyHertz: [1.3, 1.55], dampingRatio: [0.3, 0.32] },
+  'coupe-sport': { rideFrequencyHertz: [1.55, 1.85], dampingRatio: [0.35, 0.5] },
+  suv: { rideFrequencyHertz: [1.15, 1.45], dampingRatio: [0.28, 0.35] },
+  pickup: { rideFrequencyHertz: [1.05, 1.35], dampingRatio: [0.28, 0.38] },
+};
+
+const clampMassTrimPercent = (percent: number): number => Math.min(MASS_TRIM_MAX_PERCENT, Math.max(MASS_TRIM_MIN_PERCENT, percent));
+
+/** Trim values (whole percent, inside the slider) that keep the mass inside the class range; collapses to one end when the class is out of reach. */
+function massTrimRangeForClass(parameters: ParameterRecord, massClass: ProportionSegment, massKilograms: number): { min: number; max: number } {
+  const [minimumKilograms, maximumKilograms] = CAR_MASS_CLASSES[massClass].massRangeKilograms;
+  const untrimmedKilograms = massKilograms / (1 + readMassTrimPercent(parameters) / 100);
+  const lowPercent = (minimumKilograms / untrimmedKilograms - 1) * 100;
+  const highPercent = (maximumKilograms / untrimmedKilograms - 1) * 100;
+  const min = clampMassTrimPercent(Math.ceil(lowPercent));
+  const max = clampMassTrimPercent(Math.floor(highPercent));
+  if (min <= max) return { min, max };
+  const collapsed = lowPercent > MASS_TRIM_MAX_PERCENT
+    ? MASS_TRIM_MAX_PERCENT
+    : highPercent < MASS_TRIM_MIN_PERCENT
+      ? MASS_TRIM_MIN_PERCENT
+      : clampMassTrimPercent(Math.round((lowPercent + highPercent) / 2));
+  return { min: collapsed, max: collapsed };
+}
+
+/** The three sliders that carry a recommended band in `family.describe`: mass trim, ride frequency and damping ratio. */
+export function recommendedRangesFor(parameters: ParameterRecord): Readonly<Record<RecommendedRangeKey, RecommendedRange>> {
+  const { massClass, massKilograms } = deriveCarMassProperties(parameters);
+  const proportionSegment = classifyProportionSegment(parameters);
+  const suspensionSegment: ProportionSegment = proportionSegment ?? 'coupe-sport';
+  const formatLabel = (segment: ProportionSegment): string =>
+    proportionSegment ? CAR_MASS_CLASSES[segment].label : `${CAR_MASS_CLASSES[segment].label} (estilo de referência)`;
+  const massLabel = formatLabel(massClass);
+  const suspensionLabel = formatLabel(suspensionSegment);
+  const design = SUSPENSION_DESIGN_RANGES[suspensionSegment];
+  return {
+    'chassis.massTrimPercent': { ...massTrimRangeForClass(parameters, massClass, massKilograms), label: massLabel, provenance: 'derived', source: 'CAR_MASS_CLASSES' },
+    'suspension.rideFrequencyHertz': { min: design.rideFrequencyHertz[0], max: design.rideFrequencyHertz[1], label: suspensionLabel, provenance: 'design-range', source: 'design-range' },
+    'suspension.dampingRatio': { min: design.dampingRatio[0], max: design.dampingRatio[1], label: suspensionLabel, provenance: 'design-range', source: 'design-range' },
+  };
+}
+
+const ENGINE_POSITION_LABELS: Readonly<Record<EnginePosition, string>> = {
+  front: 'dianteiro',
+  'front-mid': 'recuado',
+  mid: 'central',
+  rear: 'traseiro',
+};
+const DRIVEN_AXLES_LABELS: Readonly<Record<DrivenAxles, string>> = { front: 'dianteira', rear: 'traseira', all: 'integral' };
+
+/** One line for the dyno room and `physics.describe`, e.g. "Motor recuado · tração traseira". */
+export function describeCarLayout(parameters: ParameterRecord): string {
+  const origin = readPowertrainType(parameters) === 'electric' ? 'Elétrico' : `Motor ${ENGINE_POSITION_LABELS[readEnginePosition(parameters)]}`;
+  return `${origin} · tração ${DRIVEN_AXLES_LABELS[readDrivenAxles(parameters)]}`;
 }

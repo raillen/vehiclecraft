@@ -60,7 +60,7 @@ const baseInput: DeriveSuspensionInput = {
 };
 
 describe('suspension module v1 and schema composition', () => {
-  it('declares suspension v1 and adds 5 metadata-only keys in the provisional powertrain group (110 total car parameters after the PR #5 merge; 112 after the Fase 3 powertrain v6 adds outputClass and gearingProfile)', () => {
+  it('declares suspension v1 and adds 5 metadata-only keys in the chassis group (110 total car parameters after the PR #5 merge; 112 after the Fase 3 powertrain v6 adds outputClass and gearingProfile)', () => {
     assert.equal(SUSPENSION_MODULE_VERSION, 1);
     assert.equal(car.schema.length, 112);
     const keys = [
@@ -74,7 +74,7 @@ describe('suspension module v1 and schema composition', () => {
       const definition = car.schema.find((candidate) => candidate.key === key);
       assert.ok(definition, key);
       assert.equal(definition.owner, 'suspension', key);
-      assert.equal(definition.group, 'powertrain', key);
+      assert.equal(definition.group, 'chassis', key);
       assert.equal(definition.affects, 'metadata', key);
       assert.ok(definition.subSeedComponent.startsWith('suspension:'), key);
       assert.equal(isParameterVisible(definition, car.createDefaultRecipe(0).parameters), true, key);

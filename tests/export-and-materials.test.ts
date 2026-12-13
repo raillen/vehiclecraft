@@ -195,3 +195,32 @@ describe('procedural textures (ADR-02)', () => {
     assert.ok(rowLuma(dirty.data, 1) - rowLuma(clean.data, 1) > rowLuma(dirty.data, 62) - rowLuma(clean.data, 62));
   });
 });
+
+describe('GLB physics extras', () => {
+  const embeddedExtras = (bytes: Uint8Array): Record<string, unknown> | undefined =>
+    (parseGlb(bytes).json['nodes'] as { extras?: { vehiclecraft?: Record<string, unknown> } }[])[0]?.extras?.vehiclecraft;
+
+  it('writes extras.vehiclecraft.physics equal to metadata.physics, whether the car is estimated, electric or out of the drag estimator', () => {
+    for (const presetId of ['car.evo-sedan', 'car.eletrico-urbano', 'car.formula-1']) {
+      const preset = PRESETS.find((candidate) => candidate.id === presetId);
+      assert.ok(preset, presetId);
+      const asset = generateValid(presetRecipe(preset, 1));
+      assert.ok(asset.metadata.physics, presetId);
+      assert.deepStrictEqual(embeddedExtras(exportAssetToGlb(asset))?.['physics'], JSON.parse(JSON.stringify(asset.metadata.physics)), presetId);
+    }
+  });
+
+  it('exports the same bytes twice: the summary is pure data, with no clock', () => {
+    const asset = generateValid(presetRecipe(PRESETS[0] ?? assert.fail('no preset'), 1));
+    assert.deepStrictEqual(exportAssetToGlb(asset), exportAssetToGlb(asset));
+  });
+
+  it('leaves the key out, and still exports, when the asset carries no physics', () => {
+    const asset = generateValid(presetRecipe(PRESETS[0] ?? assert.fail('no preset'), 1));
+    const { physics: _physics, ...metadata } = asset.metadata;
+    const extras = embeddedExtras(exportAssetToGlb({ ...asset, metadata }));
+    assert.ok(extras);
+    assert.equal('physics' in extras, false);
+    assert.ok(extras['recipe']);
+  });
+});

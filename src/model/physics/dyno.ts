@@ -1,4 +1,4 @@
-// Headless dynamometer and straight-line run (docs/PHYSICS_PLAN.md, Fase 3; the 3D dyno room and `physics.dyno` come in Fase 5).
+// Headless dynamometer and straight-line run (docs/PHYSICS_PLAN.md, Fase 3; `physics.dyno` and the dyno room of Fase 5 only play back what is computed here).
 // Pure and deterministic: no clock, no random source, no DOM. Every number comes in through a named input object.
 // Knows no family: the family hands in the mass, the drive layout, the tire and the engine (`deriveCarDrivetrain`).
 import type { DrivenAxles } from '../modules/powertrain';
@@ -16,10 +16,12 @@ import { GRAVITY_METERS_PER_SECOND_SQUARED } from './suspension';
 export const DYNO_STEP_SECONDS = 1 / 120;
 export const AIR_DENSITY_KILOGRAMS_PER_CUBIC_METER = 1.225;
 export const RUN_TIME_LIMIT_SECONDS = 60;
+/** Time between two samples of a straight-line run: 6 steps of the studio. */
+export const DEFAULT_SAMPLE_INTERVAL_SECONDS = 0.05;
 
 const KILOMETERS_PER_HOUR_PER_METER_PER_SECOND = 3.6;
-const ZERO_TO_HUNDRED_TARGET_KILOMETERS_PER_HOUR = 100;
-const QUARTER_MILE_METERS = 402.336;
+export const ZERO_TO_HUNDRED_TARGET_KILOMETERS_PER_HOUR = 100;
+export const QUARTER_MILE_METERS = 402.336;
 const TOP_SPEED_SWEEP_STEP_KILOMETERS_PER_HOUR = 0.1;
 const DYNO_CURVE_STEP_REVOLUTIONS_PER_MINUTE = 100;
 const ELECTRIC_DYNO_START_REVOLUTIONS_PER_MINUTE = 500;
@@ -223,18 +225,49 @@ interface RunMarks {
   quarterMileSpeedKilometersPerHour: number | null;
 }
 
-/** Explicit Euler at the studio step: position advances with the old speed, speed with the acceleration of this step. */
-function simulateRun(input: StraightLineRunInput): RunMarks {
+/** One point of the run: the state at the start of a step, with the gear and engine speed that step uses. */
+export interface StraightLineSample {
+  readonly timeSeconds: number;
+  readonly speedKilometersPerHour: number;
+  readonly distanceMeters: number;
+  readonly revolutionsPerMinute: number;
+  /** 0-based, as the `gearIndex` of the drive state; the UI adds 1 to show it. */
+  readonly gearIndex: number;
+}
+
+interface SimulatedRun {
+  readonly marks: RunMarks;
+  /** Empty when the run was not asked to sample. */
+  readonly samples: readonly StraightLineSample[];
+}
+
+/**
+ * Explicit Euler at the studio step: position advances with the old speed, speed with the acceleration of this step.
+ * `samplesEverySteps` only adds a read-only copy of the state: it never changes an operation that feeds the marks.
+ */
+function simulateRun(input: StraightLineRunInput, samplesEverySteps: number | null): SimulatedRun {
   const marks: RunMarks = { zeroToHundredSeconds: null, quarterMileSeconds: null, quarterMileSpeedKilometersPerHour: null };
+  const samples: StraightLineSample[] = [];
   const targetSpeedMetersPerSecond = toMetersPerSecond(ZERO_TO_HUNDRED_TARGET_KILOMETERS_PER_HOUR);
   const stepLimit = Math.round(RUN_TIME_LIMIT_SECONDS / DYNO_STEP_SECONDS);
   let speed = 0;
   let distance = 0;
   let gearIndex = 0;
   let previousAcceleration = 0;
-  for (let step = 0; step < stepLimit && (marks.zeroToHundredSeconds === null || marks.quarterMileSeconds === null); step += 1) {
+  let step = 0;
+  const sampleNow = (): void => {
+    samples.push({
+      timeSeconds: step * DYNO_STEP_SECONDS,
+      speedKilometersPerHour: toKilometersPerHour(speed),
+      distanceMeters: distance,
+      revolutionsPerMinute: curveRevolutionsPerMinute(input, gearIndex, speed),
+      gearIndex,
+    });
+  };
+  for (; step < stepLimit && (marks.zeroToHundredSeconds === null || marks.quarterMileSeconds === null); step += 1) {
     const time = step * DYNO_STEP_SECONDS;
     gearIndex = nextGearIndex(input, gearIndex, speed);
+    if (samplesEverySteps !== null && step % samplesEverySteps === 0) sampleNow();
     const engineForce = wheelTorqueNewtonMetersAt(input, gearIndex, curveRevolutionsPerMinute(input, gearIndex, speed)) / input.tireRadiusMeters;
     const tractionLimit = input.frictionCoefficient * drivenAxleLoadNewtons(input, previousAcceleration);
     const equivalentMass = input.massKilograms * rotationalMassFactor(overallGearRatio(input.gearing, gearIndex));
@@ -253,7 +286,8 @@ function simulateRun(input: StraightLineRunInput): RunMarks {
     distance = nextDistance;
     previousAcceleration = acceleration;
   }
-  return marks;
+  if (samplesEverySteps !== null) sampleNow();
+  return { marks, samples };
 }
 
 /** Highest speed (0.1 km/h sweep) at which some gear, between idle and the redline, still pulls at least as hard as the resistance. */
@@ -280,6 +314,51 @@ function findTopSpeedKilometersPerHour(input: StraightLineRunInput): number | nu
 /** 0–100 km/h, the quarter mile (402.336 m) and the top speed of a straight run from a standstill. */
 export function simulateStraightLineRun(input: StraightLineRunInput): StraightLineRunResult {
   validateRun(input);
-  const marks = simulateRun(input);
+  const { marks } = simulateRun(input, null);
   return { ...marks, topSpeedKilometersPerHour: findTopSpeedKilometersPerHour(input) };
+}
+
+/**
+ * The same run with its state every `sampleIntervalSeconds` (rounded to whole steps), plus one last sample where the run ended.
+ * The marks are exactly those of `simulateStraightLineRun`.
+ */
+export function simulateStraightLineRunWithSamples(
+  input: StraightLineRunInput,
+  sampleIntervalSeconds: number = DEFAULT_SAMPLE_INTERVAL_SECONDS,
+): StraightLineRunResult & { readonly samples: readonly StraightLineSample[] } {
+  validateRun(input);
+  if (!Number.isFinite(sampleIntervalSeconds) || sampleIntervalSeconds <= 0) throw new RangeError('Sample interval must be positive.');
+  const samplesEverySteps = Math.max(1, Math.round(sampleIntervalSeconds / DYNO_STEP_SECONDS));
+  const { marks, samples } = simulateRun(input, samplesEverySteps);
+  return { ...marks, topSpeedKilometersPerHour: findTopSpeedKilometersPerHour(input), samples };
+}
+
+export type StraightLineMark = 'zero-to-hundred' | 'quarter-mile';
+
+/**
+ * The samples up to a mark, ended by one exact sample at the mark: the time and the speed (or the distance) of the mark itself,
+ * the other of the two interpolated, the engine speed and gear of the sample before. A mark the run did not reach keeps every sample.
+ */
+export function clipSamplesToMark(
+  run: StraightLineRunResult & { readonly samples: readonly StraightLineSample[] },
+  mark: StraightLineMark,
+): readonly StraightLineSample[] {
+  const isQuarterMile = mark === 'quarter-mile';
+  const markSeconds = isQuarterMile ? run.quarterMileSeconds : run.zeroToHundredSeconds;
+  const markSpeed = isQuarterMile ? run.quarterMileSpeedKilometersPerHour : ZERO_TO_HUNDRED_TARGET_KILOMETERS_PER_HOUR;
+  if (markSeconds === null || markSpeed === null) return run.samples;
+  const nextIndex = run.samples.findIndex((sample) => sample.timeSeconds >= markSeconds);
+  const previous = run.samples[nextIndex - 1];
+  const next = run.samples[nextIndex];
+  if (!previous || !next) return run.samples;
+  const deltaTimeSeconds = next.timeSeconds - previous.timeSeconds;
+  const fraction = deltaTimeSeconds > 0 ? (markSeconds - previous.timeSeconds) / deltaTimeSeconds : 1;
+  const atMark: StraightLineSample = {
+    timeSeconds: markSeconds,
+    speedKilometersPerHour: markSpeed,
+    distanceMeters: isQuarterMile ? QUARTER_MILE_METERS : previous.distanceMeters + fraction * (next.distanceMeters - previous.distanceMeters),
+    revolutionsPerMinute: previous.revolutionsPerMinute,
+    gearIndex: previous.gearIndex,
+  };
+  return [...run.samples.slice(0, nextIndex), atMark];
 }

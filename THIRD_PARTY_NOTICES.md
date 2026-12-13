@@ -34,6 +34,8 @@ Os trechos portados (hash inteiro e ruído de `wear/01`, fbm e frente de ferruge
 
 Trechos copiados ou adaptados do PropCraft (PRNG, mesh-math, registro de comandos, diagnósticos, quantizador PS1, validação, randomizador, assembly e escritor GLB) e skills do PolyCraft pertencem ao mesmo autor; o PropCraft declara licença MIT no `package.json`.
 
+Assets de cenário da pista gerados em 13/12/2026 pelos geradores procedurais dos projetos irmãos, a pedido do mantenedor (autor dos três projetos; FloraGen e PolyCraft não registram licença nos repositórios): árvores cipreste/pinheiro/carvalho/jatobá pelos geradores do FloraGen (`src/rendering/play/trackside/tree-*.json`), poste `urban-led` e barril `painted-oil-drum` pelos geradores do PropCraft (`trackside/street-light.json`, `trackside/barrel.json`, MIT) e galpão/torre do PolyCraft exportados em GLB (`public/trackside/paddock.glb`, `tower.glb`). Os geradores em si não foram copiados — só as saídas geradas.
+
 ## Dependências npm (runtime)
 
 - three 0.187.0 — MIT

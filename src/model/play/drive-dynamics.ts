@@ -171,11 +171,21 @@ export interface DynamicsMotion {
   readonly previousLateralAccelerationMetersPerSecondSquared: number;
 }
 
+/** Per-axle surface multipliers sampled by the caller (the dynamics know no track): front first, rear second. */
+export interface DynamicsSurface {
+  /** Share of the tire friction coefficient each axle keeps on its surface (1 on asphalt). */
+  readonly frictionFactors: readonly [number, number];
+  /** Rolling-resistance multiplier of each axle's surface (1 on asphalt). */
+  readonly rollingResistanceFactors: readonly [number, number];
+}
+
 export interface DynamicsStepInput {
   readonly dynamics: DriveDynamics;
   readonly controls: DynamicsControls;
   readonly motion: DynamicsMotion;
   readonly dtSeconds: number;
+  /** Surfaces under the axles; absent means asphalt everywhere (every factor 1). */
+  readonly surface?: DynamicsSurface;
 }
 
 export interface DynamicsStepResult {

@@ -6,22 +6,17 @@ import { bakeTrackTexture, type TrackTextureKind } from '../src/core/materials/t
 import { createMulberry32 } from '../src/core/random/prng';
 import { chaseView, startChase, updateChase, type ChaseCar, type ChaseState } from '../src/model/play/chase-camera';
 import { AT_REST_DRIVE_TELEMETRY, BUMP_HEIGHT, driveBodyOf, forwardSpeed, groundHeight, groundHeightAtAxles, NO_DRIVE_INPUT, stepDrive, type DriveBody, type DriveInput, type DriveState } from '../src/model/play/drive-physics';
-import { TRACK_BUMPS, TRACK_INFIELD, TRACK_ISLAND, TRACK_OUTER, TRACK_START, TRACK_WALLS, type TrackPoint } from '../src/model/play/track';
+import { surfaceAt, TRACK_BUMPS, TRACK_GRAVEL_OUTER, TRACK_START, TRACK_WALLS, type TrackPoint } from '../src/model/play/track';
 import { generateValid, recipeWith } from './helpers';
 
 const body = driveBodyOf(generateValid(recipeWith({})).metadata);
 const arcadeBody: DriveBody = { ...body, dynamics: null };
 const parked: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0, ...AT_REST_DRIVE_TELEMETRY };
 
-const inside = (x: number, z: number, polygon: readonly TrackPoint[]): boolean => {
-  let odd = false;
-  polygon.forEach(([ax, az], index) => {
-    const [bx, bz] = polygon[(index + 1) % polygon.length] as TrackPoint;
-    if (az > z !== bz > z && x < ax + ((z - az) / (bz - az)) * (bx - ax)) odd = !odd;
-  });
-  return odd;
+const onAsphalt = (x: number, z: number): boolean => {
+  const kind = surfaceAt(x, z).kind;
+  return kind === 'asphalt' || kind === 'curb';
 };
-const onAsphalt = (x: number, z: number): boolean => inside(x, z, TRACK_OUTER) && !inside(x, z, TRACK_INFIELD) && !inside(x, z, TRACK_ISLAND);
 
 /** Drives a body with fixed input for `seconds`, with or without walls. */
 const driverOf = (driven: DriveBody) => {
@@ -35,9 +30,22 @@ const driverOf = (driven: DriveBody) => {
 };
 
 describe('circuit', () => {
-  it('starts on the asphalt, on three closed walls', () => {
-    assert.equal(TRACK_WALLS.length, 3);
+  it('starts on the asphalt, on two closed walls', () => {
+    assert.equal(TRACK_WALLS.length, 2);
     assert.ok(onAsphalt(TRACK_START.x, TRACK_START.z));
+  });
+
+  it('classifies the start straight, its gravel band and the far grass', () => {
+    assert.equal(surfaceAt(TRACK_START.x, TRACK_START.z).kind, 'asphalt');
+    // Midpoint between the outer wall and the gravel ring at the start straight.
+    const outerIndex = TRACK_WALLS[0]!.reduce((best, point, index) => (Math.hypot(point[0] - TRACK_START.x, point[1] - TRACK_START.z) < Math.hypot(TRACK_WALLS[0]![best]![0] - TRACK_START.x, TRACK_WALLS[0]![best]![1] - TRACK_START.z) ? index : best), 0);
+    const outerPoint = TRACK_WALLS[0]![outerIndex]!;
+    const gravelPoint = TRACK_GRAVEL_OUTER[outerIndex]!;
+    const midX = (outerPoint[0] + gravelPoint[0]) / 2;
+    const midZ = (outerPoint[1] + gravelPoint[1]) / 2;
+    assert.ok(Math.hypot(gravelPoint[0] - outerPoint[0], gravelPoint[1] - outerPoint[1]) > 2, 'gravel band has width at the start');
+    assert.equal(surfaceAt(midX, midZ).kind, 'gravel');
+    assert.equal(surfaceAt(TRACK_START.x + 400, TRACK_START.z + 400).kind, 'grass');
   });
 
   it('is nowhere too narrow for a car between two different walls', () => {
@@ -68,7 +76,8 @@ for (const { name, driver, brakeDropInHalfSecond, turnInOneSecond, speedCeiling 
   describe(`driving physics, ${name}`, () => {
     it('accelerates forward and stays under the top speed', () => {
       const quick = open(parked, { throttle: true }, 3);
-      assert.ok(forwardSpeed(quick) > 12 && quick.x > parked.x + 15, 'eastward');
+      const travelled = (quick.x - parked.x) * Math.sin(parked.heading) + (quick.z - parked.z) * Math.cos(parked.heading);
+      assert.ok(forwardSpeed(quick) > 12 && travelled > 15, `along the start heading: ${travelled.toFixed(1)} m`);
       assert.ok(forwardSpeed(open(parked, { throttle: true }, 60)) < speedCeiling);
     });
 
@@ -113,17 +122,21 @@ for (const { name, driver, brakeDropInHalfSecond, turnInOneSecond, speedCeiling 
     });
 
     it('slides along a wall hit at a shallow angle instead of stopping', () => {
-      // Heading east on the bottom straight, 20° into the infield wall: from rest it covers about 16 m in 3 s.
-      const state = run({ ...parked, x: -30, heading: Math.PI / 2 + 0.35 }, { throttle: true }, 3);
+      // On the start straight, 20° into the infield wall (left-hand side): from rest it covers some 16 m in 3 s.
+      const startX = TRACK_START.x - Math.sin(TRACK_START.heading) * 12;
+      const startZ = TRACK_START.z - Math.cos(TRACK_START.heading) * 12;
+      const state = run({ ...parked, x: startX, z: startZ, heading: TRACK_START.heading + 0.35 }, { throttle: true }, 3);
       assert.ok(onAsphalt(state.x, state.z));
-      assert.ok(forwardSpeed(state) > 8 && state.x > -15, `speed ${forwardSpeed(state).toFixed(1)}, x ${state.x.toFixed(1)}`);
+      const travelled = (state.x - startX) * Math.sin(TRACK_START.heading) + (state.z - startZ) * Math.cos(TRACK_START.heading);
+      assert.ok(forwardSpeed(state) > 8 && travelled > 12, `speed ${forwardSpeed(state).toFixed(1)}, travelled ${travelled.toFixed(1)}`);
     });
   });
 }
 
 describe('driving physics', () => {
-  it('keeps the arcade car exactly as it was before the physics, step by step', () => {
-    // Pinned from the Phase 4a code (825e9a8) with the same 400 random seconds as the asphalt test: 48 000 steps, no drift.
+  it('keeps the arcade car exactly reproducible, step by step', () => {
+    // Pinned at the Interlagos layout with per-axle surface factors (replaces the 825e9a8 pin on the first
+    // layout): the same 400 random seconds as the asphalt test, 48 000 steps, no drift.
     const rng = createMulberry32(7);
     const random = (): number => rng.nextFloat();
     let state = parked;
@@ -131,7 +144,7 @@ describe('driving physics', () => {
       const input = { throttle: random() < 0.8, brake: random() < 0.15, left: random() < 0.35, right: random() < 0.35, handbrake: random() < 0.1 };
       state = driverOf(arcadeBody).run(state, input, 1);
     }
-    const pinned = { x: -19.81468225174018, z: -11.717358953836674, heading: 2.12627596866073, vx: -0.07666532051590731, vz: -0.09243420419608132, steer: 0 };
+    const pinned = { x: 35.091204055024164, z: -12.510170766220924, heading: 5.263373728540693, vx: -4.91345600744769, vz: 3.0189057181809544, steer: 0 };
     for (const [field, value] of Object.entries(pinned)) assert.ok(Math.abs(state[field as keyof typeof pinned] - value) < 1e-9, `${field}: ${state[field as keyof typeof pinned]} vs ${value}`);
   });
 
@@ -162,12 +175,22 @@ describe('speed bumps', () => {
 
   it('tilts the car and costs speed', () => {
     const bump = TRACK_BUMPS[0]!;
-    const ride = groundHeightAtAxles(bump.x - 1.4, bump.z, bump.heading, body.wheelbase);
+    const directionX = Math.sin(bump.heading);
+    const directionZ = Math.cos(bump.heading);
+    const ride = groundHeightAtAxles(bump.x - directionX * 1.4, bump.z - directionZ * 1.4, bump.heading, body.wheelbase);
     assert.ok(ride.heightMeters > 0 && ride.slope > 0.03, `climbing: ${ride.slope}`);
-    const entering = (x: number): DriveState => ({ x, z: bump.z, heading: bump.heading, vx: 10, vz: 0, steer: 0, ...AT_REST_DRIVE_TELEMETRY });
+    const entering = (behindMeters: number): DriveState => ({
+      x: bump.x - directionX * behindMeters,
+      z: bump.z - directionZ * behindMeters,
+      heading: bump.heading,
+      vx: directionX * 10,
+      vz: directionZ * 10,
+      steer: 0,
+      ...AT_REST_DRIVE_TELEMETRY,
+    });
     for (const { name, driver } of DRIVEN_CARS) {
-      const crossing = driver.open(entering(bump.x - 3), {}, 0.7);
-      const flat = driver.open(entering(bump.x - 20), {}, 0.7);
+      const crossing = driver.open(entering(3), {}, 0.7);
+      const flat = driver.open(entering(20), {}, 0.7);
       assert.ok(forwardSpeed(crossing) < forwardSpeed(flat) - 0.3, `${name}: ${forwardSpeed(crossing)} vs ${forwardSpeed(flat)}`);
     }
   });

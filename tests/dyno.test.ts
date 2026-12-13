@@ -1,11 +1,20 @@
 // Headless dynamometer: engine and wheel pull, and the straight-line run from a standstill
 // (docs/PHYSICS_PLAN.md Fase 3; docs/vehicles/modules/powertrain.md "v6"; ADR-21).
-// The 3D dyno room and the `physics.dyno` command come in Fase 5; here only the pure core and the ground.car inputs.
+// `physics.dyno` and the dyno room only play back what is computed here (tests/physics-commands.test.ts); here the pure core and the ground.car inputs.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CAR_FALLBACK_DRAG_AREA_SQUARE_METERS, deriveCarDrivetrain, type CarDrivetrainProperties } from '../src/model/families/ground/car/drivetrain';
 import { GEARING_PROFILES, OUTPUT_CLASSES } from '../src/model/modules/powertrain';
-import { runDynoPull, simulateStraightLineRun, type StraightLineRunInput } from '../src/model/physics/dyno';
+import {
+  clipSamplesToMark,
+  DEFAULT_SAMPLE_INTERVAL_SECONDS,
+  DYNO_STEP_SECONDS,
+  QUARTER_MILE_METERS,
+  runDynoPull,
+  simulateStraightLineRun,
+  simulateStraightLineRunWithSamples,
+  type StraightLineRunInput,
+} from '../src/model/physics/dyno';
 import { revolutionsPerMinuteToRadiansPerSecond } from '../src/model/physics/engine';
 import { PRESETS, presetRecipe, recipeWith } from './helpers';
 
@@ -229,5 +238,92 @@ describe('sanity of the standard car (standard class, medium gearing)', () => {
       const seconds = simulateStraightLineRun(drivetrain.straightLineRunInput).zeroToHundredSeconds;
       assert.ok(seconds !== null && seconds >= 3 && seconds <= 13, `${preset.id}: ${seconds}`);
     }
+  });
+});
+
+describe('simulateStraightLineRunWithSamples', () => {
+  const sampled = (): ReturnType<typeof simulateStraightLineRunWithSamples> => simulateStraightLineRunWithSamples(baseRunInput());
+
+  it('keeps every mark of simulateStraightLineRun bit for bit: the collection never touches the arithmetic', () => {
+    const { samples: _samples, ...marks } = sampled();
+    assert.deepStrictEqual(marks, simulateStraightLineRun(baseRunInput()));
+  });
+
+  it('is bit-for-bit deterministic', () => {
+    assert.deepStrictEqual(sampled(), sampled());
+  });
+
+  it('starts at a standstill in first gear and spaces the samples 0.05 s apart, the last one being where the run ended', () => {
+    const { samples, zeroToHundredSeconds, quarterMileSeconds } = sampled();
+    assert.equal(DEFAULT_SAMPLE_INTERVAL_SECONDS, 0.05);
+    assert.deepStrictEqual(
+      { timeSeconds: samples[0]?.timeSeconds, speed: samples[0]?.speedKilometersPerHour, distance: samples[0]?.distanceMeters, gearIndex: samples[0]?.gearIndex },
+      { timeSeconds: 0, speed: 0, distance: 0, gearIndex: 0 },
+    );
+    assert.ok((samples[0]?.revolutionsPerMinute ?? 0) > 0);
+    for (let index = 1; index < samples.length - 1; index += 1) {
+      const gap = (samples[index]?.timeSeconds ?? 0) - (samples[index - 1]?.timeSeconds ?? 0);
+      assert.ok(Math.abs(gap - DEFAULT_SAMPLE_INTERVAL_SECONDS) < 1e-9, `sample ${index}: gap ${gap}`);
+    }
+    const last = samples[samples.length - 1];
+    assert.ok(last && zeroToHundredSeconds !== null && quarterMileSeconds !== null);
+    assert.ok(last.timeSeconds >= Math.max(zeroToHundredSeconds, quarterMileSeconds));
+  });
+
+  it('never goes back in time or distance, and shifts up through the gears', () => {
+    const { samples } = sampled();
+    samples.forEach((sample, index) => {
+      const previous = samples[index - 1];
+      if (!previous) return;
+      assert.ok(sample.timeSeconds > previous.timeSeconds, `time at ${index}`);
+      assert.ok(sample.distanceMeters >= previous.distanceMeters, `distance at ${index}`);
+      assert.ok(sample.gearIndex >= previous.gearIndex, `gear at ${index}`);
+    });
+    assert.ok(samples.some((sample) => sample.gearIndex > 0));
+  });
+
+  it('collects one sample per step when the interval is shorter than a step, and refuses an interval that makes no sense', () => {
+    const [first, second] = simulateStraightLineRunWithSamples(baseRunInput(), 0.001).samples;
+    assert.ok(first && second);
+    assert.ok(Math.abs(second.timeSeconds - first.timeSeconds - DYNO_STEP_SECONDS) < 1e-12);
+    for (const interval of [0, -0.05, Number.NaN, Number.POSITIVE_INFINITY]) {
+      assert.throws(() => simulateStraightLineRunWithSamples(baseRunInput(), interval), RangeError, String(interval));
+    }
+  });
+});
+
+describe('clipSamplesToMark', () => {
+  const run = simulateStraightLineRunWithSamples(baseRunInput());
+
+  it('ends the 0–100 on one exact sample of the mark, with the samples before it untouched', () => {
+    const clipped = clipSamplesToMark(run, 'zero-to-hundred');
+    const last = clipped[clipped.length - 1];
+    const previous = clipped[clipped.length - 2];
+    assert.ok(last && previous && run.zeroToHundredSeconds !== null);
+    assert.equal(last.timeSeconds, run.zeroToHundredSeconds);
+    assert.equal(last.speedKilometersPerHour, 100);
+    assert.ok(previous.timeSeconds < last.timeSeconds && previous.speedKilometersPerHour < 100);
+    assert.ok(last.distanceMeters >= previous.distanceMeters);
+    assert.deepStrictEqual(clipped.slice(0, -1), run.samples.slice(0, clipped.length - 1));
+    assert.equal(last.revolutionsPerMinute, previous.revolutionsPerMinute);
+    assert.equal(last.gearIndex, previous.gearIndex);
+  });
+
+  it('ends the quarter mile on the exact line, at the exact trap speed', () => {
+    const clipped = clipSamplesToMark(run, 'quarter-mile');
+    const last = clipped[clipped.length - 1];
+    assert.ok(last && run.quarterMileSeconds !== null);
+    assert.equal(last.timeSeconds, run.quarterMileSeconds);
+    assert.equal(last.distanceMeters, QUARTER_MILE_METERS);
+    assert.equal(last.speedKilometersPerHour, run.quarterMileSpeedKilometersPerHour);
+    assert.ok(clipped.length > clipSamplesToMark(run, 'zero-to-hundred').length, 'the quarter mile is longer than the 0–100');
+  });
+
+  it('keeps every sample of the 60 s when the mark was not reached', () => {
+    const slow = simulateStraightLineRunWithSamples({ ...baseRunInput(), massKilograms: 5_000_000 });
+    assert.equal(slow.zeroToHundredSeconds, null);
+    assert.equal(slow.samples.length, 1201);
+    assert.equal(clipSamplesToMark(slow, 'zero-to-hundred'), slow.samples);
+    assert.equal(clipSamplesToMark(slow, 'quarter-mile'), slow.samples);
   });
 });

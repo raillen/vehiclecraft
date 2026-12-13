@@ -315,7 +315,7 @@ A coroa do capô e do teto (ADR-08, emenda 5) soma de 2 550 a 4 560 triângulos 
   - `appearance`: cor tint, opacidade, modo de mesclagem e override opcional de `roughness`/`metalness` (permitindo adesivos foscos sobre pintura brilhante ou vinil cromado sobre pintura fosca).
 - **Pipeline de renderização e exportação (ADR-02):** composição das camadas na CPU diretamente sobre o atlas de textura da carroceria (`512×512` ou `1024×1024`) antes do bake PNG, garantindo fidelidade idêntica entre o viewport Three.js e o arquivo `.glb` exportado.
 
-### 11.3 Física por carro (ADR-21; Fases 1, 2, 3 e 4a implementadas; 4b–6 pendentes)
+### 11.3 Física por carro (ADR-21; Fases 1–6 implementadas)
 
 Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md) · Decisão: [ADR-21](../../decisoes/adr-21-fisica-por-carro.md) (caminho A confirmado em 12/12/2026).
 
@@ -345,4 +345,4 @@ Estimador de Cd v1 (especificação em [dossiê de pesquisa D.2](../../research/
 `deriveCarPhysicsSummary` (`src/model/families/ground/car/physics-summary.ts`) reúne massa, centro de massa, distribuição dianteira, entre-eixos, bitolas, inércia de guinada, eixos motrizes, pneu, motor, marchas, aero (quando no escopo) e suspensão por eixo em `metadata.physics` (`VehiclePhysicsSummary`, `version: 1` em `src/model/assets/contract.ts`).
 
 - **Referencial e escala:** descreve sempre o veículo em **escala 1** e **sem motorista**, independente de `base.scaleMultiplier` (`shortcut:` registrado em `contract.ts`); `centerOfMassMeters` acompanha `base.pivotMode` e `base.forwardAxis` no `finalize` (`src/generators/shared/assembly.ts`), sem que `assembly.ts` conheça a família.
-- **Ausência e escopo:** quando o layout motriz é indisponível (ou em famílias sem física), `metadata.physics` fica omitido; `aero` fica ausente quando o estimador recusa o carro. Cada campo é rotulado por caminho com pontos em `provenance` (`dossie`, `design-range` ou `derived`). Ainda **não** vai para os `extras` do GLB nem para comandos (Fase 5) nem altera `stepDrive` (Fase 4b).
+- **Ausência, exportação e superfícies (Fases 4b e 5, 13/12/2026):** quando o layout motriz é indisponível (ou em famílias sem física), `metadata.physics` fica omitido; `aero` fica ausente quando o estimador recusa o carro. Cada campo é rotulado por caminho com pontos em `provenance` (`dossie`, `design-range` ou `derived`). Na **Fase 4b**, `stepDrive` (`src/model/play/drive-physics.ts`) passou a consumir `metadata.physics` com dinâmica real mantendo o modelo arcade bit a bit para ativos sem física. Na **Fase 5**, o resumo passou a sair em `extras.vehiclecraft.physics` no nó raiz do GLB, nos comandos `physics.describe` e `physics.dyno`, nas faixas recomendadas por estilo em `family.describe` (`recommendedRangesFor`), na aba **Chassi** (`group: 'chassis'`), na **Ficha técnica** e na **Sala de dinamômetro 3D**.
