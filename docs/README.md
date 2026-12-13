@@ -17,7 +17,7 @@ Mapa de leitura. Cada fato tem um dono: motivos nos ADRs, contratos na fundaçã
 | [ARCHITECTURE](ARCHITECTURE.md) | Pastas, fronteiras de camada, fluxo |
 | [CLEAN_CODE](CLEAN_CODE.md) | Regras verificáveis (CC-01…CC-18), Definition of Done e padrão de engenharia global |
 | [REFERENCE_REUSE](REFERENCE_REUSE.md) | O que foi reaproveitado, adaptado ou deixado de fora dos repositórios de referência |
-| [decisoes/](decisoes/README.md) | ADR-01 a ADR-20 |
+| [decisoes/](decisoes/README.md) | ADR-01 a ADR-21 |
 | [IMPLEMENTATION_PLAN](IMPLEMENTATION_PLAN.md) | Plano em fases: modelagem, modularidade e materiais do carro (v0.4) |
 | [research/](research/vehicle-references.md) | Pesquisa de referências (v0.2) e [dossiê completo](research/dossie-pesquisa.md) (04/12/2026) |
 | [PHYSICS_PLAN](PHYSICS_PLAN.md) | Plano em 6 fases: peso, suspensão, tração e motor por carro (aprovado: caminho A, 12/12/2026) |

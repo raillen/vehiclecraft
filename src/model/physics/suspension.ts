@@ -1,5 +1,5 @@
 // Pure derivation of suspension stiffness, damping, travel, alignment angles and Ackermann steering
-// (docs/PHYSICS_PLAN.md, Fase 2; docs/vehicles/modules/suspension.md; ADR-20).
+// (docs/PHYSICS_PLAN.md, Fase 2; docs/vehicles/modules/suspension.md; ADR-21).
 // Knows no family: dimensions, wheel sprung mass, tire radius, steering angle and visual arch gap enter as inputs.
 // Capability modules never import this file (ADR-01).
 import type { SuspensionTravelClass } from '../modules/suspension';

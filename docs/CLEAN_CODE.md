@@ -30,7 +30,7 @@ Função acima de 40 linhas úteis, complexidade ciclomática acima de 10, arqui
 
 ## Padrão de engenharia global
 
-A seção "Padrão de engenharia" do [AGENTS](../AGENTS.md) manda carregar a skill global `engineering-standards` antes de escrever ou revisar código. **Este arquivo, o AGENTS.md e os ADRs vencem; a skill preenche o que eles não dizem.** Onde os dois tratam do mesmo assunto, vale isto (decidido em 12/12/2026, junto com o [ADR-20](decisoes/adr-20-fisica-por-carro.md#resposta-do-mantenedor)):
+A seção "Padrão de engenharia" do [AGENTS](../AGENTS.md) manda carregar a skill global `engineering-standards` antes de escrever ou revisar código. **Este arquivo, o AGENTS.md e os ADRs vencem; a skill preenche o que eles não dizem.** Onde os dois tratam do mesmo assunto, vale isto (decidido em 12/12/2026, junto com o [ADR-21](decisoes/adr-21-fisica-por-carro.md#resposta-do-mantenedor)):
 
 | Assunto | Skill | O que vale neste projeto |
 |---|---|---|

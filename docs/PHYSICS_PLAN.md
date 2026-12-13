@@ -1,6 +1,6 @@
 # Plano — peso, suspensão, tração e motor por carro
 
-Estado: **aprovado — caminho A (arcade derivado, sem biblioteca), escolhido pelo mantenedor em 12/12/2026** · Fase 0 em [fichas de módulo](vehicles/modules/README.md) · Base: [dossiê de física](research/fisica-veicular.md) · Decisão: [ADR-20](decisoes/adr-20-fisica-por-carro.md) (provisória até ter evidência) · Referências externas: [7 repositórios avaliados](research/referencias-fisica-externas.md) (o que reescrever em cada fase está na seção 4 de lá).
+Estado: **aprovado — caminho A (arcade derivado, sem biblioteca), escolhido pelo mantenedor em 12/12/2026** · Fase 0 em [fichas de módulo](vehicles/modules/README.md) · Base: [dossiê de física](research/fisica-veicular.md) · Decisão: [ADR-21](decisoes/adr-21-fisica-por-carro.md) (provisória até ter evidência) · Referências externas: [7 repositórios avaliados](research/referencias-fisica-externas.md) (o que reescrever em cada fase está na seção 4 de lá).
 
 **Resposta curta:** seis fases, cada uma entrega algo testável sozinho. A física continua arcade e pura; os números de cada carro passam a ser **derivados da receita** em vez de constantes globais. Começamos por suspensão e direção, onde já temos dados confiáveis, e deixamos motor e pneu para depois, onde faltam fontes.
 
@@ -22,8 +22,8 @@ Estado: **aprovado — caminho A (arcade derivado, sem biblioteca), escolhido pe
 |---|---|---|---|
 | `chassis` (novo) | `chassis.structure` (monobloco, longarinas, espacial, carbono, skate) · `chassis.massTrimPercent` (−15…+15 %) | cards, slider | [chassis](vehicles/modules/chassis.md) |
 | `suspension` (novo) | `suspension.frontType` · `suspension.rearType` (MacPherson, duplo A, multi-link, eixo rígido, eixo de torção) · `suspension.travelClass` (esportivo, hatch/sedã, SUV, picape) · `suspension.rideFrequencyHertz` · `suspension.dampingRatio` (a altura de rodagem vem da família: em `ground.car`, `car.groundClearanceMeters`) | cards ×3, slider ×2 | [suspension](vehicles/modules/suspension.md) |
-| `powertrain` (extensão: v5 na Fase 1, v6 na Fase 3) | `powertrain.enginePosition` (front, front-mid, mid, rear; oculta no elétrico) · `powertrain.drivenAxles` (front, rear, all) · `powertrain.outputClass` (classe de motor; no elétrico vira potência e torque constantes) · `powertrain.gearingProfile` (short, medium, long; fixo no elétrico) | cards | [powertrain](vehicles/modules/powertrain.md#extensão-proposta-v5-adr-20) |
-| `wheel-set` (extensão) | nenhuma chave nova: o coeficiente de atrito e o de rolamento saem de `wheels.treadPattern` (`wheels.compound` foi descartado) | — | [wheel-set](vehicles/modules/wheel-set.md#extensão-proposta-adr-20) |
+| `powertrain` (extensão: v5 na Fase 1, v6 na Fase 3) | `powertrain.enginePosition` (front, front-mid, mid, rear; oculta no elétrico) · `powertrain.drivenAxles` (front, rear, all) · `powertrain.outputClass` (classe de motor; no elétrico vira potência e torque constantes) · `powertrain.gearingProfile` (short, medium, long; fixo no elétrico) | cards | [powertrain](vehicles/modules/powertrain.md#extensão-proposta-v5-adr-21) |
+| `wheel-set` (extensão) | nenhuma chave nova: o coeficiente de atrito e o de rolamento saem de `wheels.treadPattern` (`wheels.compound` foi descartado) | — | [wheel-set](vehicles/modules/wheel-set.md#extensão-proposta-adr-21) |
 
 Decisões de desenho, já tomadas em 12/12/2026:
 
@@ -102,11 +102,11 @@ Cada fase termina com `npm test` e `npm run build` verdes e docs no mesmo trabal
 
 ### Fase 0 — Decisões, fichas e conflito de dados (sem código de runtime)
 
-- ✅ 12/12/2026 — Mantenedor respondeu a pergunta do ADR-20: **caminho A** (arcade derivado, sem biblioteca). O caminho B só volta por ADR novo.
+- ✅ 12/12/2026 — Mantenedor respondeu a pergunta do ADR-21: **caminho A** (arcade derivado, sem biblioteca). O caminho B só volta por ADR novo.
 - ✅ 12/12/2026 — Conflito de rigidez do dossiê (seção 3.5) resolvido: a rigidez deriva da **frequência de rodagem** (seção 1.2); o curso serve só para os limites de jounce e rebound e para o vão de arco.
 - ✅ 12/12/2026 — Conferência do layout motriz: **não existe no código** (o motor fica sempre na frente e o `EngineBaySocket` só existe na frente). Decisão: duas chaves do `powertrain` (`enginePosition`, `drivenAxles`), seção 1.1.
 - Fichas escritas em 12/12/2026: [chassis](vehicles/modules/chassis.md) e [suspension](vehicles/modules/suspension.md) (novas), [powertrain](vehicles/modules/powertrain.md) e [wheel-set](vehicles/modules/wheel-set.md) (atualizadas). Revisadas pelo Verificador de docs e pelo Revisor de contratos em 12/12/2026 (16 achados, todos aplicados).
-- **Aceite:** fichas completas; **lacunas 1–11** listadas com dono na [seção 6 do dossiê](research/fisica-veicular.md#6-lacunas-que-bloqueiam-números-de-verdade); ADR-20 com resposta do mantenedor (feito).
+- **Aceite:** fichas completas; **lacunas 1–11** listadas com dono na [seção 6 do dossiê](research/fisica-veicular.md#6-lacunas-que-bloqueiam-números-de-verdade); ADR-21 com resposta do mantenedor (feito).
 
 ### Fase 1 — Massa, CG e distribuição
 
@@ -157,7 +157,7 @@ Cada fase termina com `npm test` e `npm run build` verdes e docs no mesmo trabal
 
 ### Fase 6 — Fechamento
 
-- ROADMAP, CHANGELOG, fichas; ADR-20 → `aceita` (com testes e capturas citados) **ou nova decisão por ADR se o caminho B voltar**; Verificador de docs passa.
+- ROADMAP, CHANGELOG, fichas; ADR-21 → `aceita` (com testes e capturas citados) **ou nova decisão por ADR se o caminho B voltar**; Verificador de docs passa.
 
 ## 3. Riscos
 
@@ -167,7 +167,7 @@ Cada fase termina com `npm test` e `npm run build` verdes e docs no mesmo trabal
 | Vão de arco por classe | O padrão de `car.archClearanceMm` continua **32 mm**; o golden só muda se o padrão por classe mudar presets | Fase 2 isolada, regravação intencional, nota no CHANGELOG; lacuna 11 (jounce × vão) tratada antes de ligar o aviso |
 | Contrato de ativo ganha campo | Importação de receitas antigas | Campo **opcional**; `migrateRecipe` não precisa mudar; Revisor de contratos |
 | Sensação de direção piora | Carro-padrão deixa de ser divertido | Calibração: o carro de referência reproduz o comportamento atual (Fase 4) |
-| Escopo cresce para simulação | Prazo | ADR-20 fixa o limite arcade; Pacejka e multicorpo só por novo ADR |
+| Escopo cresce para simulação | Prazo | ADR-21 fixa o limite arcade; Pacejka e multicorpo só por novo ADR |
 
 ### 3.1 Achados de código
 

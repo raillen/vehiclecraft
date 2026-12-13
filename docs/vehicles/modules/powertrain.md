@@ -1,6 +1,6 @@
 # Módulo `powertrain` (v5)
 
-**v5 (Fase 1 da física, ADR-20):** duas chaves de escolha novas, `powertrain.enginePosition` (onde fica o motor) e `powertrain.drivenAxles` (qual eixo recebe a força), que a massa e a distribuição de peso consomem (`src/model/physics/mass.ts`). Nenhuma altera peça ou material, então a geometria é a mesma da v4; o bump de versão muda as sementes de textura. Os 12 cards usam ícone SVG próprio. A v6 (`outputClass`, `gearingProfile`) fica para a Fase 3.
+**v5 (Fase 1 da física, ADR-21):** duas chaves de escolha novas, `powertrain.enginePosition` (onde fica o motor) e `powertrain.drivenAxles` (qual eixo recebe a força), que a massa e a distribuição de peso consomem (`src/model/physics/mass.ts`). Nenhuma altera peça ou material, então a geometria é a mesma da v4; o bump de versão muda as sementes de textura. Os 12 cards usam ícone SVG próprio. A v6 (`outputClass`, `gearingProfile`) fica para a Fase 3.
 
 **v4:** ponteiras com lábio enrolado e parede com espessura, mais um tubo interno escuro recuado visível pela boca (peça nova `powertrain.exhaust.bore`, slot `exhaust-bore`, preset `interior-dark`). Sem parâmetros novos; o bump de versão muda as sementes de textura do módulo (hashes de material de todas as peças `powertrain.*`).
 
@@ -12,7 +12,7 @@ Código: `src/model/modules/powertrain.ts` · `src/generators/modules/powertrain
 
 Tipo de motorização e suas partes visíveis de fora: ponteiras de escapamento e tampa de recarga. Motor, bateria, radiador e transmissão não são modelados.
 
-> **Lacuna registrada (12/12/2026):** potência, torque, rotação, relação de marchas e massa do conjunto não existem nas referências do projeto. As chaves propostas (posição do motor, eixos motrizes, classe de motor e perfil de marchas) estão na seção "Extensão proposta (v5, ADR-20)" abaixo e no [PHYSICS_PLAN](../../PHYSICS_PLAN.md). Os números dependem de fonte externa: potência, torque e rotação (lacuna 4) vêm de **fichas de fabricante**; marchas e relação final (lacuna 5) vêm da **mesma fonte**. Faixa provisória das marchas: 1ª 3,6–3,8, última 0,72–0,84, final 3,0–4,44 (`design-range`). Ver [dossiê, seção 6](../../research/fisica-veicular.md#6-lacunas-que-bloqueiam-números-de-verdade).
+> **Lacuna registrada (12/12/2026):** potência, torque, rotação, relação de marchas e massa do conjunto não existem nas referências do projeto. As chaves propostas (posição do motor, eixos motrizes, classe de motor e perfil de marchas) estão na seção "Extensão proposta (v5, ADR-21)" abaixo e no [PHYSICS_PLAN](../../PHYSICS_PLAN.md). Os números dependem de fonte externa: potência, torque e rotação (lacuna 4) vêm de **fichas de fabricante**; marchas e relação final (lacuna 5) vêm da **mesma fonte**. Faixa provisória das marchas: 1ª 3,6–3,8, última 0,72–0,84, final 3,0–4,44 (`design-range`). Ver [dossiê, seção 6](../../research/fisica-veicular.md#6-lacunas-que-bloqueiam-números-de-verdade).
 
 ## Schema (`powertrain.*`)
 
@@ -41,9 +41,9 @@ Ponteira (v4): duas peças. `powertrain.exhaust` (casco, `metal-dark` no `single
 
 Elétrico: nenhuma peça `exhaust`, soquetes de escape vazios, tomada ocupada. Combustão: tomada vazia. Preset `car.eletrico-urbano` gera sem erros.
 
-## Extensão proposta (v5, ADR-20)
+## Extensão proposta (v5, ADR-21)
 
-Estado: **v5 implementada (Fase 1, 12/12/2026)**; v6 (`outputClass` e `gearingProfile`) segue como contrato proposto, sem código. Entra em duas versões (a v4 já é a do tubo interno do escapamento): **v5 na Fase 1** (`enginePosition` e `drivenAxles`, que a massa e o CG precisam) e **v6 na Fase 3** (`outputClass` e `gearingProfile`, que dependem das lacunas 4 e 5). Cada uma exige **bump do módulo** e do `generatorVersion` das famílias consumidoras (as sub-seeds dependem da versão do dono). Decisão: [ADR-20](../../decisoes/adr-20-fisica-por-carro.md). Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md).
+Estado: **v5 implementada (Fase 1, 12/12/2026)**; v6 (`outputClass` e `gearingProfile`) segue como contrato proposto, sem código. Entra em duas versões (a v4 já é a do tubo interno do escapamento): **v5 na Fase 1** (`enginePosition` e `drivenAxles`, que a massa e o CG precisam) e **v6 na Fase 3** (`outputClass` e `gearingProfile`, que dependem das lacunas 4 e 5). Cada uma exige **bump do módulo** e do `generatorVersion` das famílias consumidoras (as sub-seeds dependem da versão do dono). Decisão: [ADR-21](../../decisoes/adr-21-fisica-por-carro.md). Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md).
 
 **Resposta curta:** o módulo ganha quatro chaves de escolha (todas cards, nenhuma muda a malha): onde fica o motor, quais eixos recebem tração, que classe de motor e que perfil de marchas. A física lê essas escolhas; o desenho não muda.
 

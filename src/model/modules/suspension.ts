@@ -1,6 +1,6 @@
 // Capability module `suspension` (docs/vehicles/modules/suspension.md).
 // Declares only the suspension types per axle, travel class, ride frequency and damping ratio:
-// the module has no geometry, material, part or socket. Pure physical numbers are derived in `src/model/physics/` (ADR-01, ADR-20).
+// the module has no geometry, material, part or socket. Pure physical numbers are derived in `src/model/physics/` (ADR-01, ADR-21).
 import type { CapabilityModuleSchema } from '../assets/composition';
 import type { ParameterRecord } from '../assets/contract';
 import { readNumber, readString, type ParameterDefinition, type PartChoice } from '../assets/parameter-schema';

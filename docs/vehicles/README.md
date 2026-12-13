@@ -44,5 +44,5 @@ Fonte declarativa no código: `src/model/catalog.ts`. Estado de implementação:
 | wing-set | plane, starship | 2 |
 | rotor-set | helicopter | 1 |
 | rigging | sailboat | 1 |
-| chassis | car (implementado v1, [ADR-20](../decisoes/adr-20-fisica-por-carro.md)) | 1 |
-| suspension | car (implementado v1, [ADR-20](../decisoes/adr-20-fisica-por-carro.md)) | 1 |
+| chassis | car (implementado v1, [ADR-21](../decisoes/adr-21-fisica-por-carro.md)) | 1 |
+| suspension | car (implementado v1, [ADR-21](../decisoes/adr-21-fisica-por-carro.md)) | 1 |

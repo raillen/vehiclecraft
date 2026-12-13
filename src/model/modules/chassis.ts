@@ -1,6 +1,6 @@
 // Capability module `chassis` (docs/vehicles/modules/chassis.md).
 // Declares only the structure kind and the mass trim: the module has no geometry, material, part or socket.
-// Mass, center of mass and weight distribution are derived in `src/model/physics/`, never here (ADR-01, ADR-20).
+// Mass, center of mass and weight distribution are derived in `src/model/physics/`, never here (ADR-01, ADR-21).
 import type { CapabilityModuleSchema } from '../assets/composition';
 import type { ParameterRecord } from '../assets/contract';
 import { readNumber, readString, type ParameterDefinition } from '../assets/parameter-schema';

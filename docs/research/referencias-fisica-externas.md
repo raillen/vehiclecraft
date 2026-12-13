@@ -1,10 +1,10 @@
 # Referências de física avaliadas (7 repositórios externos)
 
-Estado: **pesquisa concluída, nada portado** · 12/12/2026 · Serve a: [plano de física](../PHYSICS_PLAN.md) · [dossiê](fisica-veicular.md) · [ADR-20](../decisoes/adr-20-fisica-por-carro.md) (provisória; caminho A confirmado pelo mantenedor em 12/12/2026).
+Estado: **pesquisa concluída, nada portado** · 12/12/2026 · Serve a: [plano de física](../PHYSICS_PLAN.md) · [dossiê](fisica-veicular.md) · [ADR-21](../decisoes/adr-21-fisica-por-carro.md) (provisória; caminho A confirmado pelo mantenedor em 12/12/2026).
 
 ## Resposta curta
 
-- **Nenhum dos 7 vira dependência.** Nenhum é biblioteca TypeScript pronta, determinística e sem DOM. O mantenedor escolheu o caminho A do ADR-20 em 12/12/2026 (física arcade derivada, sem biblioteca; o caminho B só volta com ADR novo).
+- **Nenhum dos 7 vira dependência.** Nenhum é biblioteca TypeScript pronta, determinística e sem DOM. O mantenedor escolheu o caminho A do ADR-21 em 12/12/2026 (física arcade derivada, sem biblioteca; o caminho B só volta com ADR novo).
 - **Quase nada é copiável como está.** As linguagens são outras (C++ da Unreal, C++/Eigen, KingCobra, Python), ou o código depende de Three.js e de estado global.
 - **O valor está em três coisas:** fórmulas pequenas para reescrever em TS, faixas de números para conferir os nossos, e métodos de teste.
 - **Quatro são referência forte:** KinetiForge, Open-Car-Dynamics, FSAE e drive-game. **Três são referência leve:** TarboCharger, car-physics-pacejka e racecar-physics-sim.
@@ -389,7 +389,7 @@ O `docs/praca7-rd.md` do drive-game já usa o GLB exportado:
 - convenção: +Z para a frente, rotação de π, eixos em z = ±1,315, tração dianteira com 60% do peso na frente;
 - arquivo `vehiclecraft-spec.json`, marcado como "estimativa v1": 1326 kg, inércia [2244, 2359, 593].
 
-**Itens que ele cita no nosso roadmap e que não existiam:** "Direção — massa, tração e definições físicas" corresponde ao item **Física por carro (ADR-20)** do [ROADMAP](../../ROADMAP.md). "Referências de física avaliadas" é **esta página**.
+**Itens que ele cita no nosso roadmap e que não existiam:** "Direção — massa, tração e definições físicas" corresponde ao item **Física por carro (ADR-21)** do [ROADMAP](../../ROADMAP.md). "Referências de física avaliadas" é **esta página**.
 
 **O que ele lê × o que o plano exporta** (resolvido na Fase 0, 12/12/2026; nomes vigentes no [plano §1.2](../PHYSICS_PLAN.md#12-saída-derivada-metadataphysics-campo-opcional-novo); a forma final passa pelo Revisor de contratos):
 
@@ -438,7 +438,7 @@ Estas continuam abertas no [dossiê §6](fisica-veicular.md):
 
 ## 9. Recomendação
 
-1. **Siga o caminho A do ADR-20, escolhido pelo mantenedor em 12/12/2026 (física arcade derivada, sem biblioteca; o caminho B só volta com ADR novo).** Nenhum repositório oferece biblioteca adotável, e os modelos completos (OCD, TarboCharger, FSAE) exigem passos de 0,5–1 ms que o nosso arcade a 1/120 s não precisa.
+1. **Siga o caminho A do ADR-21, escolhido pelo mantenedor em 12/12/2026 (física arcade derivada, sem biblioteca; o caminho B só volta com ADR novo).** Nenhum repositório oferece biblioteca adotável, e os modelos completos (OCD, TarboCharger, FSAE) exigem passos de 0,5–1 ms que o nosso arcade a 1/120 s não precisa.
 2. **Reescreva, não copie.** As peças pequenas e puras (gerador de marchas, alavanca do CG, curva de torque, curva de pneu, autoajuste de trocas, transferência de carga, sensibilidade à carga) cabem em funções de 5–30 linhas com teste. Se alguma for traduzida linha a linha, registre em THIRD_PARTY_NOTICES no mesmo commit.
 3. **Leve para a Fase 0:** a decisão `kw` × `kr`, a fração de Ackermann e os campos que o drive-game pede (inércia em 3 eixos, curva de torque, freio, CdA).
 4. **Pacejka continua fora** (§5 do plano). Se um ADR o trouxer: MF simples do Open-Car-Dynamics ou o normalizado do FSAE, com o método de similaridade do car-physics-pacejka para o slip combinado.

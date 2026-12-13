@@ -248,9 +248,9 @@ A coroa do capô e do teto (ADR-08, emenda 5) soma de 2 550 a 4 560 triângulos 
   - `appearance`: cor tint, opacidade, modo de mesclagem e override opcional de `roughness`/`metalness` (permitindo adesivos foscos sobre pintura brilhante ou vinil cromado sobre pintura fosca).
 - **Pipeline de renderização e exportação (ADR-02):** composição das camadas na CPU diretamente sobre o atlas de textura da carroceria (`512×512` ou `1024×1024`) antes do bake PNG, garantindo fidelidade idêntica entre o viewport Three.js e o arquivo `.glb` exportado.
 
-### 11.3 Física por carro (ADR-20; Fases 1 e 2 implementadas, demais fases propostas)
+### 11.3 Física por carro (ADR-21; Fases 1 e 2 implementadas, demais fases propostas)
 
-Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md) · Decisão: [ADR-20](../../decisoes/adr-20-fisica-por-carro.md) (caminho A confirmado em 12/12/2026).
+Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md) · Decisão: [ADR-21](../../decisoes/adr-21-fisica-por-carro.md) (caminho A confirmado em 12/12/2026).
 
 - **Módulos novos na composição:** [`chassis`](../modules/chassis.md) e `powertrain` v5 (`enginePosition`, `drivenAxles`) **entraram na Fase 1 (`generatorVersion` 17)**; [`suspension`](../modules/suspension.md) v1 **entrou na Fase 2 (`generatorVersion` 18)**; `powertrain` v6 na Fase 3. Cada entrada sobe o `generatorVersion` da família.
 - **Overrides (Fase 1 e 2):** `powertrain.enginePosition` limitado a `front` e `front-mid` (só estreita, ADR-01) até a família ter socket de motor central ou traseiro; `chassis.structure = skateboard` disponível só com motorização elétrica (`choiceOverrides`); `suspension.frontType` exclui `torsion-beam` (`allowedChoices`); `suspension.travelClass` usa `randomWeightsWhen` por `car.bodyStyle` (SUV → `suv`, picape → `pickup`, demais → `hatch-sedan` 3 : `sport` 1). Hoje o motor fica sempre na frente (`generators/ground/car/sockets.ts`).

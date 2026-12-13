@@ -1,6 +1,6 @@
 # Dossiê — física e engenharia veicular (peso, suspensão, tração, motor)
 
-Data: 12/12/2026 · Branch `fisica/peso-suspensao-tracao-motor` · Serve ao [plano de implementação](../PHYSICS_PLAN.md) e ao [ADR-20](../decisoes/adr-20-fisica-por-carro.md).
+Data: 12/12/2026 · Branch `fisica/peso-suspensao-tracao-motor` · Serve ao [plano de implementação](../PHYSICS_PLAN.md) e ao [ADR-21](../decisoes/adr-21-fisica-por-carro.md).
 
 ## Como ler (e o que este dossiê NÃO é)
 
@@ -183,7 +183,7 @@ O próprio dossiê avisa: demos públicos usam chassi de 80–150 kg; carro real
 
 - ✅ Geometria do pneu: raio ISO. 205/55R16 ⇒ `203,2 + 112,75 = 315,95 mm ≈ 0,316 m` 🔢 ✓ (confere com D.4).
 - ✅ `frictionSlip` 1,4 (pneu comum) a 2,8 (semi-slick) — referência de outro motor (cannon-es), **não é μ**.
-- ✅ `wheels.treadPattern` existe (4 valores: `street`, `semi-slick`, `all-terrain`, `slick`), mas **não altera nenhum número de física**. Decisão de 12/12/2026: μ e Crr passam a derivar dele, sem chave nova (ficha do [wheel-set](../vehicles/modules/wheel-set.md#extensão-proposta-adr-20)).
+- ✅ `wheels.treadPattern` existe (4 valores: `street`, `semi-slick`, `all-terrain`, `slick`), mas **não altera nenhum número de física**. Decisão de 12/12/2026: μ e Crr passam a derivar dele, sem chave nova (ficha do [wheel-set](../vehicles/modules/wheel-set.md#extensão-proposta-adr-21)).
 - ❓ Não há μ por composto, nem rigidez de curva (Pacejka), nem coeficiente de resistência ao rolamento.
 
 ### 4.2 Modelo recomendado para o jogo 🔢
@@ -256,5 +256,5 @@ As faixas provisórias vêm dos [repositórios externos](referencias-fisica-exte
 
 1. **Dá para começar já** por suspensão e direção (dados ✅ e contas 🔢 conferidas), e por distribuição de peso por layout (✅).
 2. **Massa, potência e aderência entram como padrões ⚠️ derivados da receita** — não como "fato" — até a lacuna correspondente fechar.
-3. A física de jogo continua **arcade, pura e determinística** (decisão em [ADR-20](../decisoes/adr-20-fisica-por-carro.md), caminho A confirmado pelo mantenedor em 12/12/2026): os números por carro substituem as constantes globais, sem biblioteca de física.
+3. A física de jogo continua **arcade, pura e determinística** (decisão em [ADR-21](../decisoes/adr-21-fisica-por-carro.md), caminho A confirmado pelo mantenedor em 12/12/2026): os números por carro substituem as constantes globais, sem biblioteca de física.
 4. A regra do dossiê vale: **colisor e roda saem dos mesmos números que geram a malha**, nunca da medição da malha.

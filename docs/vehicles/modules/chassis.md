@@ -1,6 +1,6 @@
 # Módulo `chassis` (v1, implementado)
 
-Namespace `chassis.*` · Versão 1 · Estado: implementado na Fase 1 do plano (12/12/2026); sem geometria, material, peça nem socket · Código: `src/model/modules/chassis.ts` · Decisão: [ADR-20](../../decisoes/adr-20-fisica-por-carro.md) · Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md) · Procedimento: skill `.agents/skills/vehicle-module-authoring`.
+Namespace `chassis.*` · Versão 1 · Estado: implementado na Fase 1 do plano (12/12/2026); sem geometria, material, peça nem socket · Código: `src/model/modules/chassis.ts` · Decisão: [ADR-21](../../decisoes/adr-21-fisica-por-carro.md) · Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md) · Procedimento: skill `.agents/skills/vehicle-module-authoring`.
 
 ## Escopo
 
@@ -48,7 +48,7 @@ A derivação **não vive no módulo**: ela fica em `src/model/physics/mass.ts` 
 - **A classe de densidade vem do consumidor.** O módulo não define classes de massa: a família passa a densidade (e as três dimensões C, L, A) como entrada. Função com mais de três entradas recebe objeto nomeado: `deriveMass({ ... })`.
 - **Fator da estrutura (`STRUCTURE_MASS_FACTOR`, `design-range`):** monobloco `1` (base de calibração das classes), longarinas `1,12`, estrutura espacial `0,90`, monocoque de carbono `0,78` (`1 − 0,30 × (1 − 0,27)` a partir da âncora `< 80 kg` vs `~300 kg` sobre parcela estrutural de ~30 %) e skate `0,96` (próximo de 1 porque a bateria já entra nos 450 kg do conjunto elétrico). Todos os valores seguem `design-range` até fechamento da lacuna 1.
 - **Fator de CG da estrutura (`STRUCTURE_CENTER_OF_MASS_FACTOR`):** `design-range`. Só o skate difere (0,85: a bateria no assoalho baixa o CG); as demais estruturas valem 1.
-- **Massa do conjunto motriz** (`design-range`, lacuna 1): combustão 180 kg, híbrido 260 kg, elétrico 450 kg. Na Fase 3 passa a depender também de `powertrain.outputClass` (extensão proposta da [ficha do powertrain](powertrain.md#extensão-proposta-v5-adr-20), com a lacuna 4).
+- **Massa do conjunto motriz** (`design-range`, lacuna 1): combustão 180 kg, híbrido 260 kg, elétrico 450 kg. Na Fase 3 passa a depender também de `powertrain.outputClass` (extensão proposta da [ficha do powertrain](powertrain.md#extensão-proposta-v5-adr-21), com a lacuna 4).
 
 ### Distribuição de peso (`frontWeightFraction`)
 

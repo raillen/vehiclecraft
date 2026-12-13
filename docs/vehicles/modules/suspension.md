@@ -1,6 +1,6 @@
 # Módulo `suspension` (v1, implementado)
 
-Namespace `suspension.*` · Versão 1 · Estado: implementado na Fase 2 do plano (12/12/2026); sem geometria, material, peça nem socket · Código: `src/model/modules/suspension.ts` e `src/model/physics/suspension.ts` · Decisão: [ADR-20](../../decisoes/adr-20-fisica-por-carro.md) · Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md) · Procedimento: skill `.agents/skills/vehicle-module-authoring`.
+Namespace `suspension.*` · Versão 1 · Estado: implementado na Fase 2 do plano (12/12/2026); sem geometria, material, peça nem socket · Código: `src/model/modules/suspension.ts` e `src/model/physics/suspension.ts` · Decisão: [ADR-21](../../decisoes/adr-21-fisica-por-carro.md) · Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md) · Procedimento: skill `.agents/skills/vehicle-module-authoring`.
 
 ## Escopo
 

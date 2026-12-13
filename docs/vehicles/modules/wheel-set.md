@@ -16,7 +16,7 @@ Código: `src/model/modules/wheel-set.ts` (schema, `AxleSocket`, `computeWheelDi
 
 Pneu + aro + cubo + porcas em cada lado de cada eixo oferecido. Pivôs de giro e de esterço. Contatos com o chão. Fora do escopo v1: rodado duplo, aro raiado de bicicleta (arame), roda de madeira de carroça, freios/pinças, suspensão.
 
-> **Lacuna registrada (12/12/2026):** o pivô `steer` continua sem caster/KPI/camber (o esterço externo de Ackermann passou a ser derivado na [suspensão](suspension.md#esterço-ackermann) e a fonte única de esterço máximo está unificada na Fase 2, enquanto `maxSteerDegrees` do `AxleSocket` vale como esterço interno mantendo um só limite no pivô), e `treadPattern` só muda a textura: não altera aderência. O coeficiente de atrito (μ) por padrão de banda e a resistência ao rolamento (Crr) não têm fonte (lacuna 3). Dono: fonte externa; o mantenedor aprova. As faixas provisórias μ 1,0–1,15 e Crr 0,012–0,015 valem só para `street` (`design-range`). Proposta (μ e Crr derivados de `treadPattern`) na seção "Extensão proposta (ADR-20)" abaixo e no [PHYSICS_PLAN](../../PHYSICS_PLAN.md); números em [dossiê](../../research/fisica-veicular.md#6-lacunas-que-bloqueiam-números-de-verdade).
+> **Lacuna registrada (12/12/2026):** o pivô `steer` continua sem caster/KPI/camber (o esterço externo de Ackermann passou a ser derivado na [suspensão](suspension.md#esterço-ackermann) e a fonte única de esterço máximo está unificada na Fase 2, enquanto `maxSteerDegrees` do `AxleSocket` vale como esterço interno mantendo um só limite no pivô), e `treadPattern` só muda a textura: não altera aderência. O coeficiente de atrito (μ) por padrão de banda e a resistência ao rolamento (Crr) não têm fonte (lacuna 3). Dono: fonte externa; o mantenedor aprova. As faixas provisórias μ 1,0–1,15 e Crr 0,012–0,015 valem só para `street` (`design-range`). Proposta (μ e Crr derivados de `treadPattern`) na seção "Extensão proposta (ADR-21)" abaixo e no [PHYSICS_PLAN](../../PHYSICS_PLAN.md); números em [dossiê](../../research/fisica-veicular.md#6-lacunas-que-bloqueiam-números-de-verdade).
 
 ## Mudanças da v2 (ADR-09, ADR-11)
 
@@ -53,9 +53,9 @@ Pneu + aro + cubo + porcas em cada lado de cada eixo oferecido. Pivôs de giro e
 
 `computeWheelDimensions(parameters, tireSet = 'front') → { rimRadius, tireRadius, tireWidth, sidewallHeight }` em metros; `wheelOutboardShift(parameters)` = deslocamento do ET em metros. Famílias **devem** usar isso para dimensionar caixas de roda e validar folgas.
 
-## Extensão proposta (ADR-20)
+## Extensão proposta (ADR-21)
 
-Estado: contrato proposto; nenhuma linha de código ainda. Decisão: [ADR-20](../../decisoes/adr-20-fisica-por-carro.md). Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md).
+Estado: contrato proposto; nenhuma linha de código ainda. Decisão: [ADR-21](../../decisoes/adr-21-fisica-por-carro.md). Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md).
 
 **Resposta curta:** o módulo **não ganha chave nova**. O pneu entrega ao modelo físico o raio e dois coeficientes, e os coeficientes saem de `wheels.treadPattern`, que já existe com quatro valores.
 

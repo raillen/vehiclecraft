@@ -1,4 +1,4 @@
-// Pure derivation of mass, weight distribution and center of mass (docs/PHYSICS_PLAN.md, Fase 1; ADR-20).
+// Pure derivation of mass, weight distribution and center of mass (docs/PHYSICS_PLAN.md, Fase 1; ADR-21).
 // Knows no family: the family hands in dimensions, density and the center-of-mass height fraction.
 // Capability modules never import this file (ADR-01): derivation sits above them, in the model layer.
 // Every table number carries its provenance (PHYSICS_PLAN §1.2): `dossie` has a source in

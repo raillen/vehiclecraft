@@ -1,4 +1,4 @@
-// Module `chassis` v1 and `powertrain` v5 (docs/vehicles/modules/chassis.md, powertrain.md; ADR-20, Fase 1):
+// Module `chassis` v1 and `powertrain` v5 (docs/vehicles/modules/chassis.md, powertrain.md; ADR-21, Fase 1):
 // schema, visibility, availability rules, randomization validity, isolation from geometry and the commands.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';

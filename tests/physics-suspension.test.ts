@@ -1,5 +1,5 @@
 // Module `suspension` v1, pure suspension derivation, CAR_SUSPENSION_ARCH_CLASH and single steering source
-// (docs/vehicles/modules/suspension.md, "Testes exigidos (Fase 2)"; ADR-20, Fase 2).
+// (docs/vehicles/modules/suspension.md, "Testes exigidos (Fase 2)"; ADR-21, Fase 2).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';

@@ -22,9 +22,9 @@ Registro canônico das decisões difíceis de reverter. O código e as fichas ci
 | [ADR-14](adr-14-deformacoes-carroceria.md) | Deformações da carroceria no estilo DrivAerNet (para-lama, colunas, difusor, rampa, tampa, para-choque) | aceita | deformação que não caiba numa função de seção |
 | [ADR-16](adr-16-convencao-pbr.md) | Convenção PBR: metal binário por pixel, pintura em camadas (base + verniz), piso de luminância de metal e mapa assado como verdade | aceita | metal real mais escuro que o ferro, subsuperfície/transmissão ou extensão glTF de pintura com flocos |
 | [ADR-17](adr-17-movimento-raiz.md) | Reprodução de clipes com loop, movimento do veículo inteiro (`drive`) e câmera que acompanha | provisória | trajetória não circular, movimento fora do chão ou combinação de clipes |
-| [ADR-18](adr-18-modo-dirigir.md) | Modo Dirigir: circuito traçado do desenho, física arcade pura, lombadas e câmera de perseguição com mola | provisória; estendida pelo [ADR-20](adr-20-fisica-por-carro.md) | várias pistas, adversários, desempenho por carro, toque/gamepad |
+| [ADR-18](adr-18-modo-dirigir.md) | Modo Dirigir: circuito traçado do desenho, física arcade pura, lombadas e câmera de perseguição com mola | provisória; estendida pelo [ADR-21](adr-21-fisica-por-carro.md) | várias pistas, adversários, desempenho por carro, toque/gamepad |
 | [ADR-19](adr-19-retrovisores-macanetas.md) | Retrovisores e maçanetas no estilo DrivAerNet (grupos C e F): pose da cabeça e da maçaneta sobre a pele real | aceita | maçaneta embutida ou retrovisor por câmera |
-| [ADR-20](adr-20-fisica-por-carro.md) | Física por carro: peso, suspensão, tração e motor derivados da receita (arcade, sem biblioteca) | provisória (caminho A confirmado pelo mantenedor em 12/12/2026) | o jogo pedir simulação fiel, colisão com massa, ou lacunas de dados sem fonte |
+| [ADR-21](adr-21-fisica-por-carro.md) | Física por carro: peso, suspensão, tração e motor derivados da receita (arcade, sem biblioteca) | provisória (caminho A confirmado pelo mantenedor em 12/12/2026) | o jogo pedir simulação fiel, colisão com massa, ou lacunas de dados sem fonte |
 
 ## Quando criar um ADR
 

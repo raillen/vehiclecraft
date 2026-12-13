@@ -16,7 +16,7 @@ Um módulo é a camada 2 do ADR-01: schema com namespace próprio, tipos de sock
 | `wing-set` | `wings.*` | proposto | avião, nave | [wing-set](wing-set.md) |
 | `rotor-set` | `rotors.*` | proposto | helicóptero | [rotor-set](rotor-set.md) |
 | `rigging` | `rigging.*` | proposto | veleiro | [rigging](rigging.md) |
-| `chassis` | `chassis.*` | implementado v1 (ADR-20, Fase 1) | ground.car → famílias terrestres | [chassis](chassis.md) |
-| `suspension` | `suspension.*` | implementado v1 (ADR-20, Fase 2) | ground.car → famílias terrestres | [suspension](suspension.md) |
+| `chassis` | `chassis.*` | implementado v1 (ADR-21, Fase 1) | ground.car → famílias terrestres | [chassis](chassis.md) |
+| `suspension` | `suspension.*` | implementado v1 (ADR-21, Fase 2) | ground.car → famílias terrestres | [suspension](suspension.md) |
 
 Template de ficha de módulo: escopo · referências · schema (chave, tipo, limites, default, randomização) · sockets consumidos · valores derivados · geometria por LOD · materiais · pivôs · peças e tags · testes exigidos. Procedimento: skill `.agents/skills/vehicle-module-authoring`.

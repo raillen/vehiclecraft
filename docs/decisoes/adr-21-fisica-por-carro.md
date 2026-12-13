@@ -1,4 +1,4 @@
-# ADR-20 — Física por carro: peso, suspensão, tração e motor derivados da receita (arcade, sem biblioteca)
+# ADR-21 — Física por carro: peso, suspensão, tração e motor derivados da receita (arcade, sem biblioteca)
 
 - **Status:** provisória (caminho A **confirmado pelo mantenedor em 12/12/2026** — ver "Resposta do mantenedor"; ainda sem código. Vira `aceita` quando houver testes e captura citados em "Evidência")
 - **Data:** 12/12/2026
