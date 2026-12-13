@@ -86,6 +86,11 @@
   [aria-invalid="true"]:focus-visible {
     outline-color: #ef4444;
   }
+
+  input[type="search"]::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
 }
 
 .studio-scroll {
@@ -105,6 +110,100 @@
 .studio-scroll::-webkit-scrollbar-thumb {
   background-color: var(--studio-scroll-thumb);
   border-radius: 999px;
+}
+
+/* Diegetic inspection points: a 24 px target with a 10 px glass visual over the 3D viewport. */
+.inspection-point {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  opacity: 0.55;
+  transition: opacity 140ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.inspection-point__visual {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.inspection-point__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.inspection-point:not(.is-hidden):hover,
+.inspection-point:not(.is-hidden):focus-visible {
+  opacity: 1;
+}
+
+.inspection-point[data-inspected="true"] .inspection-point__visual {
+  border-color: var(--studio-accent);
+  box-shadow: 0 0 0 2px var(--studio-accent-soft), 0 1px 4px rgba(15, 23, 42, 0.28);
+}
+
+.inspection-overlay[data-menu-open="true"] .inspection-point:not(.is-hidden) {
+  opacity: 0.25;
+}
+
+.inspection-overlay[data-menu-open="true"] .inspection-point[data-menu-active="true"]:not(.is-hidden) {
+  opacity: 1;
+}
+
+.inspection-overlay[data-camera-fast="true"] .inspection-point {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.inspection-point.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.inspection-point__label {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.inspection-point[data-label-side="left"] .inspection-point__label {
+  left: auto;
+  right: calc(100% + 6px);
+}
+
+.inspection-point:hover .inspection-point__label,
+.inspection-point:focus-visible .inspection-point__label {
+  opacity: 1;
+}
+
+.inspection-overlay[data-menu-open="true"] .inspection-point__label {
+  opacity: 0;
 }
 
 @keyframes studio-error-flash {
@@ -127,6 +226,26 @@
 
 .studio-error-flash {
   animation: studio-error-flash 1.6s ease-out 1;
+}
+
+@keyframes studio-focus-flash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(15, 104, 88, 0.45);
+    background-color: rgba(15, 104, 88, 0.08);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(15, 104, 88, 0.25);
+    background-color: rgba(15, 104, 88, 0.06);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(15, 104, 88, 0);
+    background-color: transparent;
+  }
+}
+
+.studio-focus-flash {
+  animation: studio-focus-flash 1.4s ease-out 1;
+  border-radius: 0.75rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

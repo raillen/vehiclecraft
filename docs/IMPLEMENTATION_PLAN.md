@@ -9,7 +9,7 @@ Estado (05/12/2026): **em execução** — Fase 2 (corpo) e Fase 4 (materiais) p
 1. [AGENTS.md](../AGENTS.md) e os [ADRs](decisoes/README.md) **vencem** em qualquer conflito.
 2. O [dossiê](research/dossie-pesquisa.md) (cópia versionada do markdown embutido em `VehicleCraft Dossier.html`) fornece números, faixas e o roteiro P0–P2. Entre duas fases do dossiê, vale a mais recente (ex.: hatch WB/L 0,61–0,65 de §14.6/Apêndice C, não 0,58–0,67 do Apêndice A).
 3. Tudo que o dossiê marca ⚠️ ("faixa de projeto") **não é fato**: entra como default de projeto, com comentário `shortcut:`/hipótese, e é calibrado depois por blueprint.
-4. Da §18 do dossiê (UI "CraftSuite") **não** adotamos o shell novo; a UI continua a referência do PropCraft (AGENTS.md).
+4. Da §18 do dossiê (UI "CraftSuite"), o shell adota o layout aprovado do VehicleCraft Studio sobre os tokens do PropCraft: barra superior fixa com busca (`Ctrl+K`/`/`), métricas e `Exportar 3D`, pílula superior central com `Ocultar UI`, `Estúdio` e `Perspectiva / Orto`, bússola `N/E/S/W`, captura PNG, alternância `Pan / Orbit` e painel "Personalização" com 5 abas ([arquitetura](ARCHITECTURE.md#interface)).
 
 ## 2. Princípios de execução
 
