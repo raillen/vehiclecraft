@@ -18,13 +18,17 @@ export const POWERTRAIN_MASS_KILOGRAMS: Readonly<Record<PowertrainType, number>>
   electric: 450,
 };
 
-// TODO(human): o mantenedor escolhe os fatores de massa por estrutura (âncora: monocoque de carbono ≤ 0,27 da parcela estrutural; ordem esperada: longarinas > monobloco > carbono).
+/**
+ * Scales the non-powertrain mass by chassis architecture (`design-range`).
+ * Carbon monocoque follows the dossier anchor (< 80 kg vs ~300 kg steel BIW, <= 0.27 over ~30% structural share:
+ * `1 - 0.30 * (1 - 0.27) = 0.781`); skateboard stays close to unibody because the battery lives in `POWERTRAIN_MASS_KILOGRAMS.electric`.
+ */
 export const STRUCTURE_MASS_FACTOR: Readonly<Record<ChassisStructure, number>> = {
   unibody: 1,
-  'body-on-frame': 1,
-  'space-frame': 1,
-  'carbon-monocoque': 1,
-  skateboard: 1,
+  'body-on-frame': 1.12,
+  'space-frame': 0.9,
+  'carbon-monocoque': 0.78,
+  skateboard: 0.96,
 };
 
 /** Scales the center-of-mass height fraction: a floor-mounted battery lowers it. design-range. */

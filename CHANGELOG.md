@@ -2,7 +2,13 @@
 
 Histórico factual. Formato: data, o que mudou, evidência.
 
-## Não publicada — 12/12/2026
+## Não publicada — 12–13/12/2026
+
+### Alterado — `STRUCTURE_MASS_FACTOR` preenchido e testes de estrutura destravados (`design-range`, 13/12/2026)
+
+- **`STRUCTURE_MASS_FACTOR`** (`src/model/physics/mass.ts`): preenchida com `unibody: 1` (base de calibração das classes e dos 20 presets), `body-on-frame: 1.12`, `space-frame: 0.9`, `carbon-monocoque: 0.78` (`1 − 0,30 × (1 − 0,27)` a partir da âncora `< 80 kg` vs `~300 kg` sobre parcela estrutural de ~30 %) e `skateboard: 0.96` (perto de 1 porque a bateria já integra os 450 kg de `POWERTRAIN_MASS_KILOGRAMS.electric`); removido `TODO(human)` e mantida a procedência `design-range` até fechamento da lacuna 1.
+- **Testes e docs (`tests/physics-mass.test.ts`, `docs/vehicles/modules/chassis.md`, `docs/PHYSICS_PLAN.md`, `ROADMAP.md`):** destravados os 2 testes `todo` (`carbon-monocoque < unibody` e `body-on-frame > unibody`) e adicionadas verificações para `space-frame` (entre carbono e monobloco) e `skateboard` (dentro de 5 % do monobloco).
+- **Evidência:** `npm run build` (`tsc --noEmit && vite build`): exit 0, 2.322 módulos (`dist/assets/index-C0WrEBEK.css` 49,81 kB, `dist/assets/index-Clpgs5Dk.js` 1.108,03 kB). `npm test` (`tsx --test tests/*.test.ts`): **578 testes** em 129 suítes, **578 passam, 0 falham, 0 cancelados, 0 `todo`** (`398,2 s`). Links Markdown nos arquivos alterados: `0` quebrados.
 
 ### Alterado — porta de desenvolvimento
 

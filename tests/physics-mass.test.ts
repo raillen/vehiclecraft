@@ -9,7 +9,6 @@ import { deriveAxleLoads, deriveCenterOfMass, deriveFrontWeightFraction, deriveM
 import { car, generateValid, PRESETS, presetRecipe, recipeWith } from './helpers';
 
 const RELATIVE_TOLERANCE = 1e-9;
-const PENDING_STRUCTURE_FACTOR = { todo: 'aguarda STRUCTURE_MASS_FACTOR (pendência do mantenedor)' };
 
 const referenceInput: DeriveMassInput = {
   lengthMeters: 4,
@@ -211,12 +210,22 @@ describe('chassis.structure', () => {
     assert.equal(car.createDefaultRecipe(0).parameters['chassis.structure'], DEFAULT_CHASSIS_STRUCTURE);
   });
 
-  it('makes a carbon monocoque lighter than a unibody', PENDING_STRUCTURE_FACTOR, () => {
+  it('makes a carbon monocoque lighter than a unibody', () => {
     assert.ok(massWithStructure('carbon-monocoque') < massWithStructure('unibody'));
   });
 
-  it('makes a body-on-frame heavier than a unibody', PENDING_STRUCTURE_FACTOR, () => {
+  it('places an aluminum space-frame between carbon monocoque and unibody', () => {
+    assert.ok(massWithStructure('carbon-monocoque') < massWithStructure('space-frame'));
+    assert.ok(massWithStructure('space-frame') < massWithStructure('unibody'));
+  });
+
+  it('makes a body-on-frame heavier than a unibody', () => {
     assert.ok(massWithStructure('body-on-frame') > massWithStructure('unibody'));
+  });
+
+  it('keeps skateboard shell mass close to unibody (within 5 %) because the battery lives in electric powertrain mass', () => {
+    const difference = Math.abs(massWithStructure('skateboard') - massWithStructure('unibody')) / massWithStructure('unibody');
+    assert.ok(difference > 0 && difference <= 0.05);
   });
 
   it('refuses the skateboard on a combustion car, with the reason in Portuguese', () => {
