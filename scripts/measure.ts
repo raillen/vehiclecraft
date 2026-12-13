@@ -22,7 +22,7 @@ function generate(recipe: AssetRecipe) {
 
 const triangles = (recipe: AssetRecipe): number => generate(recipe).parts.reduce((sum, part) => sum + part.mesh.indices.length / 3, 0);
 
-console.log('# Triângulos por LOD (orçamento 36000 / 18000 / 9000)');
+console.log('# Triângulos por LOD (orçamento 80000 / 20000 / 10000)');
 for (const preset of VEHICLE_PRESETS.filter((entry) => entry.familyId === CAR_FAMILY_ID)) {
   const base = family.createDefaultRecipe(0);
   const counts = ([0, 1, 2] as const).map((lod) =>

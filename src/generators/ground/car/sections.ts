@@ -167,7 +167,24 @@ export function deckDropAt(layout: CarLayout, z: number): number {
   const s = Math.max(0, layout.zCabinRearBase - z);
   const t = Math.min(1, s / length);
   const crown = layout.trunkLidCurvature * 0.12 * length * 4 * t * (1 - t);
-  return Math.max(-0.08, Math.min(0.22, s * layout.trunkLidSlope - crown));
+  return Math.max(-0.08, Math.min(0.22, s * layout.trunkLidSlope - crown)) + fastbackLidDomeAt(layout, s, length);
+}
+
+/**
+ * A fastback sedan's lid (ADR-20): it leaves the belt along the rear glass (same slope, no fold) and bends down to fall
+ * `fastbackLidDrop` by the tail. 0 on every other body.
+ */
+function fastbackLidDomeAt(layout: CarLayout, s: number, length: number): number {
+  if (layout.fastbackLidDrop <= 0) return 0;
+  const glassSlope = rearGlassSlope(layout);
+  const t = Math.min(1, s / length);
+  return glassSlope * Math.min(s, length) + Math.max(0, layout.fastbackLidDrop - glassSlope * length) * t * t;
+}
+
+/** Fall per meter of the rear glass's straight part, from the roof corner to the belt. */
+function rearGlassSlope(layout: CarLayout): number {
+  const vertical = layout.yBelt + layout.rearVerticalFraction * (layout.yRoof - layout.yBelt);
+  return Math.max(0, roofCornerHeights(layout).rear - vertical) / Math.max(0.05, layout.zRoofRear - layout.zCabinRearBase);
 }
 
 /** Length (m) of the rear bumper's underside ramp: the last part of the rear overhang. */
@@ -389,10 +406,14 @@ export function greenhouseWallX(layout: CarLayout, tumblehome: number, z: number
   return Math.min(greenhouseSideX(layout, tumblehome, y), beltShelfHalfWidthAt(layout, z));
 }
 
+/** Deepest corner drop the roof arch may reach, as a fraction of the cabin height: past it the glass turns into a sliver. */
+const MAX_ARCH_FRONT_DROP = 0.3;
+const MAX_ARCH_REAR_DROP = 0.45;
+
 /**
  * Roof height at the windshield header (`front`) and at the rear header (`rear`). The roof peaks at exactly yRoof at
  * `layout.zRoofApex` (ADR-13); the front keeps the gentle era/nose drop, the rear falls by the body style's ratio.
- * Slopes at the headers stay under 0,1 (front) and 0,2 (rear) so the C1 fillets stay shallow.
+ * Slopes at the headers stay under 0,1 (front) and 0,2 (rear) so the C1 fillets stay shallow; `roofArch` deepens both.
  */
 export function roofCornerHeights(layout: CarLayout): { readonly front: number; readonly rear: number } {
   const cabin = layout.yRoof - layout.yBelt;
@@ -402,7 +423,16 @@ export function roofCornerHeights(layout: CarLayout): { readonly front: number; 
   const baseDrop = (layout.noseShape === 'boxy' && layout.rearShape === 'upright' ? 0.005 : 0.022) * eraScale;
   const front = Math.min(baseDrop, frontSpan * 0.05, cabin * 0.065);
   const rear = Math.min(Math.max(front, cabin * layout.roofRearDropRatio), rearSpan * 0.1);
-  return { front: layout.yRoof - front, rear: layout.yRoof - rear };
+  if (layout.roofArch <= 0) return { front: layout.yRoof - front, rear: layout.yRoof - rear };
+  // The roof parabola meets each glass plane with the same slope when the corner sits at these drops (ADR-20).
+  const windshieldRun = Math.max(0.05, layout.zCowl - layout.zRoofFront);
+  const rearGlassRun = Math.max(0.05, layout.zRoofRear - layout.zCabinRearBase);
+  const rearGlassRise = cabin * (1 - layout.rearVerticalFraction);
+  const frontTangent = Math.min(cabin * MAX_ARCH_FRONT_DROP, (cabin * frontSpan) / (2 * windshieldRun + frontSpan));
+  const rearTangent = Math.min(cabin * MAX_ARCH_REAR_DROP, (rearGlassRise * rearSpan) / (2 * rearGlassRun + rearSpan));
+  const archedFront = front + Math.max(0, frontTangent - front) * layout.roofArch;
+  const archedRear = rear + Math.max(0, rearTangent - rear) * layout.roofArch;
+  return { front: layout.yRoof - archedFront, rear: layout.yRoof - archedRear };
 }
 
 /** C1 quadratic fillet half-widths around zRoofFront and zRoofRear for smooth modern hatchback roof arches. */

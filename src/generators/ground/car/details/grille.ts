@@ -13,6 +13,7 @@ import {
 } from '../../../shared/panel';
 import { buildHollowFrameSweep } from './shared';
 import type { FasciaLayout } from './fascia';
+import { isClassicEra } from '../../../../model/families/ground/car/archetypes';
 
 export interface GrilleMeshes {
   readonly frame: MeshData;
@@ -25,7 +26,7 @@ export interface GrilleMeshes {
 function grilleOutline(layout: CarLayout, width: number, height: number, inset = 0): OutlinePoint[] {
   const hw = Math.max(0.03, width / 2 - inset);
   const hh = Math.max(0.02, height / 2 - inset);
-  if (layout.era === 'eighties') {
+  if (isClassicEra(layout.era)) {
     return roundedRectOutline(hw * 2, hh * 2, Math.min(0.01, hh * 0.18), 1);
   }
   if (layout.era === 'nineties') {
@@ -57,7 +58,7 @@ function grilleLipAllowance(style: string): number {
 
 /** Grille size and height, shared by the grille builder and the body opening it sits in. */
 function grilleBox(layout: CarLayout, fascia: FasciaLayout, style: string): { readonly width: number; readonly height: number; readonly cy: number } {
-  const widthScale = layout.era === 'modern' ? 2.12 : layout.era === 'eighties' ? 2.02 : 2.04;
+  const widthScale = layout.era === 'modern' ? 2.12 : isClassicEra(layout.era) ? 2.02 : 2.04;
   // Never wider than the space reserved between the headlamps (the surround adds ~2 cm around it).
   const width = Math.min(fascia.grilleHalfWidth * (style === 'vintage-vertical' ? 1.35 : widthScale), fascia.grilleHalfWidth * 2);
   // The grille lives in the lamp band: it never reaches down into the bumper or over the plate, nor up into the light bar.
@@ -179,7 +180,7 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
         ]);
 
   if (style === 'slot') {
-    const slatCount = layout.era === 'eighties' ? 5 : 4;
+    const slatCount = isClassicEra(layout.era) ? 5 : 4;
     const slatSection: OutlinePoint[] = [[-0.009, -0.0035], [0.011, -0.0015], [0.01, 0.0035], [-0.009, 0.0025]];
     for (let i = 0; i < slatCount; i += 1) {
       const t = ((i + 1) / (slatCount + 1) - 0.5) * 0.78;

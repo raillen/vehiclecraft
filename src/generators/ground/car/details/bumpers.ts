@@ -25,6 +25,7 @@ import { BUMPER_PROUD, buildHollowFrameSweep } from './shared';
 import { FASCIA_GAP, computeFascia } from './fascia';
 import { PLATE_HEIGHT, frontPlateCenterY, rearPlateCenterY } from './rear';
 import { BUMPER_PROFILE_HEIGHT, bumperFrames, bumperProfile } from './bumper-profile';
+import { isClassicEra } from '../../../../model/families/ground/car/archetypes';
 
 export interface BumperMeshes {
   readonly shells: MeshData;
@@ -72,7 +73,7 @@ export function buildBumpers(
   const lowerY = damBottom + damH / 2;
   const damW = Math.min(fascia.halfWidth * ERA_DAM_WIDTH_FACTOR[layout.era], fascia.grilleHalfWidth * 2.65);
   const damOutline: OutlinePoint[] =
-    layout.era === 'eighties'
+    isClassicEra(layout.era)
       ? roundedRectOutline(damW, damH * 0.78, 0.012, cornerArc)
       : roundedRectOutline(damW, damH, Math.min(0.02, damH * 0.28), cornerArc);
   const damFrame = createSurfaceFrame([0, lowerY, frontZ - 0.006], [0, 0, 1], [0, 1, 0]);
@@ -175,7 +176,7 @@ export function buildBumpers(
   }
 
   // ---- Era-specific bumper detailing (80s overriders + chrome blade; 90s rub-strip; modern bright chin spear) ----
-  if (layout.era === 'eighties') {
+  if (isClassicEra(layout.era)) {
     const chromeStrip: readonly (readonly [number, number])[] = [[0.018, 0.132], [0.027, 0.134], [0.027, 0.152], [0.018, 0.154]];
     accentPieces.push(buildPathSweepMesh({ frames: frontFrames, profile: scaleStrip(chromeStrip, kFront), capEnds: true }));
     accentPieces.push(buildPathSweepMesh({ frames: rearFrames, profile: scaleStrip(chromeStrip, kRear), capEnds: true }));

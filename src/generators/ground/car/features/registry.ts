@@ -4,6 +4,7 @@ import { buildBodyHardwareFeature } from './body-hardware';
 import { buildBodyPanelsFeature } from './body-panels';
 import { buildBumpersFeature } from './bumpers';
 import { buildDoorHardwareFeature } from './door-hardware';
+import { buildFendersFeature } from './fenders';
 import { buildGrilleFeature } from './grille';
 import { buildHoodSkirtsFeature } from './hood-skirts';
 import { buildInteriorFeature } from './interior';
@@ -18,6 +19,7 @@ export const CAR_FEATURE_BUILDERS: readonly CarFeatureBuilder[] = [
   buildBodyHardwareFeature,
   buildDoorHardwareFeature,
   buildHoodSkirtsFeature,
+  buildFendersFeature,
   buildSpecialRoofFeature,
   buildPlatesFeature,
   buildInteriorFeature,
