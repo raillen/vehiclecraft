@@ -6,6 +6,7 @@ import type { DynoPlaybackFrame } from '../rendering/viewport/viewport';
 import type { PhysicsDescription, PhysicsDynoMode, PhysicsDynoResult, StudioAgent } from '../agent/commands';
 import { createEl, createIcon, formatDecimalPtBr, formatIntegerPtBr } from './dom';
 import { createDynoChart, type DynoChartHandle, type DynoChartSeries } from './dyno-chart';
+import { createEngineSoundControls } from './engine-sound-controls';
 import { createProvenanceChip, describeDifference, type DifferenceView } from './tech-sheet';
 
 export const PLAYBACK_SECONDS = 8;
@@ -367,7 +368,13 @@ export function createDynoRoom(agent: StudioAgent, callbacks: DynoRoomCallbacks)
   exitButton.type = 'button';
   exitButton.append(createIcon(X, 14), createEl('span', '', 'Sair (Esc)'));
   exitButton.addEventListener('click', () => callbacks.onExit());
-  topActions.append(sheetButton, exitButton);
+  const engineSoundControls = createEngineSoundControls({
+    onEnabledChange: (isEnabled) => registry.dispatch('session.setViewport', { viewport: { engineSoundEnabled: isEnabled } }),
+    onVolumeChange: (volume) => registry.dispatch('session.setViewport', { viewport: { engineSoundVolume: volume } }),
+  });
+  const engineSoundCard = createEl('div', `${ROOM_CARD} flex h-9 items-center px-3`);
+  engineSoundCard.appendChild(engineSoundControls.element);
+  topActions.append(engineSoundCard, sheetButton, exitButton);
   topBar.append(titleCard, topActions);
 
   // body: test column · stage + chart · results column
@@ -606,7 +613,7 @@ export function createDynoRoom(agent: StudioAgent, callbacks: DynoRoomCallbacks)
       // Capped so a fast wheel never aliases into a backwards spin on screen; the numbers stay the real ones.
       wheelAngleRadians += Math.min((speedMetersPerSecond / drivenRadiusMeters) * ((now - previousTime) / 1000), MAXIMUM_RADIANS_PER_FRAME);
       previousTime = now;
-      callbacks.setPlayback({ wheelAngleRadians, rollerSpeedKilometersPerHour: frame.speedKilometersPerHour });
+      callbacks.setPlayback({ wheelAngleRadians, rollerSpeedKilometersPerHour: frame.speedKilometersPerHour, revolutionsPerMinute: frame.revolutionsPerMinute, gearNumber: frame.gear });
       if (progress >= 1) finishPlayback('finished');
       else animationHandle = requestAnimationFrame(step);
     };
@@ -644,9 +651,16 @@ export function createDynoRoom(agent: StudioAgent, callbacks: DynoRoomCallbacks)
       unsubscribe?.();
       announcer.textContent = '';
       loadDescription();
+      const syncEngineSoundControls = (): void => {
+        const { engineSoundEnabled, engineSoundVolume } = agent.getSnapshot().viewport;
+        engineSoundControls.setEnabled(engineSoundEnabled);
+        engineSoundControls.setVolume(engineSoundVolume);
+      };
+      syncEngineSoundControls();
       callbacks.setPlayback(null);
       renderStage();
       unsubscribe = agent.subscribe(() => {
+        syncEngineSoundControls();
         if (isRunning) return;
         loadDescription();
         renderResults();

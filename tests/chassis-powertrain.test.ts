@@ -1,4 +1,4 @@
-// Module `chassis` v1 and `powertrain` v6 (docs/vehicles/modules/chassis.md, powertrain.md; ADR-21, Fases 1 e 3):
+// Module `chassis` v1 and `powertrain` v7 (docs/vehicles/modules/chassis.md, powertrain.md; ADR-21, Fases 1 e 3):
 // schema, visibility, availability rules, randomization validity, isolation from geometry and the commands.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -23,9 +23,9 @@ const partDefinition = (key: string): PartParameterDefinition => {
 const textureSeeds = (parts: readonly AssetPart[]): number[] => parts.map((part) => part.material.textureSeed);
 
 describe('module versions and schema', () => {
-  it('declares chassis v1 and powertrain v6', () => {
+  it('declares chassis v1 and powertrain v7', () => {
     assert.equal(CHASSIS_MODULE_VERSION, 1);
-    assert.equal(POWERTRAIN_MODULE_VERSION, 6);
+    assert.equal(POWERTRAIN_MODULE_VERSION, 7);
   });
 
   it('composes the four new keys as metadata-only cards or sliders in the chassis group', () => {
@@ -327,7 +327,7 @@ describe('commands', () => {
 });
 
 describe('isolation in a family that knows neither module', () => {
-  it('composes chassis v1 and powertrain v6 into a toy family whose defaults validate and feed the mass derivation', () => {
+  it('composes chassis v1 and powertrain v7 into a toy family whose defaults validate and feed the mass derivation', () => {
     const composed = composeVehicleSchema(BASE_MODULE, [{ module: CHASSIS_MODULE }, { module: POWERTRAIN_MODULE }], { id: 'test.family', namespace: 'test', schema: [] });
     const defaults: ParameterRecord = Object.fromEntries(composed.schema.map((definition) => [definition.key, definition.defaultValue]));
     for (const definition of composed.schema) {

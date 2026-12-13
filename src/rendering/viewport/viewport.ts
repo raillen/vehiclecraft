@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { AssetMetadata, AssetResult, NamedPivot, VectorTuple } from '../../model/assets/contract';
+import { deriveEngineSoundProfile } from '../../model/powertrain/engine-sound-profile';
 import { chaseView, startChase, updateChase, type ChaseCar, type ChaseState } from '../../model/play/chase-camera';
 import {
   AT_REST_DRIVE_TELEMETRY,
@@ -30,6 +31,7 @@ import {
   type ViewportSettings,
 } from '../../model/settings';
 import { buildPartsGroup, disposeGroupGeometry, type PartsGroup } from '../adapters/mesh-adapter';
+import { createEngineSoundPlayer } from '../audio/engine-sound-player';
 import { createMaterialFactory } from '../materials/material-factory';
 import { buildDynoScene, type DynoScene } from '../play/dyno-scene';
 import { buildTrackScene, type TrackScene } from '../play/track-scene';
@@ -79,6 +81,10 @@ export interface DriveHudState {
 export interface DynoPlaybackFrame {
   readonly wheelAngleRadians: number;
   readonly rollerSpeedKilometersPerHour: number;
+  /** The engine speed of the run at this frame; the engine sound follows it with the pedal to the floor. */
+  readonly revolutionsPerMinute: number;
+  /** 1-based; a change of it is a gear change and cuts the ignition for a moment in the sound. */
+  readonly gearNumber: number;
 }
 
 export interface ViewportController {
@@ -549,6 +555,8 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   /** In the dynamometer room; null in the studio and on the circuit. `drivenWheels` are the wheel-spin pivots the playback turns. */
   let dyno: { scene: DynoScene; drivenWheels: ReadonlySet<string>; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
   let dynoFrame: DynoPlaybackFrame | null = null;
+  /** The engine sound of the circuit and of the dynamometer room; silent anywhere else. */
+  const engineSound = createEngineSoundPlayer();
   /** Mouse look while driving: drag to look around, it recentres by itself. */
   const look = { yaw: 0, pitch: 0, dragging: false };
   let driveInput: DriveInput = NO_DRIVE_INPUT;
@@ -871,6 +879,19 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       play.state = stepDrive({ state: play.state, input: driveInput, body, walls: TRACK_WALLS });
       play.wheelAngle += forwardSpeed(play.state) * PHYSICS_STEP;
     }
+    // Cars on the arcade model have no engine speed to follow, so they stay silent.
+    if (body.dynamics) {
+      engineSound.update(
+        {
+          revolutionsPerMinute: play.state.engineRevolutionsPerMinute,
+          isThrottlePressed: driveInput.throttle,
+          gearIndex: play.state.gearIndex,
+          isEnabled: settings.engineSoundEnabled,
+          volume: settings.engineSoundVolume,
+        },
+        elapsed,
+      );
+    }
     const { x, z, heading, steer } = play.state;
     const ground = groundHeightAtAxles(x, z, heading, body.wheelbase);
     const [fx, fz] = FORWARD_VECTORS[lastAsset.metadata.axes.forward];
@@ -924,8 +945,17 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   };
 
   /** Turns the rollers and the driven wheels to the frame the room sent; nothing here moves on its own. */
-  const animateDyno = (): void => {
+  const animateDyno = (seconds: number): void => {
     if (!dyno || !current || !lastAsset) return;
+    if (dynoFrame) {
+      // A pull and a run are made with the pedal to the floor.
+      engineSound.update(
+        { revolutionsPerMinute: dynoFrame.revolutionsPerMinute, isThrottlePressed: true, gearIndex: dynoFrame.gearNumber, isEnabled: settings.engineSoundEnabled, volume: settings.engineSoundVolume },
+        seconds,
+      );
+    } else {
+      engineSound.silence();
+    }
     dyno.scene.setDriveState({
       wheelAngleRadians: dynoFrame?.wheelAngleRadians ?? 0,
       speedMetersPerSecond: (dynoFrame?.rollerSpeedKilometersPerHour ?? 0) / KILOMETERS_PER_HOUR_PER_METER_PER_SECOND,
@@ -982,6 +1012,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       Object.assign(look, { yaw: 0, pitch: 0, dragging: false });
       scene.background = new THREE.Color(0x9fc3e6);
     } else if (play) {
+      engineSound.silence();
       scene.remove(play.scene.group);
       play.scene.dispose();
       camera.position.copy(play.from.position);
@@ -1044,6 +1075,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       dyno = { scene: room, drivenWheels: drivenWheelPivotIdentifiers(lastAsset.metadata), from: { position: camera.position.clone(), target: controls.target.clone() } };
       frameDynoRoom();
     } else if (dyno) {
+      engineSound.silence();
       resetDynoDrivenWheels(dyno.drivenWheels);
       scene.remove(dyno.scene.group);
       dyno.scene.dispose();
@@ -1104,7 +1136,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     const playing = animateClip(now);
     // After the clip step, which parks the car at the studio origin.
     const driving = animatePlay(now);
-    animateDyno();
+    animateDyno(seconds);
     // Orbit controls would fight the chase camera.
     const moving = play ? false : controls.update();
     renderer.render(scene, activeCamera);
@@ -1278,6 +1310,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       current = next;
       scene.add(next.root);
       lastAsset = asset;
+      engineSound.setProfile(deriveEngineSoundProfile(asset.recipe.parameters, asset.metadata.physics));
       rebuildDynoRoom(asset);
       // A regenerated car keeps the pose it had: pivots that survive start where they were, new ones at target.
       restPositions.clear();
@@ -1399,6 +1432,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       observer.disconnect();
       controls.dispose();
       if (current) disposeGroupGeometry(current.root);
+      engineSound.dispose();
       play?.scene.dispose();
       dyno?.scene.dispose();
       if (overlays) disposeOverlays(overlays);

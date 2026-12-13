@@ -26,6 +26,7 @@ Registro canônico das decisões difíceis de reverter. O código e as fichas ci
 | [ADR-19](adr-19-retrovisores-macanetas.md) | Retrovisores e maçanetas no estilo DrivAerNet (grupos C e F): pose da cabeça e da maçaneta sobre a pele real | aceita | maçaneta embutida ou retrovisor por câmera |
 | [ADR-20](adr-20-silhuetas-classicas.md) | Silhuetas clássicas: arco do teto, fastback, anos 60, frente abaulada e para-lamas separados com estribo | provisória | topologia de van/furgão ou arco por carroceria |
 | [ADR-21](adr-21-fisica-por-carro.md) | Física por carro: peso, suspensão, tração e motor derivados da receita (arcade, sem biblioteca) | provisória (caminho A confirmado pelo mantenedor em 12/12/2026) | o jogo pedir simulação fiel, colisão com massa, ou lacunas de dados sem fonte |
+| [ADR-22](adr-22-som-do-motor.md) | Som do motor por carro: síntese procedural em TS portada do engine-sim (MIT), sem WASM nem amostras | aceita | o timbre não agradar ao mantenedor, o custo do núcleo estourar o orçamento, ou o motor 3D exigir acústica acoplada à geometria |
 
 ## Quando criar um ADR
 
