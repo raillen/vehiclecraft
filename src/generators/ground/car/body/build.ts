@@ -24,6 +24,7 @@ import {
   rearPortalHalfWidth,
   rearZAt,
   ROOF_CROWN,
+  roofCornerHeights,
   roofCrownDropAt,
   roofFilletRadii,
   skinHalfWidthAt,
@@ -38,6 +39,8 @@ import {
   MIN_STATION_GAP_METERS,
   ROOF_NORMAL_TOLERANCE_RADIANS,
   CROWN_PROBE_METERS,
+  REAR_HEADER_BAND,
+  REAR_FILLET_CLEARANCE,
 } from './constants';
 import type { BodyResolution, BodyMaterials, BodyBuild, PanelSkin } from './types';
 import { lowerStations, sectionAt, within, linspace, uniqueZs, gradeStations, mergeStations, panelStations } from './lower-loft';
@@ -57,6 +60,7 @@ import {
   buildSideFrameMesh,
 } from './greenhouse';
 import { doorEdgeGaps, doorHingeOrigin, apertureLoop } from './panels';
+import { isClassicEra } from '../../../../model/families/ground/car/archetypes';
 
 export function buildCarBody(
   layout: CarLayout,
@@ -121,7 +125,10 @@ export function buildCarBody(
   const rearHigh = roofRearY - 0.025;
   const hasRearWindow = rearHigh - rearLow > 0.12;
   const rearWinZLow = rearZAt(layout, rearLow);
-  const rearWinZHigh = Math.min(rearZAt(layout, rearHigh), layout.zRoofRear - Math.max(0.04, rR + 0.005));
+  // The painted header is measured along the glass: on a near-vertical cab back, 4 cm of z would take most of its height.
+  const rearGlassRun = layout.zRoofRear - layout.zCabinRearBase;
+  const runPerMeter = rearGlassRun / Math.hypot(rearGlassRun, roofCornerHeights(layout).rear - vertical);
+  const rearWinZHigh = Math.min(rearZAt(layout, rearHigh), layout.zRoofRear - Math.max(REAR_HEADER_BAND * runPerMeter, rR + REAR_FILLET_CLEARANCE * runPerMeter));
 
   const wsSpan = Math.max(0.05, layout.zCowl - layout.zRoofFront);
   const wsZHigh = Math.min(layout.zCowl - 0.08, layout.zRoofFront + Math.max(0.045, rF + 0.005));
@@ -204,7 +211,7 @@ export function buildCarBody(
   const onRearGlass = (z: number): boolean => hasRearWindow && z > rearWinZLow + 1e-5 && z < rearWinZHigh - 1e-5;
 
   // ---- Side window design: era-driven beltline, arched DLO following cant-rail, muscular C-pillar ----
-  const isBoxyClassic = (layout.noseShape === 'boxy' && layout.rearShape === 'upright') || layout.era === 'eighties';
+  const isBoxyClassic = (layout.noseShape === 'boxy' && layout.rearShape === 'upright') || isClassicEra(layout.era);
   const beltRise = Math.max(0, layout.beltRiseDelta + (
     isBoxyClassic || layout.bodyStyle === 'pickup'
       ? BELT_RISE_BOXY
@@ -216,11 +223,11 @@ export function buildCarBody(
     aboveBeltline(layout, beltFrontY - 0.02, beltRise),
     belowBeltline(layout, beltFrontY - 0.001, beltRise),
   ];
-  const useChromeBelt = layout.era === 'eighties' || layout.era === 'modern' || layout.era === 'two-thousands';
+  const useChromeBelt = isClassicEra(layout.era) || layout.era === 'modern' || layout.era === 'two-thousands';
   const useBlackoutPillars = layout.era === 'modern' || layout.era === 'two-thousands';
   // Pillar thickness (DrivAerNet E) scales the A pillar, the B pillar gap between door windows and the C pillar.
   const windowGap = 0.03 * layout.pillarScale;
-  const aPillarInset = (layout.era === 'eighties' ? 0.06 : 0.054) * layout.pillarScale;
+  const aPillarInset = (isClassicEra(layout.era) ? 0.06 : 0.054) * layout.pillarScale;
   const roofFrameInset = 0.034;
 
   // Hatchbacks have a bold, wide solid painted C-pillar (like Peugeot 308 / Fiat Argo / VW Golf) so the rear
@@ -276,10 +283,10 @@ export function buildCarBody(
         const rearStrip = clipPolygonByBounds(rearOuter, [zAtLeast(qMinZ - 0.02), ...beltTrimBounds]);
         const rearStripMesh = buildSideFrameMesh(side, layout, tumblehome, rearStrip, null, TRIM_NORMAL_OFFSET);
         if (rearStripMesh) {
-          if (layout.era === 'eighties') fixedBrightTrimMeshes.push(rearStripMesh);
+          if (isClassicEra(layout.era)) fixedBrightTrimMeshes.push(rearStripMesh);
           else fixedPillarTrimMeshes.push(rearStripMesh);
         }
-        if (useChromeBelt && layout.era !== 'eighties') {
+        if (useChromeBelt && !isClassicEra(layout.era)) {
           const chromeSpear = clipPolygonByBounds(rearOuter, [
             zAtLeast(qMinZ - 0.02),
             aboveBeltline(layout, beltFrontY - 0.022, beltRise),
@@ -445,10 +452,10 @@ export function buildCarBody(
     const beltStrip = clipPolygonByBounds(doorOuter, beltTrimBounds);
     const beltMesh = buildSideFrameMesh(door.side, layout, tumblehome, beltStrip, null, TRIM_NORMAL_OFFSET);
     if (beltMesh) {
-      if (layout.era === 'eighties') brightPieces.push(beltMesh);
+      if (isClassicEra(layout.era)) brightPieces.push(beltMesh);
       else trimPieces.push(beltMesh);
     }
-    if (useChromeBelt && layout.era !== 'eighties') {
+    if (useChromeBelt && !isClassicEra(layout.era)) {
       const spearPoly = clipPolygonByBounds(doorOuter, [
         aboveBeltline(layout, beltFrontY - 0.022, beltRise),
         belowBeltline(layout, beltFrontY - 0.011, beltRise),
@@ -581,7 +588,7 @@ export function buildCarBody(
     if (hasTrunk) {
       const trunkLen = Math.max(0.18, layout.zCabinRearBase - trunkStart);
       const trunkEdgeX = Math.max(0.22, halfWidthAt(layout, trunkStart, 0) - layout.greenhouseInset - 0.032);
-      const flatDeck = layout.trunkLidSlope === 0 && layout.trunkLidCurvature === 0;
+      const flatDeck = layout.trunkLidSlope === 0 && layout.trunkLidCurvature === 0 && layout.fastbackLidDrop === 0;
       for (const side of [1, -1] as const) {
         if (flatDeck) {
           apertureSeals.push(buildBoxMesh([side * trunkEdgeX, layout.yBelt - 0.026, trunkStart + trunkLen / 2], [0.028, 0.016, trunkLen]));
@@ -600,9 +607,12 @@ export function buildCarBody(
     }
     if (hasHatch && !isOpenRoof) {
       // Continuous rear portal EPDM rubber weatherstrip flange along the roof header & C-pillar jambs (no roof, no header: it would hang in the air)
-      const hdrY = cabinTopAt(layout, layout.zRoofRear) - ROOF_CROWN - 0.022;
+      // It ends at the shut line: further back the hatch slope drops below it and the ends would pierce the paint.
+      const headerRearZ = layout.zRoofRear - GAP;
+      const headerDepth = 0.022;
+      const hdrY = cabinTopAt(layout, headerRearZ) - ROOF_CROWN - 0.022;
       const hdrHalf = Math.max(0.24, greenhouseSideX(layout, tumblehome, hdrY) - layout.roofCornerRadius - 0.012);
-      apertureSeals.push(buildBoxMesh([0, hdrY, layout.zRoofRear - 0.01], [hdrHalf * 2, 0.016, 0.022]));
+      apertureSeals.push(buildBoxMesh([0, hdrY, headerRearZ + headerDepth / 2], [hdrHalf * 2, 0.016, headerDepth]));
     }
   }
   if (apertureSeals.length > 0) {

@@ -16,6 +16,7 @@ import {
   ROOF_CROWN_SEGMENTS,
   roofFilletRadii,
 } from '../sections';
+import { isClassicEra } from '../../../../model/families/ground/car/archetypes';
 
 /**
  * Era-driven or user-selected side door moldings (frisos laterais) mounted directly on each door so they swing open cleanly with the door!
@@ -37,7 +38,9 @@ export function buildDoorMolding(
         ? 'modern'
         : moldingStyle === 'chrome-spear'
           ? 'chrome-spear'
-          : layout.era;
+          : layout.era === 'sixties'
+            ? 'chrome-spear'
+            : layout.era;
   const yMolding =
     effectiveMode === 'eighties'
       ? layout.yFloor + 0.255
@@ -222,7 +225,7 @@ export function buildExteriorAccents(layout: CarLayout, tumblehome: number, roof
   // Era-driven antenna (roof antennas only on hardtop roofs so convertibles never have a floating antenna)
   const roofSpan = layout.zRoofFront - layout.zRoofRear;
   const hasHardRoof = roofType === 'hardtop';
-  if (layout.era === 'eighties') {
+  if (isClassicEra(layout.era)) {
     // Classic slender upright whip mast mounted on the front cowl right fender corner
     const mastX = -(layout.halfWidth - layout.greenhouseInset - 0.04);
     const mastZ = layout.zCowl + 0.08;

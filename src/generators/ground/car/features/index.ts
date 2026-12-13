@@ -2,6 +2,7 @@ export { buildBodyHardwareFeature } from './body-hardware';
 export { buildBodyPanelsFeature } from './body-panels';
 export { buildBumpersFeature } from './bumpers';
 export { buildDoorHardwareFeature } from './door-hardware';
+export { buildFendersFeature } from './fenders';
 export { buildGrilleFeature } from './grille';
 export { buildHoodSkirtsFeature } from './hood-skirts';
 export { buildInteriorFeature } from './interior';

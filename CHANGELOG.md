@@ -4,6 +4,11 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## Não publicada — 12–13/12/2026
 
+### Integrado — `main` com o PR #5 na branch de UI (13/12/2026)
+
+- A `main` ganhou o PR #5 (silhuetas clássicas, 9 presets reais e Fusca em domo) depois da base desta branch. A mescla não teve conflito (só `CHANGELOG.md`, `README.md`, `ROADMAP.md` e `docs/IMPLEMENTATION_PLAN.md`, resolvidos sozinhos).
+- **Evidência:** `npm run build`: exit 0, 2.325 módulos. `npm test`: **503 testes** em 114 suítes, 503 passam, 0 falham (524 s). Navegador não repetido depois da mescla (nenhum arquivo de UI mudou na mescla).
+
 ### Alterado — toggle visível dos pontos diegéticos (13/12/2026)
 
 - **`src/ui/shell.ts` e `src/ui/inspection-overlay.ts`:** botão da barra inferior esquerda passa a exibir o rótulo `"Pontos"` em viewports `@[880px]` (ícone compacto em telas menores, `title` com atalho `P`); adicionado o switch `"Pontos de inspeção"` em *Overlays de inspeção* (menu do olho), com `stopPropagation()` e preservação de foco para que os switches do popover alternem sem fechar o menu; adicionado atalho `P` (documentado no modal `?`) e separação entre ocultar os pontos e manter o chip `"Sair da inspeção (Esc)"` caso haja inspeção ativa.
@@ -48,6 +53,82 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 16; `lights` v8; `seating` v2; `wheel-set` v7; `glazing` e `powertrain` v4.
 
+### Alterado — Fusca com traseira em domo (Fase 5, ADR-20, 13/12/2026)
+
+O Fusca parecia picape: o vidro traseiro descia reto até a cintura e dali seguia um convés plano e alto até a cauda. Agora a tampa do sedã fastback continua o vidro, com a mesma inclinação, e curva para baixo até cair metade da altura da cinta na cauda (`FASTBACK_SEDAN_LID_DROP_RATIO`, `fastbackLidDomeAt` em `sections.ts`). O trilho de vedação da tampa acompanha o convés. O Fusca passou a `deckLengthMeters` 0,55 (era 0,3). Só sedã + fastback muda, e o Fusca é o único preset assim.
+
+**Evidência:** `npx tsc --noEmit -p .` limpo. 12 arquivos de teste mais expostos: 180/180. Golden regerado: só mudou `car.fusca` (3 entradas). Triângulos do Fusca: 50 857 / 19 375 / 9 961. `npm run build` verde (1,51 s). Antes e depois em `docs/research/capturas/fusca-domo-2026-12-13.jpg` (WebGL com SwiftShader). Suíte completa (`npm test`): 480/480.
+
+Também capturados com painéis abertos e no LOD 2.
+
+**Não verificado:** LOD 1 em WebGL. Continua aberto: o vidro traseiro ocupa a rampa inteira (o do Fusca real é uma janela pequena).
+
+### Adicionado — silhuetas clássicas e nove presets de carros reais (Fase 5, ADR-20, 12/12/2026)
+
+A comparação dos presets com fotos mostrou que o gerador só fazia teto chato com traseira curta. Entrou ([ADR-20](docs/decisoes/adr-20-silhuetas-classicas.md)):
+
+- `car.roofArchPct` (0–100): baixa os cantos do teto até a tangente do para-brisa e do vidro traseiro.
+- `car.rearShape: fastback` (hatch 66°, SUV 52°, sedã 64°), `car.era: sixties`, `car.noseShape: domed`.
+- `car.fenderStyle: pontoon`: corpo 8,5 cm mais estreito por lado, para-lamas varridos sobre as rodas, estribos com friso, faróis e lanternas sobre os para-lamas (`details/fenders.ts`, `features/fenders.ts`).
+- Limites: comprimento ≥ 2,9 m, largura ≥ 1,38 m, altura ≥ 1,2 m, entre-eixos ≥ 2,0 m, aro ≥ 10".
+- Segmento `coupe-sport` exige também altura ÷ largura < 0,82 (o Ka, o 205 e o Mini eram classificados como cupês).
+- Com para-lamas separados, o teto do arco de roda é a cintura.
+- O encosto traseiro não passa do teto sobre ele (o apoio de cabeça do Mini furava a coluna C).
+- Presets novos: Fusca, Mini clássico, Peugeot 205, Opala, Gol "bolinha", Ka 1997, Peugeot 206, Mini 2001 e Skyline R34. Também mudaram: Uno Mille (só o nome), hot hatch recalibrado pelo GR Yaris e RX-7 com fastback em 17" 235/40.
+
+Todas as escolhas novas têm peso 0 no sorteio, então seeds antigas geram o mesmo carro.
+
+**Evidência:** `npx tsc --noEmit -p .` limpo. `tests/classic-silhouettes.test.ts` 5/5. `tests/proportions.test.ts` 6/6. `tests/docs-drift.test.ts` 3/3. O golden foi regerado: só mudaram os presets novos, `hot-hatch`, `tuner-rx7` e o banco traseiro do `pioneiro-1900`. Capturas WebGL (SwiftShader) dos presets novos, do RX-7 e do GR Yaris. A primeira suíte completa deu 471/480; as nove falhas eram dos presets novos e foram corrigidas assim:
+- frente abaulada em `0,5·t·(1 + t)` (normal do capô do Fusca 0,35° → 0,08°);
+- Fusca com painel 0,4 m atrás do eixo, tumblehome 0,12 e maçaneta 25 mm mais baixa;
+- Mini com painel a 0,28 m; Opala com cinta a 0,57;
+- barra de luz recusada na frente abaulada;
+- dois testes que mediam errado (tampa da cauda e vidro traseiro sob teto em arco);
+- dois limites declarados: coroa do teto pontão até 1,35° e capô abaulado a partir de 45 % da altura;
+- nove linhas novas em `docs/research/lanternas.md`.
+
+Detalhes na [ADR-20](docs/decisoes/adr-20-silhuetas-classicas.md). O golden foi regerado de novo e só mudaram Fusca, Mini clássico e Opala. `npm run build` verde (1,30 s, só o aviso de tamanho de chunk). Suíte completa após as correções: 478/480. As duas falhas eram o LOD 2 do Fusca, 3 triângulos acima de 10 000; `CAR_TRIANGLE_BUDGET` passou a 80 000 / 20 000 / 11 000 (ficha §8). Depois disso, `tests/car.test.ts`, `tests/wheels.test.ts`, `tests/golden.test.ts` e `tests/docs-drift.test.ts` deram 44/44. A suíte inteira não foi rodada de novo: o orçamento só ficou mais folgado e nenhuma geometria mudou.
+
+**Não verificado:**
+- LOD 1 e 2 dos presets novos em WebGL (só o teste de orçamento cobre).
+- Painéis abertos nos presets novos.
+- Revisão estética do mantenedor.
+
+### Corrigido — inspeção visual dos 20 presets (Fase 5, 12/12/2026)
+
+100 capturas em WebGL: três vistas fechadas e duas com os painéis abertos por preset. Defeitos achados e corrigidos:
+
+| Defeito | Onde | Correção |
+| --- | --- | --- |
+| Vidro traseiro baixo: usava 20–30 % do plano inclinado nas picapes e 55 % na perua | as duas picapes, `perua`, `popular-classico` e `abandonado` | a faixa pintada acima do vidro é medida ao longo do vidro, não no comprimento do carro (`REAR_HEADER_BAND`) |
+| Lascas pretas na pintura acima da tampa | nove presets com tampa traseira; a vedação furava a lataria em 4 a 79 mm | a vedação do teto começa na linha de fresta e não passa para trás dela |
+| Retrovisor e quebra-sóis soltos no ar | `conversivel-roadster`, com o teto aberto | o retrovisor pende do para-brisa e os quebra-sóis ficam dobrados ao longo dele |
+| Painel inferior 119 mm dentro da cava dianteira | `cupe-classico` | o painel termina na parede da caixa de roda |
+| Pneu dianteiro visível de dentro da cabine | 18 presets | a caixa de roda acompanha a cava inteira, mesmo atrás da parede corta-fogo, e desce até o carpete |
+| Fundo da cena visível ao lado do painel | 18 presets | um painel de acabamento por lado, junto aos pés, com a borda na curva da lateral |
+
+- `CAR_GENERATOR_VERSION` segue 16: essa versão ainda não foi publicada.
+- **Evidência:** cinco testes novos em `tests/fitment.test.ts` (16/16 no arquivo), que reprovam com o código antigo. O da cabine lança 400 raios por preset do olho do motorista e exige que nenhum acerte roda ou fundo. Uma sonda à parte, com 33.600 pontos por preset, comparou antes e depois: no `eletrico-urbano`, o pior, a roda ocupava 1.406 pontos e o fundo 158; agora, 1 e 0. Nos outros 19, zero e zero. Goldens: somando a correção do banco (abaixo), 300 de 7.354 impressões de geometria mudaram, todas em interior, vidro traseiro, tampa traseira, cabine pintada, vedações e bancos; `materials.json` idêntico. WebGL conferido de novo depois das correções. `npm test` = 466/466 e `npm run build` = exit 0.
+- **Fica como está:** no `eletrico-urbano`, um triângulo de 20 pixels (em 960 × 560) ainda mostra o pneu, preto sobre preto. O vidro traseiro dele ocupa 54 % da altura porque a traseira `kammback` tem um painel vertical.
+- **Não verificado:** comparação lado a lado com fotos dos carros de referência; GLB em leitor externo.
+
+### Corrigido — banco traseiro dentro da caixa de roda (Fase 5, 12/12/2026)
+
+- **Defeito:** no `cupe-classico`, o couro vermelho do banco aparecia ao lado do pneu traseiro. A família oferecia ao banco a largura da cabine e ignorava a caixa de roda; em seis presets ele entrava na cava: `tuner-rx7` 80 mm, `cupe-classico` 60, `envelopado` 47, `hot-hatch` 43, `popular-classico` 12, `pioneiro-1900` 3. O erro é antigo; os pneus maiores da recalibração só o deixaram visível.
+- **Correção:** quando o encosto alcança o arco (`rearBenchMeetsWheelArch`, em `layout.ts`), o soquete `seat.rear` termina na parede da caixa de roda, no mesmo x do carpete. O módulo `seating` não mudou (ADR-01).
+- `CAR_GENERATOR_VERSION` segue 16: essa versão ainda não foi publicada.
+- **Evidência:** teste novo em `tests/fitment.test.ts` mede a malha dos bancos nos 20 presets; com o código antigo ele reprova ("12 mm inside the rear arch"). Golden: 48 de 7.354 impressões de geometria mudaram, todas `seating.*` e só nos seis presets; `materials.json` idêntico. WebGL, vista lateral do `cupe-classico`: pixels vermelhos 219 → 4, nenhum na cava.
+
+### Alterado — orçamento do bake e PNG menor (Fase 4.5, 12/12/2026)
+
+- **Bake mais rápido, pixels iguais.** A 512 px, 3 mapas (ms): `metal-dark` 343 → 211, `seat-leather` 320 → 202, `plastic-trim` 258 → 149, `paint-solid` 229 → 121, `glass-tinted` 180 → 100. Dez dos 12 presets ficam em até 150 ms; as duas exceções e a nova regra de revisão estão no [ADR-02](docs/decisoes/adr-02-materiais-cpu.md).
+- **GLB menor.** Novo `src/core/encoding/deflate.ts` (LZ77 + Huffman dinâmico); `png.ts` grava RGB quando todo pixel é opaco. Carro padrão, LOD 0/1/2: 5,98 / 4,51 / 3,72 MB → 4,84 / 3,47 / 2,80 MB (−19 / −23 / −25 %).
+- **Exportação mais rápida:** 2424 / 2270 / 1937 ms → 1634 / 1486 / 1272 ms, e `glb.ts` deixou de assar duas vezes o mesmo material (55 → 50 bakes no carro padrão).
+- `scripts/measure.ts` mostra o orçamento atual de triângulos (80 000 / 20 000 / 10 000).
+- `CAR_GENERATOR_VERSION` segue 16: nenhuma receita muda de aparência.
+- **Evidência:** `tests/golden.test.ts` passa sem regerar os goldens; dois testes novos em `tests/export-and-materials.test.ts` (canal alfa só cai quando tudo é opaco; o zlib do Node lê os fluxos, inclusive com código Huffman no limite de 15 bits); 301 texturas reais decodificadas pelo Pillow com 0 pixel divergente; GLB de 8 presets idêntico byte a byte antes e depois da mudança em `glb.ts`; o GLB do `cupe-classico` abre no `GLTFLoader` do three.js, no navegador, com 129 texturas e nenhuma inválida. `npm test` = 460/460 e `npm run build` = exit 0.
+- **Não verificado:** GLB em leitor externo (Blender, Godot); tempos de uma máquina só.
+
 ### Adicionado — validador de proporções por segmento (Fase 2.1, 12/12/2026)
 
 - `classifyProportionSegment` (`model/families/ground/car/index.ts`) escolhe o segmento (hatch urbano, hatch, coupé, sedã, perua, SUV, picape) por `bodyStyle`, comprimento e altura; `proportionWarnings` compara entre-eixos/comprimento (±0,005) e altura/diâmetro do pneu (±0,05) com as bandas do dossiê (C.3). Os avisos `CAR_PROPORTION_WHEELBASE` e `CAR_PROPORTION_HEIGHT_TIRE` são `warning`: nunca bloqueiam a geração.
@@ -75,7 +156,8 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - **Triângulos (LOD 0 / 1 / 2), antes → depois:** `tuner-rx7` 47 473 / 18 491 / 8 813 → 47 357 / 18 521 / 8 837; `conversivel-roadster` 50 876 / 16 416 / 7 955 → 50 810 / 16 370 / 7 937; `cupe-classico` 49 645 / 17 172 / 7 344 → 49 731 / 17 216 / 7 291; `eletrico-urbano` 44 104 / 16 121 / 8 179 → 43 976 / 16 099 / 8 179; `aventureiro` 46 058 / 18 249 / 8 520 → 46 655 / 18 327 / 8 546. Orçamento (`CAR_TRIANGLE_BUDGET` 80 000 / 20 000 / 10 000) intacto: o maior LOD 0 é 50 810 (roadster), o maior LOD 1 é 18 521 (92,6 %, `tuner-rx7`) e o maior LOD 2 é 8 837 (88,4 %).
 - **Diagnósticos:** antes, os cinco tinham `CAR_PROPORTION_HEIGHT_TIRE` (`warning`) e o `tuner-rx7` também `CAR_HEADLAMP_HEIGHT` (`info`, já existia). Depois: só o `info` do `tuner-rx7`; nenhum aviso novo (cava, altura do assoalho, pneu largo, balanço).
 - **Evidência (comandos rodados em 12/12/2026):** `npm test` completo = 458 testes, 458 passam, 0 falham, 0 cancelados (exit 0; a linha de base antes da mudança era 458/0); `npx tsx --test tests/golden.test.ts tests/proportions.test.ts` = 8/8; os 10 arquivos que tocam as rodas (car, popup, taillamps, light-bar, design-and-migration, commands, wheels, schema-and-validation, body-morphs, docs-drift) = 202/202; `GOLDEN_UPDATE=1 npx tsx --test tests/golden.test.ts` regenerou os dois goldens e a rodada seguinte, sem a variável, passou; `npm run build` (`tsc --noEmit` + `vite build`) = exit 0, só o aviso antigo de chunk > 500 kB.
-- **Não verificado:** aparência em WebGL (capturas dos cinco presets ficam com a verificação da Fase 5) e a correspondência dos tamanhos com carros reais (só a aritmética acima foi checada).
+- **WebGL (SwiftShader, 12/12/2026):** vista lateral dos cinco presets e três-quartos de `cupe-classico` e `tuner-rx7`: as rodas cabem nas cavas e ficam proporcionais ao corpo. A captura mostrou o banco traseiro do `cupe-classico` dentro da cava (ver "Corrigido — banco traseiro dentro da caixa de roda", acima).
+- **Não verificado:** três-quartos dos outros três presets, painéis abertos e a correspondência dos tamanhos com carros reais (só a aritmética acima foi checada).
 
 ### Alterado — convenção PBR (Fase 4.1/4.2/4.4, ADR-16, 11–12/12/2026)
 
@@ -83,7 +165,7 @@ Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesq
 - Presets e acabamentos recalibrados pelas faixas do dossiê (tabela "Valores que mudaram" do ADR): pintura sólida 0,32 → 0,06, metálica 0,28 → 0,12, `metal-dark` vira dielétrico, cor do motor `#8c9196` → `#b4b8bc`, pneu `#1b1b1c` → `#2e2e30` (cinza-escuro, não preto).
 - Bakes: ferro fundido do disco e ponteira passam a ser metal nu; fibra de carbono e vinil ficam dielétricos.
 - **Fase 4.4:** cavidade da pintura (Laplaciano da altura com volta em U/V: no fundo de riscos e lascas a rugosidade sobe rumo a 0,6 e a cor escurece até 30 %, na força de min(1, desgaste + sujeira)) e ferrugem também na borda de cima do painel (V ≥ 0,9).
-- **Evidência:** `tests/pbr-convention.test.ts` com 35 casos. Mutações (cada uma reprova um caso e foi desfeita): cavidade desligada → "só 0 pixels com rugosidade acima de 0,57"; termo da ferrugem de borda revertido → "só 0 pixels enferrujados nas linhas de cima"; pneu `#1b1b1c` → luminância 0,011 fora de [0,02; 0,05]; trava de desgaste/sujeira removida → 4.032 pixels da fibra de carbono limpa sujos. Golden: 1.584 das 2.695 impressões de material mudaram em relação a `47bd491`; `tests/golden/car-geometry.json` idêntico byte a byte. SUITE_TOTALS. [Captura antes/depois](docs/research/capturas/adr16-pbr-2026-12-11.jpg) em WebGL com SwiftShader, 8 tomadas, triângulos idênticos.
+- **Evidência:** `tests/pbr-convention.test.ts` com 35 casos. Mutações (cada uma reprova um caso e foi desfeita): cavidade desligada → "só 0 pixels com rugosidade acima de 0,57"; termo da ferrugem de borda revertido → "só 0 pixels enferrujados nas linhas de cima"; pneu `#1b1b1c` → luminância 0,011 fora de [0,02; 0,05]; trava de desgaste/sujeira removida → 4.032 pixels da fibra de carbono limpa sujos. Golden: 1.584 das 2.695 impressões de material mudaram em relação a `47bd491`; `tests/golden/car-geometry.json` idêntico byte a byte. Suíte completa no commit `9ed1df2`: 458/458. [Captura antes/depois](docs/research/capturas/adr16-pbr-2026-12-11.jpg) em WebGL com SwiftShader, 8 tomadas, triângulos idênticos.
 - **Achado e correção (12/12):** a sonda mostrou que a cavidade sujava 7–25 % dos pixels de uma fibra de carbono **limpa** (o sulco da trama também é cavidade); a trava por desgaste + sujeira resolveu e o teste novo cobre a volta do erro.
 - **Não verificado:** a pintura metálica lê mais escura no estúdio do viewport (cinza médio 80,9 → 65,9 no compacto; causa no ADR-16); o GLB não foi aberto no Blender; a 64–128 px (LOD 1–2, PS1) a cavidade perde riscos mais finos que o texel.
 

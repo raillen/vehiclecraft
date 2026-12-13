@@ -1,7 +1,13 @@
-// Headless PNG (RGBA8) encoder for baking textures into GLB without DOM or zlib.
-// Deflate = LZ77 (hash chains, 32 KiB window) + fixed Huffman codes (RFC 1951 §3.2.6), with per-row PNG
-// filter selection (None/Sub/Up/Paeth, minimum absolute sum). Deterministic and synchronous.
-// shortcut: fixed Huffman instead of dynamic trees costs ~10–20% size; upgrade if GLB size matters more.
+// Headless PNG encoder for baking textures into GLB without DOM or zlib: per-row filter selection (None/Sub/Up/Paeth,
+// minimum absolute sum) over the deflate encoder in ./deflate. Opaque images drop the alpha channel (RGB8).
+import { zlibCompress } from './deflate';
+
+const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const COLOR_TYPE_RGB = 2;
+const COLOR_TYPE_RGBA = 6;
+const RGBA_CHANNELS = 4;
+const RGB_CHANNELS = 3;
+const OPAQUE = 255;
 
 const CRC_TABLE: Uint32Array = (() => {
   const table = new Uint32Array(256);
@@ -21,145 +27,27 @@ export function crc32(bytes: Uint8Array, start = 0, end = bytes.length): number 
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function adler32(bytes: Uint8Array): number {
-  let a = 1;
-  let b = 0;
-  for (let i = 0; i < bytes.length; i += 1) {
-    a = (a + (bytes[i] ?? 0)) % 65521;
-    b = (b + a) % 65521;
-  }
-  return ((b << 16) | a) >>> 0;
+/** Uncompressed image samples, `channels` bytes per pixel. */
+interface SampleGrid {
+  readonly samples: Uint8Array | Uint8ClampedArray;
+  readonly channels: number;
+  readonly width: number;
+  readonly height: number;
 }
 
-class BitWriter {
-  private bytes: Uint8Array = new Uint8Array(1 << 16);
-  private length = 0;
-  private bitBuffer = 0;
-  private bitCount = 0;
-
-  writeBits(value: number, count: number): void {
-    this.bitBuffer |= value << this.bitCount;
-    this.bitCount += count;
-    while (this.bitCount >= 8) {
-      this.pushByte(this.bitBuffer & 0xff);
-      this.bitBuffer >>>= 8;
-      this.bitCount -= 8;
-    }
-  }
-
-  /** Huffman codes are defined MSB-first; deflate packs bits LSB-first, so reverse them. */
-  writeCode(code: number, count: number): void {
-    let reversed = 0;
-    for (let i = 0; i < count; i += 1) reversed |= ((code >>> i) & 1) << (count - 1 - i);
-    this.writeBits(reversed, count);
-  }
-
-  pushByte(byte: number): void {
-    if (this.length === this.bytes.length) {
-      const grown = new Uint8Array(this.bytes.length * 2);
-      grown.set(this.bytes);
-      this.bytes = grown;
-    }
-    this.bytes[this.length] = byte;
-    this.length += 1;
-  }
-
-  finish(): Uint8Array {
-    if (this.bitCount > 0) this.pushByte(this.bitBuffer & 0xff);
-    this.bitBuffer = 0;
-    this.bitCount = 0;
-    return this.bytes.slice(0, this.length);
-  }
+function isOpaque(rgba: Uint8ClampedArray): boolean {
+  for (let alpha = RGBA_CHANNELS - 1; alpha < rgba.length; alpha += RGBA_CHANNELS) if (rgba[alpha] !== OPAQUE) return false;
+  return true;
 }
 
-const LENGTH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
-const LENGTH_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
-const DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
-const DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
-
-function writeLiteral(writer: BitWriter, symbol: number): void {
-  if (symbol <= 143) writer.writeCode(0x30 + symbol, 8);
-  else if (symbol <= 255) writer.writeCode(0x190 + symbol - 144, 9);
-  else if (symbol <= 279) writer.writeCode(symbol - 256, 7);
-  else writer.writeCode(0xc0 + symbol - 280, 8);
-}
-
-function findIndex(table: readonly number[], value: number): number {
-  let index = table.length - 1;
-  while (index > 0 && (table[index] ?? 0) > value) index -= 1;
-  return index;
-}
-
-function writeMatch(writer: BitWriter, length: number, distance: number): void {
-  const li = findIndex(LENGTH_BASE, length);
-  writeLiteral(writer, 257 + li);
-  if ((LENGTH_EXTRA[li] ?? 0) > 0) writer.writeBits(length - (LENGTH_BASE[li] ?? 0), LENGTH_EXTRA[li] ?? 0);
-  const di = findIndex(DIST_BASE, distance);
-  writer.writeCode(di, 5);
-  if ((DIST_EXTRA[di] ?? 0) > 0) writer.writeBits(distance - (DIST_BASE[di] ?? 0), DIST_EXTRA[di] ?? 0);
-}
-
-const WINDOW = 32768;
-const HASH_BITS = 15;
-const MAX_CHAIN = 24;
-const MAX_MATCH = 258;
-
-export function deflateFixed(raw: Uint8Array): Uint8Array {
-  const writer = new BitWriter();
-  writer.writeBits(0x78, 8);
-  writer.writeBits(0x01, 8);
-  writer.writeBits(1, 1); // BFINAL
-  writer.writeBits(1, 2); // BTYPE = fixed Huffman
-  const head = new Int32Array(1 << HASH_BITS).fill(-1);
-  const prev = new Int32Array(WINDOW).fill(-1);
-  const hashAt = (i: number): number =>
-    ((((raw[i] ?? 0) << 10) ^ ((raw[i + 1] ?? 0) << 5) ^ (raw[i + 2] ?? 0)) * 2654435761) >>> (32 - HASH_BITS);
-  const insert = (i: number): void => {
-    if (i + 2 >= raw.length) return;
-    const h = hashAt(i);
-    prev[i % WINDOW] = head[h] ?? -1;
-    head[h] = i;
-  };
-  let i = 0;
-  while (i < raw.length) {
-    let bestLength = 0;
-    let bestDistance = 0;
-    if (i + 2 < raw.length) {
-      let candidate = head[hashAt(i)] ?? -1;
-      let chain = 0;
-      while (candidate >= 0 && i - candidate <= WINDOW && chain < MAX_CHAIN) {
-        let length = 0;
-        const limit = Math.min(MAX_MATCH, raw.length - i);
-        while (length < limit && raw[candidate + length] === raw[i + length]) length += 1;
-        if (length > bestLength) {
-          bestLength = length;
-          bestDistance = i - candidate;
-          if (length === limit) break;
-        }
-        candidate = prev[candidate % WINDOW] ?? -1;
-        chain += 1;
-      }
-    }
-    if (bestLength >= 3) {
-      writeMatch(writer, bestLength, bestDistance);
-      for (let k = 0; k < bestLength; k += 1) insert(i + k);
-      i += bestLength;
-    } else {
-      writeLiteral(writer, raw[i] ?? 0);
-      insert(i);
-      i += 1;
-    }
+function dropAlpha(rgba: Uint8ClampedArray): Uint8Array {
+  const rgb = new Uint8Array((rgba.length / RGBA_CHANNELS) * RGB_CHANNELS);
+  for (let source = 0, target = 0; source < rgba.length; source += RGBA_CHANNELS, target += RGB_CHANNELS) {
+    rgb[target] = rgba[source] ?? 0;
+    rgb[target + 1] = rgba[source + 1] ?? 0;
+    rgb[target + 2] = rgba[source + 2] ?? 0;
   }
-  writeLiteral(writer, 256);
-  const checksum = adler32(raw);
-  const body = writer.finish();
-  const out = new Uint8Array(body.length + 4);
-  out.set(body);
-  out[body.length] = (checksum >>> 24) & 0xff;
-  out[body.length + 1] = (checksum >>> 16) & 0xff;
-  out[body.length + 2] = (checksum >>> 8) & 0xff;
-  out[body.length + 3] = checksum & 0xff;
-  return out;
+  return rgb;
 }
 
 function paeth(a: number, b: number, c: number): number {
@@ -171,22 +59,21 @@ function paeth(a: number, b: number, c: number): number {
 }
 
 /** PNG scanlines with the cheapest filter per row (None, Sub, Up or Paeth). */
-function filterRows(width: number, height: number, rgba: Uint8ClampedArray): Uint8Array {
-  const stride = width * 4;
+function filterRows({ samples, channels, width, height }: SampleGrid): Uint8Array {
+  const stride = width * channels;
   const out = new Uint8Array((stride + 1) * height);
   const candidate = new Uint8Array(stride);
   for (let y = 0; y < height; y += 1) {
     const row = y * stride;
-    let bestType = 0;
+    const outRow = y * (stride + 1);
     let bestScore = Infinity;
-    let bestRow: Uint8Array = new Uint8Array(stride);
     for (const type of [0, 1, 2, 4]) {
       let score = 0;
       for (let x = 0; x < stride; x += 1) {
-        const value = rgba[row + x] ?? 0;
-        const left = x >= 4 ? (rgba[row + x - 4] ?? 0) : 0;
-        const up = y > 0 ? (rgba[row - stride + x] ?? 0) : 0;
-        const upLeft = y > 0 && x >= 4 ? (rgba[row - stride + x - 4] ?? 0) : 0;
+        const value = samples[row + x] ?? 0;
+        const left = x >= channels ? (samples[row + x - channels] ?? 0) : 0;
+        const up = y > 0 ? (samples[row - stride + x] ?? 0) : 0;
+        const upLeft = y > 0 && x >= channels ? (samples[row - stride + x - channels] ?? 0) : 0;
         const predicted = type === 0 ? 0 : type === 1 ? left : type === 2 ? up : paeth(left, up, upLeft);
         const filtered = (value - predicted) & 0xff;
         candidate[x] = filtered;
@@ -194,39 +81,53 @@ function filterRows(width: number, height: number, rgba: Uint8ClampedArray): Uin
       }
       if (score < bestScore) {
         bestScore = score;
-        bestType = type;
-        bestRow = candidate.slice();
+        out[outRow] = type;
+        out.set(candidate, outRow + 1);
       }
     }
-    out[y * (stride + 1)] = bestType;
-    out.set(bestRow, y * (stride + 1) + 1);
   }
   return out;
 }
 
-function writeChunk(target: number[], type: string, data: Uint8Array): void {
+function buildChunk(type: string, data: Uint8Array): Uint8Array {
   const chunk = new Uint8Array(8 + data.length + 4);
   const view = new DataView(chunk.buffer);
   view.setUint32(0, data.length);
   for (let i = 0; i < 4; i += 1) chunk[4 + i] = type.charCodeAt(i);
   chunk.set(data, 8);
   view.setUint32(8 + data.length, crc32(chunk, 4, 8 + data.length));
-  for (let i = 0; i < chunk.length; i += 1) target.push(chunk[i] ?? 0);
+  return chunk;
 }
 
+function buildHeader({ width, height, channels }: SampleGrid): Uint8Array {
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  header[8] = 8; // bit depth
+  header[9] = channels === RGB_CHANNELS ? COLOR_TYPE_RGB : COLOR_TYPE_RGBA;
+  return header;
+}
+
+/** Encodes RGBA pixels as PNG; a fully opaque image is written as RGB, which decodes to the same pixels. */
 export function encodePngRgba(width: number, height: number, rgba: Uint8ClampedArray): Uint8Array {
-  if (rgba.length !== width * height * 4) {
+  if (rgba.length !== width * height * RGBA_CHANNELS) {
     throw new RangeError('RGBA buffer size does not match width × height × 4.');
   }
-  const header = new Uint8Array(13);
-  const headerView = new DataView(header.buffer);
-  headerView.setUint32(0, width);
-  headerView.setUint32(4, height);
-  header[8] = 8; // bit depth
-  header[9] = 6; // color type RGBA
-  const bytes: number[] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  writeChunk(bytes, 'IHDR', header);
-  writeChunk(bytes, 'IDAT', deflateFixed(filterRows(width, height, rgba)));
-  writeChunk(bytes, 'IEND', new Uint8Array(0));
-  return Uint8Array.from(bytes);
+  const grid: SampleGrid = isOpaque(rgba)
+    ? { samples: dropAlpha(rgba), channels: RGB_CHANNELS, width, height }
+    : { samples: rgba, channels: RGBA_CHANNELS, width, height };
+  const sections = [
+    Uint8Array.from(SIGNATURE),
+    buildChunk('IHDR', buildHeader(grid)),
+    buildChunk('IDAT', zlibCompress(filterRows(grid))),
+    buildChunk('IEND', new Uint8Array(0)),
+  ];
+  const png = new Uint8Array(sections.reduce((size, section) => size + section.length, 0));
+  let offset = 0;
+  for (const section of sections) {
+    png.set(section, offset);
+    offset += section.length;
+  }
+  return png;
 }

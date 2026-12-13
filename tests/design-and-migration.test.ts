@@ -10,6 +10,8 @@ import { car, PRESETS, recipeWith } from './helpers';
 
 /** Two-box presets the dossier anchors (Uno, Golf, GR Yaris, sedans, wagon, SUV): stylized ones are excluded. */
 const ANCHORED = PRESETS.filter((preset) => !['car.formula-1', 'car.pioneiro-1900', 'car.tuner-rx7', 'car.eletrico-urbano'].includes(preset.id));
+/** A domed nose (ADR-20) is a rear-engine front lid with no engine under it: the Beetle's drops to ~47 % of the height. */
+const DOMED_HOOD_EDGE_FLOOR = 0.45;
 
 describe('body proportions (dossier Apêndice C.2)', () => {
   it('puts the windshield base at 24–36 % of the length and the hood edge at 52–70 % of the height', () => {
@@ -19,7 +21,8 @@ describe('body proportions (dossier Apêndice C.2)', () => {
       const cowl = (layout.zNose - layout.zCowl) / length;
       assert.ok(cowl >= 0.24 && cowl <= 0.36, `${preset.id}: cowl at ${(cowl * 100).toFixed(1)} % of the length`);
       const hood = layout.yHoodFront / layout.yRoof;
-      assert.ok(hood >= 0.52 && hood <= 0.7, `${preset.id}: hood edge at ${(hood * 100).toFixed(1)} % of the height`);
+      const hoodFloor = layout.noseShape === 'domed' ? DOMED_HOOD_EDGE_FLOOR : 0.52;
+      assert.ok(hood >= hoodFloor && hood <= 0.7, `${preset.id}: hood edge at ${(hood * 100).toFixed(1)} % of the height`);
     }
   });
 

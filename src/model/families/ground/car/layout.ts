@@ -19,6 +19,7 @@ import {
   NOSE_ROLL,
   NOSE_ROLL_DROP,
   NOSE_TAPER,
+  FASTBACK_SEDAN_LID_DROP_RATIO,
   REAR_ANGLES,
 } from './tables';
 import type { NoseShape, RearShape } from './tables/types';
@@ -27,6 +28,7 @@ export type { NoseShape, RearShape } from './tables/types';
 export type RearOpening = 'hatch' | 'trunk' | 'tailgate';
 /** How a rear hatch opens: one roof-hinged lid, a side-hinged door, or a glass lid over a drop-down lower gate. */
 export type HatchStyle = 'liftgate' | 'side-swing' | 'split';
+export type FenderStyle = 'integrated' | 'pontoon';
 
 export interface DoorSpan {
   /** `door.<row>.<left|right>`; also the pivot id and the attach group of every part on the door. */
@@ -49,6 +51,10 @@ export interface CarLayout {
   readonly era: CarEra;
   readonly wheel: WheelDimensions;
   readonly halfWidth: number;
+  /** `pontoon`: the body is `PONTOON_BODY_INSET` narrower per side and separate fenders carry the full width (ADR-20). */
+  readonly fenderStyle: FenderStyle;
+  /** Outer face of the fenders: `halfWidth` on an integrated body, the overall half width with pontoon fenders. */
+  readonly fenderHalfWidth: number;
   readonly halfTrack: number;
   /** Staggered rear tire (same diameter as `wheel`, possibly wider). */
   readonly rearWheel: WheelDimensions;
@@ -76,6 +82,8 @@ export interface CarLayout {
   readonly trunkLidSlope: number;
   /** Trunk-lid crown along the car (DrivAerNet G curvature, −0,4…0,8). */
   readonly trunkLidCurvature: number;
+  /** Extra fall (m) of a fastback sedan's lid by the tail: the lid continues the rear glass down to there (ADR-20); 0 elsewhere. */
+  readonly fastbackLidDrop: number;
   /** tan of the underbody diffuser between the rear wheels. */
   readonly diffuserSlope: number;
   /** tan of the rear bumper's underside ramp. */
@@ -109,6 +117,8 @@ export interface CarLayout {
   readonly zRoofApex: number;
   /** Roof fall from the apex to the rear header, fraction of the cabin height (ADR-13). */
   readonly roofRearDropRatio: number;
+  /** 0–1 (`car.roofArchPct`): how far the roof corners sink toward the windshield and rear-glass tangents (ADR-20). */
+  readonly roofArch: number;
   readonly zCabinRearBase: number;
   readonly zHoodEnd: number;
   readonly yFloor: number;
@@ -152,6 +162,8 @@ export interface CarLayout {
 
 /** Inward tuck of the upper side toward the shoulder (barrel side), meters at full barrel. */
 export const SHOULDER_TUCK_METERS = 0.016;
+/** Per-side narrowing of the body under pontoon fenders: the Beetle's body sits ~8 cm inside its fenders. */
+export const PONTOON_BODY_INSET = 0.085;
 /** Smallest plan-view curvature radius of the nose and tail (meters): sweeps offset up to ~2,4 cm around it. */
 const MIN_PLAN_CURVATURE_METERS = 0.03;
 /** Deepest character crease/channel offset any section can apply (sections.ts), meters. */
@@ -180,6 +192,25 @@ export const FRONT_SEAT_BACK_REACH = 0.47;
 /** Z of the rearmost point of the front seats: whatever is stowed behind them (top, deck cover, roll hoop) starts after it. */
 export function frontSeatBackZ(layout: Pick<CarLayout, 'zBPillar'>): number {
   return layout.zBPillar + FRONT_SEAT_AHEAD_OF_B_PILLAR - FRONT_SEAT_BACK_REACH;
+}
+
+/**
+ * Back of the rear bench (generators/modules/seating.ts geometry), from the cushion's lower edge to the top of the backrest:
+ * height above the cabin floor and reach behind the cushion center.
+ */
+const REAR_BENCH_BACK = { base: { height: 0.15, reach: 0.25 }, top: { height: 0.72, reach: 0.43 } } as const;
+/** The cabin side of the wheel tub stands this far inboard of the tire: carpet and rear bench stop there. */
+export const WHEEL_TUB_CABIN_CLEARANCE = 0.034;
+
+/** Whether the back of a rear bench standing at (`floorY`, `benchZ`) enters the rear wheel arch, seen from the side. */
+export function rearBenchMeetsWheelArch(layout: Pick<CarLayout, 'zRearAxle' | 'archRadius' | 'wheel'>, floorY: number, benchZ: number): boolean {
+  const { base, top } = REAR_BENCH_BACK;
+  const riseY = top.height - base.height;
+  const leanZ = base.reach - top.reach;
+  const toAxleY = layout.wheel.tireRadius - (floorY + base.height);
+  const toAxleZ = layout.zRearAxle - (benchZ - base.reach);
+  const nearest = Math.max(0, Math.min(1, (toAxleY * riseY + toAxleZ * leanZ) / (riseY ** 2 + leanZ ** 2)));
+  return Math.hypot(toAxleY - nearest * riseY, toAxleZ - nearest * leanZ) < layout.archRadius;
 }
 
 /** The targa roll arch is a band this wide (z), standing right behind the front seat backs. */
@@ -236,11 +267,13 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   const zRoofFront = zCowl - cabinHeight * Math.tan(rake);
   const archClearance = readNumber(parameters, 'car.archClearanceMm') / 1000;
   const archRadius = wheel.tireRadius + archClearance;
-  const halfWidth = width / 2;
+  const fenderHalfWidth = width / 2;
+  const fenderStyle = (bodyStyle === 'hatch' || bodyStyle === 'sedan') && readString(parameters, 'car.fenderStyle') === 'pontoon' ? 'pontoon' : 'integrated';
+  const halfWidth = fenderHalfWidth - (fenderStyle === 'pontoon' ? PONTOON_BODY_INSET : 0);
   const rearWheel = computeWheelDimensions(parameters, 'rear');
   const wheelShift = wheelOutboardShift(parameters);
-  const frontHalfTrack = halfWidth - wheel.tireWidth / 2 - 0.012;
-  const rearHalfTrack = halfWidth - rearWheel.tireWidth / 2 - 0.012;
+  const frontHalfTrack = fenderHalfWidth - wheel.tireWidth / 2 - 0.012;
+  const rearHalfTrack = fenderHalfWidth - rearWheel.tireWidth / 2 - 0.012;
 
   // Side doors live between the arches; tighter clearance brings the A-pillar seam forward like real hatchbacks.
   const zDoorFront = Math.min(zCowl - 0.02, zFrontAxle - archRadius - 0.02);
@@ -316,6 +349,8 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     era,
     wheel,
     halfWidth,
+    fenderStyle,
+    fenderHalfWidth,
     halfTrack: frontHalfTrack,
     rearWheel,
     rearHalfTrack,
@@ -330,6 +365,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     lightBarFront: readBoolean(parameters, 'lights.lightBarFront') && lightBarAvailable(parameters),
     trunkLidSlope: bodyStyle === 'sedan' ? Math.tan((readNumber(parameters, 'car.trunklidAngleDegrees') * Math.PI) / 180) : 0,
     trunkLidCurvature: bodyStyle === 'sedan' ? readNumber(parameters, 'car.trunklidCurvature') : 0,
+    fastbackLidDrop: bodyStyle === 'sedan' && rearShape === 'fastback' ? FASTBACK_SEDAN_LID_DROP_RATIO * (yBelt - yFloor) : 0,
     diffuserSlope: Math.tan((readNumber(parameters, 'car.diffuserAngleDegrees') * Math.PI) / 180),
     rampSlope: Math.tan((readNumber(parameters, 'car.rampAngleDegrees') * Math.PI) / 180),
     archFlare: readNumber(parameters, 'car.archFlareMeters'),
@@ -344,6 +380,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     zRoofRear,
     zRoofApex: roofApexZ({ zNose, zTail, zRoofFront, zRoofRear }, ROOF_PROFILE[bodyStyle][rearShape]),
     roofRearDropRatio: roofRearDropRatio(ROOF_PROFILE[bodyStyle][rearShape], era, noseShape === 'boxy' && rearShape === 'upright'),
+    roofArch: bodyStyle === 'pickup' ? 0 : readNumber(parameters, 'car.roofArchPct') / 100,
     zCabinRearBase,
     zHoodEnd: zNose - noseRoll,
     yFloor,
@@ -477,7 +514,10 @@ export function computeHoodHeightAt(layout: CarLayout, z: number): number {
       ? Math.pow(t, 1.15)
       : layout.noseShape === 'boxy' || layout.noseShape === 'vintage-brass'
         ? t * t * t
-        : Math.pow(t, 1.42);
+        : layout.noseShape === 'domed'
+          ? // Half linear, half quadratic: the lid drops from the cowl at once and curves evenly, with no curvature spike at the cowl that pow(t, <2) leaves.
+            0.5 * t * (1 + t)
+          : Math.pow(t, 1.42);
   return layout.yBelt - (layout.yBelt - layout.yHoodFront) * eased;
 }
 

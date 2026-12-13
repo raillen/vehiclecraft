@@ -7,17 +7,34 @@
 // hashes, because CPU output must be bit-identical across engines (docs/decisoes/adr-02-materiais-cpu.md).
 // See THIRD_PARTY_NOTICES.md.
 
-/** Uniform float in [0, 1) for an integer lattice cell. Deterministic on every JS engine. */
-export function hash2(cellX: number, cellY: number, seed: number): number {
-  let h =
-    Math.imul((cellX + 731) | 0, 15485863) ^ Math.imul((cellY + 1871) | 0, 32452843) ^ Math.imul(seed | 0, 0x27d4eb2d);
-  h = Math.imul(h ^ (h >>> 13), 49979687);
+// The hash mixes one term per input with XOR, so a lattice lookup computes each column and row term once and shares it.
+function columnTerm(cellX: number): number {
+  return Math.imul((cellX + 731) | 0, 15485863);
+}
+
+function rowTerm(cellY: number): number {
+  return Math.imul((cellY + 1871) | 0, 32452843);
+}
+
+function seedTerm(seed: number): number {
+  return Math.imul(seed | 0, 0x27d4eb2d);
+}
+
+function finishHash(terms: number): number {
+  let h = Math.imul(terms ^ (terms >>> 13), 49979687);
   h = Math.imul(h ^ (h >>> 16), 67867967);
   return ((h ^ (h >>> 11)) >>> 8) / 16777216;
 }
 
+/** Uniform float in [0, 1) for an integer lattice cell. Deterministic on every JS engine. */
+export function hash2(cellX: number, cellY: number, seed: number): number {
+  return finishHash(columnTerm(cellX) ^ rowTerm(cellY) ^ seedTerm(seed));
+}
+
 function wrap(value: number, period: number): number {
-  return period > 0 ? ((value % period) + period) % period : value;
+  // Texture coordinates are almost always inside the tile already; only its border needs the two remainders.
+  if (period <= 0 || (value >= 0 && value < period)) return value;
+  return ((value % period) + period) % period;
 }
 
 /** Value noise in [0, 1]; periodic with `periodX`/`periodY` lattice cells (0 disables wrapping). */
@@ -28,14 +45,15 @@ export function valueNoise(x: number, y: number, seed: number, periodX = 0, peri
   let fy = y - iy;
   fx = fx * fx * (3 - 2 * fx);
   fy = fy * fy * (3 - 2 * fy);
-  const x0 = wrap(ix, periodX);
-  const x1 = wrap(ix + 1, periodX);
-  const y0 = wrap(iy, periodY);
-  const y1 = wrap(iy + 1, periodY);
-  const a = hash2(x0, y0, seed);
-  const b = hash2(x1, y0, seed);
-  const c = hash2(x0, y1, seed);
-  const d = hash2(x1, y1, seed);
+  const column0 = columnTerm(wrap(ix, periodX));
+  const column1 = columnTerm(wrap(ix + 1, periodX));
+  const seeded = seedTerm(seed);
+  const row0 = rowTerm(wrap(iy, periodY)) ^ seeded;
+  const row1 = rowTerm(wrap(iy + 1, periodY)) ^ seeded;
+  const a = finishHash(column0 ^ row0);
+  const b = finishHash(column1 ^ row0);
+  const c = finishHash(column0 ^ row1);
+  const d = finishHash(column1 ^ row1);
   return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
 }
 
@@ -85,12 +103,16 @@ export function voronoi2D(
   let f2 = 8;
   let bestX = 0;
   let bestY = 0;
+  const jitterSeedX = seedTerm(seed + 17);
+  const jitterSeedY = seedTerm(seed + 53);
   for (let oy = -1; oy <= 1; oy += 1) {
     const cy = wrap(iy + oy, periodY);
+    const row = rowTerm(cy);
     for (let ox = -1; ox <= 1; ox += 1) {
       const cx = wrap(ix + ox, periodX);
-      const jx = hash2(cx, cy, seed + 17) - 0.5;
-      const jy = hash2(cx, cy, seed + 53) - 0.5;
+      const cell = columnTerm(cx) ^ row;
+      const jx = finishHash(cell ^ jitterSeedX) - 0.5;
+      const jy = finishHash(cell ^ jitterSeedY) - 0.5;
       const rx = ox + 0.5 + jitter * jx - fx;
       const ry = oy + 0.5 + jitter * jy - fy;
       const d = rx * rx + ry * ry;

@@ -20,26 +20,31 @@ export const ROOF_PROFILE: Readonly<Record<CarBodyStyle, Readonly<Record<RearSha
     upright: { apexFraction: 0.46, rearDropRatio: 0.035 },
     sloped: { apexFraction: 0.46, rearDropRatio: 0.085 },
     kammback: { apexFraction: 0.46, rearDropRatio: 0.06 },
+    fastback: { apexFraction: 0.44, rearDropRatio: 0.12 },
   },
   wagon: {
     upright: { apexFraction: 0.5, rearDropRatio: 0.03 },
     sloped: { apexFraction: 0.5, rearDropRatio: 0.03 },
     kammback: { apexFraction: 0.5, rearDropRatio: 0.03 },
+    fastback: { apexFraction: 0.5, rearDropRatio: 0.03 },
   },
   suv: {
     upright: { apexFraction: 0.5, rearDropRatio: 0.03 },
     sloped: { apexFraction: 0.5, rearDropRatio: 0.06 },
     kammback: { apexFraction: 0.5, rearDropRatio: 0.05 },
+    fastback: { apexFraction: 0.47, rearDropRatio: 0.1 },
   },
   sedan: {
     upright: { apexFraction: 0.48, rearDropRatio: 0.035 },
     sloped: { apexFraction: 0.47, rearDropRatio: 0.06 },
     kammback: { apexFraction: 0.48, rearDropRatio: 0.045 },
+    fastback: { apexFraction: 0.45, rearDropRatio: 0.1 },
   },
   pickup: {
     upright: { apexFraction: 0.51, rearDropRatio: 0.025 },
     sloped: { apexFraction: 0.51, rearDropRatio: 0.025 },
     kammback: { apexFraction: 0.51, rearDropRatio: 0.025 },
+    fastback: { apexFraction: 0.51, rearDropRatio: 0.025 },
   },
 };
 
