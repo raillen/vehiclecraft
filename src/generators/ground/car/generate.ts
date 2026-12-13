@@ -4,6 +4,7 @@
 // The part-emitting sections live in `features/` (ordered by `CAR_FEATURE_BUILDERS`); this file only wires them.
 import type { AssetLod, AssetRecipe, AssetResult, Diagnostic } from '../../../model/assets/contract';
 import { CAR_FAMILY_ID, CAR_GENERATOR_VERSION, CAR_MODULES, computeCarLayout } from '../../../model/families/ground/car';
+import { deriveCarPhysicsSummary } from '../../../model/families/ground/car/physics-summary';
 import { createAssemblyBuilder } from '../../shared/assembly';
 import { createBuildContext } from '../../shared/build-context';
 import { createCarFeatureContext } from './feature-context';
@@ -29,11 +30,13 @@ export function generateCarAsset(recipe: AssetRecipe, extraDiagnostics: readonly
   for (const builder of CAR_FEATURE_BUILDERS) builder(feature).forEach(add);
   // The lamp probes read the body shells, so the modules go in only after every body feature has been added.
   const noRoom = assembleCarModules({ context, layout, body: feature.body, sockets, assembly, add, bodyShells });
+  const physics = deriveCarPhysicsSummary(recipe.parameters, layout);
   return assembly.finalize({
     recipe,
     diagnostics: [...extraDiagnostics, ...noRoom, ...fixtureDiagnostics],
     modules: CAR_MODULES.map((module) => ({ id: module.id, version: module.version })).concat({ id: CAR_FAMILY_ID, version: CAR_GENERATOR_VERSION }),
     triangleBudget: CAR_TRIANGLE_BUDGET[recipe.lod],
     pivotAnchors: { 'ground-center': [0, 0, 0], 'rear-axle': [0, 0, layout.zRearAxle] },
+    ...(physics ? { physics } : {}),
   });
 }

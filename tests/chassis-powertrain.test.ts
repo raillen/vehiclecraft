@@ -9,7 +9,7 @@ import { isParameterVisible, type PartParameterDefinition } from '../src/model/a
 import { validateParameterValue } from '../src/model/assets/validation';
 import { BASE_MODULE } from '../src/model/modules/base';
 import { CHASSIS_MODULE, CHASSIS_MODULE_VERSION, readChassisStructure, readMassTrimPercent } from '../src/model/modules/chassis';
-import { DRIVEN_AXLES, POWERTRAIN_MODULE, POWERTRAIN_MODULE_VERSION, POWERTRAIN_TYPES, readOutputClass, readPowertrainType } from '../src/model/modules/powertrain';
+import { DRIVEN_AXLES, ENGINE_POSITIONS, POWERTRAIN_MODULE, POWERTRAIN_MODULE_VERSION, POWERTRAIN_TYPES, readOutputClass, readPowertrainType } from '../src/model/modules/powertrain';
 import { deriveMass } from '../src/model/physics/mass';
 import { deriveCarMassProperties } from '../src/model/families/ground/car/physics';
 import { car, generateValid, hashParts, PRESETS, presetRecipe, recipeWith } from './helpers';
@@ -47,8 +47,8 @@ describe('module versions and schema', () => {
     }
   });
 
-  it('narrows the engine position of the car to front and front-mid', () => {
-    assert.deepEqual(partDefinition('powertrain.enginePosition').choices.map((choice) => choice.value), ['front', 'front-mid']);
+  it('offers all four engine positions on the car, so a preset can be rear- or mid-engined', () => {
+    assert.deepEqual(partDefinition('powertrain.enginePosition').choices.map((choice) => choice.value), ['front', 'front-mid', 'mid', 'rear']);
   });
 
   it('keeps the sub-seed components inside their owner namespace', () => {
@@ -95,9 +95,12 @@ describe('availability of powertrain layouts', () => {
     }
   });
 
-  it('refuses the mid and rear engine positions, which the car does not offer', () => {
+  it('accepts the mid and rear engine positions with rear or all-wheel drive, and refuses them with front drive', () => {
     for (const enginePosition of ['mid', 'rear']) {
-      assert.ok(errorsOf(diagnosticsOf({ 'powertrain.enginePosition': enginePosition, 'powertrain.drivenAxles': 'rear' })).some((diagnostic) => diagnostic.path === 'parameters.powertrain.enginePosition'), enginePosition);
+      for (const drivenAxles of ['rear', 'all']) {
+        assert.deepEqual(errorsOf(diagnosticsOf({ 'powertrain.enginePosition': enginePosition, 'powertrain.drivenAxles': drivenAxles })), [], `${enginePosition} ${drivenAxles}`);
+      }
+      assert.ok(errorsOf(diagnosticsOf({ 'powertrain.enginePosition': enginePosition, 'powertrain.drivenAxles': 'front' })).some((diagnostic) => diagnostic.path === 'parameters.powertrain.enginePosition'), enginePosition);
     }
   });
 
@@ -109,7 +112,7 @@ describe('availability of powertrain layouts', () => {
 
   it('agrees with the weight table on every combination: unavailable in the table ⇔ refused by the schema', () => {
     for (const type of POWERTRAIN_TYPES) {
-      for (const enginePosition of ['front', 'front-mid']) {
+      for (const enginePosition of ENGINE_POSITIONS) {
         for (const drivenAxles of DRIVEN_AXLES) {
           const parameters = recipeWith({ 'powertrain.type': type, 'powertrain.enginePosition': enginePosition, 'powertrain.drivenAxles': drivenAxles }).parameters;
           const refused = car.validateRecipe(recipeWith(parameters)).diagnostics.some((diagnostic) => diagnostic.code === 'PARAM_CHOICE_UNAVAILABLE');
@@ -138,6 +141,10 @@ describe('randomization always yields a valid layout', () => {
     }
     for (const expected of ['chassis.structure=unibody', 'chassis.structure=body-on-frame', 'powertrain.enginePosition=front', 'powertrain.enginePosition=front-mid', 'powertrain.drivenAxles=front', 'powertrain.drivenAxles=rear', 'powertrain.drivenAxles=all']) {
       assert.ok(seen.has(expected), `${expected} never drawn in 200 seeds`);
+    }
+    // The car offers mid and rear to the presets only: the random draw keeps them at weight 0 (override of the car).
+    for (const unexpected of ['powertrain.enginePosition=mid', 'powertrain.enginePosition=rear']) {
+      assert.ok(!seen.has(unexpected), `${unexpected} drawn at random`);
     }
   });
 
@@ -246,6 +253,8 @@ describe('commands', () => {
 
   it('part.select moves the engine back only once the drive allows it', () => {
     const agent = fresh();
+    // The studio opens on the all-wheel-drive Evo, so go back to the front drive that a rear engine refuses.
+    assert.equal(agent.registry.dispatch('part.select', { key: 'powertrain.drivenAxles', value: 'front' }).ok, true);
     const refused = agent.registry.dispatch('part.select', { key: 'powertrain.enginePosition', value: 'front-mid' });
     assert.equal(refused.ok, false);
     assert.ok(refused.diagnostics.some((diagnostic) => /tração Traseira ou Integral/.test(diagnostic.hint ?? '')));
@@ -253,10 +262,15 @@ describe('commands', () => {
     assert.equal(agent.registry.dispatch('part.select', { key: 'powertrain.enginePosition', value: 'front-mid' }).ok, true);
   });
 
-  it('part.select refuses an engine position the car does not offer', () => {
+  it('part.select offers the mid and rear engine positions, and refuses them with front drive', () => {
     const agent = fresh();
-    assert.equal(agent.registry.dispatch('part.select', { key: 'powertrain.drivenAxles', value: 'rear' }).ok, true);
+    assert.equal(agent.registry.dispatch('part.select', { key: 'powertrain.drivenAxles', value: 'front' }).ok, true);
     assert.equal(agent.registry.dispatch('part.select', { key: 'powertrain.enginePosition', value: 'mid' }).ok, false);
+    assert.equal(agent.registry.dispatch('part.select', { key: 'powertrain.drivenAxles', value: 'rear' }).ok, true);
+    for (const enginePosition of ['mid', 'rear']) {
+      assert.equal(agent.registry.dispatch('part.select', { key: 'powertrain.enginePosition', value: enginePosition }).ok, true, enginePosition);
+      assert.equal(agent.getSnapshot().recipe.parameters['powertrain.enginePosition'], enginePosition);
+    }
   });
 
   it('recipe.patch applies a whole layout at once', () => {

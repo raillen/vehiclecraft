@@ -9,6 +9,7 @@ import {
   type DerivedEngine,
   type DerivedGearing,
 } from './engine';
+import { rotationalMassFactor } from './rotating-mass';
 import { GRAVITY_METERS_PER_SECOND_SQUARED } from './suspension';
 
 /** The fixed step of the studio (and of the dyno run): 1/120 s. */
@@ -233,7 +234,8 @@ function simulateRun(input: StraightLineRunInput): RunMarks {
     gearIndex = nextGearIndex(input, gearIndex, speed);
     const engineForce = wheelTorqueNewtonMeters(input, gearIndex, curveRevolutionsPerMinute(input, gearIndex, speed)) / input.tireRadiusMeters;
     const tractionLimit = input.frictionCoefficient * drivenAxleLoadNewtons(input, previousAcceleration);
-    const acceleration = (Math.min(engineForce, tractionLimit) - resistanceNewtons(input, speed)) / input.massKilograms;
+    const equivalentMass = input.massKilograms * rotationalMassFactor(overallRatio(input.gearing, gearIndex));
+    const acceleration = (Math.min(engineForce, tractionLimit) - resistanceNewtons(input, speed)) / equivalentMass;
     const nextSpeed = Math.max(0, speed + acceleration * DYNO_STEP_SECONDS);
     const nextDistance = distance + speed * DYNO_STEP_SECONDS;
     if (marks.zeroToHundredSeconds === null && nextSpeed >= targetSpeedMetersPerSecond) {

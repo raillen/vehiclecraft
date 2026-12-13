@@ -8,8 +8,8 @@ Um módulo é a camada 2 do ADR-01: schema com namespace próprio, tipos de sock
 | --- | --- | --- | --- | --- |
 | `wheel-set` | `wheels.*` | implementado v7 | ground.car → moto, bicicleta, caminhão, ônibus, carroça, trem de pouso | [wheel-set](wheel-set.md) |
 | `lights` | `lights.*` | implementado v8 | ground.car → todos com faróis/luzes de navegação | [lights](lights.md) |
-| `glazing` | `glazing.*` | implementado v4 | ground.car → caminhão, ônibus, lancha, avião, helicóptero, nave | [glazing](glazing.md) |
-| `powertrain` | `powertrain.*` | implementado v5 | ground.car → moto, caminhão, ônibus, barcos | [powertrain](powertrain.md) |
+| `glazing` | `glazing.*` | implementado v5 | ground.car → caminhão, ônibus, lancha, avião, helicóptero, nave | [glazing](glazing.md) |
+| `powertrain` | `powertrain.*` | implementado v6 | ground.car → moto, caminhão, ônibus, barcos | [powertrain](powertrain.md) |
 | `seating` | `seating.*` | implementado v2 | ground.car → moto, bicicleta, carroça, barco, ônibus | [seating](seating.md) |
 | `hull` | `hull.*` | proposto | barcos, navio, hovercraft | [hull](hull.md) |
 | `propulsion` | `propulsion.*` | proposto | barco, lancha, avião, navio, hovercraft, nave | [propulsion](propulsion.md) |

@@ -6,7 +6,7 @@ import { DEFAULT_CHASSIS_STRUCTURE } from '../src/model/modules/chassis';
 import { computeCarLayout } from '../src/model/families/ground/car';
 import { CAR_MASS_CLASSES, deriveCarMassProperties, massOutOfClassWarning } from '../src/model/families/ground/car/physics';
 import { OUTPUT_CLASSES } from '../src/model/modules/powertrain';
-import { deriveAxleLoads, deriveCenterOfMass, deriveFrontWeightFraction, deriveMass, OUTPUT_CLASS_MASS_OFFSET_KILOGRAMS, STRUCTURE_MASS_FACTOR, type DeriveMassInput } from '../src/model/physics/mass';
+import { deriveAxleLoads, deriveCenterOfMass, deriveFrontWeightFraction, deriveMass, deriveYawInertia, OUTPUT_CLASS_MASS_OFFSET_KILOGRAMS, STRUCTURE_MASS_FACTOR, YAW_INERTIA_COEFFICIENTS, type DeriveMassInput, type YawInertiaVehicleClass } from '../src/model/physics/mass';
 import { car, generateValid, PRESETS, presetRecipe, recipeWith } from './helpers';
 
 const RELATIVE_TOLERANCE = 1e-9;
@@ -186,6 +186,56 @@ describe('ground.car mass', () => {
       assert.ok(table.centerOfMassHeightFraction > 0 && table.centerOfMassHeightFraction < 1, segment);
       assert.ok(table.densityKilogramsPerCubicMeter > 0, segment);
     }
+  });
+});
+
+// Fase 4a, gaps 1 and 2: NHTSA / SAE 1999-01-1336 (Heydinger et al., 1999) measured CG heights WITH the driver (ours have none),
+// p10–p90 per vehicle class, in meters above the ground.
+const CENTER_OF_MASS_HEIGHT_BANDS: Readonly<Record<YawInertiaVehicleClass, readonly [number, number]>> = {
+  car: [0.511, 0.561],
+  suv: [0.6, 0.752],
+  pickup: [0.547, 0.706],
+};
+/** One fraction serves presets that straddle the band of a class (hatch urbano, cupê esportivo): the documented slack. */
+const CENTER_OF_MASS_BAND_TOLERANCE_METERS = 0.015;
+/** Single-seater and 1900 carriage have no NHTSA class; the lifted adventure hatch is judged against the SUV band. */
+const CENTER_OF_MASS_EXEMPT_PRESETS: ReadonlySet<string> = new Set(['car.formula-1', 'car.pioneiro-1900']);
+const CENTER_OF_MASS_BAND_OVERRIDES: Readonly<Record<string, YawInertiaVehicleClass>> = { 'car.aventureiro': 'suv' };
+
+describe('Fase 4a recalibration of the mass classes', () => {
+  it('raises the SUV floor to 1,200 kg (VW T-Cross 1,252 kg) and the sedan floor to 1,100 kg, and leaves the ceilings alone', () => {
+    assert.deepEqual(CAR_MASS_CLASSES.suv.massRangeKilograms, [1200, 2400]);
+    assert.deepEqual(CAR_MASS_CLASSES.sedan.massRangeKilograms, [1100, 1850]);
+  });
+
+  for (const preset of PRESETS) {
+    if (CENTER_OF_MASS_EXEMPT_PRESETS.has(preset.id)) continue;
+    it(`${preset.id}: the center of mass height falls inside the NHTSA band of its class, within ${CENTER_OF_MASS_BAND_TOLERANCE_METERS * 1000} mm`, () => {
+      const parameters = presetRecipe(preset).parameters;
+      const properties = deriveCarMassProperties(parameters);
+      assert.ok(properties.centerOfMass, preset.id);
+      const vehicleClass = CENTER_OF_MASS_BAND_OVERRIDES[preset.id] ?? CAR_MASS_CLASSES[properties.massClass].yawInertiaClass;
+      const [low, high] = CENTER_OF_MASS_HEIGHT_BANDS[vehicleClass];
+      assert.ok(properties.centerOfMass.y >= low - CENTER_OF_MASS_BAND_TOLERANCE_METERS && properties.centerOfMass.y <= high + CENTER_OF_MASS_BAND_TOLERANCE_METERS, `${preset.id}: ${properties.centerOfMass.y} outside ${vehicleClass} ${low}–${high}`);
+    });
+  }
+});
+
+describe('deriveYawInertia', () => {
+  it('is k·m·a·b with the NHTSA medians 1.095, 1.055 and 0.949', () => {
+    assert.deepEqual(YAW_INERTIA_COEFFICIENTS, { car: 1.095, suv: 1.055, pickup: 0.949 });
+    const input = { massKilograms: 1500, frontWeightFraction: 0.55, wheelbaseMeters: 2.7 };
+    const axleDistanceProduct = 2.7 * 0.55 * (2.7 * 0.45);
+    assert.ok(relativeDifference(deriveYawInertia({ ...input, vehicleClass: 'car' }), 1.095 * 1500 * axleDistanceProduct) < RELATIVE_TOLERANCE);
+    assert.ok(relativeDifference(deriveYawInertia({ ...input, vehicleClass: 'pickup' }), 0.949 * 1500 * axleDistanceProduct) < RELATIVE_TOLERANCE);
+  });
+
+  it('is filled for every preset, and null only when the layout is unavailable', () => {
+    for (const preset of PRESETS) {
+      const properties = deriveCarMassProperties(presetRecipe(preset).parameters);
+      assert.ok(properties.yawInertiaKilogramSquareMeters !== null && properties.yawInertiaKilogramSquareMeters > 0, preset.id);
+    }
+    assert.equal(deriveCarMassProperties(recipeWith({ 'powertrain.enginePosition': 'mid', 'powertrain.drivenAxles': 'front' }).parameters).yawInertiaKilogramSquareMeters, null);
   });
 });
 

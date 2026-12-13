@@ -1,7 +1,8 @@
 // Mass and suspension of `ground.car`: density/center-of-mass tables per real-car class,
 // axle suspension derivation and warnings (docs/vehicles/modules/chassis.md, suspension.md).
 // Pure derivations live in src/model/physics/{mass,suspension}.ts.
-// Class tables and travel/arch-gap thresholds are `design-range`: provisional until dossier gaps 1, 2 and 6 close.
+// Fase 4a: the floor of the SUV mass range and the center-of-mass fractions were recalibrated against primary sources
+// (docs/research/fisica-veicular.md §6, gaps 1 and 2); densities, the other ranges and travel/arch-gap thresholds stay `design-range`.
 import type { Diagnostic, ParameterRecord } from '../../../assets/contract';
 import { readNumber } from '../../../assets/parameter-schema';
 import { readChassisStructure, readMassTrimPercent } from '../../../modules/chassis';
@@ -20,9 +21,11 @@ import {
   deriveCenterOfMass,
   deriveFrontWeightFraction,
   deriveMass,
+  deriveYawInertia,
   type AxleLoads,
   type CenterOfMassMeters,
   type FrontWeightFraction,
+  type YawInertiaVehicleClass,
 } from '../../../physics/mass';
 import {
   deriveSuspension,
@@ -42,16 +45,25 @@ interface CarMassClass {
   /** Center-of-mass height between the ground clearance and the roof, 0 (floor) to 1 (roof). */
   readonly centerOfMassHeightFraction: number;
   readonly massRangeKilograms: readonly [number, number];
+  /** Which NHTSA median of `Iz = k·m·a·b` this class uses. */
+  readonly yawInertiaClass: YawInertiaVehicleClass;
 }
 
+/**
+ * Center-of-mass fractions were tuned so every preset lands inside the measured band of NHTSA / SAE 1999-01-1336
+ * (passenger cars 0.51–0.56 m, SUVs 0.60–0.75 m, pickups 0.55–0.71 m, p10–p90), within ±0.015 m where one fraction must serve
+ * presets that straddle the band (hatch urbano, cupê esportivo). The measured heights include the driver and ours do not:
+ * the fraction stays `design-range`, tuned against `dossie` bands.
+ * Mass floors: SUV 1,200 kg is `dossie` (VW T-Cross 1,252 kg, presskit); sedã 1,100 kg is `design-range` (Chevrolet Opala 1,125 kg is only a secondary source).
+ */
 export const CAR_MASS_CLASSES: Readonly<Record<ProportionSegment, CarMassClass>> = {
-  'hatch-city': { label: 'Hatch urbano', densityKilogramsPerCubicMeter: 90, centerOfMassHeightFraction: 0.29, massRangeKilograms: [550, 1550] },
-  hatch: { label: 'Hatch', densityKilogramsPerCubicMeter: 100, centerOfMassHeightFraction: 0.29, massRangeKilograms: [1000, 1650] },
-  sedan: { label: 'Sedã', densityKilogramsPerCubicMeter: 103, centerOfMassHeightFraction: 0.29, massRangeKilograms: [1150, 1850] },
-  wagon: { label: 'Perua', densityKilogramsPerCubicMeter: 104, centerOfMassHeightFraction: 0.29, massRangeKilograms: [1250, 1950] },
-  'coupe-sport': { label: 'Cupê esportivo', densityKilogramsPerCubicMeter: 115, centerOfMassHeightFraction: 0.27, massRangeKilograms: [1050, 1800] },
-  suv: { label: 'SUV', densityKilogramsPerCubicMeter: 105, centerOfMassHeightFraction: 0.31, massRangeKilograms: [1400, 2400] },
-  pickup: { label: 'Picape', densityKilogramsPerCubicMeter: 90, centerOfMassHeightFraction: 0.31, massRangeKilograms: [1050, 2700] },
+  'hatch-city': { label: 'Hatch urbano', densityKilogramsPerCubicMeter: 90, centerOfMassHeightFraction: 0.297, massRangeKilograms: [550, 1550], yawInertiaClass: 'car' },
+  hatch: { label: 'Hatch', densityKilogramsPerCubicMeter: 100, centerOfMassHeightFraction: 0.307, massRangeKilograms: [1000, 1650], yawInertiaClass: 'car' },
+  sedan: { label: 'Sedã', densityKilogramsPerCubicMeter: 103, centerOfMassHeightFraction: 0.3, massRangeKilograms: [1100, 1850], yawInertiaClass: 'car' },
+  wagon: { label: 'Perua', densityKilogramsPerCubicMeter: 104, centerOfMassHeightFraction: 0.29, massRangeKilograms: [1250, 1950], yawInertiaClass: 'car' },
+  'coupe-sport': { label: 'Cupê esportivo', densityKilogramsPerCubicMeter: 115, centerOfMassHeightFraction: 0.343, massRangeKilograms: [1050, 1800], yawInertiaClass: 'car' },
+  suv: { label: 'SUV', densityKilogramsPerCubicMeter: 105, centerOfMassHeightFraction: 0.31, massRangeKilograms: [1200, 2400], yawInertiaClass: 'suv' },
+  pickup: { label: 'Picape', densityKilogramsPerCubicMeter: 90, centerOfMassHeightFraction: 0.3, massRangeKilograms: [1050, 2700], yawInertiaClass: 'pickup' },
 };
 
 export interface CarMassProperties {
@@ -61,6 +73,8 @@ export interface CarMassProperties {
   readonly frontWeight: FrontWeightFraction | null;
   readonly axleLoads: AxleLoads | null;
   readonly centerOfMass: CenterOfMassMeters | null;
+  /** Rotation about the vertical axis in kg·m²; null together with the distribution. */
+  readonly yawInertiaKilogramSquareMeters: number | null;
 }
 
 export function deriveCarMassProperties(parameters: ParameterRecord, layout: CarLayout = computeCarLayout(parameters)): CarMassProperties {
@@ -88,15 +102,22 @@ export function deriveCarMassProperties(parameters: ParameterRecord, layout: Car
     enginePosition: readEnginePosition(parameters),
     drivenAxles: readDrivenAxles(parameters),
   });
-  if (!frontWeight) return { massClass, massKilograms, frontWeight: null, axleLoads: null, centerOfMass: null };
+  if (!frontWeight) return { massClass, massKilograms, frontWeight: null, axleLoads: null, centerOfMass: null, yawInertiaKilogramSquareMeters: null };
+  const wheelbaseMeters = layout.zFrontAxle - layout.zRearAxle;
   return {
     massClass,
     massKilograms,
     frontWeight,
     axleLoads: deriveAxleLoads(massKilograms, frontWeight.fraction),
+    yawInertiaKilogramSquareMeters: deriveYawInertia({
+      massKilograms,
+      frontWeightFraction: frontWeight.fraction,
+      wheelbaseMeters,
+      vehicleClass: classTable.yawInertiaClass,
+    }),
     centerOfMass: deriveCenterOfMass({
       frontWeightFraction: frontWeight.fraction,
-      wheelbaseMeters: layout.zFrontAxle - layout.zRearAxle,
+      wheelbaseMeters,
       groundClearanceMeters,
       heightMeters,
       centerOfMassHeightFraction: classTable.centerOfMassHeightFraction,

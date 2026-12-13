@@ -16,7 +16,7 @@ Código: `src/model/modules/wheel-set.ts` (schema, `AxleSocket`, `computeWheelDi
 
 Pneu + aro + cubo + porcas em cada lado de cada eixo oferecido. Pivôs de giro e de esterço. Contatos com o chão. Fora do escopo v1: rodado duplo, aro raiado de bicicleta (arame), roda de madeira de carroça, freios/pinças, suspensão.
 
-> **Lacuna registrada (12/12/2026):** o pivô `steer` continua sem caster/KPI/camber (o esterço externo de Ackermann passou a ser derivado na [suspensão](suspension.md#esterço-ackermann) e a fonte única de esterço máximo está unificada na Fase 2, enquanto `maxSteerDegrees` do `AxleSocket` vale como esterço interno mantendo um só limite no pivô), e o coeficiente de atrito (μ) por padrão de banda e a resistência ao rolamento (Crr) não têm fonte (lacuna 3, aberta e sem bloquear). Dono: fonte externa; o mantenedor aprova. As faixas externas μ 1,0–1,15 e Crr 0,012–0,015 valem só para `street` (`design-range`). Desde a Fase 3 (13/12/2026) `treadPattern` também define μ e Crr, com valores de projeto na seção "Extensão (ADR-21)" abaixo e no [PHYSICS_PLAN](../../PHYSICS_PLAN.md); números em [dossiê](../../research/fisica-veicular.md#6-lacunas-que-bloqueiam-números-de-verdade).
+> **Lacuna 3 parcialmente fechada (Fase 4a, 13/12/2026):** o pivô `steer` continua sem caster/KPI/camber (o esterço externo de Ackermann passou a ser derivado na [suspensão](suspension.md#esterço-ackermann) e a fonte única de esterço máximo está unificada na Fase 2, enquanto `maxSteerDegrees` do `AxleSocket` vale como esterço interno mantendo um só limite no pivô). Para o atrito (μ) e a resistência ao rolamento (Crr) por `wheels.treadPattern`, as fontes primárias fecharam na Fase 4a `street` (μ `0,90` `dossie` em Han et al. 2022; Crr `0,0085` `dossie` no Regulamento UE 2020/740) e `slick` (μ `1,50` `dossie` em Pacejka 2006). `all-terrain`, `semi-slick` e os Crr de `all-terrain`/`semi-slick`/`slick` seguem em `design-range` (só fontes secundárias ou sem fonte; ver [fontes](../../research/fisica-veicular.md#fontes) e seção "Extensão (ADR-21)" abaixo).
 
 ## Mudanças da v2 (ADR-09, ADR-11)
 
@@ -55,22 +55,22 @@ Pneu + aro + cubo + porcas em cada lado de cada eixo oferecido. Pivôs de giro e
 
 ## Extensão (ADR-21)
 
-Estado: **implementada na Fase 3 (13/12/2026)**, sem chave nova e sem bump de `WHEEL_SET_MODULE_VERSION` (a lista de valores de `treadPattern` e a geometria não mudaram; o módulo só ganhou o tipo e a leitura `readTreadPattern`). Decisão: [ADR-21](../../decisoes/adr-21-fisica-por-carro.md). Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md). Código: `src/model/physics/tire.ts` (`TIRE_TREAD_SPECS`, `deriveTire`).
+Estado: **implementada na Fase 3 (13/12/2026) e recalibrada com fontes na Fase 4a (13/12/2026)**, sem chave nova e sem bump de `WHEEL_SET_MODULE_VERSION` (a lista de valores de `treadPattern` e a geometria não mudaram; o módulo só ganhou o tipo e a leitura `readTreadPattern`). Decisão: [ADR-21](../../decisoes/adr-21-fisica-por-carro.md). Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md). Código: `src/model/physics/tire.ts` (`TIRE_TREAD_SPECS`, `deriveTire`).
 
 **Resposta curta:** o módulo **não ganha chave nova**. O pneu entrega ao modelo físico o raio e dois coeficientes, e os coeficientes saem de `wheels.treadPattern`, que já existe com quatro valores.
 
 - **Raio.** `tire.radiusMeters` é `computeWheelDimensions(parameters, tireSet).tireRadius`, a mesma conta que gera a malha (regra do dossiê: colisor e roda saem dos mesmos números da malha). Exemplo conferido em teste: 205/55 R16 → `203,2 + 112,75 = 315,95 mm ≈ 0,316 m` (tolerância de 0,5 mm), e o traseiro em stagger mantém o diâmetro do dianteiro. Procedência: `derived`.
-- **Atrito e rolamento.** `tire.frictionCoefficient` (μ) e `tire.rollingResistanceCoefficient` (Crr) vêm de uma **tabela de dados** indexada por `treadPattern`. Valor novo de `treadPattern` = linha nova na tabela, sem editar lógica (o teste falha se faltar a linha). `street` tem faixa externa; as outras três são proposta nossa. Todas entram como `design-range` ⚠️ até haver fonte (a procedência não tem valor próprio para "proposta sem faixa externa"). Nenhuma entra como `dossie`.
+- **Atrito e rolamento.** `tire.frictionCoefficient` (μ) e `tire.rollingResistanceCoefficient` (Crr) vêm de uma **tabela de dados** indexada por `treadPattern`. Valor novo de `treadPattern` = linha nova na tabela, sem editar lógica (o teste falha se faltar a linha). Na Fase 4a (13/12/2026), os valores da Fase 3 foram recalibrados contra fontes primárias ([fontes](../../research/fisica-veicular.md#fontes)): `street` (μ e Crr) e `slick` (μ) viram `dossie`; os demais ficam em `design-range` (conferência secundária ou sem fonte primária aberta), preservando a ordem `all-terrain < street < semi-slick < slick`.
 
-| `treadPattern` | μ (valor usado) | Crr (valor usado) | Fonte |
+| `treadPattern` | μ (procedência) | Crr (procedência) | Fonte / justificativa |
 | --- | --- | --- | --- |
-| `all-terrain` | 0,90 | 0,013 | proposta nossa, sem fonte (faixa de trabalho 0,8–1,0) |
-| `street` | 1,05 | 0,013 | `design-range` ([referências externas, seção 5](../../research/referencias-fisica-externas.md#5-faixas-para-conferir-os-nossos-números): μ 1,0–1,15, Crr 0,012–0,015) |
-| `semi-slick` | 1,20 | 0,013 | proposta nossa, sem fonte (faixa de trabalho 1,15–1,3) |
-| `slick` | 1,40 | 0,013 | proposta nossa, sem fonte (faixa de trabalho 1,3–1,5) |
+| `all-terrain` | 0,85 (`design-range`) | 0,0095 (`design-range`) | secundária: teste promobil / Tyre Reviews (AT em asfalto próximo ao de rua, Crr 0,0078–0,0107); fica abaixo de `street` |
+| `street` | 0,90 (`dossie`) | 0,0085 (`dossie`) | primárias: Han et al. 2022 (asfalto seco [0,80; 0,92]) e Regulamento (UE) 2020/740 (C1 classes A–D 0,0065–0,0105) |
+| `semi-slick` | 1,05 (`design-range`) | 0,0090 (`design-range`) | secundária para μ: Tire Rack UHP all-season efetivo 0,99–1,08 (semi-slick dedicado não encontrado); Crr sem fonte |
+| `slick` | 1,50 (`dossie`) | 0,0080 (`design-range`) | primária para μ: Pacejka 2006 (*"racing tyres may reach 1.5 to 2"*, borda inferior); Crr sem fonte |
 
-- `shortcut:` Crr é o mesmo nas quatro linhas (0,013, meio da faixa do `street`), trocar por uma banda por padrão quando houver fonte. A ordem de μ segue o [dossiê de física, §4.2](../../research/fisica-veicular.md): pneu de rua ~0,8–1,2, semi-slick acima, uso misto abaixo em asfalto. O `frictionSlip` de 1,4 a 2,8 de outro motor (cannon-es) **não é μ** e não entra aqui.
-- **Efeito medido no dinamômetro** (carro padrão, `standard`/`medium`, 0–100 km/h; [tabelas do powertrain](powertrain.md#tabelas-e-dinamômetro-v6)): `all-terrain` 7,28 s, `street` 6,92 s, `semi-slick` 6,65 s, `slick` 6,41 s. Entre os extremos são 0,87 s: com tração dianteira o limite `μ · N_motriz` já pesa no 0–100 do carro padrão.
+- A ordem de μ segue o [dossiê de física, §4.2](../../research/fisica-veicular.md) e a recomendação do relatório externo: em asfalto, `all-terrain` é levemente inferior ao pneu de rua e `semi-slick` / `slick` sobem acima. O `frictionSlip` de 1,4 a 2,8 de outro motor (cannon-es) **não é μ** e não entra aqui.
+- **Efeito medido no dinamômetro** (carro padrão na Fase 4a, `standard`/`medium`, `Cd = 0,32`, `CdA = 0,66 m²`, 0–100 km/h; [tabelas do powertrain](powertrain.md#tabelas-e-dinamômetro-v6)): `all-terrain` 7,37 s, `street` 7,20 s, `semi-slick` 6,85 s, `slick` 6,25 s. Entre os extremos são 1,12 s: com μ de rua em 0,90 e tração dianteira o limite `μ · N_motriz` pesa ainda mais no 0–100 do carro padrão.
 - **`wheels.compound` foi descartado** (12/12/2026): `treadPattern` já separa rua, semi-slick, uso misto e slick; uma segunda chave de composto duplicaria a escolha e abriria combinações incoerentes (slick com borracha de neve).
 - **Esterço (implementado na Fase 2).** O esterço externo (Ackermann a 100 %) é derivado em `src/model/physics/suspension.ts` ([suspensão](suspension.md#esterço-ackermann)). O pivô `steer` segue com um só `maxSteerDegrees` (que vale como o esterço **interno**, mantendo o nome do campo e sem bump de `WHEEL_SET_MODULE_VERSION`) e passando pelo centro do cubo; `drive-physics.ts` e `animation.ts`/`drive-motion.ts` leem os limites desse pivô em vez de manter constantes próprias. Se uma fase futura animar o esterço externo distinto no GLB, aí o contrato do pivô ganha um segundo limite e há bump do módulo e do `generatorVersion`.
 - **Versão e geometria.** Sem bump do módulo. Mas **trocar `treadPattern` muda a malha do pneu**, e não só a textura e os coeficientes: a banda do `street` tem 4 sulcos no LOD0 e as outras três não têm esses sulcos. Por isso o teste de isolamento compara tudo **menos** as peças `wheel.*.tire`, que podem (e devem) mudar; nenhuma outra peça nem sub-seed muda. A frase anterior desta ficha ("trocar `treadPattern` não muda a geometria") estava errada para o pneu e foi corrigida.
@@ -81,6 +81,7 @@ Estado: **implementada na Fase 3 (13/12/2026)**, sem chave nova e sem bump de `W
 
 - todo valor de `treadPattern` tem linha na tabela de μ e Crr (o teste falha se alguém acrescentar um valor sem linha);
 - μ cresce de `all-terrain` para `street`, `semi-slick` e `slick`; Crr é positivo em todas as linhas;
+- procedência `dossie` para μ e Crr de `street` (dentro de `[0,80; 0,92]` e `[0,0065; 0,0105]`) e para μ de `slick`, e `design-range` nos demais;
 - `deriveTire` recusa raio não positivo (`RangeError`);
 - `tire.radiusMeters` = `tireRadius` de `computeWheelDimensions` para o 205/55 R16 (0,316 m, tolerância de 0,5 mm) e para o stagger traseiro;
 - a receita lida de verdade: trocar `wheels.treadPattern` na receita muda o μ derivado;

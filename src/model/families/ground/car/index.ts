@@ -13,7 +13,9 @@ import { describePowertrainFeatures, POWERTRAIN_MODULE } from '../../../modules/
 import { SEATED_HEAD_CLEARANCE, SEATING_MODULE } from '../../../modules/seating';
 import { SUSPENSION_MODULE, SUSPENSION_TYPES } from '../../../modules/suspension';
 import { WHEEL_SET_MODULE } from '../../../modules/wheel-set';
+import { carDragWarnings } from './aero';
 import { archetypeRange, archetypeWeights, type CarBodyStyle } from './archetypes';
+import { CAR_FALLBACK_DRAG_AREA_SQUARE_METERS } from './drivetrain';
 import { computeCarLayout, computeHoodHeightAt, lightBarAvailable, MIN_NOSE_TIP_HALF_WIDTH, STEERING_WHEEL_ABOVE_BELT, type CarLayout } from './layout';
 import { massOutOfClassWarning, suspensionArchClashWarning } from './physics';
 import { PROPORTION_BANDS, classifyProportionSegment } from './proportions';
@@ -25,7 +27,7 @@ export { PROPORTION_BANDS, classifyProportionSegment, type ProportionSegment } f
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 19;
+export const CAR_GENERATOR_VERSION = 20;
 
 const CAR_FRONT_SUSPENSION_TYPES = SUSPENSION_TYPES.filter((type) => type !== 'torsion-beam');
 
@@ -103,8 +105,9 @@ const COMPOSED: ComposedSchema = composeVehicleSchema(
     {
       module: POWERTRAIN_MODULE,
       overrides: {
-        // A car sits its motor over or just behind the front axle; mid and rear layouts wait for the families that need them.
-        'powertrain.enginePosition': { allowedChoices: ['front', 'front-mid'] },
+        // Every engine position is selectable (Fusca and Porsche are rear, F1 and supercars are mid), but the random draw keeps to the usual
+        // front and front-mid so a generated car does not turn rear-engined by chance.
+        'powertrain.enginePosition': { randomWeightsWhen: () => ({ front: 4, 'front-mid': 1, mid: 0, rear: 0 }) },
         'powertrain.outputClass': { randomWeightsWhen: outputClassWeights },
       },
     },
@@ -401,6 +404,8 @@ export function validateCarSemantics(parameters: ParameterRecord): readonly Diag
 
   const suspensionWarning = suspensionArchClashWarning(parameters);
   if (suspensionWarning) diagnostics.push(suspensionWarning);
+
+  diagnostics.push(...carDragWarnings(parameters, CAR_FALLBACK_DRAG_AREA_SQUARE_METERS));
 
   const features = describePowertrainFeatures(parameters);
   const grille = readString(parameters, 'car.grilleStyle');

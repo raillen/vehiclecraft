@@ -6,16 +6,19 @@ import type { ParameterRecord } from '../../../assets/contract';
 import { readDrivenAxles, readGearingProfile, readOutputClass, readPowertrainType, type DrivenAxles } from '../../../modules/powertrain';
 import { readTreadPattern } from '../../../modules/wheel-set';
 import type { DynoPullInput, StraightLineRunInput } from '../../../physics/dyno';
+import type { DragEstimate } from '../../../physics/aero';
 import { deriveEngine, deriveGearing, type DerivedEngine, type DerivedGearing } from '../../../physics/engine';
 import { deriveTire, type DerivedTire } from '../../../physics/tire';
+import { deriveCarDragEstimate } from './aero';
 import { computeCarLayout, type CarLayout } from './layout';
 import { deriveCarMassProperties } from './physics';
 
 /**
- * Frontal drag area (Cd · A) of every car. design-range, dossier gap 7 (open, does not block).
- * shortcut: um valor só para todas as carrocerias, trocar por Cd e área frontal por classe quando a lacuna 7 fechar.
+ * Drag area (Cd · A) used only by cars the Cd estimator refuses (single-seater, open cockpit, pioneer replica): the middle of the
+ * provisional 0.62–0.72 m² band of Fase 3 (`design-range`). Every other car uses its own estimate (`deriveCarDragEstimate`).
+ * shortcut: valor fixo para os carros fora do escopo do estimador, trocar quando houver Cd medido de um monoposto ou de um pioneiro.
  */
-export const CAR_DRAG_AREA_SQUARE_METERS = 0.67;
+export const CAR_FALLBACK_DRAG_AREA_SQUARE_METERS = 0.67;
 
 export interface CarDrivetrainProperties {
   readonly engine: DerivedEngine;
@@ -23,6 +26,8 @@ export interface CarDrivetrainProperties {
   readonly frontTire: DerivedTire;
   readonly rearTire: DerivedTire;
   readonly drivenAxles: DrivenAxles;
+  /** Null when the car is out of the estimator's scope; the run then uses `CAR_FALLBACK_DRAG_AREA_SQUARE_METERS`. */
+  readonly dragEstimate: DragEstimate | null;
   /** Ready for `runDynoPull`: the driven axle's tire sets the wheel speed. */
   readonly dynoPullInput: DynoPullInput;
   /** Ready for `simulateStraightLineRun`. */
@@ -41,6 +46,7 @@ export function deriveCarDrivetrain(parameters: ParameterRecord, layout: CarLayo
   const frontTire = deriveTire({ treadPattern, tireRadiusMeters: layout.wheel.tireRadius });
   const rearTire = deriveTire({ treadPattern, tireRadiusMeters: layout.rearWheel.tireRadius });
   const drivenTire = drivenAxles === 'rear' ? rearTire : frontTire;
+  const dragEstimate = deriveCarDragEstimate(parameters);
   const dynoPullInput: DynoPullInput = {
     engine,
     gearing,
@@ -53,6 +59,7 @@ export function deriveCarDrivetrain(parameters: ParameterRecord, layout: CarLayo
     frontTire,
     rearTire,
     drivenAxles,
+    dragEstimate,
     dynoPullInput,
     straightLineRunInput: {
       ...dynoPullInput,
@@ -63,7 +70,7 @@ export function deriveCarDrivetrain(parameters: ParameterRecord, layout: CarLayo
       drivenAxles,
       frictionCoefficient: drivenTire.frictionCoefficient,
       rollingResistanceCoefficient: drivenTire.rollingResistanceCoefficient,
-      dragAreaSquareMeters: CAR_DRAG_AREA_SQUARE_METERS,
+      dragAreaSquareMeters: dragEstimate?.dragAreaSquareMeters ?? CAR_FALLBACK_DRAG_AREA_SQUARE_METERS,
     },
   };
 }

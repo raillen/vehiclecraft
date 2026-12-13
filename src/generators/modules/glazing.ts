@@ -1,4 +1,4 @@
-// Geometry of capability module `glazing` v4 (docs/vehicles/modules/glazing.md, ADR-08, ADR-09).
+// Geometry of capability module `glazing` v5 (docs/vehicles/modules/glazing.md, ADR-08, ADR-09).
 // Supports both planar apertures (side doors, quarter windows, sunroofs) and 3D crowned curved apertures
 // (windshields & rear windows matching curved roof arches with zero gap).
 // Glass on a movable panel is emitted in the panel's attach group with the panel hinge as node origin.
@@ -79,13 +79,16 @@ function pruneShortEdges(outline: readonly OutlinePoint[], minimum: number): Out
   return kept.length >= 3 ? kept : [...outline];
 }
 
-/** True when every edge of `inset` keeps the direction of the matching edge of `outline` (no fold-over). */
+/** True when every edge of `inset` keeps the direction of the matching edge of `outline` with cosine above 0.5 (no fold-over; a sharper turn collapses the edge and folds the bead ring built on it). */
 function keepsShape(outline: readonly OutlinePoint[], inset: readonly OutlinePoint[]): boolean {
   return outline.every(([u0, v0], k) => {
     const [u1, v1] = outline[(k + 1) % outline.length] ?? [u0, v0];
     const [a0, b0] = inset[k] ?? [u0, v0];
     const [a1, b1] = inset[(k + 1) % inset.length] ?? [u1, v1];
-    return (u1 - u0) * (a1 - a0) + (v1 - v0) * (b1 - b0) > 0;
+    const outerLength = Math.hypot(u1 - u0, v1 - v0);
+    const insetLength = Math.hypot(a1 - a0, b1 - b0);
+    const denominator = outerLength * insetLength;
+    return denominator > 0 && ((u1 - u0) * (a1 - a0) + (v1 - v0) * (b1 - b0)) / denominator > 0.5;
   });
 }
 
@@ -362,7 +365,7 @@ function buildCurvedAperture(
   const innerLoop = loop(innerB, innerT);
   const frameBuilder = createMeshBuilder();
   pushBeadRing(frameBuilder, outerLoop, innerLoop, normal, beadProfile(trim));
-  group.frames.push(finalizeMesh(frameBuilder));
+  if (!hasFoldedFaces(frameBuilder)) group.frames.push(finalizeMesh(frameBuilder));
   if (trim.seal) {
     const sealEnd = 1 + SEAL_EXTRA / trimWidth;
     const sealBuilder = createMeshBuilder();
@@ -427,7 +430,7 @@ export function buildGlazing(context: BuildContext, apertures: readonly Aperture
       const inner = world(innerFit.outline);
       const frameBuilder = createMeshBuilder();
       pushBeadRing(frameBuilder, outer, inner, frame.normal, beadProfile(trim));
-      group.frames.push(finalizeMesh(frameBuilder));
+      if (!hasFoldedFaces(frameBuilder)) group.frames.push(finalizeMesh(frameBuilder));
       const sealEnd = 1 + SEAL_EXTRA / trimWidth;
       const sealFit = trim.seal ? safeInset(outline, trimWidth + SEAL_EXTRA) : undefined;
       if (sealFit?.fitted && sealFit.outline.length === outline.length) {

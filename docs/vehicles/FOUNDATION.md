@@ -110,7 +110,7 @@ Um clipe também pode mover o veículo inteiro (`AnimationTarget` `root`: transl
 
 ## 7. Bounds, métricas e diagnósticos
 
-- `AssetMetadata`: `dimensions`, `bounds`, `pivotMode`, `axes`, `pivots`, `sockets`, `groundContacts`, `collisionBounds`, `materialSlots`, `modules` (id + versão), `lod`, `triangleBudget`, `styleTags`. Proposta ainda não implementada: campo opcional `physics`, que entra no início da Fase 4 ([plano de física §1.2](../PHYSICS_PLAN.md#12-saída-derivada-metadataphysics-campo-opcional-novo)).
+- `AssetMetadata`: `dimensions`, `bounds`, `pivotMode`, `axes`, `pivots`, `sockets`, `groundContacts`, `collisionBounds`, `materialSlots`, `modules` (id + versão), `lod`, `triangleBudget`, `styleTags` e campo opcional `physics?: VehiclePhysicsSummary` (`version: 1`, em escala 1 e sem motorista, ausente em famílias sem física; [plano de física §1.2](../PHYSICS_PLAN.md#12-saída-derivada-metadataphysics-campo-opcional-novo)). O contrato (`model/assets/contract.ts`) não importa física nem famílias; o gerador entrega o resumo ao `assembly.ts` nas opções de `finalize`. Ainda não vai para os `extras` do GLB até a Fase 5.
 - `inspectPartsGeometry` (core) gera erro para malha vazia, NaN, índice fora, triângulo degenerado e **winding** incoerente. Nenhum preset, LOD ou receita aleatória válida pode ter erro.
 - Diagnóstico ao usuário: `code`, `severity`, `path` (`parameters.<key>`), `message` (o que aconteceu e por quê) e `hint` (como corrigir), `relatedPaths` com **todas** as chaves envolvidas. Português didático.
 - Orçamento: a família declara `triangleBudget` por LOD; excedê-lo gera aviso `BUDGET_TRIANGLES_EXCEEDED` e os testes exigem ficar abaixo.

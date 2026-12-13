@@ -80,7 +80,7 @@ Camber −1,5° a +1° (esporte até −3°) e toe até 3 mm valem para todas as
 ### Vão de arco e aviso `CAR_SUSPENSION_ARCH_CLASH`
 
 - **Decisão local (12/12/2026 — lacuna 11 / opção b):** com `visualJounceMillimeters = min(jounce físico, vão + 10 − 5)`, o curso visual na tela nunca atravessa a borda do arco. Por isso `CAR_SUSPENSION_ARCH_CLASH` (na família `ground.car`, severidade `warning`, `path = parameters.car.archClearanceMm`, `relatedPaths = ['car.archClearanceMm', 'suspension.travelClass']`) confere se a folga deixa a roda se mexer na tela o quanto a classe pede: dispara quando `car.archClearanceMm` fica abaixo do mínimo do "vão de projeto" da classe (`sport` 20 mm, `hatch-sedan` 30 mm, `suv` 40 mm, `pickup` 40 mm; ⚠️ `design-range`).
-- Folga radial mínima regulatória ≥ 10 mm (Europa) e ≥ 5 mm (Japão e EUA) ✅. O vão que a regra confere é `car.archClearanceMm` (padrão 32 mm no schema e em todos os 20 presets, então nenhum preset dispara o aviso). A constante morta `ARCH_CLEARANCE_METERS` em `layout.ts` foi removida na Fase 2.
+- Folga radial mínima regulatória ≥ 10 mm (Europa) e ≥ 5 mm (Japão e EUA) ✅. O vão que a regra confere é `car.archClearanceMm` (padrão 32 mm no schema e em todos os 29 presets, então nenhum preset dispara o aviso). A constante morta `ARCH_CLEARANCE_METERS` em `layout.ts` foi removida na Fase 2. Desde a Fase 4a (13/12/2026), frequência, razão de amortecimento, taxa na roda, amortecimento e os três cursos por eixo entram em `metadata.physics.suspension` ([resumo de física](../families/ground.car.md#resumo-de-física)).
 
 ## Sockets consumidos
 
@@ -111,7 +111,7 @@ Implementados em `tests/physics-suspension.test.ts` (derivação, Ackermann, avi
 
 ## Lacunas registradas
 
-> **Lacuna registrada (12/12/2026) — lacuna 6, aberta (não bloqueia mais):** não há fonte para a frequência de rodagem nem para o ζ por classe. As faixas 1,35–1,6 Hz e 0,30–0,32 são `design-range` dos repositórios externos, e a regra de curso "a partir do assentamento estático" é interpretação nossa. **Decisão do mantenedor (12/12/2026):** a Fase 2 segue com 1,5 Hz e ζ 0,31 marcados ⚠️ `design-range`; os testes conferem as fórmulas, não os valores. **Pendente:** buscar fonte externa (frequência de rodagem e ζ por classe de carro) e trocar os padrões sem mudar o contrato. Dono: fonte externa, com aprovação do mantenedor.
+> **Lacuna registrada (12/12/2026) — lacuna 6, continua aberta após pesquisa externa (13/12/2026):** não há fonte primária aberta para a frequência de rodagem nem para o ζ por classe (Milliken e Gillespie não foram encontrados em texto aberto). A consulta externa trouxe apenas literatura técnica especializada secundária (OptimumG *Tech Tips*: passeio 0,5–1,5 Hz com ζ 0,25–0,5; corrida sem downforce 1,5–2,0 Hz com ζ 0,65–0,70), que situa os valores atuais (`1,5 Hz` e `ζ = 0,31`) na metade firme da faixa de rua. Ambos seguem marcados ⚠️ `design-range` sem bloquear o contrato. Dono: fonte primária externa, com aprovação do mantenedor.
 
 > **Lacuna registrada (12/12/2026) — lacuna 11, decidida (mantenedor, 12/12/2026):** o jounce de 60–70 % do curso passa do limite `vão + 5 mm` em quase toda classe. Com valores centrais as quatro classes violam; SUV e picape violam em toda a faixa.
 >

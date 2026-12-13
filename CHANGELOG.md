@@ -4,6 +4,64 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## Não publicada — 12–13/12/2026
 
+### Corrigido — moldura do `glazing` dobrava numa lâmina aguda da porta dianteira (`glazing` v5, `generatorVersion` 20, 13/12/2026)
+
+- **Causa (`rand-35`, achado (2) da Fase 3):** em lâmina aguda de vidro dianteiro (~20°), o recuo de 28 mm de `body-color` colapsava a aresta vizinha (cosseno 0,29), passando no `keepsShape` (> 0) e emitindo face dobrada na moldura (`GEOM_WINDING_MISMATCH`).
+- **Correção (`src/generators/modules/glazing.ts`, `src/model/modules/glazing.ts`, [ficha](docs/vehicles/modules/glazing.md)):** `keepsShape` passa a exigir cosseno > 0,5 e as molduras (plana e curva) ganham a guarda `hasFoldedFaces` — moldura dobrada é descartada e o vidro fica; `GLAZING_MODULE_VERSION` 4 → 5 mantendo `CAR_GENERATOR_VERSION` = 20 no mesmo lote da Fase 4a. Teste de regressão em `tests/glazing.test.ts` (2/2).
+- **Golden e evidência pós-`glazing` v5:** `tests/golden/car-geometry.json` permaneceu idêntico (0 diferenças); `tests/golden/materials.json` regenerado (`222` impressões `glazing.*` atualizadas pelo bump 4 → 5). `npm run build` (`tsc --noEmit && vite build`, 2.337 módulos, exit 0), `npm test` completo (**821 testes** em 166 suítes: **819 passam, 0 falham, 2 `todo`**, 423,5 s) e `checklinks.py` (0 quebrados).
+
+### Adicionado — Fase 4a da física: fontes primárias, estimador de Cd v1, motorização por preset e `metadata.physics` (ADR-21, `generatorVersion` 20, 13/12/2026)
+
+- **Recalibração com fontes primárias** ([fontes](docs/research/fisica-veicular.md#fontes)):
+  - **Pneus** (`src/model/physics/tire.ts`, [wheel-set](docs/vehicles/modules/wheel-set.md#extensão-adr-21)): `street` μ `0,90` (`dossie`, Han et al. 2022 `[0,80; 0,92]`) e Crr `0,0085` (`dossie`, Reg. UE 2020/740 C1 A–D `0,0065–0,0105`); `slick` μ `1,50` (`dossie`, Pacejka 2006) e Crr `0,0080` (`design-range`); `all-terrain` μ `0,85` / Crr `0,0095` e `semi-slick` μ `1,05` / Crr `0,0090` (`design-range`, conferência secundária promobil / Tire Rack UHP).
+  - **Massa e altura do CG** (`src/model/families/ground/car/physics.ts`, [chassis](docs/vehicles/modules/chassis.md#lacunas-registradas)): piso do SUV de 1.400 para `1.200 kg` (`dossie`, âncora VW T-Cross 200 TSI 1.252 kg) e piso do sedã de 1.150 para `1.100 kg` (`design-range`, conferido Opala 1970 1.125 kg na *Quatro Rodas*). Frações de CG ajustadas às bandas p10–p90 da NHTSA/SAE 1999-01-1336 (carros 0,511–0,561 m, SUV 0,600–0,752 m, picape 0,547–0,706 m; `hatch-city` 0,297, `hatch` 0,307, `sedan` 0,30, `coupe-sport` 0,343 — revisada de 0,27 —, `pickup` 0,30; medido *com motorista* vs nossa massa *sem motorista*).
+  - **Inércia de guinada** (`src/model/physics/mass.ts`, `deriveYawInertia`): `Iz = k·m·a·b` (`a·b = L²·f·(1 − f)`), com medianas `dossie` da NHTSA/SAE 1999-01-1336: `car` `1,095`, `suv` `1,055`, `pickup` `0,949`.
+  - **Motor e marchas** (`src/model/physics/engine.ts`, [powertrain](docs/vehicles/modules/powertrain.md#tabelas-e-dinamômetro-v6)): linhas com âncora primária de fabricante a ±15 % passaram a `dossie` — combustão `economy` (HB20 1.0), `standard` (VW 1.0 TSI), `performance` (Golf GTI / RB26DETT), `high-performance` (Mustang GT 5.0 V8) e elétrico `standard` (BYD Dolphin Plus 150 kW / 310 N·m); `work` combustão segue `design-range` (Hilux +20 %/+16 %). Relação final de `long` elevada de `3,00` para `3,60` (1ª total `10,80` → `12,96` dentro do envelope primário `12,7–19,8`), passando `short`, `medium` e `long` a `dossie` (HB20 1.0 MT, MX-5 2020 MT, HB20 1.0T AT). `rotating-mass.ts` e `tests/rotating-mass.test.ts` seguem intocados (`TODO(human)`, fator `1`).
+- **Estimador de Cd v1 (D.2)** em `src/model/physics/aero.ts` (puro, curva IATS 2013 de difusor/rampa, `A = 0,85 × largura × altura`, arredondamento a 2 casas, incerteza `±0,02`) e `src/model/families/ground/car/aero.ts` (bases DrivAerNet++ e Hilux `dossie`, bases `wagon`/`suv`/`suv-boxy` e deltas `design-range`, regra de referência para assoalho/rodas/espelhos/grade, avisos `CAR_CD_OUT_OF_SCOPE` e `CAR_CD_HIGH`, [detalhes](docs/vehicles/families/ground.car.md#aerodinâmica)). Substituiu o `CdA` fixo de `0,67 m²` em `src/model/families/ground/car/drivetrain.ts` (que permanece só como `CAR_FALLBACK_DRAG_AREA_SQUARE_METERS` quando o carro é recusado pelo estimador).
+- **Motorização dos 29 presets e liberação de `mid`/`rear`:** conferido que nenhum gerador lê `powertrain.enginePosition` (nenhuma malha muda); `src/model/families/ground/car/index.ts` liberou todas as 4 posições na escolha manual mantendo `randomWeightsWhen: { front: 4, 'front-mid': 1, mid: 0, rear: 0 }` no sorteio (`EngineBaySocket` segue na frente como `shortcut:`). Todos os 29 presets ganharam `powertrain.*` coerente com o carro real em `src/model/presets.ts` (sem `hybrid` e sem trocar `treadPattern`, preservando a geometria; `tests/preset-powertrain.test.ts`).
+- **Contrato `metadata.physics` (`VehiclePhysicsSummary` v1):** campo opcional novo em `AssetMetadata` (`src/model/assets/contract.ts`, sem importar física nem famílias — testado em `tests/architecture.test.ts`), reunido por `deriveCarPhysicsSummary` (`src/model/families/ground/car/physics-summary.ts`) via opções de `finalize` em `src/generators/shared/assembly.ts`. Descreve o carro em **escala 1** e **sem motorista** (`shortcut:` em `contract.ts`), movendo `centerOfMassMeters` por `pivotMode` e `forwardAxis`; omitido quando o layout motriz é indisponível ou em famílias sem física; `aero` omitido quando fora do escopo; ainda fora dos `extras` do GLB e de comandos (Fase 5).
+- **Versões, migração e goldens:** `CAR_GENERATOR_VERSION` `19 → 20`; módulos mantêm as versões anteriores (`powertrain` v6, `chassis` v1, `suspension` v1, `wheel-set` v7). Receitas v19 migram para v20 sem chaves novas (`relatedPaths: []`, `tests/design-and-migration.test.ts`). `tests/golden/car-geometry.json` **não mudou**; `tests/golden/materials.json` foi atualizado (`2.177` de `3.786` entradas alteradas apenas pela semente das texturas com o avanço `19 → 20`).
+- **Achados:**
+  1. **Defeito latente exposto no recorte de abertura (`susp-152`):** com o bump `19 → 20`, a semente `susp-152` de `tests/physics-suspension.test.ts` gerou uma picape com faróis escamoteáveis e uma face degenerada (`GEOM_DEGENERATE_TRIANGLES`) em `cutMeshWithPrism` (`src/generators/shared/mesh-cut.ts`). A causa era medir a área de triângulos em `float64` quando a malha é gravada em `Float32Array`: cantos a `1e-7` passavam no filtro e colapsavam ao arredondar para `float32`. Corrigido na raiz usando `Math.fround` na medição de área em `mesh-cut.ts`, com teste de regressão em `tests/fitment.test.ts`.
+  2. **`rand-35` em `tests/determinism.test.ts`:** com o novo sorteio da v20 a semente `rand-35` deixou de cair na configuração do defeito latente do módulo `glazing`, passando toda a suíte (o código de `glazing` não foi tocado).
+  3. **0–100 km/h do carro padrão:** subiu de `6,92 s` para `7,20 s` com μ `0,90` e Crr `0,0085`, mas segue abaixo da faixa de `8–14 s` (teste `todo` mantido em `tests/dyno.test.ts`, junto ao `todo` de `tests/rotating-mass.test.ts`). Com suas motorizações reais, 16 dos 29 presets caem dentro de `8–14 s`.
+  4. **Decisões locais registradas na ficha:** no estimador de Cd D.2, `sixties` usa os fatores de `eighties`, `ducktail` usa `roof-lip` e `boxy-nose` é omitido também em `pickup` (a base Hilux VIII já tem frente quadrada); na altura do CG, `hatch-city` e `coupe-sport` usam tolerância de ±15 mm sobre a banda p10–p90 da NHTSA (`tests/physics-mass.test.ts`).
+- **Tabela por preset** (`rotationalMassFactor` = 1; `Cd` `fora` usa `CdA` fallback `0,67 m²`):
+
+| Preset | Escolhas (`type / engine / drive / output / gearing`) | Massa (kg) | Cd | 0–100 (s) | 400 m (s) | V. máx. (km/h) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `car.base` | `combustion / front / front / standard / medium` | 1.020 | 0,32 | 7,20 | 15,38 | 209,6 |
+| `car.evo-sedan` | `combustion / front / all / performance / short` | 1.459 | 0,26 | 4,85 | 13,26 | 231,0 |
+| `car.popular-classico` | `combustion / front / front / economy / short` | 878 | 0,35 | 9,41 | 16,97 | 172,3 |
+| `car.fusca` | `combustion / rear / rear / economy / short` | 1.132 | 0,28 | 11,96 | 18,17 | 185,0 |
+| `car.mini-classico` | `combustion / front / front / economy / short` | 678 | 0,30 | 7,75 | 15,82 | 154,7 |
+| `car.peugeot-205` | `combustion / front / front / economy / short` | 868 | 0,35 | 9,32 | 16,91 | 175,6 |
+| `car.opala` | `combustion / front / rear / standard / medium` | 1.347 | 0,30 | 8,62 | 16,36 | 210,7 |
+| `car.gol-bolinha` | `combustion / front / front / economy / short` | 958 | 0,32 | 10,10 | 17,31 | 175,8 |
+| `car.ka-classico` | `combustion / front / front / economy / medium` | 897 | 0,32 | 9,88 | 17,07 | 176,1 |
+| `car.peugeot-206` | `combustion / front / front / standard / medium` | 995 | 0,32 | 7,09 | 15,29 | 211,8 |
+| `car.mini-moderno` | `combustion / front / front / economy / medium` | 939 | 0,30 | 10,37 | 17,42 | 178,8 |
+| `car.compacto-moderno` | `combustion / front / front / standard / medium` | 1.301 | 0,29 | 8,33 | 16,23 | 206,1 |
+| `car.hot-hatch` | `combustion / front / all / performance / short` | 1.272 | 0,31 | 4,42 | 12,84 | 225,4 |
+| `car.tuner-rx7` | `combustion / front-mid / rear / performance / medium` | 1.300 | 0,34 | 5,05 | 13,44 | 253,9 |
+| `car.skyline-r34` | `combustion / front-mid / all / performance / medium` | 1.503 | 0,28 | 5,03 | 13,48 | 262,6 |
+| `car.conversivel-roadster` | `combustion / front-mid / rear / performance / medium` | 1.463 | 0,29 | 5,94 | 14,22 | 259,8 |
+| `car.eletrico-urbano` | `electric / front / front / standard / medium` | 1.420 | 0,28 | 7,20 | 15,24 | 178,8 |
+| `car.aventureiro` | `combustion / front / front / standard / short` | 1.146 | 0,35 | 7,94 | 16,00 | 193,5 |
+| `car.sedan-familiar` | `combustion / front / front / standard / medium` | 1.352 | 0,26 | 8,51 | 16,32 | 217,4 |
+| `car.cupe-classico` | `combustion / front / rear / standard / long` | 1.408 | 0,30 | 9,40 | 16,85 | 211,6 |
+| `car.perua` | `combustion / front / rear / standard / long` | 1.374 | 0,31 | 8,76 | 16,50 | 206,1 |
+| `car.suv-urbano` | `combustion / front / front / standard / medium` | 1.576 | 0,34 | 10,27 | 17,49 | 186,2 |
+| `car.picape-cabine-dupla` | `combustion / front / all / work / medium` | 1.751 | 0,40 | 8,17 | 15,96 | 184,4 |
+| `car.picape-trabalho` | `combustion / front / front / work / medium` | 1.329 | 0,41 | 7,28 | 15,53 | 172,5 |
+| `car.envelopado` | `combustion / front / front / performance / short` | 1.257 | 0,29 | 6,06 | 14,13 | 228,2 |
+| `car.formula-1` | `combustion / mid / rear / high-performance / short` | 1.627 | fora | 3,16 | 11,27 | 234,3 |
+| `car.pioneiro-1900` | `combustion / front / rear / economy / short` | 1.150 | fora | 12,30 | 18,34 | 171,1 |
+| `car.retro-ps1` | `combustion / front / front / economy / short` | 995 | 0,33 | 10,42 | 17,50 | 170,4 |
+| `car.abandonado` | `combustion / front / front / economy / short` | 995 | 0,35 | 10,50 | 17,54 | 169,3 |
+
+- **Evidência:** `npm test` completo (`tsx --test tests/*.test.ts`) sobre o código final: **819 testes** em 165 suítes, **817 passam, 0 falham, 0 cancelados, 2 `todo`** (`dyno.test.ts` 0–100 de sanidade e `rotating-mass.test.ts` `TODO(human)`), `422,1 s`. Após as edições de documentação: suíte direcionada (`docs-drift`, `architecture`, `aero`, `physics-mass`, `physics-powertrain`, `physics-summary`, `physics-suspension`, `preset-powertrain`, `dyno`, `chassis-powertrain`, `design-and-migration`), `npm run build` (`tsc --noEmit && vite build`, 2.337 módulos, `dist/assets/index-C0zFLUnD.css` 56,91 kB, `dist/assets/index-3JL7V4Ri.js` 1.193,34 kB) e `checklinks.py` (0 links quebrados). **Não verificado:** navegador WebGL e GPU real nesta fase (nenhum arquivo de UI mudou).
+
 ### Adicionado — Fase 3 da física: módulo `powertrain` v6, pneu, motor, marchas e dinamômetro headless (ADR-21, `generatorVersion` 19, 13/12/2026)
 
 - **Módulo `powertrain` v6** ([ficha](docs/vehicles/modules/powertrain.md#tabelas-e-dinamômetro-v6)): `powertrain.outputClass` (`economy`, `standard`, `performance`, `high-performance`, `work`; padrão `standard`) e `powertrain.gearingProfile` (`short`, `medium`, `long`; padrão `medium`, oculta no elétrico). Cards só-ícone (`previewTags` vazio), `affects: 'metadata'`, sub-seeds `powertrain:output-class` e `powertrain:gearing-profile`. A família troca só os pesos do sorteio de `outputClass` pela carroceria (`randomWeightsWhen`: picape sorteia `work` primeiro e nunca `economy`; SUV, `standard` primeiro). **8 ícones SVG novos** (`output-*`, `gearing-*`) em `src/ui/part-icons.ts` e `PartIconId`. `wheel-set` segue na v7 (só ganhou o tipo `TreadPattern` e `readTreadPattern`).

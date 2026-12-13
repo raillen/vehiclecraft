@@ -3,7 +3,7 @@
 // The 3D dyno room and the `physics.dyno` command come in Fase 5; here only the pure core and the ground.car inputs.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CAR_DRAG_AREA_SQUARE_METERS, deriveCarDrivetrain, type CarDrivetrainProperties } from '../src/model/families/ground/car/drivetrain';
+import { CAR_FALLBACK_DRAG_AREA_SQUARE_METERS, deriveCarDrivetrain, type CarDrivetrainProperties } from '../src/model/families/ground/car/drivetrain';
 import { GEARING_PROFILES, OUTPUT_CLASSES } from '../src/model/modules/powertrain';
 import { runDynoPull, simulateStraightLineRun, type StraightLineRunInput } from '../src/model/physics/dyno';
 import { revolutionsPerMinuteToRadiansPerSecond } from '../src/model/physics/engine';
@@ -170,9 +170,14 @@ describe('simulateStraightLineRun', () => {
     assert.ok(rolling.topSpeedKilometersPerHour < baseline.topSpeedKilometersPerHour);
   });
 
-  it('uses the same drag area for every car until the Cd estimator exists', () => {
-    assert.equal(CAR_DRAG_AREA_SQUARE_METERS, 0.67);
-    assert.equal(baseRunInput().dragAreaSquareMeters, CAR_DRAG_AREA_SQUARE_METERS);
+  it('takes the drag area from the Cd estimator, and falls back to the fixed 0.67 m² only for a car the estimator refuses', () => {
+    const estimated = drivetrainOf({});
+    assert.ok(estimated.dragEstimate);
+    assert.equal(estimated.straightLineRunInput.dragAreaSquareMeters, estimated.dragEstimate.dragAreaSquareMeters);
+    const refused = drivetrainOf(presetParameters('car.formula-1'));
+    assert.equal(refused.dragEstimate, null);
+    assert.equal(refused.straightLineRunInput.dragAreaSquareMeters, CAR_FALLBACK_DRAG_AREA_SQUARE_METERS);
+    assert.equal(CAR_FALLBACK_DRAG_AREA_SQUARE_METERS, 0.67);
   });
 
   it('is faster with more power: 0–100 falls from economy to high-performance, with the work pickup in between by mass', () => {
@@ -217,12 +222,12 @@ describe('sanity of the standard car (standard class, medium gearing)', () => {
     assert.ok(seconds >= 8 && seconds <= 14, `0-100 ${seconds}`);
   });
 
-  it('keeps every preset between 5 and 12 s in the 0–100, which pins the measured spread while the band decision is open', () => {
+  it('keeps every preset between 3 and 13 s in the 0–100, which pins the measured spread (formula-1 3.2 s, pioneiro-1900 12.3 s) while the band decision is open', () => {
     for (const preset of PRESETS) {
       const drivetrain = deriveCarDrivetrain(presetRecipe(preset).parameters);
       assert.ok(drivetrain, preset.id);
       const seconds = simulateStraightLineRun(drivetrain.straightLineRunInput).zeroToHundredSeconds;
-      assert.ok(seconds !== null && seconds >= 5 && seconds <= 12, `${preset.id}: ${seconds}`);
+      assert.ok(seconds !== null && seconds >= 3 && seconds <= 13, `${preset.id}: ${seconds}`);
     }
   });
 });

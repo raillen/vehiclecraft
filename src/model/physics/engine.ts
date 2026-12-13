@@ -1,7 +1,9 @@
 // Pure derivation of the engine torque curve, gearbox ratios and transmission efficiency (docs/PHYSICS_PLAN.md, Fase 3;
 // docs/vehicles/modules/powertrain.md, "v6"). Knows no family: the powertrain type, engine class and gearing profile enter as inputs.
 // Capability modules never import this file (ADR-01).
-// Every table number is `design-range` (dossier gaps 4 and 5, open and not blocking: no manufacturer sheets yet);
+// Fase 4a (dossier gaps 4 and 5, primary sources of 13/12/2026): a row is `dossie` when a manufacturer sheet has a car whose peak power and
+// peak torque (engines) or first and last total ratio (gearboxes) lie within +-15 % of the row; the sheet is named in `anchor`.
+// Everything else stays `design-range` (idle, redline, the rpm of the peaks, the efficiency, the electric redline);
 // the curves, the measured peaks and the dyno numbers are `derived` from those tables.
 import type { GearingProfile, OutputClass, PowertrainType } from '../modules/powertrain';
 import type { ProvenanceLabel } from './mass';
@@ -20,7 +22,16 @@ const ELECTRIC_REDLINE_REVOLUTIONS_PER_MINUTE = 14_000;
 export const revolutionsPerMinuteToRadiansPerSecond = (revolutionsPerMinute: number): number =>
   (revolutionsPerMinute * FULL_CIRCLE_RADIANS) / SECONDS_PER_MINUTE;
 
-export interface CombustionEngineSpec {
+export interface SourceAnchor {
+  /** `dossie` when `anchor` names the manufacturer sheet within +-15 % of this row; otherwise `design-range` and `anchor` is null. */
+  readonly provenance: ProvenanceLabel;
+  readonly anchor: string | null;
+}
+
+const DESIGN_RANGE_ROW: SourceAnchor = { provenance: 'design-range', anchor: null };
+const dossierRow = (anchor: string): SourceAnchor => ({ provenance: 'dossie', anchor });
+
+export interface CombustionEngineSpec extends SourceAnchor {
   readonly targetPowerKilowatts: number;
   readonly peakTorqueNewtonMeters: number;
   readonly torquePeakRevolutionsPerMinute: number;
@@ -31,24 +42,31 @@ export interface CombustionEngineSpec {
 
 /** Hybrid reuses the combustion row of the same class. shortcut: sem assistência elétrica modelada, trocar quando houver fonte. */
 export const COMBUSTION_ENGINE_SPECS: Readonly<Record<OutputClass, CombustionEngineSpec>> = {
-  economy: { targetPowerKilowatts: 60, peakTorqueNewtonMeters: 110, torquePeakRevolutionsPerMinute: 3500, powerPeakRevolutionsPerMinute: 5800, idleRevolutionsPerMinute: 850, redlineRevolutionsPerMinute: 6300 },
-  standard: { targetPowerKilowatts: 100, peakTorqueNewtonMeters: 190, torquePeakRevolutionsPerMinute: 4000, powerPeakRevolutionsPerMinute: 6000, idleRevolutionsPerMinute: 800, redlineRevolutionsPerMinute: 6500 },
-  performance: { targetPowerKilowatts: 180, peakTorqueNewtonMeters: 340, torquePeakRevolutionsPerMinute: 3000, powerPeakRevolutionsPerMinute: 6200, idleRevolutionsPerMinute: 850, redlineRevolutionsPerMinute: 7000 },
-  'high-performance': { targetPowerKilowatts: 330, peakTorqueNewtonMeters: 540, torquePeakRevolutionsPerMinute: 4800, powerPeakRevolutionsPerMinute: 7000, idleRevolutionsPerMinute: 900, redlineRevolutionsPerMinute: 7800 },
-  work: { targetPowerKilowatts: 120, peakTorqueNewtonMeters: 420, torquePeakRevolutionsPerMinute: 1800, powerPeakRevolutionsPerMinute: 3600, idleRevolutionsPerMinute: 750, redlineRevolutionsPerMinute: 4500 },
+  // Hyundai HB20 1.0 12V flex (ficha Hyundai CSA, MY26/27): 58.8 kW @ 6200 / 100 N·m @ 4500.
+  economy: { ...dossierRow('Hyundai HB20 1.0: 58,8 kW, 100 N·m'), targetPowerKilowatts: 60, peakTorqueNewtonMeters: 110, torquePeakRevolutionsPerMinute: 3500, powerPeakRevolutionsPerMinute: 5800, idleRevolutionsPerMinute: 850, redlineRevolutionsPerMinute: 6300 },
+  // VW 1.0 TSI ethanol (presskit T-Cross 200 TSI): 94 kW @ 5500 / 200 N·m @ 2000–3500.
+  standard: { ...dossierRow('VW 1.0 TSI (T-Cross 200 TSI, etanol): 94 kW, 200 N·m'), targetPowerKilowatts: 100, peakTorqueNewtonMeters: 190, torquePeakRevolutionsPerMinute: 4000, powerPeakRevolutionsPerMinute: 6000, idleRevolutionsPerMinute: 800, redlineRevolutionsPerMinute: 6500 },
+  // VW Golf GTI 2.0 TSI (presskit): 169 kW, 350 N·m; Nissan RB26DETT (Nissan Heritage): 206 kW, 392 N·m.
+  performance: { ...dossierRow('VW Golf GTI 2.0 TSI: 169 kW, 350 N·m; Nissan RB26DETT: 206 kW, 392 N·m'), targetPowerKilowatts: 180, peakTorqueNewtonMeters: 340, torquePeakRevolutionsPerMinute: 3000, powerPeakRevolutionsPerMinute: 6200, idleRevolutionsPerMinute: 850, redlineRevolutionsPerMinute: 7000 },
+  // Ford Mustang GT 5.0 V8 (ford.com, 2026): 486 hp = 362 kW, 418 lb·ft = 567 N·m (480 hp = 358 kW, 563 N·m without the active exhaust).
+  'high-performance': { ...dossierRow('Ford Mustang GT 5.0 V8: 358 kW, 563 N·m'), targetPowerKilowatts: 330, peakTorqueNewtonMeters: 540, torquePeakRevolutionsPerMinute: 4800, powerPeakRevolutionsPerMinute: 7000, idleRevolutionsPerMinute: 900, redlineRevolutionsPerMinute: 7800 },
+  // Toyota Hilux 1GD-FTV (Toyota UK): 150 kW, 500 N·m is 20 % and 16 % above this row: outside the band, so it stays our own proposal.
+  work: { ...DESIGN_RANGE_ROW, targetPowerKilowatts: 120, peakTorqueNewtonMeters: 420, torquePeakRevolutionsPerMinute: 1800, powerPeakRevolutionsPerMinute: 3600, idleRevolutionsPerMinute: 750, redlineRevolutionsPerMinute: 4500 },
 };
 
-export interface ElectricMotorSpec {
+export interface ElectricMotorSpec extends SourceAnchor {
   readonly powerKilowatts: number;
   readonly torqueNewtonMeters: number;
 }
 
 export const ELECTRIC_MOTOR_SPECS: Readonly<Record<OutputClass, ElectricMotorSpec>> = {
-  economy: { powerKilowatts: 70, torqueNewtonMeters: 220 },
-  standard: { powerKilowatts: 150, torqueNewtonMeters: 310 },
-  performance: { powerKilowatts: 260, torqueNewtonMeters: 450 },
-  'high-performance': { powerKilowatts: 450, torqueNewtonMeters: 750 },
-  work: { powerKilowatts: 220, torqueNewtonMeters: 550 },
+  // BYD Dolphin Plus (ficha BYD Brasil): 150,0 kW, 310 N·m; Nissan Leaf 2026 (Nissan USA): 159,6 kW, 353,9 N·m. The other rows have
+  // only secondary electric anchors (Tesla Model 3 Performance, EV Database) or none: they stay `design-range`.
+  economy: { ...DESIGN_RANGE_ROW, powerKilowatts: 70, torqueNewtonMeters: 220 },
+  standard: { ...dossierRow('BYD Dolphin Plus: 150,0 kW, 310 N·m'), powerKilowatts: 150, torqueNewtonMeters: 310 },
+  performance: { ...DESIGN_RANGE_ROW, powerKilowatts: 260, torqueNewtonMeters: 450 },
+  'high-performance': { ...DESIGN_RANGE_ROW, powerKilowatts: 450, torqueNewtonMeters: 750 },
+  work: { ...DESIGN_RANGE_ROW, powerKilowatts: 220, torqueNewtonMeters: 550 },
 };
 
 export interface TorquePoint {
@@ -130,13 +148,13 @@ export interface DeriveEngineInput {
 }
 
 export function deriveEngine(input: DeriveEngineInput): DerivedEngine {
-  const provenance: Readonly<Record<string, ProvenanceLabel>> = {
+  const provenanceOf = (row: SourceAnchor): Readonly<Record<string, ProvenanceLabel>> => ({
     torqueCurve: 'derived',
     idleRevolutionsPerMinute: 'design-range',
     redlineRevolutionsPerMinute: 'design-range',
-    peakPowerKilowatts: 'derived',
-    peakTorqueNewtonMeters: 'derived',
-  };
+    peakPowerKilowatts: row.provenance,
+    peakTorqueNewtonMeters: row.provenance,
+  });
   if (input.powertrainType === 'electric') {
     const spec = ELECTRIC_MOTOR_SPECS[input.outputClass];
     const powerWatts = spec.powerKilowatts * WATTS_PER_KILOWATT;
@@ -152,7 +170,7 @@ export function deriveEngine(input: DeriveEngineInput): DerivedEngine {
       ],
       constantPowerWatts: powerWatts,
     };
-    return { ...shape, ...measurePeaks(shape), provenance };
+    return { ...shape, ...measurePeaks(shape), provenance: provenanceOf(spec) };
   }
   const spec = COMBUSTION_ENGINE_SPECS[input.outputClass];
   const shape = {
@@ -163,7 +181,7 @@ export function deriveEngine(input: DeriveEngineInput): DerivedEngine {
     torqueCurve: buildCombustionCurve(spec),
     constantPowerWatts: null,
   };
-  return { ...shape, ...measurePeaks(shape), provenance };
+  return { ...shape, ...measurePeaks(shape), provenance: provenanceOf(spec) };
 }
 
 interface GearingSpec {
@@ -172,14 +190,23 @@ interface GearingSpec {
   readonly finalDriveRatio: number;
 }
 
-export const GEARING_SPECS: Readonly<Record<GearingProfile, GearingSpec>> = {
-  short: { gearRatios: [3.8, 2.2, 1.45, 1.05, 0.84], finalDriveRatio: 4.44 },
-  medium: { gearRatios: [3.7, 2.05, 1.35, 1.0, 0.8], finalDriveRatio: 3.9 },
-  long: { gearRatios: [3.6, 1.95, 1.28, 0.95, 0.72], finalDriveRatio: 3.0 },
+export interface GearingTableRow extends GearingSpec, SourceAnchor {}
+
+/**
+ * Totals (gear x final) of the open sample of manufacturer sheets run from 12.7 to 19.8 in first and 2.1 to 3.9 in the last gear (Fase 4a).
+ * - `short` 16.9 / 3.73: Hyundai HB20 1.0 manual, 3.909…0.774, final 5.063, totals 19.79 / 3.92 (ficha Hyundai CSA).
+ * - `medium` 14.43 / 3.12: Mazda MX-5 2020 manual, 5.087…1.000, final 2.866, totals 14.58 / 2.87 (Mazda USA specs).
+ * - `long` 12.96 / 2.59: Hyundai HB20 1.0T automatic, 4.400…0.774, final 3.383, totals 14.89 / 2.62 (ficha Hyundai CSA).
+ *   The Fase 3 final drive of 3.00 gave a first total of 10.8, below the envelope: it rose to 3.60, the smallest round value that enters it.
+ */
+export const GEARING_SPECS: Readonly<Record<GearingProfile, GearingTableRow>> = {
+  short: { ...dossierRow('Hyundai HB20 1.0 manual: totais 19,79 / 3,92'), gearRatios: [3.8, 2.2, 1.45, 1.05, 0.84], finalDriveRatio: 4.44 },
+  medium: { ...dossierRow('Mazda MX-5 2020 manual: totais 14,58 / 2,87'), gearRatios: [3.7, 2.05, 1.35, 1.0, 0.8], finalDriveRatio: 3.9 },
+  long: { ...dossierRow('Hyundai HB20 1.0T automático: totais 14,89 / 2,62'), gearRatios: [3.6, 1.95, 1.28, 0.95, 0.72], finalDriveRatio: 3.6 },
 };
 
-/** An electric motor has one ratio and ignores the gearing profile. */
-export const ELECTRIC_GEARING_SPEC: GearingSpec = { gearRatios: [1], finalDriveRatio: 9.0 };
+/** An electric motor has one ratio and ignores the gearing profile. No manufacturer sheet published an electric reduction: `design-range`. */
+export const ELECTRIC_GEARING_SPEC: GearingTableRow = { ...DESIGN_RANGE_ROW, gearRatios: [1], finalDriveRatio: 9.0 };
 
 export const DRIVETRAIN_EFFICIENCY: Readonly<Record<PowertrainType, number>> = {
   combustion: 0.85,
@@ -203,6 +230,6 @@ export function deriveGearing(input: DeriveGearingInput): DerivedGearing {
     gearRatios: spec.gearRatios,
     finalDriveRatio: spec.finalDriveRatio,
     efficiency: DRIVETRAIN_EFFICIENCY[input.powertrainType],
-    provenance: { gearRatios: 'design-range', finalDriveRatio: 'design-range', efficiency: 'design-range' },
+    provenance: { gearRatios: spec.provenance, finalDriveRatio: spec.provenance, efficiency: 'design-range' },
   };
 }

@@ -158,13 +158,36 @@ describe('combustion engine curve', () => {
     }
   });
 
-  it('labels every table number design-range and the measured peaks derived', () => {
-    const { provenance } = deriveEngine({ powertrainType: 'combustion', outputClass: 'standard' });
-    assert.equal(provenance.idleRevolutionsPerMinute, 'design-range');
-    assert.equal(provenance.redlineRevolutionsPerMinute, 'design-range');
-    assert.equal(provenance.peakPowerKilowatts, 'derived');
-    assert.equal(provenance.peakTorqueNewtonMeters, 'derived');
+  it('labels the curve derived, idle and redline design-range, and the peaks with the label of their source row', () => {
+    for (const outputClass of OUTPUT_CLASSES) {
+      const { provenance } = deriveEngine({ powertrainType: 'combustion', outputClass });
+      assert.equal(provenance.torqueCurve, 'derived', outputClass);
+      assert.equal(provenance.idleRevolutionsPerMinute, 'design-range', outputClass);
+      assert.equal(provenance.redlineRevolutionsPerMinute, 'design-range', outputClass);
+      assert.equal(provenance.peakPowerKilowatts, COMBUSTION_ENGINE_SPECS[outputClass].provenance, outputClass);
+      assert.equal(provenance.peakTorqueNewtonMeters, COMBUSTION_ENGINE_SPECS[outputClass].provenance, outputClass);
+    }
   });
+
+  // The rule of the provenance: a row is `dossie` only when a primary source (manufacturer sheet) is within 15 % of it.
+  const PRIMARY_ANCHORS: Readonly<Record<OutputClass, { readonly powerKilowatts: number; readonly torqueNewtonMeters: number }>> = {
+    economy: { powerKilowatts: 58.8, torqueNewtonMeters: 100 },
+    standard: { powerKilowatts: 94, torqueNewtonMeters: 200 },
+    performance: { powerKilowatts: 169, torqueNewtonMeters: 350 },
+    'high-performance': { powerKilowatts: 358, torqueNewtonMeters: 563 },
+    work: { powerKilowatts: 150, torqueNewtonMeters: 500 },
+  };
+  const ANCHOR_TOLERANCE = 0.15;
+
+  for (const outputClass of OUTPUT_CLASSES) {
+    it(`${outputClass}: is labeled dossie exactly when its power and torque sit within 15 % of the primary anchor`, () => {
+      const spec = COMBUSTION_ENGINE_SPECS[outputClass];
+      const anchor = PRIMARY_ANCHORS[outputClass];
+      const isWithinBand = relativeError(spec.targetPowerKilowatts, anchor.powerKilowatts) <= ANCHOR_TOLERANCE && relativeError(spec.peakTorqueNewtonMeters, anchor.torqueNewtonMeters) <= ANCHOR_TOLERANCE;
+      assert.equal(spec.provenance, isWithinBand ? 'dossie' : 'design-range');
+      assert.equal(spec.anchor === null, spec.provenance === 'design-range');
+    });
+  }
 });
 
 describe('electric motor curve', () => {
@@ -219,6 +242,28 @@ describe('gearing', () => {
     assert.ok(finalDrive('short') > finalDrive('medium') && finalDrive('medium') > finalDrive('long'));
   });
 
+  // Primary envelope of the dossier (Fase 4a, gap 4): first-gear total ratio 12.7–19.8, last-gear total ratio 2.1–3.9.
+  it('keeps the total ratio of the first and the last gear of every profile inside the primary envelope', () => {
+    for (const gearingProfile of GEARING_PROFILES) {
+      const { gearRatios, finalDriveRatio } = deriveGearing({ powertrainType: 'combustion', gearingProfile });
+      const first = (gearRatios[0] ?? 0) * finalDriveRatio;
+      const last = (gearRatios[gearRatios.length - 1] ?? 0) * finalDriveRatio;
+      assert.ok(first >= 12.7 && first <= 19.8, `${gearingProfile}: first ${first}`);
+      assert.ok(last >= 2.1 && last <= 3.9, `${gearingProfile}: last ${last}`);
+    }
+  });
+
+  it('labels the three combustion profiles dossie, with a source row each, and the electric gearing design-range', () => {
+    for (const gearingProfile of GEARING_PROFILES) {
+      const { provenance } = deriveGearing({ powertrainType: 'combustion', gearingProfile });
+      assert.equal(provenance.gearRatios, 'dossie', gearingProfile);
+      assert.equal(provenance.finalDriveRatio, 'dossie', gearingProfile);
+      assert.equal(provenance.efficiency, 'design-range', gearingProfile);
+      assert.ok(GEARING_SPECS[gearingProfile].anchor, gearingProfile);
+    }
+    assert.equal(deriveGearing({ powertrainType: 'electric', gearingProfile: 'medium' }).provenance.gearRatios, 'design-range');
+  });
+
   it('gives an electric one ratio and a final drive of 9, whatever the profile says', () => {
     for (const gearingProfile of GEARING_PROFILES) {
       const gearing = deriveGearing({ powertrainType: 'electric', gearingProfile });
@@ -239,6 +284,22 @@ describe('tire', () => {
     const friction = (treadPattern: (typeof TREAD_PATTERNS)[number]): number => deriveTire({ treadPattern, tireRadiusMeters: 0.3 }).frictionCoefficient;
     assert.ok(friction('all-terrain') < friction('street') && friction('street') < friction('semi-slick') && friction('semi-slick') < friction('slick'));
     for (const treadPattern of TREAD_PATTERNS) assert.ok(deriveTire({ treadPattern, tireRadiusMeters: 0.3 }).rollingResistanceCoefficient > 0, treadPattern);
+  });
+
+  it('puts the street tire on the primary bands: mu 0.90 in [0.80; 0.92] and Crr 0.0085 in the EU C1 classes A–D [0.0065; 0.0105]', () => {
+    const street = deriveTire({ treadPattern: 'street', tireRadiusMeters: 0.3 });
+    assert.ok(street.frictionCoefficient >= 0.8 && street.frictionCoefficient <= 0.92, String(street.frictionCoefficient));
+    assert.ok(street.rollingResistanceCoefficient >= 0.0065 && street.rollingResistanceCoefficient <= 0.0105, String(street.rollingResistanceCoefficient));
+    assert.equal(street.provenance.frictionCoefficient, 'dossie');
+    assert.equal(street.provenance.rollingResistanceCoefficient, 'dossie');
+  });
+
+  it('labels the slick friction dossie (Pacejka) and keeps the other three friction values design-range', () => {
+    assert.equal(deriveTire({ treadPattern: 'slick', tireRadiusMeters: 0.3 }).provenance.frictionCoefficient, 'dossie');
+    for (const treadPattern of ['all-terrain', 'semi-slick'] as const) {
+      assert.equal(deriveTire({ treadPattern, tireRadiusMeters: 0.3 }).provenance.frictionCoefficient, 'design-range', treadPattern);
+    }
+    assert.equal(deriveTire({ treadPattern: 'street', tireRadiusMeters: 0.3 }).provenance.radiusMeters, 'derived');
   });
 
   it('refuses a radius that is not positive', () => {
@@ -273,11 +334,9 @@ describe('mass and the ground.car wiring', () => {
     assert.ok(economy < standard && standard < performance);
   });
 
-  it('keeps every preset on the standard class, so none of them changes mass or leaves its class range', () => {
+  it('keeps every preset inside the mass range of its own mass class, whatever engine class it carries', () => {
     for (const preset of PRESETS) {
       const recipe = presetRecipe(preset);
-      assert.equal(readOutputClass(recipe.parameters), 'standard', preset.id);
-      assert.equal(readGearingProfile(recipe.parameters), 'medium', preset.id);
       assert.equal(massOutOfClassWarning(recipe.parameters, computeCarLayout(recipe.parameters)), null, preset.id);
     }
   });

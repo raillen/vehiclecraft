@@ -151,3 +151,29 @@ export function deriveCenterOfMass(input: CenterOfMassInput): CenterOfMassMeters
     z: (input.frontWeightFraction - EVEN_WEIGHT_FRACTION) * input.wheelbaseMeters,
   };
 }
+
+export type YawInertiaVehicleClass = 'car' | 'suv' | 'pickup';
+
+/**
+ * Yaw inertia coefficient `k` of `Iz = k * m * a * b` (a and b: distances from the center of mass to each axle).
+ * Medians of the NHTSA vehicle inertia database (SAE 1999-01-1336, Heydinger et al., 1999), measured on real vehicles with driver:
+ * passenger cars 1.095, SUVs 1.055, pickups 0.949. `dossie`.
+ */
+export const YAW_INERTIA_COEFFICIENTS: Readonly<Record<YawInertiaVehicleClass, number>> = {
+  car: 1.095,
+  suv: 1.055,
+  pickup: 0.949,
+};
+
+export interface YawInertiaInput {
+  readonly massKilograms: number;
+  readonly frontWeightFraction: number;
+  readonly wheelbaseMeters: number;
+  readonly vehicleClass: YawInertiaVehicleClass;
+}
+
+/** Rotational inertia about the vertical axis through the center of mass, in kg·m². With `f = b / L`, a·b = L²·f·(1 − f). */
+export function deriveYawInertia(input: YawInertiaInput): number {
+  const axleDistanceProduct = input.wheelbaseMeters ** 2 * input.frontWeightFraction * (1 - input.frontWeightFraction);
+  return YAW_INERTIA_COEFFICIENTS[input.vehicleClass] * input.massKilograms * axleDistanceProduct;
+}
