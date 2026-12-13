@@ -4,6 +4,13 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## Não publicada — 12–13/12/2026
 
+### Adicionado/Corrigido — curvas de Interlagos, mapas PBR na CPU e cenário com GLBs do FloraGen, PropCraft e PolyCraft (13/12/2026)
+
+- Traçado (`scripts/generate-track.ts` → `src/model/play/track-layout.ts` e `src/model/play/track.ts`): suavização triangular sem dobras, reta dos boxes alinhada e abertura de Pinheirinho/Bico de Pato (`442` amostras, volta de `1007 m`, raio mínimo `10.8 m`, desvio máx. por segmento `6.8°` externo / `6.7°` interno); removida dependência circular de tipos entre `track.ts` e `track-layout.ts`.
+- Materiais da pista (`src/core/materials/track-textures.ts` e `src/rendering/play/track-scene.ts`): geração determinística na CPU dos 4 canais (`color`, `normal`, `height`, `occlusionRoughnessMetalness`) para `asphalt`, `grass`, `gravel`, `curb`, `concrete` e `bump`, com zebras vermelhas/brancas (`1.2 m`), faixas de borda, grade de largada, deslocamento vertical em grama/brita e muretas alternadas.
+- Cenário modular (`src/rendering/play/track-scenery.ts` e `public/trackside/*.glb`): 24 GLBs auto-contidos com PBR embutido (11 FloraGen: 6 árvores, 2 arbustos, 2 gramas, 1 samambaia; 9 PropCraft: postes, refletores, barris, banco, lixeira e caixas; 4 PolyCraft: paddock, torre, hospitalidade e centro de mídia) instanciados com verificação de footprint sem sobreposição.
+- Evidências: `npm test` (`984` testes: `982` passaram, `0` falhas, `2` `todo` pré-existentes), `npm run build` (`tsc --noEmit && vite build`, `2351` módulos em `486ms`) e verificação WebGL em Chrome headless + SwiftShader (`0` erros de console, `0` falhas de rede).
+
 ### Corrigido — direção sim-cade: pneu progressivo, assistências e volante assistido no Dirigir (13/12/2026)
 
 - **Pedido e diagnóstico (do mantenedor ao testar):** "direção bem próxima ao Forza Horizon 4" (só a mecânica, sem nada do jogo). No banco de manobras de teclado (`scratchpad`, padrão FWD / `car.evo-sedan` AWD / `car.fusca` RWD), o commit `10e0b0a` rodava os três tipos de tração ao frear em curva e ao largar virando, e acelerava em curva só até ~0,46 g. Duas causas: o teto `STEER_GRIP_FRACTION` limitava o ângulo da roda, mas o círculo de atrito dava prioridade à força longitudinal, e nada segurava a traseira quando ela passava do pico.
