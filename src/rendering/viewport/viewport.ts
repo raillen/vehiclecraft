@@ -30,8 +30,30 @@ export interface CameraFocusTarget {
 
 export type CompassCardinal = 'N' | 'E' | 'S' | 'W';
 
+export interface ScreenProjection {
+  /** Pixel position relative to the canvas container's top-left corner. */
+  readonly x: number;
+  readonly y: number;
+  /** In front of the camera, on screen, with the normal facing the camera. */
+  readonly isVisible: boolean;
+}
+
+export type ProjectAnchor = (anchor: VectorTuple, normal: VectorTuple) => ScreenProjection;
+
+export interface ViewportFrameSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Called after a render in which the camera (or its speed) changed, with a projector for world anchors. */
+export type ViewportFrameCallback = (projectAnchor: ProjectAnchor, viewportSize: ViewportFrameSize, isCameraMovingFast: boolean) => void;
+
 export interface ViewportController {
   setAsset(asset: AssetResult, reframe: boolean): void;
+  /** Registers the per-frame projection callback (null clears it); fires only when the camera moved. */
+  onFrame(callback: ViewportFrameCallback | null): void;
+  /** Subtle accent tint on the given parts; an empty list restores every material. */
+  setHighlightedParts(partIds: readonly string[]): void;
   /** Moves panels and wheels toward the pose and switches light emitters (ADR-09). */
   setPose(pose: VehiclePose): void;
   applySettings(settings: ViewportSettings): void;
@@ -264,6 +286,12 @@ function buildOverlays(asset: AssetResult, settings: ViewportSettings): THREE.Gr
 
 /** Seconds a panel takes to travel its whole range; wheels spin at roughly 25 km/h on a 0.6 m tire. */
 const PANEL_TRAVEL_SECONDS = 0.9;
+/** Camera speed above which overlay points hide while the user orbits fast, in meters per second. */
+const FAST_CAMERA_METERS_PER_SECOND = 3.5;
+/** Inspection highlight: the studio accent (#14b8a6 in the dark theme) mixed into each part's emissive. */
+const HIGHLIGHT_EMISSIVE_COLOR = 0x14b8a6;
+const HIGHLIGHT_EMISSIVE_MIX = 0.32;
+const HIGHLIGHT_MINIMUM_EMISSIVE_INTENSITY = 0.2;
 const WHEEL_DEGREES_PER_SECOND = 720;
 const BLINK_PERIOD_MS = 800;
 const CAMERA_DAMP_LAMBDA = 7.4;
@@ -427,6 +455,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     activeCamera = desired;
     controls.object = activeCamera;
     controls.update();
+    forceFrameNotification = true;
     emitAzimuth();
   };
 
@@ -461,6 +490,14 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
 
   // Smooth damped camera transition goal — cleared on arrival or whenever the user grabs OrbitControls.
   let cameraGoal: { position: THREE.Vector3; target: THREE.Vector3; zoom?: number } | null = null;
+  let frameCallback: ViewportFrameCallback | null = null;
+  let forceFrameNotification = true;
+  let lastNotifiedCameraSignature = '';
+  let previousCameraPosition: THREE.Vector3 | null = null;
+  let previousCameraSampleMs = 0;
+  let cameraIsMovingFast = false;
+  /** Cloned highlight materials need the originals back and a dispose; shared factory materials stay untouched. */
+  let highlightedParts: { readonly mesh: THREE.Mesh; readonly originalMaterial: THREE.MeshPhysicalMaterial; readonly highlightedMaterial: THREE.MeshPhysicalMaterial }[] = [];
   controls.addEventListener('start', () => {
     cameraGoal = null;
     if (follow) follow.userMoved = true;
@@ -507,6 +544,85 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       return false;
     }
     return true;
+  };
+
+  const clearHighlightedParts = (): void => {
+    for (const highlighted of highlightedParts) {
+      highlighted.originalMaterial.wireframe = highlighted.highlightedMaterial.wireframe;
+      highlighted.mesh.material = highlighted.originalMaterial;
+      highlighted.highlightedMaterial.dispose();
+    }
+    highlightedParts = [];
+  };
+
+  const setHighlightedParts = (partIds: readonly string[]): void => {
+    const hadHighlighted = highlightedParts.length > 0;
+    clearHighlightedParts();
+    if (!current || partIds.length === 0) {
+      if (hadHighlighted) requestRender();
+      return;
+    }
+    for (const partId of new Set(partIds)) {
+      const mesh = current.parts.get(partId);
+      if (!mesh) continue;
+      const originalMaterial = mesh.material as THREE.MeshPhysicalMaterial;
+      const highlightedMaterial = originalMaterial.clone();
+      highlightedMaterial.onBeforeCompile = originalMaterial.onBeforeCompile;
+      highlightedMaterial.customProgramCacheKey = originalMaterial.customProgramCacheKey;
+      highlightedMaterial.emissive = originalMaterial.emissive.clone().lerp(new THREE.Color(HIGHLIGHT_EMISSIVE_COLOR), HIGHLIGHT_EMISSIVE_MIX);
+      highlightedMaterial.emissiveIntensity = Math.max(originalMaterial.emissiveIntensity, HIGHLIGHT_MINIMUM_EMISSIVE_INTENSITY);
+      mesh.material = highlightedMaterial;
+      highlightedParts.push({ mesh, originalMaterial, highlightedMaterial });
+    }
+    requestRender();
+  };
+
+  const scratchAnchor = new THREE.Vector3();
+  const scratchNormal = new THREE.Vector3();
+  const scratchCameraDirection = new THREE.Vector3();
+  const scratchToAnchor = new THREE.Vector3();
+  const scratchProjected = new THREE.Vector3();
+  const projectAnchor: ProjectAnchor = (anchor, normal) => {
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+    scratchAnchor.set(anchor[0], anchor[1], anchor[2]);
+    scratchNormal.set(normal[0], normal[1], normal[2]);
+    // Clips and play mode move the whole car root; anchors live in asset space.
+    if (current) {
+      scratchAnchor.applyMatrix4(current.root.matrixWorld);
+      scratchNormal.transformDirection(current.root.matrixWorld);
+    }
+    scratchToAnchor.copy(scratchAnchor).sub(activeCamera.position);
+    activeCamera.getWorldDirection(scratchCameraDirection);
+    scratchProjected.copy(scratchAnchor).project(activeCamera);
+    const isBehindCamera =
+      activeCamera === orthoCamera ? (scratchProjected.z < -1 || scratchProjected.z > 1) : scratchToAnchor.dot(scratchCameraDirection) <= 0;
+    const isFacingAway =
+      (activeCamera === orthoCamera ? scratchNormal.dot(scratchCameraDirection) : scratchNormal.dot(scratchToAnchor.normalize())) >= 0;
+    const isOnScreen = scratchProjected.x >= -1 && scratchProjected.x <= 1 && scratchProjected.y >= -1 && scratchProjected.y <= 1;
+    return {
+      x: (scratchProjected.x * 0.5 + 0.5) * width,
+      y: (-scratchProjected.y * 0.5 + 0.5) * height,
+      isVisible: !isBehindCamera && !isFacingAway && isOnScreen,
+    };
+  };
+
+  const cameraSignature = (): string =>
+    [
+      activeCamera === orthoCamera ? `ortho:${orthoCamera.zoom.toFixed(4)}` : `persp:${camera.fov.toFixed(3)}:${camera.aspect.toFixed(5)}`,
+      activeCamera.position.x.toFixed(5), activeCamera.position.y.toFixed(5), activeCamera.position.z.toFixed(5),
+      activeCamera.quaternion.x.toFixed(5), activeCamera.quaternion.y.toFixed(5), activeCamera.quaternion.z.toFixed(5), activeCamera.quaternion.w.toFixed(5),
+      container.clientWidth, container.clientHeight,
+      cameraIsMovingFast ? 'fast' : 'steady', current?.root.matrixWorld.elements.map((value) => value.toFixed(4)).join(',') ?? '',
+    ].join('|');
+
+  const notifyFrameCallback = (): void => {
+    if (!frameCallback) return;
+    const signature = cameraSignature();
+    if (!forceFrameNotification && signature === lastNotifiedCameraSignature) return;
+    forceFrameNotification = false;
+    lastNotifiedCameraSignature = signature;
+    frameCallback(projectAnchor, { width: Math.max(1, container.clientWidth), height: Math.max(1, container.clientHeight) }, cameraIsMovingFast);
   };
 
   const activeClip = () => lastAsset?.metadata.animations.find((candidate) => candidate.name === pose.clip);
@@ -797,6 +913,14 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     const now = performance.now();
     const seconds = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
+    if (previousCameraPosition && now > previousCameraSampleMs) {
+      const cameraSpeed = activeCamera.position.distanceTo(previousCameraPosition) / ((now - previousCameraSampleMs) / 1000);
+      cameraIsMovingFast = cameraSpeed > FAST_CAMERA_METERS_PER_SECOND;
+    } else if (previousCameraPosition && activeCamera.position.distanceToSquared(previousCameraPosition) === 0) {
+      cameraIsMovingFast = false;
+    }
+    previousCameraPosition = activeCamera.position.clone();
+    previousCameraSampleMs = now;
     const gliding = animateCamera(seconds);
     const posing = animatePose(seconds, now);
     // After the pose, so the playing clip wins over it.
@@ -807,8 +931,9 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     const moving = play ? false : controls.update();
     renderer.render(scene, activeCamera);
     emitAzimuth();
+    notifyFrameCallback();
     inRender = false;
-    if (gliding || moving || posing || playing || driving || settings.autoRotate) {
+    if (gliding || moving || posing || playing || driving || settings.autoRotate || cameraIsMovingFast) {
       scheduleNext(isSoftwareGl ? 60 : 0);
     }
   };
@@ -966,6 +1091,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
           }
         });
       }
+      clearHighlightedParts();
       if (current) {
         scene.remove(current.root);
         disposeGroupGeometry(current.root);
@@ -987,7 +1113,16 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       applyWireframe();
       rebuildOverlays();
       if (shouldReframe && !play) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], isInitialAsset);
+      forceFrameNotification = true;
       requestRender();
+    },
+    onFrame(callback) {
+      frameCallback = callback;
+      forceFrameNotification = true;
+      if (callback) requestRender();
+    },
+    setHighlightedParts(partIds) {
+      setHighlightedParts(partIds);
     },
     setPose(next) {
       if (next === pose) return;
@@ -1066,6 +1201,8 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       moveCameraToGoal(goal, false);
     },
     dispose() {
+      clearHighlightedParts();
+      frameCallback = null;
       disposed = true;
       azimuthListeners.clear();
       cancelAnimationFrame(frameRequest);

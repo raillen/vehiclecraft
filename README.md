@@ -11,7 +11,8 @@ Estúdio web para gerar veículos 3D procedurais, modulares, determinísticos e 
 - **Interface e câmera:** barra superior com métricas inline, busca instantânea (`Ctrl+K` ou `/`) por modelos e parâmetros, temas claro/escuro e `Exportar 3D`; viewport com projeção `Perspectiva / Orto`, navegação `Pan / Orbit`, bússola `N/E/S/W`, captura PNG, modo `Ocultar UI` (`U` ou `Esc`) e 5 abas (`Modelos`, `Carroceria`, `Equipamentos`, `Pintura`, `Animação`).
 - **Módulos compartilhados:** `wheel-set`, `lights`, `glazing`, `powertrain`, `seating`.
 - **Exportação:** GLB 2.0 com hierarquia de pivôs, animações, mapas de cor/normal/metalicidade e extensões de clearcoat, iridescência e emissão + receita JSON reimportável.
-- **API:** 27 comandos headless; a UI é cliente do registro.
+- **Inspeção diegética:** pontos discretos sobre o viewport (portas, capô, rodas, faróis…) — hover mostra o nome, clique abre Inspecionar/Abrir·Fechar; botão "Pontos de inspeção" na barra de câmera liga/desliga.
+- **API:** 29 comandos headless; a UI é cliente do registro.
 - **Catálogo documentado:** 14 famílias com prioridade P0–P3 ([catálogo](docs/vehicles/README.md)).
 
 Detalhes e pendências: [ROADMAP](ROADMAP.md).

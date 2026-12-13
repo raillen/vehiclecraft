@@ -2,8 +2,8 @@
 // grouped bottom-left camera toolbar, neutral bottom-right dock, and right "Personalização" panel.
 import {
   Box, Camera, ChevronDown, CircleDot, Download, Eye, EyeOff, FolderOpen, Gamepad2, Grid3x3,
-  Layers, Maximize, Minus, Move, Orbit, Pause, Play, Plus, Redo2, Repeat, RotateCw, Shuffle,
-  SlidersHorizontal, Sparkles, Sun, Undo2, Upload, Video, X,
+  Layers, Maximize, Minus, Move, Orbit, Pause, Play, Plus, Redo2, Repeat, RotateCw, ScanSearch,
+  Shuffle, SlidersHorizontal, Sparkles, Sun, Undo2, Upload, Video, X,
 } from 'lucide';
 import type { ExportPayload, PartPreview, SessionSnapshot, StudioAgent } from '../agent/commands';
 import { APP_NAME, APP_VERSION } from '../app-version';
@@ -15,9 +15,11 @@ import { CAMERA_PRESETS, VIEWPORT_BACKGROUNDS, type ViewportSettings } from '../
 import { createThumbnailRenderer, type ThumbnailRenderer } from '../rendering/thumbnails/part-thumbnails';
 import { createViewport, type ViewportController } from '../rendering/viewport/viewport';
 import { focusTargetForParameter, focusTargetForPivot } from './camera-focus';
+import { deriveInspectionAreas } from '../core/inspection-areas';
 import { createCompassWidget } from './compass';
 import { createEl, createIcon, downloadBlob, FLOAT_BUTTON, FLOAT_CARD, formatBytes, ICON_BUTTON, MENU_ITEM, meshBytes } from './dom';
 import { createInspector, type InspectorController } from './inspector';
+import { createInspectionOverlay } from './inspection-overlay';
 import { dispatchRandomize } from './random-seed';
 import type { SearchableParameter } from './studio-search';
 import { createTopBar } from './top-bar';
@@ -40,6 +42,8 @@ function createViewportOrFallback(
     host.append(message);
     return {
       setAsset: () => undefined,
+      onFrame: () => undefined,
+      setHighlightedParts: () => undefined,
       setPose: () => undefined,
       applySettings: () => undefined,
       setVisible: () => undefined,
@@ -435,6 +439,9 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   const wireButton = toolbarButton('Alternar wireframe', Layers, () =>
     setViewport({ showWireframe: !agent.getSnapshot().viewport.showWireframe }),
   );
+  const inspectionPointsButton = toolbarButton('Pontos de inspeção', ScanSearch, () =>
+    setViewport({ showInspectionPoints: !agent.getSnapshot().viewport.showInspectionPoints }),
+  );
   const inspectWrap = createEl('div', 'relative');
   const inspectTrigger = createEl('button', toolbarButtonClass);
   inspectTrigger.type = 'button';
@@ -571,6 +578,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
           .map((pivot) => [pivot.id, 0]),
       );
       registry.dispatch('pose.set', { pose: { clip: null, wheelsSpinning: false, pivots: shut } });
+      if (agent.getSnapshot().inspectedAreaId !== null) registry.dispatch('session.inspect', { areaId: null });
     }
     closePopovers();
     registry.dispatch('session.setViewport', { viewport: { playMode } });
@@ -924,6 +932,14 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   const stopCompass = viewport.onAzimuthChange((radians) => compass.setAzimuth(radians));
   thumbnails = createThumbnailsOrNull();
 
+  const exitInspection = (restoreFocus = false): void => {
+    registry.dispatch('session.inspect', { areaId: null });
+    viewport?.reframe();
+    if (restoreFocus) inspectionPointsButton.focus();
+  };
+  const inspectionOverlay = createInspectionOverlay({ registry, getViewport: () => viewport, onExitInspection: exitInspection });
+  viewportMain.appendChild(inspectionOverlay.element);
+
   const presetsRendered = new Set<string>();
   const scheduleThumbnails = (): void => {
     window.clearTimeout(queueTimer);
@@ -998,6 +1014,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   let lastPreset: string | null | undefined;
   let lastPoseRef: SessionSnapshot['pose'] | null = null;
   let lastErrorRef: readonly Diagnostic[] | null = null;
+  let lastInspectedAreaId: string | null = null;
 
   const setActiveButton = (button: HTMLElement, on: boolean): void => {
     for (const token of ['bg-[#e6f4f0]', 'dark:bg-teal-950/70', 'text-[#0f6858]', 'dark:text-teal-300']) {
@@ -1033,6 +1050,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     setActiveButton(autoRotateButton, snapshot.viewport.autoRotate);
     setActiveButton(gridButton, snapshot.viewport.showGrid);
     setActiveButton(wireButton, snapshot.viewport.showWireframe);
+    setActiveButton(inspectionPointsButton, snapshot.viewport.showInspectionPoints);
     setActiveButton(inspectTrigger, snapshot.viewport.showBounds || snapshot.viewport.showPivots || snapshot.viewport.showSockets);
 
     if (showPreview !== snapshot.viewport.showPreviewPane || showChrome !== snapshot.viewport.showChrome) {
@@ -1065,6 +1083,28 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       lastPreset = snapshot.recipe.presetId;
       viewport?.setAsset(asset, reframe);
     }
+    const inspectionJustChanged = snapshot.inspectedAreaId !== lastInspectedAreaId;
+    if (inspectionJustChanged || (revisionChanged && snapshot.inspectedAreaId !== null)) {
+      const inspectedArea = snapshot.inspectedAreaId
+        ? deriveInspectionAreas(asset).find((area) => area.id === snapshot.inspectedAreaId)
+        : undefined;
+      if (inspectedArea) {
+        viewport?.setHighlightedParts(inspectedArea.partIds);
+        // A new asset keeps the same inspected area: re-highlight without yanking the camera again.
+        if (inspectionJustChanged) {
+          viewport?.focusRegion({
+            center: inspectedArea.focus.center,
+            radius: inspectedArea.focus.radius,
+            direction: inspectedArea.normal,
+            distanceMultiplier: 1.75,
+          });
+        }
+      } else {
+        viewport?.setHighlightedParts([]);
+      }
+    }
+    lastInspectedAreaId = snapshot.inspectedAreaId;
+    inspectionOverlay.sync(snapshot);
     if (revisionChanged || snapshot.pose !== lastPoseRef || errors !== lastErrorRef) {
       lastPoseRef = snapshot.pose;
       lastErrorRef = errors;
@@ -1099,6 +1139,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       closePopovers();
       if (agent.getSnapshot().viewport.playMode) setPlayMode(false);
       else if (!agent.getSnapshot().viewport.showChrome) setViewport({ showChrome: true });
+      else if (agent.getSnapshot().inspectedAreaId !== null) exitInspection();
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -1144,6 +1185,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     unsubscribe();
     about.dispose();
     topBar.dispose();
+    inspectionOverlay.dispose();
     thumbnails?.dispose();
     viewport?.dispose();
   };

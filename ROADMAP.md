@@ -9,9 +9,10 @@ Estado: **F0 + P0 (`ground.car`: 5 carrocerias, 2–5 portas, animação e pintu
 - [x] PRNG e sub-seeds isoladas por dono — `tests/determinism.test.ts`.
 - [x] Motores: loft de estações, torno, painel/contorno, assembly com conversão de pivô/eixo/escala.
 - [x] Materiais na CPU portados do GLSL Studies + bake PNG no GLB (ADR-02) — `tests/export-and-materials.test.ts`.
-- [x] Registro de 27 comandos (inclui `pose.get|set|reset`) com teste de sucesso e erro — `tests/commands.test.ts`.
+- [x] Registro de 29 comandos (inclui `pose.get|set|reset` e inspeção diegética `asset.getInspectionAreas`/`session.inspect`) com teste de sucesso e erro — `tests/commands.test.ts`, `tests/inspection-areas.test.ts`.
 - [x] Gates de arquitetura: camadas, ciclos, famílias isoladas, módulos sem família, geradores headless — `tests/architecture.test.ts`.
 - [x] UI no padrão visual do VehicleCraft Studio (tokens do PropCraft, `src/ui/`): barra superior fixa com métricas, busca `Ctrl+K`/`/`, `Restaurar`, ajuda, tema claro/escuro e `Exportar 3D`; pílula superior flutuante (`Undo/Redo`, `Ocultar UI` atalho `U`, `Estilo`, `Estúdio`, `Perspectiva / Orto`), bússola `N/E/S/W`, barra inferior agrupada (`Pan/Orbit`, zoom/enquadrar, captura PNG, animações, grade/wireframe/overlays), painel "Personalização" com 5 abas e **cards de parte** com miniatura offscreen + cache + ícone SVG, teclado, fallback sem WebGL e responsividade mobile `390 px`.
+- [x] Pontos de inspeção diegéticos no viewport (áreas derivadas do contrato em `src/core/inspection-areas.ts`, menu Inspecionar/Abrir·Fechar, realce ao inspecionar, chip de saída; ligados/desligados por `showInspectionPoints`) — `tests/inspection-areas.test.ts`; capturas WebGL em 12/12/2026.
 - [ ] UI: salvar presets do usuário, exportar OBJ e Viewer HTML (existem no PropCraft, fora do slice).
 - [x] Exportação GLB 2.0 + receita JSON com round-trip.
 - [ ] Bridge MCP stdio fino sobre o registro (como no PropCraft).
