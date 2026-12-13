@@ -9,6 +9,10 @@ description: Criar ou evoluir um módulo de capacidade compartilhado do VehicleC
 
 Uma família precisa de capacidade que nenhum módulo oferece, ou um módulo existente precisa de variante nova (ex.: rodado duplo em `wheel-set`).
 
+## Padrão de engenharia
+
+Antes de escrever código, carregue também a skill global `engineering-standards`. O `AGENTS.md`, o [`CLEAN_CODE.md`](../../../docs/CLEAN_CODE.md#padrão-de-engenharia-global) e os ADRs vencem quando divergem dela. Em resumo: chave nova escreve a unidade por extenso (`springRateNewtonsPerMeter`), sem números mágicos, no máximo 3 parâmetros por função.
+
 ## Passos
 
 1. **Ficha** em `docs/vehicles/modules/<id>.md` no nível de `wheel-set.md`: escopo, referências, schema (`<ns>.*` com limites **largos** — famílias estreitam), sockets consumidos (interfaces TypeScript), derivados puros, geometria por LOD, materiais, peças e tags, pivôs, testes.

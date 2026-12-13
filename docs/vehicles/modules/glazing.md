@@ -1,4 +1,6 @@
-# Módulo `glazing` (v4)
+# Módulo `glazing` (v5)
+
+**v5:** a moldura principal ganha a mesma guarda do selo — anel com face dobrada (`hasFoldedFaces`) é descartado em vez de emitido — e o recuo só é aceito quando cada aresta recuada mantém a direção da aresta do contorno com cosseno acima de 0,5 (`keepsShape`); antes, um recuo que colapsava uma aresta de canto agudo (cosseno 0,29 numa lâmina de vidro de porta dianteira a ~20°) passava e dobrava o anel (`GEOM_WINDING_MISMATCH`, semente `rand-35`). Sem mudança para os 29 presets; muda a semente dos materiais pela versão.
 
 **v4 (Fase 3 — molduras e vedações):** a moldura deixa de ser uma tira plana de 4 trapézios e vira uma **borracha de vedação arredondada** em volta de cada vidro (para-brisa, vidro traseiro e laterais). É um anel entre o contorno da abertura e o contorno recuado, com seção em arco (borda enterrada na pintura, crista suave, lábio baixo encostado no vidro); as normais são suavizadas para a borracha "redonda" pegar luz. O vidro continua assentado dentro da moldura, sem fresta: o lábio termina logo acima da face do vidro (+1 mm nas abertura planas, +1,5 mm nas de coroa; em `canopy` o anel sobe 5 mm junto com o vidro). Sem parâmetros novos nem mudança de schema; muda só a geometria (e a semente dos materiais, por causa da versão).
 

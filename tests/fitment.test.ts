@@ -9,7 +9,7 @@ import { createSurfaceFrame, triangulateOutline } from '../src/generators/shared
 import { cutMeshWithPrism } from '../src/generators/shared/mesh-cut';
 import type { AssetPart, MeshData } from '../src/model/assets/contract';
 import { computeCarLayout, WHEEL_TUB_CABIN_CLEARANCE } from '../src/model/families/ground/car';
-import { DETECTOR_SCENARIOS, generateValid, PRESETS, presetRecipe } from './helpers';
+import { car, DETECTOR_SCENARIOS, errorsOf, generateValid, PRESETS, presetRecipe, recipeWith } from './helpers';
 
 /** Flat 1 × 1 m grid in the XY plane facing +Z, `n` × `n` cells. */
 function grid(n: number): MeshData {
@@ -81,6 +81,17 @@ describe('prism cut (flush part openings)', () => {
     const mesh = grid(4);
     const cut = cutMeshWithPrism(mesh, { frame, outline: [[-0.2, -0.2], [0.2, -0.2], [0.2, 0.2], [-0.2, 0.2]], wMin: -0.1, wMax: 0.1 });
     assert.deepEqual(Array.from(cut.indices), Array.from(mesh.indices));
+  });
+});
+
+describe('prism cut keeps no float32-collapsed sliver', () => {
+  // The pickup that seed "susp-152" draws (pop-up lamps, upright rear) left one face whose corners were 1e-7 apart:
+  // area above the cut's float64 threshold, but zero once the mesh is stored as Float32 (GEOM_DEGENERATE_TRIANGLES).
+  it('builds the popup-lamp pickup of seed susp-152 without degenerate faces', () => {
+    const outcome = car.randomize(car.createDefaultRecipe(0), { seed: 'susp-152' });
+    assert.ok(outcome.ok);
+    const asset = generateValid(recipeWith(car.normalizeParameters(outcome.parameters), { seed: 'susp-152' }));
+    assert.deepEqual(errorsOf(asset), []);
   });
 });
 

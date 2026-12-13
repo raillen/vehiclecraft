@@ -3,7 +3,7 @@
 import { PARAMETER_GROUPS, type ParameterGroupId } from '../model/assets/parameter-schema';
 import type { VehiclePreset } from '../model/presets';
 
-export type SearchInspectorTabId = 'geometry' | 'structure' | 'appearance';
+export type SearchInspectorTabId = 'geometry' | 'structure' | 'dynamics' | 'appearance';
 
 export const PARAMETER_GROUP_TABS: Readonly<Record<ParameterGroupId, SearchInspectorTabId>> = {
   dimensions: 'geometry',
@@ -12,6 +12,7 @@ export const PARAMETER_GROUP_TABS: Readonly<Record<ParameterGroupId, SearchInspe
   lights: 'structure',
   glazing: 'structure',
   powertrain: 'structure',
+  chassis: 'dynamics',
   details: 'structure',
   materials: 'appearance',
   wear: 'appearance',
@@ -22,6 +23,7 @@ export const PARAMETER_GROUP_TABS: Readonly<Record<ParameterGroupId, SearchInspe
 export const SEARCH_TAB_LABELS: Readonly<Record<SearchInspectorTabId, string>> = {
   geometry: 'Carroceria',
   structure: 'Equipamentos',
+  dynamics: 'Chassi',
   appearance: 'Pintura',
 };
 

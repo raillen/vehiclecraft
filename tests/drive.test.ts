@@ -6,6 +6,7 @@ import { exportAssetToGlb } from '../src/export/glb';
 import { DRIVE_PLAN, DRIVE_SECONDS } from '../src/generators/shared/drive-motion';
 import type { AnimationTrack } from '../src/model/assets/contract';
 import { clipTime, sampleTrack } from '../src/model/pose';
+import { CAR_MAX_STEER_DEGREES } from '../src/model/families/ground/car';
 import { generateValid, recipeWith } from './helpers';
 
 const driveOf = (parameters: Record<string, unknown> = {}) => {
@@ -47,7 +48,7 @@ describe('drive plan', () => {
     assert.ok(deg(drift.slip) > 30, `slip ${deg(drift.slip)}`);
     assert.ok(drift.steer < 0, 'counter-steer');
     assert.ok(drift.rollRear > drift.rollFront * 0.99);
-    assert.ok(deg(Math.max(...samples.map((sample) => Math.abs(sample.steer)))) <= 34 + 1e-9);
+    assert.ok(deg(Math.max(...samples.map((sample) => Math.abs(sample.steer)))) <= CAR_MAX_STEER_DEGREES + 1e-9);
   });
 
   it('drives smoothly: no jump in position, heading or wheel roll between two frames', () => {

@@ -70,6 +70,17 @@ describe('studio search helper', () => {
     assert.equal(byKey.parameters[0]?.tabLabel, 'Equipamentos');
   });
 
+  it('routes every chassis parameter to the Chassi tab', () => {
+    const chassisKeys = parameters.filter((parameter) => parameter.group === 'chassis' && parameter.visible).map((parameter) => parameter.key);
+    assert.ok(chassisKeys.includes('chassis.massTrimPercent'));
+    assert.ok(chassisKeys.includes('suspension.rideFrequencyHertz'));
+
+    const byKey = searchStudio({ query: 'suspension.rideFrequencyHertz', presets, parameters });
+    assert.equal(byKey.parameters[0]?.key, 'suspension.rideFrequencyHertz');
+    assert.equal(byKey.parameters[0]?.tabId, 'dynamics');
+    assert.equal(byKey.parameters[0]?.tabLabel, 'Chassi');
+  });
+
   it('filters presets live by accent-insensitive multi-token queries', () => {
     const filtered = filterPresetsByQuery(presets, 'classico');
     assert.ok(filtered.length >= 2);

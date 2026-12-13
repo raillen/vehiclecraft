@@ -12,6 +12,7 @@ src/
     assets/                contract, parameter-schema, composition, seed, validation
     modules/               camada 1 (base) e 2 (schemas de módulos, sockets, derivados)
     families/<cat>/        camada 3 (schema da família, composição explícita, layout, semântica)
+    physics/               derivação pura de massa, CG, distribuição de peso, inércia de guinada, suspensão, pneu, motor, marchas, dinamômetro, aero e massa girante (sem família)
     catalog.ts, presets.ts
   core/
     agent-api.ts           registro de comandos injetável (sem handlers)
@@ -30,8 +31,8 @@ src/
     registry.ts            único ponto que liga descritor de modelo e gerador
   export/                  glb (com texturas), serialize
   agent/commands.ts        handlers dos comandos (sessão transacional, undo/redo)
-  rendering/               material-factory, mesh-adapter, viewport, thumbnails
-  ui/                      shell, top-bar, studio-search, compass, inspector, inspection-overlay, camera-focus, part-card-grid, part-icons, dom, random-seed (semente nova do "Aleatório")
+  rendering/               material-factory, mesh-adapter, viewport, thumbnails, play/ (track-scene, dyno-scene)
+  ui/                      shell, top-bar, studio-search, compass, inspector, inspection-overlay, camera-focus, part-card-grid, part-icons, tech-sheet, dyno-room, dyno-chart, drive-hud, dom, random-seed (semente nova do "Aleatório")
 tests/                     *.test.ts (node --test via tsx)
 ```
 
@@ -80,12 +81,15 @@ Base visual derivada dos tokens do PropCraft (`src/styles.css`, constantes `FLOA
 | Bússola `N / E / S / W` | `ui/compass.ts` | mostrador SVG sincronizado ao azimute da câmera com botões cardeais acessíveis |
 | Pílula superior do viewport | `ui/shell.ts` | desfazer/refazer, `Ocultar UI` (`U`/`Esc` para restaurar), `Estilo ▾`, `Estúdio ▾` (fundos) e `Perspectiva / Orto` |
 | Barra inferior esquerda | `ui/shell.ts` | grupos com divisores: navegação (`Pan`/`Orbit`), zoom/enquadrar (`−`/`+`/`F`), captura/movimento (`PNG`, `Animações`, `Rotação automática`) e visualização (`Grade`, `Wireframe`, `Pontos de inspeção`, `Ângulos e overlays`) |
-| Dock inferior direito | `ui/shell.ts` | `Dirigir`, `Aleatório` (semente nova a cada clique, `ui/random-seed.ts`), `Arquivo ▾` (GLB, JSON, importar) e `Personalizar` no mobile |
-| Painel "Personalização" | `ui/inspector.ts` | cabeçalho fixo, 5 abas (`Modelos`, `Carroceria`, `Equipamentos`, `Pintura`, `Animação`), busca ao vivo + chips de filtro em `Modelos`, seções colapsáveis com sortear/travar, foco por parâmetro e inspeção técnica |
+| Dock inferior direito | `ui/shell.ts` | `Dirigir`, `Dinamômetro` (mutuamente exclusivos), `Aleatório` (semente nova a cada clique, `ui/random-seed.ts`), `Arquivo ▾` (GLB, JSON, importar) e `Personalizar` no mobile |
+| Painel "Personalização" | `ui/inspector.ts` | cabeçalho fixo, 6 abas (`Modelos`, `Carroceria`, `Equipamentos`, `Chassi`, `Pintura`, `Animação`), busca ao vivo + chips de filtro em `Modelos`, seções colapsáveis com sortear/travar, faixas recomendadas em `Chassi`, foco por parâmetro e inspeção técnica |
+| Ficha técnica | `ui/tech-sheet.ts` | modal comparativo (Atual × preset via `physics.describe`), selos de procedência (`calculado`/`dossiê`/`provisória ⚠️`) e leitura de Cd/CdA |
+| Sala do dinamômetro | `ui/dyno-room.ts`, `ui/dyno-chart.ts`, `rendering/play/dyno-scene.ts` | bancada 3D com rolos nos eixos motrizes, playback determinístico (~8 s) sobre `physics.dyno`, gráfico SVG dual (`Nm` × `kW`) sondável por teclado e curva-fantasma de sessão |
+| HUD do Dirigir | `ui/drive-hud.ts` | velocidade, marcha (`n/total` ou `R`), giro com zona de corte e aderência com símbolo + palavra alimentados pelo `DriveState` |
 | Cards de parte | `ui/part-card-grid.ts` | grade de cards com miniatura offscreen, teclado e rótulos (ADR-07) |
 | Pontos de inspeção | `ui/inspection-overlay.ts` | pontos diegéticos de 24 px sobre as peças (âncoras de `core/inspection-areas.ts`, projetadas por quadro pelo viewport), rótulo no hover/foco e menu Inspecionar/Abrir·Fechar; toggle `Pontos` na barra inferior (`P`), switch "Pontos de inspeção" no menu *Overlays de inspeção* (`session.setViewport` → `showInspectionPoints`) |
 
-Diferenças deliberadas em relação ao PropCraft: barra superior dedicada com busca e `Exportar 3D`, bússola e alternância `Perspectiva / Orto` + `Pan / Orbit` + captura PNG + `Ocultar UI`, escolha de **parte** em grade de cards (o PropCraft usa dropdown), enums em rádio segmentado e 5 abas agrupando as camadas do ADR-01 + pose/animações. Ainda ausentes: "Salvar preset" do usuário, exportar OBJ e Viewer HTML.
+Diferenças deliberadas em relação ao PropCraft: barra superior dedicada com busca e `Exportar 3D`, bússola e alternância `Perspectiva / Orto` + `Pan / Orbit` + captura PNG + `Ocultar UI`, escolha de **parte** em grade de cards (o PropCraft usa dropdown), enums em rádio segmentado, 6 abas agrupando as camadas do ADR-01 + física derivada + pose/animações, sala de dinamômetro e modo Dirigir. Ainda ausentes: "Salvar preset" do usuário, exportar OBJ e Viewer HTML.
 
 Configurações de exibição (`session.setViewport`) ficam fora da receita e do histórico.
 

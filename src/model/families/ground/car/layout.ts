@@ -221,8 +221,8 @@ export function targaArchZ(layout: Pick<CarLayout, 'zBPillar' | 'zRoofRear'>): n
   return Math.max(layout.zRoofRear + 0.08, frontSeatBackZ(layout) - TARGA_ARCH_HALF_WIDTH);
 }
 
-/** Default tire-to-arch gap (m); the live value is `car.archClearanceMm`. */
-export const ARCH_CLEARANCE_METERS = 0.032;
+/** Maximum inner front wheel steer angle (degrees); single source read by sockets, suspension and pivot limits. */
+export const CAR_MAX_STEER_DEGREES = 35;
 /** Realistic automotive shut-line gap (2.2 mm per panel edge, backed by dark recessed aperture seals). */
 export const SHUT_LINE_GAP_METERS = 0.0022;
 

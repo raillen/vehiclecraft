@@ -399,6 +399,77 @@ export interface AxisConvention {
   readonly unit: 'meter';
 }
 
+/** Provenance of a physics number (docs/PHYSICS_PLAN.md §1.2). Same three labels as `model/physics`, repeated because the contract imports no physics. */
+export type PhysicsProvenanceLabel = 'dossie' | 'design-range' | 'derived';
+
+export interface VehiclePhysicsTorquePoint {
+  readonly revolutionsPerMinute: number;
+  readonly torqueNewtonMeters: number;
+}
+
+export interface VehiclePhysicsSuspensionAxle {
+  readonly rideFrequencyHertz: number;
+  readonly dampingRatio: number;
+  readonly springRateNewtonsPerMeter: number;
+  readonly dampingNewtonSecondsPerMeter: number;
+  readonly totalTravelMillimeters: number;
+  readonly jounceTravelMillimeters: number;
+  readonly reboundTravelMillimeters: number;
+}
+
+/**
+ * Numbers a physics consumer (a simulator, a game) needs to drive the vehicle, in SI units. Pure data: the contract knows neither the physics
+ * derivations nor any family. Describes the vehicle at scale 1 and without driver, whatever `base.scaleMultiplier` says
+ * (shortcut: escala 1, trocar quando algum consumidor precisar da física do carro escalado).
+ * Frame: the asset's own, so `centerOfMassMeters` follows `pivotMode` and `forwardAxis` like the sockets do, but not the scale.
+ */
+export interface VehiclePhysicsSummary {
+  readonly version: 1;
+  readonly massKilograms: number;
+  readonly centerOfMassMeters: VectorTuple;
+  readonly frontWeightFraction: number;
+  readonly wheelbaseMeters: number;
+  readonly frontTrackMeters: number;
+  readonly rearTrackMeters: number;
+  /** Rotation about the vertical axis through the center of mass, kg·m². */
+  readonly yawInertiaKilogramSquareMeters: number;
+  readonly drivenAxles: 'front' | 'rear' | 'all';
+  readonly tire: {
+    readonly frictionCoefficient: number;
+    readonly rollingResistanceCoefficient: number;
+    readonly frontRadiusMeters: number;
+    readonly rearRadiusMeters: number;
+  };
+  readonly engine: {
+    readonly type: 'combustion' | 'hybrid' | 'electric';
+    readonly torqueCurve: readonly VehiclePhysicsTorquePoint[];
+    /** Electric only: past the last curve point the motor holds this power. Null otherwise. */
+    readonly constantPowerKilowatts: number | null;
+    readonly idleRevolutionsPerMinute: number;
+    readonly redlineRevolutionsPerMinute: number;
+    readonly peakPowerKilowatts: number;
+    readonly peakTorqueNewtonMeters: number;
+  };
+  readonly gearing: {
+    readonly gearRatios: readonly number[];
+    readonly finalDriveRatio: number;
+    readonly efficiency: number;
+  };
+  /** Absent when the drag estimator refuses the vehicle (single-seater, open cockpit, pioneer replica): the drivetrain then uses a fixed drag area. */
+  readonly aero?: {
+    readonly dragCoefficient: number;
+    readonly uncertainty: number;
+    readonly frontalAreaSquareMeters: number;
+    readonly dragAreaSquareMeters: number;
+  };
+  readonly suspension: {
+    readonly front: VehiclePhysicsSuspensionAxle;
+    readonly rear: VehiclePhysicsSuspensionAxle;
+  };
+  /** Label of each number, by dotted path (`tire.frictionCoefficient`). */
+  readonly provenance: Readonly<Record<string, PhysicsProvenanceLabel>>;
+}
+
 export interface AssetMetadata {
   readonly dimensions: VectorTuple;
   readonly bounds: BoundingBox3D;
@@ -415,6 +486,8 @@ export interface AssetMetadata {
   readonly lod: AssetLod;
   readonly triangleBudget: number;
   readonly styleTags: readonly string[];
+  /** Present only for families that derive physics; the others leave it out. Written to the GLB as `extras.vehiclecraft.physics`. */
+  readonly physics?: VehiclePhysicsSummary;
 }
 
 export interface AssetMetrics {

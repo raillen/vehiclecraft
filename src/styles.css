@@ -8,6 +8,8 @@
     --studio-accent-soft: #e6f4f0;
     --studio-scroll-thumb: #cbd5e1;
     --studio-slider-track: #dbe3ed;
+    --studio-range-segment: rgba(15, 104, 88, 0.34);
+    --studio-redline-stripe: rgba(180, 83, 9, 0.9);
     font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
 
@@ -17,6 +19,8 @@
     --studio-accent-soft: rgba(20, 184, 166, 0.14);
     --studio-scroll-thumb: #334155;
     --studio-slider-track: #2a3446;
+    --studio-range-segment: rgba(20, 184, 166, 0.42);
+    --studio-redline-stripe: rgba(251, 191, 36, 0.9);
   }
 
   html,
@@ -255,4 +259,45 @@
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
+}
+
+/* Slider with a recommended band (Chassi tab): the rail and the band are drawn behind a transparent range input.
+   The thumb travels 7.5 px in from each end, so the band is placed inside that same span. */
+.studio-range-field {
+  position: relative;
+  height: 15px;
+}
+
+.studio-range-field .studio-range-rail,
+.studio-range-field .studio-range-segment {
+  position: absolute;
+  top: 5px;
+  height: 5px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.studio-range-field .studio-range-rail {
+  inset-inline: 0;
+  background: var(--studio-slider-track);
+}
+
+.studio-range-field .studio-range-segment {
+  left: calc(7.5px + (100% - 15px) * var(--range-start, 0));
+  width: calc((100% - 15px) * (var(--range-end, 1) - var(--range-start, 0)));
+  background: var(--studio-range-segment);
+}
+
+.studio-range-field input[type="range"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 15px;
+  margin: 0;
+  background: transparent;
+}
+
+/* Redline zone of the rpm bar: diagonal stripes, so the zone reads without relying on colour. */
+.studio-redline-hatch {
+  background-image: repeating-linear-gradient(135deg, var(--studio-redline-stripe) 0 2px, transparent 2px 5px);
 }

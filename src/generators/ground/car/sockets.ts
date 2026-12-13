@@ -1,6 +1,6 @@
 // The typed sockets the car offers to its composed modules (axles, lamps, exhausts, ports, engine bay, seats).
 import type { SocketKind, SocketRecord, VectorTuple } from '../../../model/assets/contract';
-import { CAR_FAMILY_ID as OWNER, FRONT_SEAT_AHEAD_OF_B_PILLAR, rearBenchMeetsWheelArch, SHUT_LINE_GAP_METERS, WHEEL_TUB_CABIN_CLEARANCE, type CarLayout } from '../../../model/families/ground/car';
+import { CAR_FAMILY_ID as OWNER, CAR_MAX_STEER_DEGREES, FRONT_SEAT_AHEAD_OF_B_PILLAR, rearBenchMeetsWheelArch, SHUT_LINE_GAP_METERS, WHEEL_TUB_CABIN_CLEARANCE, type CarLayout } from '../../../model/families/ground/car';
 import { tailLampProfile, type LampSocket } from '../../../model/modules/lights';
 import type { ChargePortSocket, EngineBaySocket, ExhaustSocket, FuelPortSocket } from '../../../model/modules/powertrain';
 import { seatFloorUnderRoof, type SeatSocket } from '../../../model/modules/seating';
@@ -182,7 +182,7 @@ export function offerSockets(layout: CarLayout, tumblehome: number, roofType = '
 
   return {
     axles: [
-      { id: 'front', positionZ: layout.zFrontAxle, halfTrack: layout.halfTrack, steerable: true, maxSteerDegrees: 35 },
+      { id: 'front', positionZ: layout.zFrontAxle, halfTrack: layout.halfTrack, steerable: true, maxSteerDegrees: CAR_MAX_STEER_DEGREES },
       { id: 'rear', positionZ: layout.zRearAxle, halfTrack: layout.rearHalfTrack, steerable: false, maxSteerDegrees: 0, tireSet: 'rear' },
     ],
     lamps,

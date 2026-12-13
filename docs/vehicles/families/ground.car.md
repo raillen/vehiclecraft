@@ -1,16 +1,16 @@
 # Ficha de família — `ground.car`
 
 - **Prioridade:** P0 (fatia vertical)
-- **Estado:** implementada — `generatorVersion` 16 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md), rodas de cinco presets recalibradas na v16; receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
-- **Módulos compostos:** [wheel-set](../modules/wheel-set.md) v3, [lights](../modules/lights.md) v3, [glazing](../modules/glazing.md) v3, [powertrain](../modules/powertrain.md) v3, [seating](../modules/seating.md) v1
-- **Código:** `src/model/families/ground/car/{index,schema,layout,archetypes}.ts`, `src/generators/ground/car/{sections,body,details,interior,generate}.ts`
+- **Estado:** implementada — `generatorVersion` 20 (v0.4: proporções calibradas pelo [dossiê](../../research/dossie-pesquisa.md), perfil do teto do [ADR-13](../../decisoes/adr-13-perfil-lateral.md), rodas de cinco presets recalibradas na v16, módulo `chassis` e `powertrain` v5 na v17 — Fase 1 da física, módulo `suspension` v1 e fonte única de esterço na v18 — Fase 2 da física, `powertrain` v6 (`outputClass`, `gearingProfile`) na v19 — Fase 3 da física, fontes reais, estimador de Cd v1, motorização por preset, `Iz`, `metadata.physics` e correção da moldura do `glazing` v5 na v20 — Fase 4a da física; receitas anteriores migram com aviso `RECIPE_MIGRATED`): hatch, sedã/cupê, perua, SUV e picape; 2 a 5 portas; painéis móveis, interior e canais de luz animáveis
+- **Módulos compostos:** [wheel-set](../modules/wheel-set.md) v7, [lights](../modules/lights.md) v8, [glazing](../modules/glazing.md) v5, [powertrain](../modules/powertrain.md) v6, [chassis](../modules/chassis.md) v1, [suspension](../modules/suspension.md) v1, [seating](../modules/seating.md) v2
+- **Código:** `src/model/families/ground/car/{index,schema,layout,archetypes,physics,drivetrain,aero,physics-summary,proportions}.ts`, `src/generators/ground/car/{sections,body,details,interior,generate}.ts`
 - **Decisões:** [ADR-08](../../decisoes/adr-08-carroceria-loft.md), [ADR-09](../../decisoes/adr-09-animacao-pivos-luzes.md), [ADR-10](../../decisoes/adr-10-aleatoriedade-coerente.md), [ADR-11](../../decisoes/adr-11-estilos-portas-paineis.md); pesquisa em [vehicle-references](../../research/vehicle-references.md)
 
 ## 1. Escopo
 
 Carro de passeio em cinco carrocerias (`car.bodyStyle`): hatch (3/5 portas), sedã (2/4 — o cupê é o sedã de 2 portas), perua e SUV (3/5) e picape (cabine simples 2 / dupla 4, com caçamba). Quatro épocas de desenho (`car.era`) guiam o sorteio coerente. Exterior completo, interior básico (painel, volante, bancos, forro) visível pelos vidros e portas abertas, e partes animáveis: portas, capô, porta-malas/tampa/caçamba, teto solar, esterço e giro das rodas, luzes por função.
 
-Fora do escopo do v2: suspensão, limpadores, capota dobrável animada (§4.6), recortes não convexos nas janelas laterais fixas (ver §9). Teto aberto (conversível, targa) e cockpit aberto têm regras próprias (§4.6).
+Fora do escopo do v2: suspensão visível (sem geometria na v1), limpadores, capota dobrável animada (§4.6), recortes não convexos nas janelas laterais fixas (ver §9). Teto aberto (conversível, targa) e cockpit aberto têm regras próprias (§4.6).
 
 ## 2. Referências reais
 
@@ -96,9 +96,9 @@ Consequências para os limites: comprimento 2,90–5,20 m, largura 1,38–1,92 m
 ### 4.2 Herdados
 
 - Base universal: 12 chaves `base.*`, incluindo **acabamento da pintura** (brilhante, metálica, perolizada, acetinada, fosca, cromo, camaleão) e **envelopamento** (liso, faixas, faixa lateral, duas cores, degradê, fibra de carbono, camuflado) — [Fundação §1](../FOUNDATION.md), [materiais](../../materials/README.md).
-- `wheel-set` v7 (pneu fechado com talão no flange do aro; calota sempre dentro do pneu; 10 estilos de aro incluindo raios duplos, borda profunda, turbofan aero, raiados clássicos e 8 raios estilo Minilite; ISO do pneu; offset ET e pneu traseiro mais largo (stagger) com bitola traseira própria; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v8 (12 estilos de lanterna traseira, incluindo a barra de ponta a ponta na tampa; barra de luz dianteira `lightBarFront`; largura, altura e altura do centro do farol limitadas pela fáscia; largura da lanterna; DRL `eyebrow`, `four-point` e `light-bar`; LED fino abaixo de 75 mm; 6 formatos de farol incluindo escamoteável `popup` estilo RX-7 com bolsão recortado no bico, tampa rente e pivô `headlamps`; 12 formatos de lanterna traseira, 8 deles novos e com a barra traseira `full-bar` que cruza a tampa e abre com ela — [pesquisa](../../research/lanternas.md); DRL; neblina), `glazing` v4, `powertrain` v4 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque), `seating` v2 (altura do ponto H com avisos de teto e de faixa por carroceria) e v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
+- `wheel-set` v7 (pneu fechado com talão no flange do aro; calota sempre dentro do pneu; 10 estilos de aro incluindo raios duplos, borda profunda, turbofan aero, raiados clássicos e 8 raios estilo Minilite; ISO do pneu; offset ET e pneu traseiro mais largo (stagger) com bitola traseira própria; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v8 (12 estilos de lanterna traseira, incluindo a barra de ponta a ponta na tampa; barra de luz dianteira `lightBarFront`; largura, altura e altura do centro do farol limitadas pela fáscia; largura da lanterna; DRL `eyebrow`, `four-point` e `light-bar`; LED fino abaixo de 75 mm; 6 formatos de farol incluindo escamoteável `popup` estilo RX-7 com bolsão recortado no bico, tampa rente e pivô `headlamps`; 12 formatos de lanterna traseira, 8 deles novos e com a barra traseira `full-bar` que cruza a tampa e abre com ela — [pesquisa](../../research/lanternas.md); DRL; neblina), `glazing` v5, `powertrain` v6 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque; posição do motor e eixo de tração, que alimentam a massa e o CG; classe de motor e perfil de marchas, que alimentam o dinamômetro e o deslocamento de massa), `chassis` v1 (estrutura e ajuste de massa), `suspension` v1 (tipos dianteiro e traseiro, classe de curso, frequência de rodagem e razão de amortecimento; fonte única de esterço `CAR_MAX_STEER_DEGREES` e aviso `CAR_SUSPENSION_ARCH_CLASH`), `seating` v2 (altura do ponto H com avisos de teto e de faixa por carroceria) e v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
 
-Total: 101 parâmetros (54 próprios + 47 herdados), medidos por `family.describe`.
+Total: 112 parâmetros (54 próprios + 58 herdados), medidos por `family.describe`.
 
 ### 4.3 Sorteio coerente (ADR-10)
 
@@ -153,6 +153,10 @@ Verificação visual: `node scripts/capture.mjs` (vistas ortográficas `side`/`f
 | `CAR_BED_TOO_SHORT` | picape sem comprimento para caçamba atrás da cabine |
 | `CAR_ELECTRIC_OPEN_GRILLE` (info) | elétrico com grade aberta |
 | `CAR_HANDLE_UP_LIMITED` (aviso, emitido na geração) | `handleShiftUpMm` acima de onde a porta é plana: a maçaneta sobe só até o começo do ombro |
+| `CAR_MASS_OUT_OF_CLASS` (aviso) | massa derivada fora da faixa da classe |
+| `CAR_SUSPENSION_ARCH_CLASH` (aviso) | `car.archClearanceMm` abaixo do vão mínimo da classe de curso |
+| `CAR_CD_OUT_OF_SCOPE` (aviso) | monoposto, cockpit aberto ou réplica pioneira fora do estimador de Cd v1 (usa CdA fixo `0,67 m²`) |
+| `CAR_CD_HIGH` (aviso) | Cd estimado > `0,45` (ex.: SUV quadrado) |
 
 ### 4.6 Teto aberto: conversível, targa e cockpit
 
@@ -202,6 +206,42 @@ Testes: `tests/roof-types.test.ts` (disponibilidade e acoplamento, peça solta, 
 `car.retro-ps1` (13" 155/70, Ø 547,2 mm, 2,668) é a única exceção declarada em `tests/proportions.test.ts`: aro pequeno e carroceria alta são a estética PS1 do preset.
 
 Depois da comparação com fotos (ADR-20), o `car.tuner-rx7` virou fastback com 1,25 m de altura e voltou a 17" 235/40: com 19" a roda passava do arco (`CAR_WHEEL_TOO_TALL`). O aro do carro vai de 10" a 20" (Mini Mk1).
+
+### Motorização dos presets
+
+Na Fase 4a (13/12/2026), os 29 presets receberam `powertrain.type`, `enginePosition`, `drivenAxles`, `outputClass` e `gearingProfile` coerentes com o carro real que cada um representa (`src/model/presets.ts`, verificado em `tests/preset-powertrain.test.ts`). Nenhum preset mudou de `treadPattern` nem recebeu `hybrid` (que adicionaria tomada de recarga à malha), preservando `tests/golden/car-geometry.json` idêntico. `car.skyline-r34` usa `performance` (180 kW / 340 N·m, dentro de ±15 % do RB26DETT real de 206 kW / 392 N·m) em vez de `high-performance` (330 kW / 540 N·m).
+
+| Preset | Escolhas (`type / engine / drive / output / gearing`) | Carro real | Por quê |
+| --- | --- | --- | --- |
+| `car.base` | `combustion / front / front / standard / medium` | Hatch de passeio neutro | Referência padrão do estúdio (FF 1.6–2.0 de uso geral) |
+| `car.evo-sedan` | `combustion / front / all / performance / short` | Mitsubishi Lancer Evolution X | 2.0 turbo transversal na frente, tração integral S-AWC e câmbio curto |
+| `car.popular-classico` | `combustion / front / front / economy / short` | Fiat Uno Mille | 1.0 aspirado dianteiro transversal, tração dianteira e câmbio curto |
+| `car.fusca` | `combustion / rear / rear / economy / short` | VW Fusca 1300/1500 | Motor boxer traseiro atrás do eixo, tração traseira e 4 marchas curtas |
+| `car.mini-classico` | `combustion / front / front / economy / short` | Mini Mk1 (1959) | 848 cc transversal dianteiro, tração dianteira e relações curtas |
+| `car.peugeot-205` | `combustion / front / front / economy / short` | Peugeot 205 1.1/1.4 | Hatch compacto econômico FF dos anos 80 com câmbio curto |
+| `car.opala` | `combustion / front / rear / standard / medium` | Chevrolet Opala cupê | Motor dianteiro longitudinal, tração traseira e potência intermediária |
+| `car.gol-bolinha` | `combustion / front / front / economy / short` | VW Gol G2 1.0/1.6 | Popular FF dos anos 90, motor dianteiro econômico e caixa curta |
+| `car.ka-classico` | `combustion / front / front / economy / medium` | Ford Ka 1.0 (1997) | Endura 1.0 dianteiro FF com escalonamento médio urbano |
+| `car.peugeot-206` | `combustion / front / front / standard / medium` | Peugeot 206 1.6 | Hatch 5 portas 1.6 FF de faixa intermediária |
+| `car.mini-moderno` | `combustion / front / front / economy / medium` | MINI Cooper R50 (2001) | Compacto retrô 1.6 aspirado FF com câmbio médio |
+| `car.compacto-moderno` | `combustion / front / front / standard / medium` | VW Golf Mk7/Mk8 1.4/1.5 TSI | Hatch médio moderno FF de potência intermediária |
+| `car.hot-hatch` | `combustion / front / all / performance / short` | Toyota GR Yaris | 1.6 turbo dianteiro, tração integral GR-FOUR e 6 marchas curtas |
+| `car.tuner-rx7` | `combustion / front-mid / rear / performance / medium` | Mazda RX-7 FD | Rotativo recuado atrás do eixo dianteiro (FMR 50/50), tração traseira |
+| `car.skyline-r34` | `combustion / front-mid / all / performance / medium` | Nissan Skyline GT-R (BNR34) | RB26DETT 206 kW/392 N·m recuado, tração integral ATTESA E-TS |
+| `car.conversivel-roadster` | `combustion / front-mid / rear / performance / medium` | Roadster esportivo FMR | Motor dianteiro-recuado, tração traseira e acerto esportivo equilibrado |
+| `car.eletrico-urbano` | `electric / front / front / standard / medium` | Hatch elétrico urbano (BYD Dolphin) | Tração dianteira elétrica de 150 kW / 310 N·m (âncora Dolphin Plus) |
+| `car.aventureiro` | `combustion / front / front / standard / short` | Hatch elevado 1.6 | Tração dianteira com motor intermediário e marchas curtas para pneus mistos |
+| `car.sedan-familiar` | `combustion / front / front / standard / medium` | Sedã médio (Civic/Corolla) | Tração dianteira, 2.0 aspirado/1.5T intermediário e câmbio médio |
+| `car.cupe-classico` | `combustion / front / rear / standard / long` | Cupê clássico anos 80 | Motor dianteiro longitudinal, tração traseira e relação longa de estrada |
+| `car.perua` | `combustion / front / rear / standard / long` | Perua grande anos 90 (3+3) | Motor dianteiro, tração traseira e relação longa rodoviária |
+| `car.suv-urbano` | `combustion / front / front / standard / medium` | SUV urbano (T-Cross 200 TSI) | Motor 1.0/1.3 turbo dianteiro (âncora T-Cross 94 kW), FF, câmbio médio |
+| `car.picape-cabine-dupla` | `combustion / front / all / work / medium` | Picape média 4×4 (Toyota Hilux) | Motor diesel dianteiro de alto torque (`work`), tração integral |
+| `car.picape-trabalho` | `combustion / front / front / work / medium` | Picape compacta (Fiat Strada) | Cabine simples FF voltada a trabalho e carga |
+| `car.envelopado` | `combustion / front / front / performance / short` | Hatch esportivo FF (Golf GTI) | Motor esportivo dianteiro, tração dianteira e relações curtas |
+| `car.formula-1` | `combustion / mid / rear / high-performance / short` | Monoposto de Fórmula 1 | Motor central-traseiro atrás do piloto, tração traseira e alta potência |
+| `car.pioneiro-1900` | `combustion / front / rear / economy / short` | Automóvel pioneiro (~1900) | Motor dianteiro, eixo traseiro motriz e baixa potência com relação curta |
+| `car.retro-ps1` | `combustion / front / front / economy / short` | Popular 90s facetado | Compacto urbano simples, FF econômico e marchas curtas |
+| `car.abandonado` | `combustion / front / front / economy / short` | Popular 80s desgastado | Hatch antigo FF econômico de relações curtas |
 
 ## 6. Pivôs, canais de luz e sockets
 
@@ -274,3 +314,35 @@ A coroa do capô e do teto (ADR-08, emenda 5) soma de 2 550 a 4 560 triângulos 
   - `transform`: posição `(u, v)`, escala `(sx, sy)`, rotação `(angleDeg)`, espelhamento automático para o lado oposto (`mirrorToOppositeSide: boolean`).
   - `appearance`: cor tint, opacidade, modo de mesclagem e override opcional de `roughness`/`metalness` (permitindo adesivos foscos sobre pintura brilhante ou vinil cromado sobre pintura fosca).
 - **Pipeline de renderização e exportação (ADR-02):** composição das camadas na CPU diretamente sobre o atlas de textura da carroceria (`512×512` ou `1024×1024`) antes do bake PNG, garantindo fidelidade idêntica entre o viewport Three.js e o arquivo `.glb` exportado.
+
+### 11.3 Física por carro (ADR-21; Fases 1–6 implementadas)
+
+Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md) · Decisão: [ADR-21](../../decisoes/adr-21-fisica-por-carro.md) (caminho A confirmado em 12/12/2026).
+
+- **Módulos novos na composição:** [`chassis`](../modules/chassis.md) e `powertrain` v5 (`enginePosition`, `drivenAxles`) **entraram na Fase 1 (`generatorVersion` 17)**; [`suspension`](../modules/suspension.md) v1 **entrou na Fase 2 (`generatorVersion` 18)**; `powertrain` v6 (`outputClass`, `gearingProfile`) **entrou na Fase 3 (`generatorVersion` 19)**; **Fase 4a (`generatorVersion` 20, 13/12/2026)** recalibrou as tabelas com fontes primárias, fechou a inércia de guinada (`Iz`), ligou o estimador de Cd v1, definiu a motorização dos 29 presets e adicionou `metadata.physics`.
+- **Overrides (Fases 1 a 4a):** `powertrain.enginePosition` aceita as 4 posições na escolha manual (`car.fusca` em `rear`, `car.formula-1` em `mid`) e restringe só os pesos do sorteio (`randomWeightsWhen: front 4, front-mid 1, mid 0, rear 0`); `chassis.structure = skateboard` disponível só com motorização elétrica (`choiceOverrides`); `suspension.frontType` exclui `torsion-beam` (`allowedChoices`); `suspension.travelClass` usa `randomWeightsWhen` por `car.bodyStyle` (SUV → `suv`, picape → `pickup`, demais → `hatch-sedan` 3 : `sport` 1); `powertrain.outputClass` usa `randomWeightsWhen` por `car.bodyStyle` (picape: `work` 4, `standard` 2, `performance` 0,5, `high-performance` 0,2, `economy` 0; SUV: `standard` 3, `work` 1,5, `performance` 1, `economy` 0,5, `high-performance` 0,3; demais: `standard` 4, `economy` 3, `performance` 1, `high-performance` 0,2, `work` 0,2). O bloco visual do cofre (`EngineBaySocket`) segue só na frente (`shortcut:` registrado na ficha do powertrain).
+- **Normalização (Fase 1):** `normalizeCarParameters` guarda `powertrain.enginePosition = front` enquanto a motorização é elétrica (o controle fica oculto) e troca `skateboard` por `unibody` ao sair do elétrico. Assim trocar a motorização nunca esbarra numa regra que o jogador não vê.
+- **Entradas que a família passa à derivação:** vão livre (`car.groundClearanceMeters`), vão visual do arco (`car.archClearanceMm`), eixos (`AxleSocket` com `CAR_MAX_STEER_DEGREES = 35`), bitolas reais com deslocamento do ET e dimensões. A suspensão não tem chave própria de altura de rodagem.
+- **Curso visual × físico e aviso `CAR_SUSPENSION_ARCH_CLASH` (Fase 2):** `visualJounceMillimeters` limita o curso na tela a `vão + 10 − 5 mm` enquanto `jounceTravelMillimeters`/`reboundTravelMillimeters` mantêm o curso físico da classe; o aviso dispara se `car.archClearanceMm` fica abaixo do mínimo do vão de projeto da classe (`sport` 20, `hatch-sedan` 30, `suv` 40, `pickup` 40 mm). Nenhum preset dispara.
+- **Dinamômetro e entradas (Fases 3 e 4a):** `deriveCarDrivetrain(parameters)` (`src/model/families/ground/car/drivetrain.ts`) junta motor, marchas, pneu do eixo motriz, eficiência, massa e o `CdA` estimado pelo estimador de Cd v1 (`deriveCarDragEstimate`, ou `CAR_FALLBACK_DRAG_AREA_SQUARE_METERS = 0,67 m²` quando o carro é recusado) e devolve as entradas prontas para `runDynoPull` e `simulateStraightLineRun` (`src/model/physics/dyno.ts`); devolve `null` quando o layout motriz é indisponível. O pneu motriz é o traseiro com `drivenAxles = rear` e o dianteiro nos demais casos (em `all`, o dianteiro dá o μ e o raio).
+- **Efeito do bump 19 → 20:** `CAR_GENERATOR_VERSION` entra nas sub-seeds, então toda semente re-sorteia os `car.*`: `tests/golden/car-geometry.json` **não** mudou, e `tests/golden/materials.json` foi atualizado pela semente das texturas. Receitas v19 migram para v20 sem chaves novas (`relatedPaths: []` em `RECIPE_MIGRATED`).
+
+### Aerodinâmica
+
+Estimador de Cd v1 (especificação em [dossiê de pesquisa D.2](../../research/dossie-pesquisa.md#d2-estimador-v1); cálculo puro sem família em `src/model/physics/aero.ts` e mapeamento de `ground.car` em `src/model/families/ground/car/aero.ts`):
+
+- **Fórmula:** `Cd = arredondar2(base + Σ deltas)` com incerteza fixa `±0,02` (`DRAG_COEFFICIENT_UNCERTAINTY`), área frontal `A = 0,85 × largura × altura` (`FRONTAL_AREA_FACTOR`, `shortcut:` projetar a malha quando houver mais carros conferidos) e `CdA = Cd_arredondado × A`. Nunca expõe 3 casas no Cd.
+- **Bases:** DrivAerNet++ (`dossie`): `fastback` 0,236 (`sedan` sem traseira `upright`), `notchback` 0,234 (`sedan` `upright`), `estateback` 0,280 (`hatch`); âncora real (`dossie`): `pickup` 0,394 (Hilux VIII); faixas de projeto (`design-range`): `wagon` 0,29, `suv` 0,32, `suv-boxy` 0,52 (`suv` com `noseShape: boxy` e `rearShape: upright`). Carros fora do escopo (`roofType: open-cockpit`, `noseShape: aero-formula` ou `vintage-brass`) retornam `null`, disparam o aviso `CAR_CD_OUT_OF_SCOPE` e usam `CAR_FALLBACK_DRAG_AREA_SQUARE_METERS = 0,67 m²`. Cd estimado > `0,45` dispara o aviso `CAR_CD_HIGH`.
+- **Regra de referência e decisões locais (D.2):** correções de assoalho detalhado (`+0,032 × u`), rodas lisas/fechadas (`steel-plain`/`steel-hubcap` −0,005; `aero-turbofan` −0,010), ausência de espelhos (−0,008) e grade fechada (−0,005) aplicam-se **apenas** às bases lisas DrivAerNet++. Nas demais (e para teto aberto `convertible-open`/`targa` +0,040, teto solar +0,002/+0,003, rack +0,005, spoiler, época, frente quadrada e cladding +0,010, além da curva IATS 2013 de difusor e rampa traseira), valem em todas, com **decisões locais registradas**:
+  - `car.era = sixties` usa os mesmos parâmetros de `eighties` (`u = 0,9`, delta `+0,030`), pois o D.2 começa nos anos 80 (`shortcut:` em `aero.ts`);
+  - `car.spoiler = ducktail` usa o delta de `roof-lip` (`+0,002`); `convertible-soft` (capota fechada) tem delta `0`;
+  - `boxy-nose` (`+0,015`) é omitido em `suv-boxy` e também em `pickup` (decisão local: a base Hilux VIII já possui frente quadrada, evitando dupla cobrança; na picape cabine dupla daria 0,42 em vez de 0,40).
+- **Lacunas registradas (parâmetros ausentes no carro em relação ao D.2):** o carro não possui para-lama pontão no D.2 (por isso `car.fusca` recebe o Cd de fastback liso `0,28`), nem pacote aerodinâmico avançado de EV (maçanetas embutidas/venezianas ativas além da grade fechada, previsto para v2 no D.2), nem sustentação (`Cl` fora do escopo).
+- **Procedência:** bases DrivAerNet++ e Hilux são `dossie`; bases `wagon`/`suv`/`suv-boxy` e todas as contribuições são `design-range`; o resultado agregado (`aero.*` em `metadata.physics`) é `derived`. Exemplo do Golf (`car.compacto-moderno`): `0,280 + 0,032×0,35 = 0,2912 → 0,29 ± 0,02`.
+
+### Resumo de física
+
+`deriveCarPhysicsSummary` (`src/model/families/ground/car/physics-summary.ts`) reúne massa, centro de massa, distribuição dianteira, entre-eixos, bitolas, inércia de guinada, eixos motrizes, pneu, motor, marchas, aero (quando no escopo) e suspensão por eixo em `metadata.physics` (`VehiclePhysicsSummary`, `version: 1` em `src/model/assets/contract.ts`).
+
+- **Referencial e escala:** descreve sempre o veículo em **escala 1** e **sem motorista**, independente de `base.scaleMultiplier` (`shortcut:` registrado em `contract.ts`); `centerOfMassMeters` acompanha `base.pivotMode` e `base.forwardAxis` no `finalize` (`src/generators/shared/assembly.ts`), sem que `assembly.ts` conheça a família.
+- **Ausência, exportação e superfícies (Fases 4b e 5, 13/12/2026):** quando o layout motriz é indisponível (ou em famílias sem física), `metadata.physics` fica omitido; `aero` fica ausente quando o estimador recusa o carro. Cada campo é rotulado por caminho com pontos em `provenance` (`dossie`, `design-range` ou `derived`). Na **Fase 4b**, `stepDrive` (`src/model/play/drive-physics.ts`) passou a consumir `metadata.physics` com dinâmica real mantendo o modelo arcade bit a bit para ativos sem física. Na **Fase 5**, o resumo passou a sair em `extras.vehiclecraft.physics` no nó raiz do GLB, nos comandos `physics.describe` e `physics.dyno`, nas faixas recomendadas por estilo em `family.describe` (`recommendedRangesFor`), na aba **Chassi** (`group: 'chassis'`), na **Ficha técnica** e na **Sala de dinamômetro 3D**.

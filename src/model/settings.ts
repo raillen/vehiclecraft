@@ -25,6 +25,8 @@ export interface ViewportSettings {
   readonly cameraFollowsHeading: boolean;
   /** Driving on the circuit instead of the studio (ADR-18). */
   readonly playMode: boolean;
+  /** The dynamometer room instead of the studio. Exclusive with `playMode`: turning one on turns the other off. */
+  readonly dynoMode: boolean;
   readonly background: ViewportBackgroundId;
   readonly cameraProjection: CameraProjectionMode;
   readonly navigationTool: NavigationToolMode;
@@ -43,6 +45,7 @@ export const DEFAULT_VIEWPORT_SETTINGS: ViewportSettings = {
   autoRotate: false,
   cameraFollowsHeading: true,
   playMode: false,
+  dynoMode: false,
   background: 'light-cyclorama',
   cameraProjection: 'perspective',
   navigationTool: 'orbit',
@@ -75,7 +78,7 @@ export const CAMERA_PRESETS: readonly { readonly id: CameraPresetId; readonly la
   { id: 'top', label: 'Topo', direction: [0, 1, 0.001] },
 ];
 
-const BOOLEAN_KEYS = ['showPreviewPane', 'showChrome', 'showGrid', 'showWireframe', 'showBounds', 'showPivots', 'showSockets', 'showInspectionPoints', 'autoRotate', 'cameraFollowsHeading', 'playMode'] as const;
+const BOOLEAN_KEYS = ['showPreviewPane', 'showChrome', 'showGrid', 'showWireframe', 'showBounds', 'showPivots', 'showSockets', 'showInspectionPoints', 'autoRotate', 'cameraFollowsHeading', 'playMode', 'dynoMode'] as const;
 
 /** Validates a partial patch at the command boundary; returns an error string or the merged settings. */
 export function mergeViewportSettings(current: ViewportSettings, patch: Record<string, unknown>): ViewportSettings | string {
@@ -102,5 +105,12 @@ export function mergeViewportSettings(current: ViewportSettings, patch: Record<s
     }
     next[key] = value;
   }
-  return next as unknown as ViewportSettings;
+  return resolveExclusiveModes(patch, next as unknown as ViewportSettings);
+}
+
+/** Driving and the dynamometer share the screen: the mode switched on by the patch wins, and both on in one patch is an error. */
+function resolveExclusiveModes(patch: Record<string, unknown>, merged: ViewportSettings): ViewportSettings | string {
+  if (patch['playMode'] === true && patch['dynoMode'] === true) return '`playMode` e `dynoMode` não podem ficar ligados ao mesmo tempo.';
+  if (!merged.playMode || !merged.dynoMode) return merged;
+  return patch['playMode'] === true ? { ...merged, dynoMode: false } : { ...merged, playMode: false };
 }

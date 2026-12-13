@@ -155,6 +155,42 @@ const PATHS: Readonly<Record<PartIconId, string>> = {
   'upholstery-fabric': 'M8 6h32v20H8ZM8 12h32M8 18h32M16 6v20M24 6v20M32 6v20',
   'upholstery-leather': 'M8 6h32v20H8ZM14 6v20M34 6v20M14 16h20',
   'upholstery-vinyl': 'M8 6h32v20H8ZM8 16h32',
+  // Structure, side view: the skeleton under the body.
+  'structure-unibody': 'M6 22h36v-4H6ZM10 18l4-8h20l4 8M24 10v8',
+  'structure-frame': 'M4 10h40M4 22h40M12 10v12M24 10v12M36 10v12',
+  'structure-space-frame': 'M6 10h36M6 22h36M6 22l9-12 9 12 9-12 9 12',
+  'structure-carbon': 'M6 22c0-8 6-12 18-12s18 4 18 12ZM13 14l6 8M22 12l8 10M32 13l6 9',
+  'structure-skateboard': 'M4 12h40v8H4ZM10 16h28M12 20a3 3 0 1 0 .01 0ZM36 20a3 3 0 1 0 .01 0Z',
+  // Engine position, top view with the nose to the right: the block inside the body.
+  'engine-front': 'M4 8h40v16H4ZM32 12h8v8h-8Z',
+  'engine-front-mid': 'M4 8h40v16H4ZM22 12h8v8h-8Z',
+  'engine-mid': 'M4 8h40v16H4ZM14 12h8v8h-8Z',
+  'engine-rear': 'M4 8h40v16H4ZM6 12h8v8H6Z',
+  // Driven axle, top view with the nose to the right: the differential marks the axle that pushes.
+  'drive-front': 'M4 8h40v16H4ZM34 4v24M14 4v24M34 13a3 3 0 1 0 .01 0Z',
+  'drive-rear': 'M4 8h40v16H4ZM34 4v24M14 4v24M14 13a3 3 0 1 0 .01 0Z',
+  'drive-all': 'M4 8h40v16H4ZM34 4v24M14 4v24M34 13a3 3 0 1 0 .01 0ZM14 13a3 3 0 1 0 .01 0ZM17 16h14',
+  // Suspension type, front/top schematic: links, spring-damper strut, beam or trailing arms.
+  'suspension-macpherson': 'M14 5l14 17M13 8l4 2-4 2 4 2-4 2M10 22h18M32 8h8v16h-8Z',
+  'suspension-double-wishbone': 'M10 10h18M10 22h18M28 10v12M12 6l12 16M32 8h8v16h-8Z',
+  'suspension-multi-link': 'M10 8l18 6M8 16h20M10 24l18-4M28 11v12M32 8h8v16h-8Z',
+  'suspension-solid-axle': 'M6 8h6v16H6ZM36 8h6v16h-6ZM12 20h24M24 17a3 3 0 1 0 .01 0ZM16 6v14M32 6v14',
+  'suspension-torsion-beam': 'M6 16h6v11H6ZM36 16h6v11h-6ZM12 6v16M36 6v16M12 12h24',
+  // Travel class, side view of tire + arch gap + vertical travel stroke.
+  'travel-sport': 'M4 27h40M18 17a5 5 0 1 0 .01 0ZM10 17c2-3 14-3 16 0M36 18v6M33 20l3-2 3 2',
+  'travel-hatch-sedan': 'M4 27h40M18 17a5 5 0 1 0 .01 0ZM10 15c2-4 14-4 16 0M36 14v10M33 17l3-3 3 3',
+  'travel-suv': 'M4 27h40M18 17a5 5 0 1 0 .01 0ZM9 12c3-5 15-5 18 0M36 10v14M33 13l3-3 3 3',
+  'travel-pickup': 'M4 27h40M18 17a5 5 0 1 0 .01 0ZM9 9c3-5 15-5 18 0M36 6v18M33 9l3-3 3 3M33 21l3 3 3-3',
+  // Engine class: rising power bars (one more bar per step up); the work class is a weight, torque instead of top output.
+  'output-economy': 'M4 28h38M6 28v-6h6v6Z',
+  'output-standard': 'M4 28h38M6 28v-6h6v6ZM15 28v-12h6v12Z',
+  'output-performance': 'M4 28h38M6 28v-6h6v6ZM15 28v-12h6v12ZM24 28v-18h6v18Z',
+  'output-high-performance': 'M4 28h38M6 28v-6h6v6ZM15 28v-12h6v12ZM24 28v-18h6v18ZM33 28V4h6v24Z',
+  'output-work': 'M12 26h24l-3-12H15ZM17 14v-3a7 7 0 0 1 14 0v3',
+  // Gearing: a speed gauge whose needle leans toward the short (left), middle or long (right) end of the scale.
+  'gearing-short': 'M6 26h36M8 26a16 16 0 0 1 32 0M24 26L14 17',
+  'gearing-medium': 'M6 26h36M8 26a16 16 0 0 1 32 0M24 26V12',
+  'gearing-long': 'M6 26h36M8 26a16 16 0 0 1 32 0M24 26L34 17',
   palette: 'M24 4a12 12 0 1 0 0 24',
 };
 

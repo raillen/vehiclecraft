@@ -1,7 +1,7 @@
 // Studio shell: full-width top bar, full-bleed 3D viewport with centered top pill, compass,
 // grouped bottom-left camera toolbar, neutral bottom-right dock, and right "Personalização" panel.
 import {
-  Box, Camera, ChevronDown, CircleDot, Download, Eye, EyeOff, FolderOpen, Gamepad2, Grid3x3,
+  Box, Camera, ChevronDown, CircleDot, Download, Eye, EyeOff, FolderOpen, Gamepad2, Gauge, Grid3x3,
   Layers, Maximize, Minus, Move, Orbit, Pause, Play, Plus, Redo2, Repeat, RotateCw, ScanSearch,
   Shuffle, SlidersHorizontal, Sparkles, Sun, Undo2, Upload, Video, X,
 } from 'lucide';
@@ -13,25 +13,28 @@ import { type ParameterGroupId } from '../model/assets/parameter-schema';
 import type { VehiclePreset } from '../model/presets';
 import { CAMERA_PRESETS, VIEWPORT_BACKGROUNDS, type ViewportSettings } from '../model/settings';
 import { createThumbnailRenderer, type ThumbnailRenderer } from '../rendering/thumbnails/part-thumbnails';
-import { createViewport, type ViewportController } from '../rendering/viewport/viewport';
+import { createViewport, type DriveHudState, type ViewportController } from '../rendering/viewport/viewport';
 import { focusTargetForParameter, focusTargetForPivot } from './camera-focus';
 import { deriveInspectionAreas } from '../core/inspection-areas';
 import { createCompassWidget } from './compass';
 import { createEl, createIcon, downloadBlob, FLOAT_BUTTON, FLOAT_CARD, formatBytes, ICON_BUTTON, MENU_ITEM, meshBytes } from './dom';
+import { createDriveHud } from './drive-hud';
+import { createDynoRoom } from './dyno-room';
 import { createInspector, type InspectorController } from './inspector';
 import { createInspectionOverlay } from './inspection-overlay';
 import { dispatchRandomize } from './random-seed';
 import type { SearchableParameter } from './studio-search';
+import { createTechSheetModal } from './tech-sheet';
 import { createTopBar } from './top-bar';
 
 /** Without WebGL the studio keeps working headless: panel, commands and export stay available. */
 function createViewportOrFallback(
   host: HTMLElement,
   onClipEnd: () => void,
-  onSpeed: (metersPerSecond: number) => void,
+  onDriveHud: (state: DriveHudState) => void,
 ): ViewportController {
   try {
-    return createViewport(host, onClipEnd, onSpeed);
+    return createViewport(host, onClipEnd, onDriveHud);
   } catch {
     const message = createEl(
       'div',
@@ -56,6 +59,7 @@ function createViewportOrFallback(
       captureSnapshot: () => Promise.resolve(null),
       focusRegion: () => undefined,
       setDriveInput: () => undefined,
+      setDynoPlayback: () => undefined,
       dispose: () => message.remove(),
     };
   }
@@ -184,6 +188,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   let viewport: ViewportController | null = null;
   let inspector!: InspectorController;
   const about = createAboutModal();
+  const techSheet = createTechSheetModal(agent);
 
   const setViewport = (patch: Partial<ViewportSettings>): void => {
     registry.dispatch('session.setViewport', { viewport: patch });
@@ -489,6 +494,12 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   playButton.title = 'Dirigir o carro no circuito';
   playButton.append(createIcon(Gamepad2, 14), createEl('span', '', 'Dirigir'));
 
+  const dynoButton = createEl('button', `${dockButton} disabled:cursor-not-allowed disabled:opacity-45`);
+  dynoButton.type = 'button';
+  dynoButton.dataset['action'] = 'dyno-mode';
+  dynoButton.title = 'Medir potência, torque e arrancadas no dinamômetro';
+  dynoButton.append(createIcon(Gauge, 14), createEl('span', '', 'Dinamômetro'));
+
   const randomizeButton = createEl('button', dockButton);
   randomizeButton.type = 'button';
   randomizeButton.append(createIcon(Shuffle, 14), createEl('span', '', 'Aleatório'));
@@ -539,26 +550,12 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   customizeButton.type = 'button';
   customizeButton.append(createIcon(SlidersHorizontal, 14), createEl('span', '', 'Personalizar'));
 
-  dock.append(playButton, randomizeButton, fileWrap, customizeButton);
+  dock.append(playButton, dynoButton, randomizeButton, fileWrap, customizeButton);
   viewportMain.appendChild(dock);
 
   // ---- play mode HUD and keys (ADR-18) ----------------------------------------------------------------------
-  const hud = createEl(
-    'div',
-    `hidden absolute bottom-16 left-1/2 -translate-x-1/2 z-20 items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 ${FLOAT_CARD}`,
-  );
-  const speed = createEl('span', 'font-mono text-sm font-bold tabular-nums text-[#0f6858] dark:text-teal-300 w-[76px] text-right', '0 km/h');
-  const exitPlay = createEl(
-    'button',
-    'px-2 py-1 rounded-md text-[11px] font-semibold bg-[#0f6858] text-white dark:bg-teal-600 cursor-pointer whitespace-nowrap',
-    'Sair (Esc)',
-  );
-  exitPlay.type = 'button';
-  hud.append(
-    speed,
-    createEl('span', 'hidden sm:inline whitespace-nowrap', 'W/↑ acelera · S/↓ freia e dá ré · A D/← → viram · Espaço/Shift freio de mão'),
-    exitPlay,
-  );
+  const driveHud = createDriveHud(() => setPlayMode(false));
+  const hud = driveHud.element;
   viewportMain.appendChild(hud);
 
   const DRIVE_KEYS: Readonly<Record<string, keyof DriveInput>> = {
@@ -586,37 +583,81 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   window.addEventListener('keyup', onDriveKeyUp);
   window.addEventListener('blur', releaseKeys);
 
+  /** Driving and the dynamometer both need the car closed up and the camera free of an inspection area. */
+  const settleCarForDriveOrDyno = (): void => {
+    const shut = Object.fromEntries(
+      agent
+        .getSnapshot()
+        .asset.metadata.pivots.filter((pivot) => pivot.role !== 'wheel-spin')
+        .map((pivot) => [pivot.id, 0]),
+    );
+    registry.dispatch('pose.set', { pose: { clip: null, wheelsSpinning: false, pivots: shut } });
+    if (agent.getSnapshot().inspectedAreaId !== null) registry.dispatch('session.inspect', { areaId: null });
+  };
   const setPlayMode = (playMode: boolean): void => {
-    if (playMode) {
-      const shut = Object.fromEntries(
-        agent
-          .getSnapshot()
-          .asset.metadata.pivots.filter((pivot) => pivot.role !== 'wheel-spin')
-          .map((pivot) => [pivot.id, 0]),
-      );
-      registry.dispatch('pose.set', { pose: { clip: null, wheelsSpinning: false, pivots: shut } });
-      if (agent.getSnapshot().inspectedAreaId !== null) registry.dispatch('session.inspect', { areaId: null });
-    }
+    if (playMode) settleCarForDriveOrDyno();
     closePopovers();
     registry.dispatch('session.setViewport', { viewport: { playMode } });
     (document.activeElement as HTMLElement | null)?.blur();
   };
+  const setDynoMode = (dynoMode: boolean): void => {
+    if (dynoMode) settleCarForDriveOrDyno();
+    closePopovers();
+    registry.dispatch('session.setViewport', { viewport: { dynoMode } });
+  };
   playButton.addEventListener('click', () => setPlayMode(!agent.getSnapshot().viewport.playMode));
-  exitPlay.addEventListener('click', () => setPlayMode(false));
+  dynoButton.addEventListener('click', () => setDynoMode(!agent.getSnapshot().viewport.dynoMode));
+
+  const ACTIVE_BUTTON_CLASSES = ['bg-[#e6f4f0]', 'dark:bg-teal-950/70', 'text-[#0f6858]', 'dark:text-teal-300', 'border-[#0f6858]/40', 'dark:border-teal-500/50'];
+  const IDLE_BUTTON_CLASSES = ['bg-white/95', 'dark:bg-[#181e29]/95', 'text-slate-800', 'dark:text-slate-100', 'border-slate-200/90', 'dark:border-slate-700/75'];
+  const paintDockToggle = (button: HTMLElement, isOn: boolean): void => {
+    button.setAttribute('aria-pressed', String(isOn));
+    for (const token of ACTIVE_BUTTON_CLASSES) button.classList.toggle(token, isOn);
+    for (const token of IDLE_BUTTON_CLASSES) button.classList.toggle(token, !isOn);
+  };
 
   let wasPlaying = false;
   const syncPlayMode = (playMode: boolean): void => {
-    playButton.setAttribute('aria-pressed', String(playMode));
-    const activeClasses = ['bg-[#e6f4f0]', 'dark:bg-teal-950/70', 'text-[#0f6858]', 'dark:text-teal-300', 'border-[#0f6858]/40', 'dark:border-teal-500/50'];
-    const idleClasses = ['bg-white/95', 'dark:bg-[#181e29]/95', 'text-slate-800', 'dark:text-slate-100', 'border-slate-200/90', 'dark:border-slate-700/75'];
-    for (const token of activeClasses) playButton.classList.toggle(token, playMode);
-    for (const token of idleClasses) playButton.classList.toggle(token, !playMode);
+    paintDockToggle(playButton, playMode);
+    const isInDynoRoom = agent.getSnapshot().viewport.dynoMode;
+    playButton.disabled = isInDynoRoom;
+    playButton.title = isInDynoRoom ? 'Saia do dinamômetro para dirigir' : 'Dirigir o carro no circuito';
+    dynoButton.disabled = playMode;
+    dynoButton.title = playMode ? 'Saia do modo Dirigir para abrir o dinamômetro' : 'Medir potência, torque e arrancadas no dinamômetro';
     hud.classList.toggle('hidden', !playMode);
     hud.classList.toggle('flex', playMode);
-    bottomLeft.classList.toggle('hidden', playMode || !showChrome);
-    compass.setVisible(!playMode && showChrome);
-    if (wasPlaying && !playMode) releaseKeys();
+    bottomLeft.classList.toggle('hidden', playMode || isInDynoRoom || !showChrome);
+    compass.setVisible(!playMode && !isInDynoRoom && showChrome);
+    if (wasPlaying && !playMode) {
+      releaseKeys();
+      driveHud.reset();
+    }
     wasPlaying = playMode;
+  };
+
+  // ---- dynamometer room (full-screen mode, sibling of Dirigir) -------------------------------------------------
+  const dynoRoom = createDynoRoom(agent, {
+    onExit: () => setDynoMode(false),
+    onOpenTechSheet: (trigger) => techSheet.open(trigger),
+    onGoToDrive: () => setPlayMode(true),
+    setPlayback: (frame) => viewport?.setDynoPlayback(frame),
+  });
+  let isDynoRoomMounted = false;
+  const syncDynoMode = (dynoMode: boolean): void => {
+    paintDockToggle(dynoButton, dynoMode);
+    if (dynoMode === isDynoRoomMounted) return;
+    isDynoRoomMounted = dynoMode;
+    syncLayout();
+    if (dynoMode) {
+      viewportMain.appendChild(dynoRoom.element);
+      dynoRoom.enter();
+      return;
+    }
+    const active = document.activeElement;
+    const hadFocus = active === null || active === document.body || dynoRoom.element.contains(active);
+    dynoRoom.leave();
+    dynoRoom.element.remove();
+    if (hadFocus) dynoButton.focus();
   };
 
   // ---- right panel (+ drawer on narrow screens, + "3D hidden" bar) -----------------------------------------
@@ -644,6 +685,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       syncLayout();
     },
     onClearSearch: () => topBar.clearSearch(),
+    onOpenTechSheet: (trigger) => techSheet.open(trigger),
     onRendered: () => scheduleThumbnails(),
     onFocusParameter: (key) => {
       const target = focusTargetForParameter(agent.getSnapshot().asset, key);
@@ -664,15 +706,17 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   const syncLayout = (): void => {
     const desktop = window.matchMedia('(min-width: 1024px)').matches;
     const isPlaying = agent.getSnapshot().viewport.playMode;
-    topBar.setVisible(showChrome);
-    restoreChromeButton.classList.toggle('hidden', showChrome);
-    restoreChromeButton.classList.toggle('flex', !showChrome);
-    topFloatPill.classList.toggle('hidden', !showChrome);
-    dock.classList.toggle('hidden', !showChrome);
-    bottomLeft.classList.toggle('hidden', !showChrome || isPlaying);
-    compass.setVisible(showChrome && !isPlaying);
+    const isInDynoRoom = agent.getSnapshot().viewport.dynoMode;
+    const isChromeShown = showChrome && !isInDynoRoom;
+    topBar.setVisible(isChromeShown);
+    restoreChromeButton.classList.toggle('hidden', showChrome || isInDynoRoom);
+    restoreChromeButton.classList.toggle('flex', !showChrome && !isInDynoRoom);
+    topFloatPill.classList.toggle('hidden', !isChromeShown);
+    dock.classList.toggle('hidden', !isChromeShown);
+    bottomLeft.classList.toggle('hidden', !isChromeShown || isPlaying);
+    compass.setVisible(isChromeShown && !isPlaying);
 
-    if (!showChrome) {
+    if (!isChromeShown) {
       viewportMain.classList.remove('hidden');
       focusedBar.classList.add('hidden');
       focusedBar.classList.remove('flex');
@@ -713,17 +757,16 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   container.appendChild(shell);
 
   // ---- popovers ---------------------------------------------------------------------------------------------
-  function closePopovers(): void {
-    stylePopover.classList.add('hidden');
-    studioPopover.classList.add('hidden');
-    inspectPopover.classList.add('hidden');
-    filePopover.classList.add('hidden');
-    animationPopover.classList.add('hidden');
+  function closePopovers(): boolean {
+    const popovers = [stylePopover, studioPopover, inspectPopover, filePopover, animationPopover];
+    const hadOpen = popovers.some((popover) => !popover.classList.contains('hidden'));
+    for (const popover of popovers) popover.classList.add('hidden');
     animationButton.setAttribute('aria-expanded', 'false');
     styleTrigger.setAttribute('aria-expanded', 'false');
     studioTrigger.setAttribute('aria-expanded', 'false');
     inspectTrigger.setAttribute('aria-expanded', 'false');
     fileTrigger.setAttribute('aria-expanded', 'false');
+    return hadOpen;
   }
   const sectionTitle = (text: string): HTMLElement =>
     createEl('div', 'px-1 pt-0.5 text-[10.5px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400', text);
@@ -965,9 +1008,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   viewport = createViewportOrFallback(
     canvasHost,
     () => void registry.dispatch('pose.set', { pose: { clip: null } }),
-    (metersPerSecond) => {
-      speed.textContent = `${Math.round(Math.abs(metersPerSecond) * 3.6)} km/h`;
-    },
+    (state) => driveHud.update(state),
   );
   const stopCompass = viewport.onAzimuthChange((radians) => compass.setAzimuth(radians));
   thumbnails = createThumbnailsOrNull();
@@ -1102,6 +1143,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     viewport?.applySettings(snapshot.viewport);
     viewport?.setPose(snapshot.pose);
     syncPlayMode(snapshot.viewport.playMode);
+    syncDynoMode(snapshot.viewport.dynoMode);
     syncAnimationButton();
     if (!animationPopover.classList.contains('hidden')) renderAnimationPopover();
     if (!studioPopover.classList.contains('hidden')) renderStudioPopover(snapshot);
@@ -1165,6 +1207,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
 
   const onKeyDown = (event: KeyboardEvent): void => {
     const mod = event.metaKey || event.ctrlKey;
+    if (event.key !== 'Escape' && (techSheet.isOpen() || agent.getSnapshot().viewport.dynoMode)) return;
     if (mod && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       if (!agent.getSnapshot().viewport.showChrome) setViewport({ showChrome: true });
@@ -1172,11 +1215,19 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       return;
     }
     if (event.key === 'Escape') {
+      if (techSheet.isOpen()) {
+        techSheet.close();
+        return;
+      }
       if (about.isOpen()) {
         about.close();
         return;
       }
-      closePopovers();
+      if (agent.getSnapshot().viewport.dynoMode) {
+        setDynoMode(false);
+        return;
+      }
+      if (closePopovers()) return;
       if (agent.getSnapshot().viewport.playMode) setPlayMode(false);
       else if (!agent.getSnapshot().viewport.showChrome) setViewport({ showChrome: true });
       else if (agent.getSnapshot().inspectedAreaId !== null) exitInspection();
@@ -1226,6 +1277,8 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     stopObserving();
     unsubscribe();
     about.dispose();
+    techSheet.dispose();
+    dynoRoom.dispose();
     topBar.dispose();
     inspectionOverlay.dispose();
     thumbnails?.dispose();

@@ -181,6 +181,7 @@ export function exportAssetToGlb(asset: AssetResult): Uint8Array {
         sockets: asset.metadata.sockets,
         groundContacts: asset.metadata.groundContacts,
         modules: asset.metadata.modules,
+        ...(asset.metadata.physics ? { physics: asset.metadata.physics } : {}),
       },
     },
   });

@@ -105,8 +105,9 @@ export function cutMeshWithPrism(mesh: MeshData, cut: PrismCut): MeshData {
       uvs.push(uv[0] ?? 0, uv[1] ?? 0);
     }
     // Clipping keeps the triangle's vertex order, so a fan keeps its winding. Slivers (collinear clip points)
-    // carry no area: drop them instead of emitting degenerate faces.
-    const at = (index: number): [number, number, number] => [positions[index * 3] ?? 0, positions[index * 3 + 1] ?? 0, positions[index * 3 + 2] ?? 0];
+    // carry no area: drop them instead of emitting degenerate faces. The area is measured on the Float32 corners the
+    // mesh will store: corners 1e-7 apart pass a float64 test and then collapse to one point.
+    const at = (index: number): [number, number, number] => [Math.fround(positions[index * 3] ?? 0), Math.fround(positions[index * 3 + 1] ?? 0), Math.fround(positions[index * 3 + 2] ?? 0)];
     for (let k = 1; k + 1 < polygon.length; k += 1) {
       const [a, b, c] = [at(base), at(base + k), at(base + k + 1)];
       const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];

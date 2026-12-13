@@ -114,7 +114,7 @@ Independente da geometria; protegida pelo golden `materials.json` (Fase 0).
 
 ## 10. Depois (continuação, fora deste lote)
 
-Em ordem do dossiê: estimador de Cd v1 com incerteza (P1-3, ±0,02, nunca 3 casas) · colisores por caixas e `asset.metrics` no GLB (P1-5) · `car.frameType`/`car.drivetrainLayout` (P2-1) · novos `bodyStyle` (minivan, roadster, kei, cupê/fastback como famílias — P2-2) · PS1/receita com pose · regressão visual automatizada Playwright + SwiftShader (P2-4) · Latin Hypercube opcional (P2-5) · edição profunda de interiores e editor de vinil (já no ROADMAP) · e depois as famílias P0 do dossiê: `ground.motorcycle` + `ground.bicycle` (abrem `wheel-set` v3 de raios + sweep) e `water.boat` (abre `hull` v1).
+Em ordem do dossiê: estimador de Cd v1 com incerteza (P1-3, ±0,02, nunca 3 casas) · colisores por caixas e `asset.metrics` no GLB (P1-5) · estrutura do chassi e layout motriz (P2-1; agora `chassis.structure`, `powertrain.enginePosition` e `powertrain.drivenAxles` no [plano de física](PHYSICS_PLAN.md)) · novos `bodyStyle` (minivan, roadster, kei, cupê/fastback como famílias — P2-2) · PS1/receita com pose · regressão visual automatizada Playwright + SwiftShader (P2-4) · Latin Hypercube opcional (P2-5) · edição profunda de interiores e editor de vinil (já no ROADMAP) · e depois as famílias P0 do dossiê: `ground.motorcycle` + `ground.bicycle` (abrem `wheel-set` v3 de raios + sweep) e `water.boat` (abre `hull` v1).
 
 ## 11. Riscos e como o plano os cobre
 
