@@ -66,6 +66,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
   }, 'classico'),
   // ADR-20 classics: real dimensions from the family sheet §2 (length × width × height, wheelbase).
   car('fusca', 'Besouro (Fusca)', 'Sedã 2 portas dos anos 60: teto em arco, frente abaulada, traseira fastback, para-lamas separados com estribo e faróis redondos sobre eles.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'boxer-4',
     'powertrain.enginePosition': 'rear', 'powertrain.drivenAxles': 'rear', 'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'sedan', 'car.era': 'sixties', 'car.doorCount': '2',
     'car.lengthMeters': 4.08, 'car.widthMeters': 1.55, 'car.heightMeters': 1.5, 'car.wheelbaseMeters': 2.4,
@@ -104,6 +105,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.paintFinish': 'gloss', 'base.wear': 0.1,
   }, 'classico'),
   car('opala', 'Sedã clássico (Opala cupê)', 'Cupê 2 portas de capô longo: teto levemente caído, para-choques cromados, frisos e faróis redondos.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'i6',
     'powertrain.drivenAxles': 'rear',
     'car.bodyStyle': 'sedan', 'car.era': 'sixties', 'car.doorCount': '2',
     'car.lengthMeters': 4.6, 'car.widthMeters': 1.76, 'car.heightMeters': 1.4, 'car.wheelbaseMeters': 2.67,
@@ -173,6 +175,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'midnight', 'base.paintFinish': 'metallic', 'base.wear': 0, 'base.dirt': 0.05,
   }, 'urbano'),
   car('hot-hatch', 'Hot hatch (GR Yaris)', 'Esportivo de 3 portas: teto que cai para trás, frente em cunha, asa, escape central duplo e perfil baixo.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'i3',
     'powertrain.drivenAxles': 'all', 'powertrain.outputClass': 'performance', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'hatch', 'car.era': 'two-thousands', 'car.doorCount': '3',
     'car.lengthMeters': 4.0, 'car.widthMeters': 1.81, 'car.heightMeters': 1.46, 'car.wheelbaseMeters': 2.56, 'car.roofArchPct': 45,
@@ -185,6 +188,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'racing', 'base.wrapPattern': 'racing-stripes', 'base.wear': 0.05,
   }, 'esportivo'),
   car('tuner-rx7', 'Tuner Pop-Up (RX-7)', 'Cupê JDM dos anos 90 com faróis escamoteáveis, capô ventilado, saias, asa GT e escape canhão.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'rotary-2',
     'powertrain.enginePosition': 'front-mid', 'powertrain.drivenAxles': 'rear', 'powertrain.outputClass': 'performance',
     'car.bodyStyle': 'hatch', 'car.era': 'nineties', 'car.doorCount': '3',
     'car.lengthMeters': 4.29, 'car.widthMeters': 1.76, 'car.heightMeters': 1.25, 'car.wheelbaseMeters': 2.43,
@@ -198,6 +202,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'racing', 'base.primaryColor': '#d62828', 'base.secondaryColor': '#111214', 'base.paintFinish': 'gloss',
   }, 'esportivo'),
   car('skyline-r34', 'Cupê JDM (Skyline R34)', 'Cupê 2 portas de traseira inclinada: lanternas redondas duplas, asa, saias, para-choque com splitter e capô ventilado.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'i6',
     'powertrain.enginePosition': 'front-mid', 'powertrain.drivenAxles': 'all', 'powertrain.outputClass': 'performance',
     'car.bodyStyle': 'sedan', 'car.era': 'nineties', 'car.doorCount': '2',
     'car.lengthMeters': 4.6, 'car.widthMeters': 1.79, 'car.heightMeters': 1.36, 'car.wheelbaseMeters': 2.67,
@@ -212,6 +217,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.paintFinish': 'metallic', 'base.wear': 0,
   }, 'esportivo'),
   car('conversivel-roadster', 'Roadster conversível', 'Conversível 2 portas de capota aberta, santantônio duplo cromado, escape quádruplo e rodas raios duplos.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'i6',
     'powertrain.enginePosition': 'front-mid', 'powertrain.drivenAxles': 'rear', 'powertrain.outputClass': 'performance',
     'car.bodyStyle': 'sedan', 'car.era': 'modern', 'car.doorCount': '2', 'car.roofType': 'convertible-open',
     'car.lengthMeters': 4.32, 'car.widthMeters': 1.82, 'car.heightMeters': 1.38, 'car.wheelbaseMeters': 2.52,
@@ -258,6 +264,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'custom', 'base.primaryColor': '#5d6b78', 'base.secondaryColor': '#f2f2ee', 'base.paintFinish': 'metallic', 'base.wear': 0.05,
   }, 'urbano'),
   car('cupe-classico', 'Cupê clássico', 'Sedã de 2 portas dos anos 80 com cromados, faixa branca nos pneus e banco dianteiro inteiriço (6 lugares).', 'realistic-pbr', {
+    'powertrain.engineLayout': 'v8-cross-plane',
     'powertrain.drivenAxles': 'rear', 'powertrain.gearingProfile': 'long',
     'car.bodyStyle': 'sedan', 'car.era': 'eighties', 'car.doorCount': '2',
     'car.lengthMeters': 4.5, 'car.widthMeters': 1.72, 'car.heightMeters': 1.38, 'car.wheelbaseMeters': 2.6,
@@ -269,6 +276,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'custom', 'base.primaryColor': '#1f2a44', 'base.secondaryColor': '#f2f2ee', 'base.wrapPattern': 'two-tone',
   }, 'classico'),
   car('perua', 'Perua (6 lugares)', 'Teto longo até a traseira, banco dianteiro inteiriço de 3 lugares (3+3 = 6 lugares), rack e amplo porta-malas.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'v8-cross-plane',
     'powertrain.drivenAxles': 'rear', 'powertrain.gearingProfile': 'long',
     'car.bodyStyle': 'wagon', 'car.era': 'nineties', 'car.doorCount': '5',
     'car.lengthMeters': 4.45, 'car.widthMeters': 1.72, 'car.heightMeters': 1.5, 'car.wheelbaseMeters': 2.6,
@@ -280,6 +288,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'custom', 'base.primaryColor': '#2f4a3a', 'base.secondaryColor': '#d8d2c6', 'base.paintFinish': 'metallic', 'base.wear': 0.15,
   }, 'urbano'),
   car('suv-urbano', 'SUV urbano', 'Crossover alto, molduras pretas, teto solar deslizante e rodas aro 18.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'i3',
     'car.bodyStyle': 'suv', 'car.era': 'modern', 'car.doorCount': '5',
     'car.lengthMeters': 4.4, 'car.widthMeters': 1.82, 'car.heightMeters': 1.66, 'car.wheelbaseMeters': 2.65,
     'car.groundClearanceMeters': 0.2, 'car.noseShape': 'wedge', 'car.rearShape': 'sloped', 'car.cladding': 'full', 'car.roofRails': true,
@@ -321,6 +330,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'racing', 'base.wrapPattern': 'carbon', 'base.paintFinish': 'satin',
   }, 'esportivo'),
   car('formula-1', 'Fórmula 1 (Monoposto)', 'Monoposto de pista com bico cônico, asa dianteira multi-elemento, cockpit aberto, airbox superior, braços de suspensão e asa F1.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'v6',
     'powertrain.enginePosition': 'mid', 'powertrain.drivenAxles': 'rear', 'powertrain.outputClass': 'high-performance', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'sedan', 'car.era': 'modern', 'car.doorCount': '2', 'car.roofType': 'open-cockpit',
     'car.lengthMeters': 4.65, 'car.widthMeters': 1.88, 'car.heightMeters': 1.36, 'car.wheelbaseMeters': 2.95,

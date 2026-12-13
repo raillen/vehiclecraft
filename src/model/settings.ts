@@ -27,6 +27,10 @@ export interface ViewportSettings {
   readonly playMode: boolean;
   /** The dynamometer room instead of the studio. Exclusive with `playMode`: turning one on turns the other off. */
   readonly dynoMode: boolean;
+  /** The synthesized engine sound while driving or on the dynamometer (ADR-22). It starts only after a user gesture. */
+  readonly engineSoundEnabled: boolean;
+  /** Master volume of the engine sound, from 0 (silent) to 1. */
+  readonly engineSoundVolume: number;
   readonly background: ViewportBackgroundId;
   readonly cameraProjection: CameraProjectionMode;
   readonly navigationTool: NavigationToolMode;
@@ -46,6 +50,8 @@ export const DEFAULT_VIEWPORT_SETTINGS: ViewportSettings = {
   cameraFollowsHeading: true,
   playMode: false,
   dynoMode: false,
+  engineSoundEnabled: true,
+  engineSoundVolume: 0.6,
   background: 'light-cyclorama',
   cameraProjection: 'perspective',
   navigationTool: 'orbit',
@@ -78,7 +84,7 @@ export const CAMERA_PRESETS: readonly { readonly id: CameraPresetId; readonly la
   { id: 'top', label: 'Topo', direction: [0, 1, 0.001] },
 ];
 
-const BOOLEAN_KEYS = ['showPreviewPane', 'showChrome', 'showGrid', 'showWireframe', 'showBounds', 'showPivots', 'showSockets', 'showInspectionPoints', 'autoRotate', 'cameraFollowsHeading', 'playMode', 'dynoMode'] as const;
+const BOOLEAN_KEYS = ['showPreviewPane', 'showChrome', 'showGrid', 'showWireframe', 'showBounds', 'showPivots', 'showSockets', 'showInspectionPoints', 'autoRotate', 'cameraFollowsHeading', 'playMode', 'dynoMode', 'engineSoundEnabled'] as const;
 
 /** Validates a partial patch at the command boundary; returns an error string or the merged settings. */
 export function mergeViewportSettings(current: ViewportSettings, patch: Record<string, unknown>): ViewportSettings | string {
@@ -86,6 +92,10 @@ export function mergeViewportSettings(current: ViewportSettings, patch: Record<s
   for (const [key, value] of Object.entries(patch)) {
     if ((BOOLEAN_KEYS as readonly string[]).includes(key)) {
       if (typeof value !== 'boolean') return `"${key}" precisa ser verdadeiro ou falso.`;
+    } else if (key === 'engineSoundVolume') {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+        return `"engineSoundVolume" precisa ser um número de 0 (mudo) a 1 (volume máximo).`;
+      }
     } else if (key === 'background') {
       if (!VIEWPORT_BACKGROUNDS.some((background) => background.id === value)) return `Fundo "${String(value)}" não existe.`;
     } else if (key === 'cameraProjection') {

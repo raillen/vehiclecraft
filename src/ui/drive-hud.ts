@@ -4,6 +4,7 @@
 import { SLIDING_GRIP_UTILIZATION } from '../model/play/drive-dynamics';
 import type { DriveHudState } from '../rendering/viewport/viewport';
 import { createEl, formatIntegerPtBr } from './dom';
+import { createEngineSoundControls, type EngineSoundControlsCallbacks } from './engine-sound-controls';
 
 export type GripWord = 'firme' | 'perto do limite' | 'patinando';
 
@@ -62,6 +63,8 @@ export interface DriveHud {
   readonly element: HTMLElement;
   update(state: DriveHudState): void;
   reset(): void;
+  /** Paints the engine-sound switch and volume from the session settings. */
+  setEngineSound(isEnabled: boolean, volume: number): void;
 }
 
 const GRIP_WORD_CLASSES: Readonly<Record<GripWord, string>> = {
@@ -71,7 +74,7 @@ const GRIP_WORD_CLASSES: Readonly<Record<GripWord, string>> = {
 };
 const GRIP_MARKS: Readonly<Record<GripWord, string>> = { firme: '●', 'perto do limite': '▲', patinando: '■' };
 
-export function createDriveHud(onExit: () => void): DriveHud {
+export function createDriveHud(onExit: () => void, engineSoundCallbacks: EngineSoundControlsCallbacks): DriveHud {
   const element = createEl(
     'div',
     'hidden absolute bottom-16 left-1/2 z-20 max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-xl border border-slate-200/90 bg-white/95 px-3.5 py-2 text-xs font-medium text-slate-700 shadow-sm dark:border-slate-700/75 dark:bg-[#181e29]/95 dark:text-slate-200',
@@ -101,7 +104,8 @@ export function createDriveHud(onExit: () => void): DriveHud {
   const exit = createEl('button', 'cursor-pointer whitespace-nowrap rounded-md bg-[#0f6858] hover:bg-[#0b5648] px-2 py-1 text-[11px] font-semibold text-white dark:bg-teal-700 dark:hover:bg-teal-800', 'Sair (Esc)');
   exit.type = 'button';
   exit.addEventListener('click', onExit);
-  element.append(speed.wrap, gear.wrap, rpm.wrap, grip.wrap, hint, exit);
+  const engineSoundControls = createEngineSoundControls(engineSoundCallbacks);
+  element.append(speed.wrap, gear.wrap, rpm.wrap, grip.wrap, engineSoundControls.element, hint, exit);
 
   let lastSummaryAt = Number.NEGATIVE_INFINITY;
   let lastSummaryKey = '';
@@ -156,6 +160,10 @@ export function createDriveHud(onExit: () => void): DriveHud {
       lastSummaryKey = '';
       lastSummaryAt = Number.NEGATIVE_INFINITY;
       element.setAttribute('aria-label', describeDriveHud(idleState));
+    },
+    setEngineSound(isEnabled, volume) {
+      engineSoundControls.setEnabled(isEnabled);
+      engineSoundControls.setVolume(volume);
     },
   };
 }

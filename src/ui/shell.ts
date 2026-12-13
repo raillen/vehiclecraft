@@ -554,7 +554,10 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   viewportMain.appendChild(dock);
 
   // ---- play mode HUD and keys (ADR-18) ----------------------------------------------------------------------
-  const driveHud = createDriveHud(() => setPlayMode(false));
+  const driveHud = createDriveHud(() => setPlayMode(false), {
+    onEnabledChange: (isEnabled) => setViewport({ engineSoundEnabled: isEnabled }),
+    onVolumeChange: (volume) => setViewport({ engineSoundVolume: volume }),
+  });
   const hud = driveHud.element;
   viewportMain.appendChild(hud);
 
@@ -1144,6 +1147,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     viewport?.setPose(snapshot.pose);
     syncPlayMode(snapshot.viewport.playMode);
     syncDynoMode(snapshot.viewport.dynoMode);
+    driveHud.setEngineSound(snapshot.viewport.engineSoundEnabled, snapshot.viewport.engineSoundVolume);
     syncAnimationButton();
     if (!animationPopover.classList.contains('hidden')) renderAnimationPopover();
     if (!studioPopover.classList.contains('hidden')) renderStudioPopover(snapshot);
