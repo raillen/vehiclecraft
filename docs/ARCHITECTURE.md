@@ -12,6 +12,7 @@ src/
     assets/                contract, parameter-schema, composition, seed, validation
     modules/               camada 1 (base) e 2 (schemas de módulos, sockets, derivados)
     families/<cat>/        camada 3 (schema da família, composição explícita, layout, semântica)
+    physics/               derivação pura de massa, centro de massa, distribuição de peso e suspensão (sem família)
     catalog.ts, presets.ts
   core/
     agent-api.ts           registro de comandos injetável (sem handlers)

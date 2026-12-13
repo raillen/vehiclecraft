@@ -186,7 +186,28 @@ export type PartIconId =
   | 'seat-sport'
   | 'upholstery-fabric'
   | 'upholstery-leather'
-  | 'upholstery-vinyl';
+  | 'upholstery-vinyl'
+  | 'structure-unibody'
+  | 'structure-frame'
+  | 'structure-space-frame'
+  | 'structure-carbon'
+  | 'structure-skateboard'
+  | 'engine-front'
+  | 'engine-front-mid'
+  | 'engine-mid'
+  | 'engine-rear'
+  | 'drive-front'
+  | 'drive-rear'
+  | 'drive-all'
+  | 'suspension-macpherson'
+  | 'suspension-double-wishbone'
+  | 'suspension-multi-link'
+  | 'suspension-solid-axle'
+  | 'suspension-torsion-beam'
+  | 'travel-sport'
+  | 'travel-hatch-sedan'
+  | 'travel-suv'
+  | 'travel-pickup';
 
 export interface PartChoice extends ParameterChoice {
   readonly description: string;

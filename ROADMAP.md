@@ -23,7 +23,7 @@ Estado: **F0 + P0 (`ground.car`: 5 carrocerias, 2–5 portas, animação e pintu
 
 ## P0 — `ground.car`
 
-- [x] 99 parâmetros (52 próprios + 47 herdados), 20 presets (incluindo `Carro base`, `Sedã esportivo (Lancer Evolution)`, `Roadster conversível`, `Tuner Pop-Up (RX-7)`, `Perua (6 lugares)`, `Fórmula 1 (Monoposto)` e `Pioneiro clássico (1900)`), LOD0–2 dentro do orçamento (80k/20k/10k).
+- [x] 108 parâmetros (52 próprios + 56 herdados), 20 presets (incluindo `Carro base`, `Sedã esportivo (Lancer Evolution)`, `Roadster conversível`, `Tuner Pop-Up (RX-7)`, `Perua (6 lugares)`, `Fórmula 1 (Monoposto)` e `Pioneiro clássico (1900)`), LOD0–2 dentro do orçamento (80k/20k/10k).
 - [x] Hatch, sedã/cupê, perua, SUV e picape; 2, 3, 4 e 5 portas com paridade pela tampa traseira (ADR-11); opções de teto (`car.roofType`: rígido, conversível aberto, capota de lona, targa e cockpit aberto).
 - [x] Customização estilo Need for Speed / Juiced 2: capôs (`car.hoodStyle`), saias laterais (`car.sideSkirtStyle`), frisos laterais (`car.moldingStyle`), linhas de caráter esculpidas/canal, grades duplo rim e latão vintage, para-choques tuner com splitter e recessos embutidos para os escapamentos, aerofólios ducktail, GT-wing e asa F1, faróis escamoteáveis (`popup` estilo RX-7), aros raios duplos, borda profunda, turbofan aero e raiados clássicos, escapes quádruplos GT e canhão JDM, e banco dianteiro inteiriço de 6 lugares (`3+3`).
 - [x] Portas, capô, porta-malas/tampa/caçamba e teto solar como painéis com pivô; interior e bancos visíveis e assoalho/caixas de roda 100% vedados sem vãos (ADR-09, ADR-11).
@@ -53,7 +53,8 @@ Plano completo, critérios de aceite e decisões pendentes: [docs/IMPLEMENTATION
 
 - [x] Circuito traçado do desenho do mantenedor, barreiras, 5 lombadas, física arcade, WASD/setas e freio de mão, câmera de perseguição, texturas do GLSL Studies — `tests/play.test.ts`; [capturas](docs/research/capturas/play-2026-12-05.png), [mapa](docs/research/pista/circuito-3d.png).
 - [ ] Revisão da sensação de direção e da câmera pelo mantenedor em GPU real.
-- [ ] Toque e gamepad · som de motor e pneus · cronômetro de volta · suspensão visível · desempenho por carro · marcas de pneu.
+- [ ] Toque e gamepad · som de motor e pneus · cronômetro de volta · marcas de pneu.
+- [ ] **Física por carro (ADR-20, provisória; caminho A confirmado em 12/12):** peso, suspensão, tração e motor derivados da receita, arcade e sem biblioteca — desempenho por carro e suspensão visível entram aqui. Feito em 12/12: [dossiê](docs/research/fisica-veicular.md), [plano em 6 fases](docs/PHYSICS_PLAN.md), [avaliação de 7 repositórios de referência](docs/research/referencias-fisica-externas.md) e Fase 0 (fichas [`chassis`](docs/vehicles/modules/chassis.md) e [`suspension`](docs/vehicles/modules/suspension.md), extensões de `powertrain` e `wheel-set`, conflito de rigidez resolvido, lacunas com dono). **Fase 1 feita em 12/12** (massa, centro de massa e distribuição de peso derivados; módulo `chassis` v1; `powertrain` v5 com `enginePosition` e `drivenAxles`; aviso `CAR_MASS_OUT_OF_CLASS`; `generatorVersion` 17; fatores de massa por estrutura aguardam o mantenedor; evidência no [CHANGELOG](CHANGELOG.md)). **Fase 2 feita em 12/12** (módulo [`suspension`](docs/vehicles/modules/suspension.md) v1; derivação pura de rigidez, amortecimento, curso físico × visual, ângulos e Ackermann em `src/model/physics/suspension.ts`; aviso `CAR_SUSPENSION_ARCH_CLASH`; fonte única de esterço máximo; constante morta removida; `generatorVersion` 18; `tests/physics-suspension.test.ts` e evidência no [CHANGELOG](CHANGELOG.md)). Falta: Fases 3–6 · ADR-20 → `aceita` só com testes e capturas.
 
 ## Proposta — Catálogo de peças, carrocerias e interiores
 

@@ -61,6 +61,52 @@ describe('recipe migration between generator versions', () => {
     assert.equal(agent.getSnapshot().recipe.parameters['car.dashToAxleMeters'], current.parameters['car.dashToAxleMeters']);
   });
 
+  it('upgrades a v16 recipe to current, adding chassis, powertrain layout and suspension defaults', () => {
+    const current = car.createDefaultRecipe(0);
+    const NEW_SINCE_V16 = [
+      'chassis.massTrimPercent',
+      'chassis.structure',
+      'powertrain.drivenAxles',
+      'powertrain.enginePosition',
+      'suspension.dampingRatio',
+      'suspension.frontType',
+      'suspension.rearType',
+      'suspension.rideFrequencyHertz',
+      'suspension.travelClass',
+    ];
+    const older = Object.fromEntries(Object.entries(current.parameters).filter(([key]) => !NEW_SINCE_V16.includes(key)));
+    const { agent, result } = importJson({ ...current, generatorVersion: 16, parameters: older });
+    assert.equal(CAR_GENERATOR_VERSION, 18);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const warning = result.diagnostics.find((diagnostic) => diagnostic.code === 'RECIPE_MIGRATED');
+    assert.ok(warning && warning.severity === 'warning');
+    assert.deepEqual([...(warning.relatedPaths ?? [])].sort(), NEW_SINCE_V16);
+    const migrated = agent.getSnapshot().recipe;
+    assert.equal(migrated.generatorVersion, 18);
+    for (const key of NEW_SINCE_V16) assert.equal(migrated.parameters[key], current.parameters[key], key);
+  });
+
+  it('upgrades a v17 recipe to v18, adding the suspension parameters with their defaults', () => {
+    const current = car.createDefaultRecipe(0);
+    const NEW_IN_V18 = [
+      'suspension.dampingRatio',
+      'suspension.frontType',
+      'suspension.rearType',
+      'suspension.rideFrequencyHertz',
+      'suspension.travelClass',
+    ];
+    const older = Object.fromEntries(Object.entries(current.parameters).filter(([key]) => !NEW_IN_V18.includes(key)));
+    const { agent, result } = importJson({ ...current, generatorVersion: 17, parameters: older });
+    assert.equal(CAR_GENERATOR_VERSION, 18);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const warning = result.diagnostics.find((diagnostic) => diagnostic.code === 'RECIPE_MIGRATED');
+    assert.ok(warning && warning.severity === 'warning');
+    assert.deepEqual([...(warning.relatedPaths ?? [])].sort(), NEW_IN_V18);
+    const migrated = agent.getSnapshot().recipe;
+    assert.equal(migrated.generatorVersion, 18);
+    for (const key of NEW_IN_V18) assert.equal(migrated.parameters[key], current.parameters[key], key);
+  });
+
   it('still rejects recipes from a newer generator', () => {
     const { result } = importJson({ ...car.createDefaultRecipe(0), generatorVersion: CAR_GENERATOR_VERSION + 1 });
     assert.equal(result.ok, false);

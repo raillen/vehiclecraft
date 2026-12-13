@@ -28,19 +28,35 @@ Normativo para código novo e alteração de código existente; ver [AGENTS](../
 
 Função acima de 40 linhas úteis, complexidade ciclomática acima de 10, arquivo acima de 350 linhas, mais de 4 argumentos posicionais ou 3 níveis de aninhamento exigem revisar responsabilidade. Não quebrar código mecanicamente para bater número; exceções registradas na revisão (ex.: tabelas declarativas, geradores matemáticos coesos). Evitar abstrações que só encaminham uma chamada sem contrato ou responsabilidade real.
 
+## Padrão de engenharia global
+
+A seção "Padrão de engenharia" do [AGENTS](../AGENTS.md) manda carregar a skill global `engineering-standards` antes de escrever ou revisar código. **Este arquivo, o AGENTS.md e os ADRs vencem; a skill preenche o que eles não dizem.** Onde os dois tratam do mesmo assunto, vale isto (decidido em 12/12/2026, junto com o [ADR-20](decisoes/adr-20-fisica-por-carro.md#resposta-do-mantenedor)):
+
+| Assunto | Skill | O que vale neste projeto |
+|---|---|---|
+| Unidade no nome | nunca abreviar | Segue CC-02 (nome completo) e CC-07 (unidade): nome novo escreve a unidade por extenso (`jounceTravelMillimeters`, `casterDegrees`, `massKilograms`). As chaves públicas já publicadas com `Mm` ou `Pct` (`wheels.tireWidthMm`, `car.archClearanceMm`, `car.noseTaperPct`…) **ficam como estão**: são IDs estáveis de receita, e renomear exige migração (CC-12). Símbolo de fórmula (`k`, `c`, `ζ`, `μ`) só em texto e comentário, nunca como identificador (`frictionCoefficient`, não `mu`). |
+| Parâmetros por função | no máximo 3; acima disso, objeto nomeado | Código novo segue a skill (3). O gatilho de revisão do código existente continua "mais de 4 posicionais" (seção abaixo). |
+| Profundidade de pastas | 3–4 níveis | Vale o mapa da [arquitetura](ARCHITECTURE.md): `src/model/families/<categoria>/<família>/` tem 5 níveis por causa da taxonomia do ADR-06. Pasta nova fora desse mapa fica em até 4 níveis (ex.: `src/model/physics/`). |
+| Agentes | `standards-scaffolder`, `standards-implementer`, `standards-reviewer` | Vale a tabela de papéis do AGENTS.md. Todo papel que escreve código carrega também a skill `engineering-standards` (o Autor de módulo recebe o aviso pela skill `vehicle-module-authoring`, porque não lê o AGENTS.md). |
+| Atalho consciente | comentário `atalho: <limite>, <quando trocar>` | Adotado em inglês, como os demais comentários do código: `shortcut: <limite>, <quando trocar>` (forma já usada em `src`). Complementa CC-15. |
+
 ## Exemplo
 
 ```ts
 // Ruim: mutação, unidade implícita, sorteio não reproduzível.
 // function make(a: any) { a.h += Math.random(); return a; }
 
-type TireCode = Readonly<{ widthMm: number; aspectPercent: number; rimInches: number }>;
+const MILLIMETERS_PER_INCH = 25.4;
+const MILLIMETERS_PER_METER = 1000;
+
+type TireCode = Readonly<{ widthMillimeters: number; aspectPercent: number; rimInches: number }>;
 function calculateTireDiameterMeters(tire: TireCode): number {
-  const diameterMm = (2 * tire.widthMm * tire.aspectPercent) / 100 + tire.rimInches * 25.4;
-  if (!Number.isFinite(diameterMm) || diameterMm <= 0) {
+  const sidewallMillimeters = (tire.widthMillimeters * tire.aspectPercent) / 100;
+  const diameterMillimeters = 2 * sidewallMillimeters + tire.rimInches * MILLIMETERS_PER_INCH;
+  if (!Number.isFinite(diameterMillimeters) || diameterMillimeters <= 0) {
     throw new RangeError('Tire code must produce a positive diameter');
   }
-  return diameterMm / 1000;
+  return diameterMillimeters / MILLIMETERS_PER_METER;
 }
 ```
 

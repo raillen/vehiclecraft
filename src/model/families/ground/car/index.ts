@@ -1,5 +1,5 @@
 // Family `ground.car` (docs/vehicles/families/ground.car.md): explicit composition of base + wheel-set + lights
-// + glazing + powertrain + seating with the `car.*` layer, plus validation and coupling normalization.
+// + glazing + powertrain + chassis + suspension + seating with the `car.*` layer, plus validation and coupling normalization.
 import { RECIPE_SCHEMA_VERSION } from '../../../../app-version';
 import { composeVehicleSchema, type ComposedSchema } from '../../../assets/composition';
 import type { AssetLod, AssetRecipe, Diagnostic, ParameterRecord, ParameterValue } from '../../../assets/contract';
@@ -8,19 +8,33 @@ import { DEFAULT_SEED } from '../../../assets/seed';
 import { BASE_MODULE } from '../../../modules/base';
 import { GLAZING_MODULE } from '../../../modules/glazing';
 import { LIGHTS_MODULE } from '../../../modules/lights';
+import { CHASSIS_MODULE } from '../../../modules/chassis';
 import { describePowertrainFeatures, POWERTRAIN_MODULE } from '../../../modules/powertrain';
 import { SEATED_HEAD_CLEARANCE, SEATING_MODULE } from '../../../modules/seating';
+import { SUSPENSION_MODULE, SUSPENSION_TYPES } from '../../../modules/suspension';
 import { WHEEL_SET_MODULE } from '../../../modules/wheel-set';
 import { archetypeRange, archetypeWeights, type CarBodyStyle } from './archetypes';
 import { computeCarLayout, computeHoodHeightAt, lightBarAvailable, MIN_NOSE_TIP_HALF_WIDTH, STEERING_WHEEL_ABOVE_BELT, type CarLayout } from './layout';
+import { massOutOfClassWarning, suspensionArchClashWarning } from './physics';
+import { PROPORTION_BANDS, classifyProportionSegment } from './proportions';
 import { CAR_FAMILY_ID, CAR_SCHEMA, hasRearHatch, hatchStyleAvailable, roofAvailable } from './schema';
 
 export { CAR_FAMILY_ID } from './schema';
 export * from './layout';
+export { PROPORTION_BANDS, classifyProportionSegment, type ProportionSegment } from './proportions';
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 16;
+export const CAR_GENERATOR_VERSION = 18;
+
+const CAR_FRONT_SUSPENSION_TYPES = SUSPENSION_TYPES.filter((type) => type !== 'torsion-beam');
+
+function travelClassWeights(parameters: ParameterRecord): Readonly<Record<string, number>> {
+  const bodyStyle = parameters['car.bodyStyle'];
+  if (bodyStyle === 'suv') return { sport: 0, 'hatch-sedan': 0, suv: 1, pickup: 0 };
+  if (bodyStyle === 'pickup') return { sport: 0, 'hatch-sedan': 0, suv: 0, pickup: 1 };
+  return { sport: 1, 'hatch-sedan': 3, suv: 0, pickup: 0 };
+}
 
 /**
  * Taillamp styles that need a rear column wide enough for several cells or a lid for the bar. A pickup's lamp sits on the
@@ -78,7 +92,33 @@ const COMPOSED: ComposedSchema = composeVehicleSchema(
       },
     },
     { module: GLAZING_MODULE },
-    { module: POWERTRAIN_MODULE },
+    {
+      module: POWERTRAIN_MODULE,
+      overrides: {
+        // A car sits its motor over or just behind the front axle; mid and rear layouts wait for the families that need them.
+        'powertrain.enginePosition': { allowedChoices: ['front', 'front-mid'] },
+      },
+    },
+    {
+      module: CHASSIS_MODULE,
+      overrides: {
+        'chassis.structure': {
+          choiceOverrides: {
+            skateboard: {
+              availableWhen: (p) => p['powertrain.type'] === 'electric',
+              unavailableHint: 'O skate é a plataforma de carro elétrico, com a bateria no assoalho. Escolha Motorização Elétrica primeiro.',
+            },
+          },
+        },
+      },
+    },
+    {
+      module: SUSPENSION_MODULE,
+      overrides: {
+        'suspension.frontType': { allowedChoices: CAR_FRONT_SUSPENSION_TYPES },
+        'suspension.travelClass': { randomWeightsWhen: travelClassWeights },
+      },
+    },
     {
       module: SEATING_MODULE,
       overrides: {
@@ -143,6 +183,10 @@ export function normalizeCarParameters(parameters: ParameterRecord): ParameterRe
     next['car.roofRails'] = false;
     next['car.twoToneRoof'] = false;
   }
+  // Electric hides the engine position: pin it to the one value every drive layout accepts, so leaving electric never trips a rule the player cannot see.
+  if (next['powertrain.type'] === 'electric') next['powertrain.enginePosition'] = 'front';
+  // The skateboard is the electric platform (battery in the floor): leaving electric falls back to the unibody, like the ADR-11 couplings.
+  else if (next['chassis.structure'] === 'skateboard') next['chassis.structure'] = 'unibody';
   const nose = next['car.noseShape'];
   if (next['seating.frontStyle'] === 'bench' && (style === 'hatch' || nose === 'aero-formula')) {
     next['seating.frontStyle'] = 'bucket';
@@ -163,34 +207,6 @@ function error(code: string, path: string, message: string, hint: string, relate
 }
 
 const fmt = (value: number): string => value.toFixed(2).replace('.', ',');
-
-/** Wheelbase/length and height/tire-diameter bands per segment (dossier Apêndice C.3, 28 real anchors). */
-export const PROPORTION_BANDS = {
-  'hatch-city': { wheelbaseRatio: [0.64, 0.67], heightPerTire: [2.5, 2.6] },
-  'hatch': { wheelbaseRatio: [0.61, 0.65], heightPerTire: [2.2, 2.6] },
-  'coupe-sport': { wheelbaseRatio: [0.54, 0.6], heightPerTire: [1.9, 2.1] },
-  'sedan': { wheelbaseRatio: [0.58, 0.61], heightPerTire: [2.1, 2.3] },
-  'wagon': { wheelbaseRatio: [0.57, 0.59], heightPerTire: [2.3, 2.4] },
-  'suv': { wheelbaseRatio: [0.57, 0.61], heightPerTire: [2.3, 2.4] },
-  'pickup': { wheelbaseRatio: [0.57, 0.64], heightPerTire: [2.3, 2.6] },
-} as const;
-export type ProportionSegment = keyof typeof PROPORTION_BANDS;
-
-/**
- * Which real-car segment a recipe should be compared with, or null to skip the check (stylized cars such as the
- * open-cockpit F1 or the 1900 pioneer have no modern band).
- */
-export function classifyProportionSegment(parameters: ParameterRecord): ProportionSegment | null {
-  if (readString(parameters, 'car.roofType') === 'open-cockpit') return null;
-  const style = readString(parameters, 'car.bodyStyle');
-  if (style === 'suv' || style === 'wagon' || style === 'pickup') return style;
-  const length = Number(parameters['car.lengthMeters']);
-  const height = Number(parameters['car.heightMeters']);
-  // shortcut: coupé = qualquer hatch/sedan baixo (< 1,40 m); sem noção de portas, só silhueta. Refinar se um preset baixo e familiar aparecer.
-  if (height < 1.4) return 'coupe-sport';
-  if (style === 'sedan') return 'sedan';
-  return length < 4.0 ? 'hatch-city' : 'hatch';
-}
 
 function proportionWarnings(parameters: ParameterRecord, layout: CarLayout): Diagnostic[] {
   const segment = classifyProportionSegment(parameters);
@@ -366,6 +382,12 @@ export function validateCarSemantics(parameters: ParameterRecord): readonly Diag
   }
 
   diagnostics.push(...seatingDiagnostics(parameters, layout));
+
+  const massWarning = massOutOfClassWarning(parameters, layout);
+  if (massWarning) diagnostics.push(massWarning);
+
+  const suspensionWarning = suspensionArchClashWarning(parameters);
+  if (suspensionWarning) diagnostics.push(suspensionWarning);
 
   const features = describePowertrainFeatures(parameters);
   const grille = readString(parameters, 'car.grilleStyle');

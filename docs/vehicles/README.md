@@ -15,7 +15,7 @@ Fonte declarativa no código: `src/model/catalog.ts`. Estado de implementação:
 
 | Prioridade | ID | Família | Módulos | Ficha |
 | --- | --- | --- | --- | --- |
-| P0 ✅ | `ground.car` | Carro (hatch; sedã, SUV, esportivo e picape em P1) | wheel-set, lights, glazing, powertrain | [detalhada](families/ground.car.md) |
+| P0 ✅ | `ground.car` | Carro (hatch; sedã, SUV, esportivo e picape em P1) | wheel-set, lights, glazing, powertrain, seating, chassis, suspension | [detalhada](families/ground.car.md) |
 | P1 | `ground.motorcycle` | Moto | wheel-set, lights, powertrain, seating | [esqueleto](families/ground.motorcycle.md) |
 | P1 | `ground.bicycle` | Bicicleta | wheel-set, seating | [esqueleto](families/ground.bicycle.md) |
 | P1 | `water.boat` | Barco | hull, propulsion, seating | [esqueleto](families/water.boat.md) |
@@ -38,9 +38,11 @@ Fonte declarativa no código: `src/model/catalog.ts`. Estado de implementação:
 | lights | car, motorcycle, truck, bus, hovercraft, speedboat, ship, plane, helicopter, starship | 10 |
 | glazing | car, truck, bus, hovercraft, speedboat, ship, plane, helicopter, starship | 9 |
 | powertrain | car, motorcycle, truck, bus | 4 |
-| seating | motorcycle, bicycle, truck, bus, animal-cart, boat, speedboat, sailboat | 8 |
+| seating | car, motorcycle, bicycle, truck, bus, animal-cart, boat, speedboat, sailboat | 9 |
 | hull | hovercraft, boat, speedboat, sailboat, ship | 5 |
 | propulsion | hovercraft, boat, speedboat, ship, plane, starship | 6 |
 | wing-set | plane, starship | 2 |
 | rotor-set | helicopter | 1 |
 | rigging | sailboat | 1 |
+| chassis | car (implementado v1, [ADR-20](../decisoes/adr-20-fisica-por-carro.md)) | 1 |
+| suspension | car (implementado v1, [ADR-20](../decisoes/adr-20-fisica-por-carro.md)) | 1 |

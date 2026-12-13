@@ -368,13 +368,15 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
       if (!definition || definition.type !== 'part' || !definition.choices.some((choice) => choice.value === args['value'])) {
         return fail('part.preview', [inputError('key', 'Chave ou valor de card inválido.', 'Use part.listChoices para obter os valores.')]);
       }
+      const cacheKey = previewCacheKey(definition, args['value'] as string);
+      // Cards with no geometry of their own (structure, engine position, drive) keep their SVG icon: skip building a whole car.
+      if (definition.previewTags.length === 0) return ok<PartPreview>('part.preview', { key: definition.key, value: args['value'] as string, cacheKey, view: definition.previewView, parts: [] });
       const family = activeFamily();
       const candidate = { ...recipe, lod: 1, parameters: { ...recipe.parameters, [definition.key]: args['value'] as string } };
       const validation = family.validateRecipe(candidate);
       if (!validation.normalizedRecipe) return fail('part.preview', validation.diagnostics);
       const preview = family.generate(validation.normalizedRecipe);
       const parts = preview.parts.filter((part) => part.tags.some((tag) => definition.previewTags.includes(tag)));
-      const cacheKey = previewCacheKey(definition, args['value'] as string);
       return ok<PartPreview>('part.preview', { key: definition.key, value: args['value'] as string, cacheKey, view: definition.previewView, parts });
     },
   });
@@ -387,7 +389,7 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
       fields: [
         { name: 'seed', type: 'string', required: false, description: 'Semente explícita: mesma semente, mesmo sorteio. Se omitida, deriva a próxima da sessão (reinicia a cada sessão; a interface sempre envia uma semente nova).' },
         { name: 'group', type: 'string', required: false, description: 'Grupo de parâmetros.' },
-        { name: 'owner', type: 'string', required: false, description: 'Camada: base, wheel-set, lights, glazing, powertrain ou a família.' },
+        { name: 'owner', type: 'string', required: false, description: 'Camada: base, wheel-set, lights, glazing, powertrain, chassis, suspension, seating ou a família.' },
       ],
     },
     execute: (raw) => {

@@ -1,0 +1,135 @@
+// Pure derivation of mass, weight distribution and center of mass (docs/PHYSICS_PLAN.md, Fase 1; ADR-20).
+// Knows no family: the family hands in dimensions, density and the center-of-mass height fraction.
+// Capability modules never import this file (ADR-01): derivation sits above them, in the model layer.
+// Every table number carries its provenance (PHYSICS_PLAN §1.2): `dossie` has a source in
+// docs/research/fisica-veicular.md, `design-range` is a provisional design choice, `derived` is computed from the other two.
+import type { ChassisStructure } from '../modules/chassis';
+import type { DrivenAxles, EnginePosition, PowertrainType } from '../modules/powertrain';
+
+export type ProvenanceLabel = 'dossie' | 'design-range' | 'derived';
+
+const PERCENT_DENOMINATOR = 100;
+const EVEN_WEIGHT_FRACTION = 0.5;
+
+/** Mass of the whole drivetrain (engine or motor, gearbox, battery, cooling). design-range, dossier gap 1. */
+export const POWERTRAIN_MASS_KILOGRAMS: Readonly<Record<PowertrainType, number>> = {
+  combustion: 180,
+  hybrid: 260,
+  electric: 450,
+};
+
+// TODO(human): o mantenedor escolhe os fatores de massa por estrutura (âncora: monocoque de carbono ≤ 0,27 da parcela estrutural; ordem esperada: longarinas > monobloco > carbono).
+export const STRUCTURE_MASS_FACTOR: Readonly<Record<ChassisStructure, number>> = {
+  unibody: 1,
+  'body-on-frame': 1,
+  'space-frame': 1,
+  'carbon-monocoque': 1,
+  skateboard: 1,
+};
+
+/** Scales the center-of-mass height fraction: a floor-mounted battery lowers it. design-range. */
+export const STRUCTURE_CENTER_OF_MASS_FACTOR: Readonly<Record<ChassisStructure, number>> = {
+  unibody: 1,
+  'body-on-frame': 1,
+  'space-frame': 1,
+  'carbon-monocoque': 1,
+  skateboard: 0.85,
+};
+
+export interface DeriveMassInput {
+  readonly lengthMeters: number;
+  readonly widthMeters: number;
+  readonly heightMeters: number;
+  readonly densityKilogramsPerCubicMeter: number;
+  readonly structure: ChassisStructure;
+  readonly powertrainType: PowertrainType;
+  readonly massTrimPercent: number;
+}
+
+/** `(density × L × W × H × structure factor + powertrain mass) × (1 + trim / 100)`. */
+export function deriveMass(input: DeriveMassInput): number {
+  const envelopeVolumeCubicMeters = input.lengthMeters * input.widthMeters * input.heightMeters;
+  const shellMassKilograms = input.densityKilogramsPerCubicMeter * envelopeVolumeCubicMeters * STRUCTURE_MASS_FACTOR[input.structure];
+  const untrimmedMassKilograms = shellMassKilograms + POWERTRAIN_MASS_KILOGRAMS[input.powertrainType];
+  return untrimmedMassKilograms * (1 + input.massTrimPercent / PERCENT_DENOMINATOR);
+}
+
+export interface FrontWeightFraction {
+  readonly fraction: number;
+  readonly provenance: ProvenanceLabel;
+}
+
+const fromDossier = (fraction: number): FrontWeightFraction => ({ fraction, provenance: 'dossie' });
+const fromDesignRange = (fraction: number): FrontWeightFraction => ({ fraction, provenance: 'design-range' });
+
+type DrivenAxlesRow = Readonly<Partial<Record<DrivenAxles, FrontWeightFraction>>>;
+
+// shortcut: AWD sem fonte própria, copia a célula traseira da mesma linha; trocar quando a lacuna 1 fechar.
+function layoutRow(rearDrive: FrontWeightFraction, frontDrive?: FrontWeightFraction): DrivenAxlesRow {
+  const allDrive = fromDesignRange(rearDrive.fraction);
+  return frontDrive ? { front: frontDrive, rear: rearDrive, all: allDrive } : { rear: rearDrive, all: allDrive };
+}
+
+// A cell missing from the table is a layout that cannot exist (front drive with the motor behind the front axle).
+const FRONT_FRACTION_BY_LAYOUT: Readonly<Record<EnginePosition, DrivenAxlesRow>> = {
+  front: layoutRow(fromDossier(0.55), fromDossier(0.65)),
+  'front-mid': layoutRow(fromDossier(0.5)),
+  mid: layoutRow(fromDossier(0.45)),
+  rear: layoutRow(fromDossier(0.35)),
+};
+
+/** An electric ignores the engine position: the motor sits on the axle it drives. design-range. */
+const ELECTRIC_FRONT_FRACTION_BY_DRIVE: Readonly<Record<DrivenAxles, FrontWeightFraction>> = {
+  front: fromDesignRange(0.55),
+  rear: fromDesignRange(0.35),
+  all: fromDesignRange(EVEN_WEIGHT_FRACTION),
+};
+
+export interface FrontWeightFractionInput {
+  readonly powertrainType: PowertrainType;
+  readonly enginePosition: EnginePosition;
+  readonly drivenAxles: DrivenAxles;
+}
+
+/** Share of the weight on the front axle, or null when the layout is not available (the caller skips it). */
+export function deriveFrontWeightFraction(input: FrontWeightFractionInput): FrontWeightFraction | null {
+  if (input.powertrainType === 'electric') return ELECTRIC_FRONT_FRACTION_BY_DRIVE[input.drivenAxles];
+  return FRONT_FRACTION_BY_LAYOUT[input.enginePosition][input.drivenAxles] ?? null;
+}
+
+export interface AxleLoads {
+  readonly frontAxleLoadKilograms: number;
+  readonly rearAxleLoadKilograms: number;
+}
+
+export function deriveAxleLoads(massKilograms: number, frontWeightFraction: number): AxleLoads {
+  const frontAxleLoadKilograms = massKilograms * frontWeightFraction;
+  return { frontAxleLoadKilograms, rearAxleLoadKilograms: massKilograms - frontAxleLoadKilograms };
+}
+
+export interface CenterOfMassInput {
+  readonly frontWeightFraction: number;
+  readonly wheelbaseMeters: number;
+  readonly groundClearanceMeters: number;
+  readonly heightMeters: number;
+  /** Where the center of mass sits between the ground clearance and the roof, 0 (floor) to 1 (roof). */
+  readonly centerOfMassHeightFraction: number;
+  readonly structure: ChassisStructure;
+}
+
+/** Generator frame: +Y up, +Z toward the nose, origin on the ground at the middle of the wheelbase. */
+export interface CenterOfMassMeters {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export function deriveCenterOfMass(input: CenterOfMassInput): CenterOfMassMeters {
+  const bodyHeightMeters = input.heightMeters - input.groundClearanceMeters;
+  const heightFraction = input.centerOfMassHeightFraction * STRUCTURE_CENTER_OF_MASS_FACTOR[input.structure];
+  return {
+    x: 0,
+    y: input.groundClearanceMeters + heightFraction * bodyHeightMeters,
+    z: (input.frontWeightFraction - EVEN_WEIGHT_FRACTION) * input.wheelbaseMeters,
+  };
+}

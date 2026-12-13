@@ -23,7 +23,7 @@ export const VEHICLE_CATEGORIES: readonly { readonly id: VehicleCategoryId; read
 const spec = (id: string): string => `docs/vehicles/families/${id}.md`;
 
 export const VEHICLE_CATALOG: readonly CatalogFamilyEntry[] = [
-  { id: 'ground.car', category: 'ground', label: 'Carro', priority: 'P0', implemented: true, modules: ['wheel-set', 'lights', 'glazing', 'powertrain'], specPath: spec('ground.car') },
+  { id: 'ground.car', category: 'ground', label: 'Carro', priority: 'P0', implemented: true, modules: ['wheel-set', 'lights', 'glazing', 'powertrain', 'chassis', 'suspension', 'seating'], specPath: spec('ground.car') },
   { id: 'ground.motorcycle', category: 'ground', label: 'Moto', priority: 'P1', implemented: false, modules: ['wheel-set', 'lights', 'powertrain', 'seating'], specPath: spec('ground.motorcycle') },
   { id: 'ground.bicycle', category: 'ground', label: 'Bicicleta', priority: 'P1', implemented: false, modules: ['wheel-set', 'seating'], specPath: spec('ground.bicycle') },
   { id: 'ground.truck', category: 'ground', label: 'Caminhão', priority: 'P2', implemented: false, modules: ['wheel-set', 'lights', 'glazing', 'powertrain', 'seating'], specPath: spec('ground.truck') },

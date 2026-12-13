@@ -28,6 +28,8 @@ export interface DriveBody {
   readonly wheelbase: number;
   readonly halfLength: number;
   readonly halfWidth: number;
+  /** Maximum front inner wheel angle in radians, read from the asset's `wheel-steer` pivot limits. */
+  readonly maxSteerRadians: number;
 }
 
 export const PHYSICS_STEP = 1 / 120;
@@ -71,7 +73,7 @@ const ROLLING_DRAG = 0.5;
 const AIR_DRAG = 0.0025;
 const GRIP = 9;
 const HANDBRAKE_GRIP = 1.6;
-const MAX_STEER = (35 * Math.PI) / 180;
+const DEGREES_PER_HALF_TURN = 180;
 /** Speed (m/s) at which the steering range is half of the parked one. */
 const STEER_FADE_SPEED = 14;
 const STEER_RATE = 2.5;
@@ -98,8 +100,17 @@ export function driveBodyOf(metadata: Pick<AssetMetadata, 'bounds' | 'pivots' | 
   const width = Math.abs(fz) * size[0] + Math.abs(fx) * size[1];
   const along = metadata.pivots.filter((pivot) => pivot.role === 'wheel-spin').map((pivot) => pivot.origin[0] * fx + pivot.origin[2] * fz);
   const wheelbase = along.length > 1 ? Math.max(...along) - Math.min(...along) : length * 0.6;
+  const steerDegrees = metadata.pivots
+    .filter((pivot) => pivot.role === 'wheel-steer')
+    .map((pivot) => Math.max(Math.abs(pivot.limits[0]), Math.abs(pivot.limits[1])));
+  const maxSteerDegrees = steerDegrees.length > 0 ? Math.max(...steerDegrees) : 0;
   // shortcut: oversized cars (scaleMultiplier up to 4) collide as at most 5 × 12 m, so they can still move.
-  return { wheelbase, halfLength: Math.min(6, length / 2), halfWidth: Math.min(2.5, width / 2) };
+  return {
+    wheelbase,
+    halfLength: Math.min(6, length / 2),
+    halfWidth: Math.min(2.5, width / 2),
+    maxSteerRadians: (maxSteerDegrees * Math.PI) / DEGREES_PER_HALF_TURN,
+  };
 }
 
 export const FORWARD_VECTORS: Readonly<Record<AxisConvention['forward'], readonly [number, number]>> = { '+z': [0, 1], '-z': [0, -1], '+x': [1, 0], '-x': [-1, 0] };
@@ -188,7 +199,7 @@ export function stepDrive(
   ahead = slow(ahead, (ROLLING_DRAG + AIR_DRAG * ahead * ahead) * dt);
   side *= Math.exp(-(input.handbrake ? HANDBRAKE_GRIP : GRIP) * dt);
 
-  const range = MAX_STEER / (1 + (ahead / STEER_FADE_SPEED) ** 2);
+  const range = body.maxSteerRadians / (1 + (ahead / STEER_FADE_SPEED) ** 2);
   const wanted = (Number(input.left) - Number(input.right)) * range;
   const steer = state.steer + Math.max(-STEER_RATE * dt, Math.min(STEER_RATE * dt, wanted - state.steer));
   const turn = ((ahead * Math.tan(steer)) / body.wheelbase) * (input.handbrake ? 1.5 : 1);

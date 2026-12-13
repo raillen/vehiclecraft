@@ -16,6 +16,7 @@ export interface AxleSocket {
   /** Distance from the centerline to the tire mid-plane; 0 = single centered wheel. */
   readonly halfTrack: number;
   readonly steerable: boolean;
+  /** Maximum inner wheel steering angle in degrees (the pivot stop; outer angle follows Ackermann in physics). */
   readonly maxSteerDegrees: number;
   /** `rear` mounts the staggered (wider) tire; default `front`. */
   readonly tireSet?: TireSet;

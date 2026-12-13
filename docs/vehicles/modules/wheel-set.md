@@ -16,6 +16,8 @@ Código: `src/model/modules/wheel-set.ts` (schema, `AxleSocket`, `computeWheelDi
 
 Pneu + aro + cubo + porcas em cada lado de cada eixo oferecido. Pivôs de giro e de esterço. Contatos com o chão. Fora do escopo v1: rodado duplo, aro raiado de bicicleta (arame), roda de madeira de carroça, freios/pinças, suspensão.
 
+> **Lacuna registrada (12/12/2026):** o pivô `steer` continua sem caster/KPI/camber (o esterço externo de Ackermann passou a ser derivado na [suspensão](suspension.md#esterço-ackermann) e a fonte única de esterço máximo está unificada na Fase 2, enquanto `maxSteerDegrees` do `AxleSocket` vale como esterço interno mantendo um só limite no pivô), e `treadPattern` só muda a textura: não altera aderência. O coeficiente de atrito (μ) por padrão de banda e a resistência ao rolamento (Crr) não têm fonte (lacuna 3). Dono: fonte externa; o mantenedor aprova. As faixas provisórias μ 1,0–1,15 e Crr 0,012–0,015 valem só para `street` (`design-range`). Proposta (μ e Crr derivados de `treadPattern`) na seção "Extensão proposta (ADR-20)" abaixo e no [PHYSICS_PLAN](../../PHYSICS_PLAN.md); números em [dossiê](../../research/fisica-veicular.md#6-lacunas-que-bloqueiam-números-de-verdade).
+
 ## Mudanças da v2 (ADR-09, ADR-11)
 
 - Peças por roda: pneu, aro, **disco de freio e pinça** (`wheel.<eixo>.<lado>.{tire,rim,disc,caliper}`).
@@ -38,18 +40,48 @@ Pneu + aro + cubo + porcas em cada lado de cada eixo oferecido. Pivôs de giro e
 | `wheels.tireAspectPercent` | int | 25–100 (passo 5) | 65 | triangular | ground.car: 30–80. |
 | `wheels.offsetEtMm` | int | −20–45 mm | 35 | triangular | ground.car sorteia 28–45. |
 | `wheels.staggerMm` | int | 0–60 mm (passo 5) | 0 | fixed | Pneu traseiro mais largo, mesmo diâmetro. |
-| `wheels.treadPattern` | part | street, all-terrain, slick | street | weighted | Só textura (variante da receita `rubber-tread`). |
+| `wheels.treadPattern` | part | street, semi-slick, all-terrain, slick | street | weighted (`slick` 0,3) | Hoje só textura (variante da receita `rubber-tread`). A extensão proposta faz dele a fonte de μ e Crr. |
 | `wheels.rimFinish` | enum | painted, chrome, machined | painted | weighted | |
 | `wheels.rimColor` | color | — | #9aa1a8 | weighted | Visível com `painted`. |
 | `wheels.boltCount` | int | 3–8 | 4 | uniform | ground.car: 3–6. Porcas só em LOD0. |
 
 ## Socket consumido: `AxleSocket`
 
-`{ id, positionZ, halfTrack, steerable, maxSteerDegrees, tireSet? }`. `halfTrack` é o plano do cubo (o módulo soma o deslocamento do ET); `tireSet: 'rear'` monta o pneu do stagger. `halfTrack > 0` → rodas `left` (+X) e `right` (−X); `0` → roda `center` (moto, bicicleta). A altura do cubo é sempre o raio do pneu (roda apoiada em y = 0).
+`{ id, positionZ, halfTrack, steerable, maxSteerDegrees, tireSet? }`. `halfTrack` é o plano do cubo (o módulo soma o deslocamento do ET); `maxSteerDegrees` é o esterço **interno** máximo (mantém o nome do campo; o esterço externo de Ackermann é derivado em `physics/suspension.ts`); `tireSet: 'rear'` monta o pneu do stagger. `halfTrack > 0` → rodas `left` (+X) e `right` (−X); `0` → roda `center` (moto, bicicleta). A altura do cubo é sempre o raio do pneu (roda apoiada em y = 0).
 
 ## Derivados
 
 `computeWheelDimensions(parameters, tireSet = 'front') → { rimRadius, tireRadius, tireWidth, sidewallHeight }` em metros; `wheelOutboardShift(parameters)` = deslocamento do ET em metros. Famílias **devem** usar isso para dimensionar caixas de roda e validar folgas.
+
+## Extensão proposta (ADR-20)
+
+Estado: contrato proposto; nenhuma linha de código ainda. Decisão: [ADR-20](../../decisoes/adr-20-fisica-por-carro.md). Plano: [PHYSICS_PLAN](../../PHYSICS_PLAN.md).
+
+**Resposta curta:** o módulo **não ganha chave nova**. O pneu entrega ao modelo físico o raio e dois coeficientes, e os coeficientes saem de `wheels.treadPattern`, que já existe com quatro valores.
+
+- **Raio.** `tire.radiusMeters` é `computeWheelDimensions(parameters, tireSet).tireRadius`, a mesma conta que gera a malha (regra do dossiê: colisor e roda saem dos mesmos números da malha). Exemplo conferido: 205/55 R16 → `203,2 + 112,75 = 315,95 mm ≈ 0,316 m`.
+- **Atrito e rolamento.** `tire.frictionCoefficient` (μ) e `tire.rollingResistanceCoefficient` (Crr) vêm de uma **tabela de dados** indexada por `treadPattern`. Valor novo de `treadPattern` = linha nova na tabela, sem editar lógica. `street` tem faixa externa; as outras três são proposta nossa e também entram como `design-range` ⚠️ até haver fonte (a procedência não tem valor próprio para "proposta sem faixa externa"). Nenhuma entra como `dossie`.
+
+| `treadPattern` | μ | Crr | Fonte |
+| --- | --- | --- | --- |
+| `street` | 1,0–1,15 | 0,012–0,015 | `design-range` ([referências externas, seção 5](../../research/referencias-fisica-externas.md#5-faixas-para-conferir-os-nossos-números)) |
+| `all-terrain` | ~0,8–1,0 ⚠️ | igual ao `street` até haver fonte | proposta nossa, sem fonte |
+| `semi-slick` | ~1,15–1,3 ⚠️ | igual ao `street` até haver fonte | proposta nossa, sem fonte |
+| `slick` | ~1,3–1,5 ⚠️ | igual ao `street` até haver fonte | proposta nossa, sem fonte |
+
+- A ordem segue o [dossiê de física, §4.2](../../research/fisica-veicular.md): pneu de rua ~0,8–1,2, semi-slick acima, uso misto abaixo em asfalto. Os números das três linhas de baixo são só da nossa proposta. O `frictionSlip` de 1,4 a 2,8 de outro motor (cannon-es) **não é μ** e não entra aqui.
+- **`wheels.compound` foi descartado** (12/12/2026): `treadPattern` já separa rua, semi-slick, uso misto e slick; uma segunda chave de composto duplicaria a escolha e abriria combinações incoerentes (slick com borracha de neve).
+- **Esterço (implementado na Fase 2).** O esterço externo (Ackermann a 100 %) é derivado em `src/model/physics/suspension.ts` ([suspensão](suspension.md#esterço-ackermann)). O pivô `steer` segue com um só `maxSteerDegrees` (que vale como o esterço **interno**, mantendo o nome do campo e sem bump de `WHEEL_SET_MODULE_VERSION`) e passando pelo centro do cubo; `drive-physics.ts` e `animation.ts`/`drive-motion.ts` leem os limites desse pivô em vez de manter constantes próprias. Se uma fase futura animar o esterço externo distinto no GLB, aí o contrato do pivô ganha um segundo limite e há bump do módulo e do `generatorVersion`.
+- **Versão.** Entregar só valores derivados não muda a geometria. Se o Revisor de contratos confirmar, não há bump de `WHEEL_SET_MODULE_VERSION` por esta extensão.
+
+### Testes exigidos (Fase 3)
+
+Em `tests/physics-powertrain.test.ts` e `tests/wheels.test.ts`:
+
+- todo valor de `treadPattern` tem linha na tabela de μ e Crr (o teste falha se alguém acrescentar um valor sem linha);
+- μ cresce de `all-terrain` para `street`, `semi-slick` e `slick`; Crr é positivo em todas as linhas;
+- `tire.radiusMeters` = `tireRadius` de `computeWheelDimensions` para o 205/55 R16 (0,316 m, tolerância de 0,5 mm) e para o stagger traseiro;
+- trocar `treadPattern` muda a textura e os dois coeficientes, e **não** muda a geometria (o hash das malhas fica igual).
 
 ## Geometria
 
