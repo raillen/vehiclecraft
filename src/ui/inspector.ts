@@ -2,7 +2,7 @@
 // cards with randomize/lock, rows with lock/reset. Uses in-place DOM patching whenever the panel structure
 // hasn't changed so editing sliders, part cards, colors, or poses NEVER flashes or reloads the UI.
 import {
-  Check, ChevronDown, ChevronRight, Copy, Layers, Lock, LockOpen, Palette, Play, RotateCcw, Ruler, Shuffle, SlidersHorizontal, TriangleAlert, Wrench, X,
+  Car, Check, ChevronDown, ChevronRight, Copy, Layers, Lock, LockOpen, Palette, Play, RotateCcw, Shuffle, TriangleAlert, Wrench, X,
   type IconNode,
 } from 'lucide';
 import type { SessionSnapshot, StudioAgent } from '../agent/commands';
@@ -13,6 +13,7 @@ import type { VehiclePreset } from '../model/presets';
 import { createEl, createIcon } from './dom';
 import { createPartCardGrid, type PartCardGrid } from './part-card-grid';
 import { dispatchRandomize } from './random-seed';
+import { filterPresetsByQuery, PARAMETER_GROUP_TABS } from './studio-search';
 
 type Described<T> = T extends unknown ? Omit<T, 'visibleWhen'> & { readonly visible: boolean } : never;
 type DescribedParameter = Described<ParameterDefinition>;
@@ -28,7 +29,7 @@ export type InspectorTabId = 'models' | 'geometry' | 'structure' | 'appearance' 
 
 const TABS: readonly { id: InspectorTabId; label: string; icon: IconNode }[] = [
   { id: 'models', label: 'Modelos', icon: Layers },
-  { id: 'geometry', label: 'Carroceria', icon: Ruler },
+  { id: 'geometry', label: 'Carroceria', icon: Car },
   { id: 'structure', label: 'Equipamentos', icon: Wrench },
   { id: 'appearance', label: 'Pintura', icon: Palette },
   { id: 'animation', label: 'Animação', icon: Play },
@@ -62,6 +63,8 @@ export interface InspectorCallbacks {
   readonly onFocusParameter?: (key: string) => void;
   /** Smoothly focuses the 3D camera toward an animated opening or pivot. */
   readonly onFocusPivot?: (pivotId: string) => void;
+  /** Clears external search query when user clicks "Limpar busca" in the Modelos empty state. */
+  readonly onClearSearch?: () => void;
 }
 
 export interface InspectorController {
@@ -69,6 +72,8 @@ export interface InspectorController {
   /** Every part card currently needed (key/value pairs) for the thumbnail queue. */
   listPartCards(): readonly { key: string; value: string }[];
   update(snapshot: SessionSnapshot, errors: readonly Diagnostic[]): void;
+  setSearchQuery(query: string): void;
+  focusParameterInPanel(key: string): void;
   setPresetThumbnail(presetId: string, dataUrl: string): void;
   setPartThumbnail(key: string, value: string, dataUrl: string): void;
 }
@@ -79,10 +84,10 @@ const LOD_OPTIONS = [
   { lod: 2, label: 'LOD2', hint: 'Baixo' },
 ] as const;
 
-const ROW_BUTTON = 'p-1 rounded-md transition-colors cursor-pointer text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800';
+const ROW_BUTTON = 'p-1 rounded-md transition-colors cursor-pointer text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800';
 const LOCKED_BUTTON = 'p-1 rounded-md transition-colors cursor-pointer text-[#0f6858] dark:text-teal-300 bg-[#e6f4f0] dark:bg-teal-950/60';
-const TAB_ACTIVE = 'relative flex flex-col items-center justify-center gap-1 px-0.5 py-2 text-[11px] font-semibold min-w-0 border-b-2 transition-colors cursor-pointer border-[#0f6858] dark:border-teal-400 text-[#0f6858] dark:text-teal-300 bg-[#e9f5f2]/65 dark:bg-teal-950/30 rounded-t-lg';
-const TAB_IDLE = 'relative flex flex-col items-center justify-center gap-1 px-0.5 py-2 text-[11px] font-semibold min-w-0 border-b-2 transition-colors cursor-pointer border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
+const TAB_ACTIVE = 'relative flex flex-col items-center justify-center gap-1 px-1 py-2 text-[10.5px] sm:text-[11px] font-semibold min-w-0 whitespace-nowrap border-b-2 transition-colors cursor-pointer border-[#0f6858] dark:border-teal-400 text-[#0f6858] dark:text-teal-300 bg-[#e9f5f2]/65 dark:bg-teal-950/30 rounded-t-lg';
+const TAB_IDLE = 'relative flex flex-col items-center justify-center gap-1 px-1 py-2 text-[10.5px] sm:text-[11px] font-semibold min-w-0 whitespace-nowrap border-b-2 transition-colors cursor-pointer border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200';
 
 interface PoseView {
   readonly pose: SessionSnapshot['pose'];
@@ -144,6 +149,8 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
 
   let activeTab: InspectorTabId = 'models';
   let activePresetFilter: PresetFilterId = 'all';
+  let searchQuery = '';
+  let refreshPresetFilter: (() => void) | null = null;
   let snapshot: SessionSnapshot | null = null;
   let errors: readonly Diagnostic[] = [];
   let seedOpen = false;
@@ -159,23 +166,15 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
   // Header
   const header = createEl('div', 'px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-white dark:bg-[#151a24]');
   const headerLeft = createEl('div', 'flex items-center gap-3 min-w-0');
-  const badge = createEl('span', 'w-9 h-9 rounded-xl bg-[#0f6858] dark:bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs');
-  badge.appendChild(createIcon(SlidersHorizontal, 17));
+  const badge = createEl('span', 'w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-teal-300 flex items-center justify-center shrink-0');
+  badge.appendChild(createIcon(Car, 17));
   const titleWrap = createEl('div', 'min-w-0');
-  const subtitle = createEl('p', 'text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5', 'Carregando…');
+  const subtitle = createEl('p', 'text-xs text-slate-600 dark:text-slate-400 truncate mt-0.5', 'Configuração e Modelos do Veículo');
   titleWrap.append(createEl('h2', 'text-[14.5px] font-bold tracking-tight text-slate-900 dark:text-slate-100 leading-tight', 'Personalização'), subtitle);
   headerLeft.append(badge, titleWrap);
   const headerActions = createEl('div', 'flex items-center gap-1 shrink-0');
-  const resetAll = createEl('button', 'px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0f6858] dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-1.5 transition-colors cursor-pointer');
-  resetAll.type = 'button';
-  resetAll.title = 'Restaurar parâmetros destravados para o carro inicial';
-  resetAll.append(createIcon(RotateCcw, 13), createEl('span', '', 'Restaurar'));
-  resetAll.addEventListener('click', () => {
-    if (registry.dispatch('session.resetParameters').ok) callbacks.onFeedback('Parâmetros restaurados');
-  });
-  headerActions.appendChild(resetAll);
   if (callbacks.onClosePanel) {
-    const close = createEl('button', 'lg:hidden p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer');
+    const close = createEl('button', 'lg:hidden p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer');
     close.type = 'button';
     close.setAttribute('aria-label', 'Fechar painel de personalização');
     close.appendChild(createIcon(X, 16));
@@ -185,7 +184,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
   header.append(headerLeft, headerActions);
 
   // Persistent Tab Bar (built ONCE, toggled in place so tabs never flicker)
-  const tabBar = createEl('div', 'grid grid-cols-5 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#151a24] px-2 shrink-0');
+  const tabBar = createEl('div', 'grid grid-cols-5 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#151a24] px-1.5 shrink-0');
   tabBar.setAttribute('role', 'tablist');
   tabBar.setAttribute('aria-label', 'Seções de personalização');
   const tabButtons = new Map<InspectorTabId, HTMLButtonElement>();
@@ -741,7 +740,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
 
     const presetSection = createEl('section', 'space-y-2.5');
     const presetHead = createEl('div', 'flex items-center justify-between');
-    const countLabel = createEl('span', 'text-[11px] text-slate-400 dark:text-slate-500 tabular-nums', `${description.presets.length} de ${description.presets.length}`);
+    const countLabel = createEl('span', 'text-[11px] font-medium text-slate-600 dark:text-slate-400 tabular-nums', `${description.presets.length} de ${description.presets.length} disponíveis`);
     presetHead.append(createEl('h3', 'text-xs font-semibold text-slate-700 dark:text-slate-300', 'Modelos prontos'), countLabel);
 
     const filterRow = createEl('div', 'flex flex-wrap gap-1.5');
@@ -761,6 +760,25 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     }
 
     const grid = createEl('div', 'grid grid-cols-[repeat(auto-fill,minmax(152px,1fr))] gap-2.5');
+    const emptyState = createEl(
+      'div',
+      'hidden flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-[#191f2b] px-4 py-6 text-center',
+    );
+    const emptyMessage = createEl('p', 'text-xs font-medium text-slate-600 dark:text-slate-300', 'Nenhum modelo encontrado.');
+    const clearSearchButton = createEl(
+      'button',
+      'px-3 py-1.5 rounded-lg bg-[#0f6858] hover:bg-[#0c5649] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold transition-colors cursor-pointer',
+      'Limpar busca',
+    );
+    clearSearchButton.type = 'button';
+    clearSearchButton.addEventListener('click', () => {
+      activePresetFilter = 'all';
+      searchQuery = '';
+      callbacks.onClearSearch?.();
+      syncPresetFilter();
+    });
+    emptyState.append(emptyMessage, clearSearchButton);
+
     const presetCards: { id: string; category: string | undefined; card: HTMLButtonElement; stage: HTMLElement; check: HTMLElement; title: HTMLElement; desc: HTMLElement }[] = [];
     for (const preset of description.presets) {
       const card = createEl('button', '');
@@ -792,20 +810,30 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
 
     const syncPresetFilter = (): void => {
       const activeSpec = PRESET_FILTERS.find((f) => f.id === activePresetFilter) ?? PRESET_FILTERS[0]!;
+      const queryMatched = new Set(filterPresetsByQuery(description.presets, searchQuery).map((preset) => preset.id));
       for (const [id, btn] of filterButtons) {
         const selected = id === activePresetFilter;
-        btn.className = `px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${selected ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 text-[#0b4f43] dark:text-teal-200 font-semibold' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1a202c] text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'}`;
+        btn.className = `px-3 py-1 rounded-full border text-[11px] cursor-pointer transition-colors ${selected ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 text-[#0b4f43] dark:text-teal-200 font-semibold' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1a202c] text-slate-600 dark:text-slate-300 font-medium hover:border-slate-300 dark:hover:border-slate-600'}`;
         btn.setAttribute('aria-pressed', String(selected));
       }
       let visibleCount = 0;
       for (const item of presetCards) {
-        const shown = activeSpec.match(item.category);
+        const shown = activeSpec.match(item.category) && queryMatched.has(item.id);
         item.card.classList.toggle('hidden', !shown);
         item.card.classList.toggle('flex', shown);
         if (shown) visibleCount += 1;
       }
-      countLabel.textContent = `${visibleCount} de ${description.presets.length}`;
+      countLabel.textContent = `${visibleCount} de ${description.presets.length} disponíveis`;
+      grid.classList.toggle('hidden', visibleCount === 0);
+      emptyState.classList.toggle('hidden', visibleCount > 0);
+      emptyState.classList.toggle('flex', visibleCount === 0);
+      if (visibleCount === 0) {
+        emptyMessage.textContent = searchQuery.trim()
+          ? `Nenhum modelo encontrado para "${searchQuery.trim()}".`
+          : 'Nenhum modelo encontrado nesta categoria.';
+      }
     };
+    refreshPresetFilter = syncPresetFilter;
 
     const syncPresets = (snap: SessionSnapshot): void => {
       for (const item of presetCards) {
@@ -813,17 +841,17 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
         const hidden = item.card.classList.contains('hidden');
         item.card.className = `group text-left rounded-xl border overflow-hidden transition-all duration-150 ${hidden ? 'hidden' : 'flex'} flex-col cursor-pointer ${active ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 ring-1 ring-[#0f6858]/20 dark:ring-teal-400/20' : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#1a202c] hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-xs'}`;
         item.card.setAttribute('aria-pressed', String(active));
-        item.stage.className = `relative w-full aspect-[4/3] overflow-hidden flex items-center justify-center p-1.5 ${active ? 'bg-[#dfeee9] dark:bg-[#132927]' : 'bg-[#edf2f7] dark:bg-[#141923] group-hover:bg-[#e7eef5] dark:group-hover:bg-[#181f2c]'}`;
+        item.stage.className = `relative w-full aspect-[4/3] overflow-hidden flex items-center justify-center p-1.5 ${active ? 'bg-[#dfeee9] dark:bg-[#132927]' : 'bg-[#f1f5f9] dark:bg-[#141923] group-hover:bg-[#e7eef5] dark:group-hover:bg-[#181f2c]'}`;
         item.check.classList.toggle('hidden', !active);
         item.check.classList.toggle('flex', active);
         item.title.className = `text-[12.5px] font-semibold leading-snug line-clamp-1 ${active ? 'text-[#0b4f43] dark:text-teal-200' : 'text-slate-800 dark:text-slate-100'}`;
-        item.desc.className = `text-[11px] leading-snug mt-0.5 line-clamp-2 ${active ? 'text-[#2b685d] dark:text-teal-300/80' : 'text-slate-500 dark:text-slate-400'}`;
+        item.desc.className = `text-[11px] leading-snug mt-0.5 line-clamp-3 ${active ? 'text-[#1e5248] dark:text-teal-200/90' : 'text-slate-600 dark:text-slate-400'}`;
       }
       syncPresetFilter();
     };
     syncPresets(current);
     liveUpdaters.push((snap) => syncPresets(snap));
-    presetSection.append(presetHead, filterRow, grid);
+    presetSection.append(presetHead, filterRow, grid, emptyState);
     content.appendChild(presetSection);
 
     // Seed + LOD card
@@ -985,7 +1013,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     if (!snapshot) return;
     const description = describe();
     syncTabs();
-    subtitle.textContent = description?.label ?? snapshot.recipe.generatorId;
+    subtitle.textContent = 'Configuração e Modelos do Veículo';
     if (!description) return;
 
     const nextStructure = computeStructureSignature(description, snapshot);
@@ -1001,6 +1029,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     const focused = document.activeElement;
     grids = new Map();
     liveUpdaters = [];
+    refreshPresetFilter = null;
     content.replaceChildren();
     renderBanner();
     if (activeTab === 'models') renderModels(description, snapshot);
@@ -1026,6 +1055,32 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       snapshot = next;
       errors = nextErrors;
       syncPanel();
+    },
+    setSearchQuery(query) {
+      searchQuery = query;
+      if (activeTab === 'models') refreshPresetFilter?.();
+    },
+    focusParameterInPanel(key) {
+      const description = describe();
+      const definition = description?.parameters.find((param) => param.key === key && param.visible);
+      if (!definition) return;
+      activeTab = PARAMETER_GROUP_TABS[definition.group];
+      collapsed.delete(definition.group);
+      renderedStructure = '';
+      syncPanel();
+      const row = content.querySelector<HTMLElement>(`[data-param-row="${CSS.escape(key)}"]`);
+      if (row) {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        row.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+        row.classList.remove('studio-focus-flash');
+        void row.offsetWidth;
+        row.classList.add('studio-focus-flash');
+        const control = row.querySelector<HTMLElement>(
+          'input, button[role="radio"][tabindex="0"], button[role="radio"], button[role="switch"], select',
+        );
+        control?.focus({ preventScroll: true });
+      }
+      callbacks.onFocusParameter?.(key);
     },
     setPresetThumbnail(presetId, dataUrl) {
       presetThumbs.set(presetId, dataUrl);

@@ -2,6 +2,24 @@
 
 Histórico factual. Formato: data, o que mudou, evidência.
 
+## Não publicada — 12/12/2026
+
+### Alterado — redesign da UI/UX do VehicleCraft Studio (Opção 1)
+
+- **Contratos headless (`src/model/settings.ts`, `src/agent/commands.ts`):** `ViewportSettings` e `DEFAULT_VIEWPORT_SETTINGS` ganham `cameraProjection: 'perspective' | 'orthographic'` (`'perspective'`), `navigationTool: 'orbit' | 'pan'` (`'orbit'`), `showChrome: boolean` (`true`) e `theme: 'light' | 'dark'` (`'light'`), mantendo `showPreviewPane` (`true`, atalho `V`); `mergeViewportSettings` valida os novos campos na borda com mensagens em pt-BR.
+- **Viewport WebGL (`src/rendering/viewport/viewport.ts`):** alternância entre `PerspectiveCamera` (FOV 38°) e `OrthographicCamera` preservando enquadramento e zoom sem salto visual (durante `playMode`, força perspectiva na câmera de perseguição e restaura a projeção do usuário ao sair); ferramenta `Pan / Orbit` remapeando botões/toques do `OrbitControls`; callback `onAzimuthChange` e `focusCardinal('N' | 'E' | 'S' | 'W')`; `captureSnapshot()` renderizando e chamando `toBlob('image/png')` no mesmo turno, sem `preserveDrawingBuffer: true` global.
+- **Interface modularizada (`src/ui/` e `src/styles.css`):**
+  - `src/ui/top-bar.ts`: barra superior fixa (`h-12`) com marca, versão, métricas inline, busca instantânea (`Ctrl+K` / `/`) com navegação por teclado e clique para focar modelo ou parâmetro, `Restaurar`, `?`, tema claro/escuro (`theme` + `background` correspondente) e CTA `Exportar 3D` (sem badge `Salvo na nuvem` nem selo/avatar `Pro`).
+  - `src/ui/studio-search.ts`: helper puro determinístico normalizando acentos (NFD) em presets e parâmetros visíveis.
+  - `src/ui/compass.ts`: bússola `N / E / S / W` sincronizada ao azimute real da câmera e clicável por cardeal.
+  - `src/ui/shell.ts` e `src/ui/inspector.ts`: pílula flutuante central (`Undo/Redo`, `Ocultar UI` com restauração por `U`/`Esc`, `Estilo ▾`, `Estúdio ▾` com fundos, `Perspectiva / Orto`), barra inferior esquerda agrupada (`Pan / Orbit`, zoom/enquadrar, captura PNG, `Animações`, rotação automática, grade, wireframe, ângulos e overlays), dock inferior direito neutro (`Dirigir`, `Aleatório`, `Arquivo ▾`, `Personalizar` mobile), cabeçalho do inspetor sem `Restaurar` duplicado, 5 abas com respiro, chips `rounded-full` + contador `disponíveis` + filtro ao vivo + estado vazio `"Limpar busca"` e `focusParameterInPanel(key)`. Zero `!important` novo em `src/styles.css`.
+- **Decisões locais:** preservados `showPreviewPane` (`V`) para compatibilidade, `CAMERA_PRESETS` com 5 vistas no menu de inspeção e `focusCardinal` separado para incluir `W` (outro lado) na bússola; ao sair de `playMode` com câmera restaurada em perspectiva, `applyProjection` reaplica a projeção configurada pelo usuário.
+- **Evidência:**
+  - `npm test`: 463 testes em 108 suítes, 463 passam, 0 falham (inclui novos casos de `session.setViewport` em `tests/commands.test.ts` e 5 testes em `tests/studio-search.test.ts`).
+  - `npm run build` (`tsc --noEmit && vite build`): exit 0 (`dist/assets/index-Bd7ZFMWz.css` 54,69 kB, `dist/assets/index-C-8A7P3L.js` 1.114,51 kB).
+  - Chrome headless + SwiftShader (`vite preview` na porta `3040` e dev): zero erros de console/página; layout responsivo e capturas conferidas em `1280×800`, `1024×768`, `768×1024` e `390×844` (gaveta mobile abaixo da barra superior, sem colisão entre barras/bússola/métricas e `scrollWidth <= clientWidth`), além de modo escuro, projeção ortográfica, busca, UI oculta, desativação da projeção em `Dirigir`, foco por teclado/ARIA e `Snapshot PNG` (`"Captura PNG salva"`).
+- **Não verificado:** renderização em GPU real, Firefox/Safari, leitores de tela reais (NVDA/VoiceOver) e entrada/saída completa do modo `Dirigir` partindo de projeção ortográfica em sessão interativa no navegador.
+
 ## 0.4.0 — 05/12/2026 (não publicada)
 
 Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 16; `lights` v8; `seating` v2; `wheel-set` v7; `glazing` e `powertrain` v4.
