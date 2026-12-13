@@ -8,7 +8,15 @@ import { chaseView, startChase, updateChase, type ChaseCar, type ChaseState } fr
 import { driveBodyOf, FORWARD_VECTORS, forwardSpeed, NO_DRIVE_INPUT, PHYSICS_STEP, rideHeight, stepDrive, type DriveInput, type DriveState } from '../../model/play/drive-physics';
 import { TRACK_START, TRACK_WALLS } from '../../model/play/track';
 import { clipTime, isLightOn, REST_POSE, sampleTrack, type VehiclePose } from '../../model/pose';
-import { CAMERA_PRESETS, DEFAULT_VIEWPORT_SETTINGS, VIEWPORT_BACKGROUNDS, type CameraPresetId, type ViewportSettings } from '../../model/settings';
+import {
+  CAMERA_PRESETS,
+  DEFAULT_VIEWPORT_SETTINGS,
+  VIEWPORT_BACKGROUNDS,
+  type CameraPresetId,
+  type CameraProjectionMode,
+  type NavigationToolMode,
+  type ViewportSettings,
+} from '../../model/settings';
 import { buildPartsGroup, disposeGroupGeometry, type PartsGroup } from '../adapters/mesh-adapter';
 import { createMaterialFactory } from '../materials/material-factory';
 import { buildTrackScene, type TrackScene } from '../play/track-scene';
@@ -20,8 +28,32 @@ export interface CameraFocusTarget {
   readonly distanceMultiplier?: number;
 }
 
+export type CompassCardinal = 'N' | 'E' | 'S' | 'W';
+
+export interface ScreenProjection {
+  /** Pixel position relative to the canvas container's top-left corner. */
+  readonly x: number;
+  readonly y: number;
+  /** In front of the camera, on screen, with the normal facing the camera. */
+  readonly isVisible: boolean;
+}
+
+export type ProjectAnchor = (anchor: VectorTuple, normal: VectorTuple) => ScreenProjection;
+
+export interface ViewportFrameSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Called after a render in which the camera (or its speed) changed, with a projector for world anchors. */
+export type ViewportFrameCallback = (projectAnchor: ProjectAnchor, viewportSize: ViewportFrameSize, isCameraMovingFast: boolean) => void;
+
 export interface ViewportController {
   setAsset(asset: AssetResult, reframe: boolean): void;
+  /** Registers the per-frame projection callback (null clears it); fires only when the camera moved. */
+  onFrame(callback: ViewportFrameCallback | null): void;
+  /** Subtle accent tint on the given parts; an empty list restores every material. */
+  setHighlightedParts(partIds: readonly string[]): void;
   /** Moves panels and wheels toward the pose and switches light emitters (ADR-09). */
   setPose(pose: VehiclePose): void;
   applySettings(settings: ViewportSettings): void;
@@ -30,6 +62,11 @@ export interface ViewportController {
   zoomOut(): void;
   reframe(): void;
   setCameraPreset(preset: CameraPresetId): void;
+  focusCardinal(cardinal: CompassCardinal): void;
+  /** Notifies camera azimuth in radians whenever the camera moves. */
+  onAzimuthChange(listener: (radians: number) => void): () => void;
+  /** Renders and captures a PNG blob in the same turn without global preserveDrawingBuffer. */
+  captureSnapshot(): Promise<Blob | null>;
   /** Smoothly glides and zooms the camera toward the edited vehicle region. */
   focusRegion(target: CameraFocusTarget): void;
   /** Keys held while driving on the circuit. */
@@ -249,6 +286,12 @@ function buildOverlays(asset: AssetResult, settings: ViewportSettings): THREE.Gr
 
 /** Seconds a panel takes to travel its whole range; wheels spin at roughly 25 km/h on a 0.6 m tire. */
 const PANEL_TRAVEL_SECONDS = 0.9;
+/** Camera speed above which overlay points hide while the user orbits fast, in meters per second. */
+const FAST_CAMERA_METERS_PER_SECOND = 3.5;
+/** Inspection highlight: the studio accent (#14b8a6 in the dark theme) mixed into each part's emissive. */
+const HIGHLIGHT_EMISSIVE_COLOR = 0x14b8a6;
+const HIGHLIGHT_EMISSIVE_MIX = 0.32;
+const HIGHLIGHT_MINIMUM_EMISSIVE_INTENSITY = 0.2;
 const WHEEL_DEGREES_PER_SECOND = 720;
 const BLINK_PERIOD_MS = 800;
 const CAMERA_DAMP_LAMBDA = 7.4;
@@ -336,13 +379,85 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
 
   const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 200);
   camera.position.set(5, 2.6, 5.5);
-  const controls = new OrbitControls(camera, renderer.domElement);
+  const orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -50, 200);
+  let activeCamera: THREE.PerspectiveCamera | THREE.OrthographicCamera = camera;
+  const controls = new OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>(camera, renderer.domElement);
   controls.enableDamping = !isSoftwareGl;
   controls.dampingFactor = 0.08;
   controls.minDistance = 0.55;
   controls.maxDistance = 30;
+  controls.minZoom = 0.08;
+  controls.maxZoom = 8;
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.target.set(0, 0.7, 0);
+
+  const CARDINAL_DIRECTIONS: Readonly<Record<CompassCardinal, readonly [number, number, number]>> = {
+    N: [0, 0.12, 1],
+    E: [1, 0.1, 0],
+    S: [0, 0.15, -1],
+    W: [-1, 0.1, 0],
+  };
+
+  const azimuthListeners = new Set<(radians: number) => void>();
+  let lastAzimuth = Number.NaN;
+  const currentAzimuth = (): number =>
+    Math.atan2(activeCamera.position.x - controls.target.x, activeCamera.position.z - controls.target.z);
+  const emitAzimuth = (): void => {
+    const next = currentAzimuth();
+    if (!Number.isFinite(next)) return;
+    if (!Number.isNaN(lastAzimuth) && Math.abs(next - lastAzimuth) < 1e-4) return;
+    lastAzimuth = next;
+    for (const listener of azimuthListeners) listener(next);
+  };
+
+  const applyNavigationTool = (tool: NavigationToolMode): void => {
+    if (tool === 'pan') {
+      controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+      controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
+      renderer.domElement.setAttribute(
+        'aria-label',
+        'Visualização 3D do veículo. Arraste para mover, role para aproximar, botão direito para orbitar.',
+      );
+    } else {
+      controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+      controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+      renderer.domElement.setAttribute(
+        'aria-label',
+        'Visualização 3D do veículo. Arraste para orbitar, role para aproximar, botão direito para mover.',
+      );
+    }
+  };
+
+  const applyProjection = (projection: CameraProjectionMode, forcePerspective = false): void => {
+    const desired = forcePerspective || projection === 'perspective' ? camera : orthoCamera;
+    if (desired === activeCamera) return;
+    cameraGoal = null;
+    if (desired === orthoCamera) {
+      const distance = Math.max(controls.minDistance, camera.position.distanceTo(controls.target));
+      const halfHeight = Math.max(0.05, distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+      orthoCamera.position.copy(camera.position);
+      orthoCamera.quaternion.copy(camera.quaternion);
+      orthoCamera.zoom = THREE.MathUtils.clamp(1 / halfHeight, controls.minZoom, controls.maxZoom);
+      orthoCamera.updateProjectionMatrix();
+    } else {
+      const halfHeight = 1 / Math.max(controls.minZoom, orthoCamera.zoom);
+      const distance = THREE.MathUtils.clamp(
+        halfHeight / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)),
+        controls.minDistance,
+        controls.maxDistance,
+      );
+      const dir = orthoCamera.position.clone().sub(controls.target);
+      if (dir.lengthSq() < 1e-6) dir.set(0.62, 0.32, 0.72);
+      else dir.normalize();
+      camera.position.copy(controls.target).addScaledVector(dir, distance);
+      camera.updateProjectionMatrix();
+    }
+    activeCamera = desired;
+    controls.object = activeCamera;
+    controls.update();
+    forceFrameNotification = true;
+    emitAzimuth();
+  };
 
   const maxAnisotropy = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const materials = createMaterialFactory({ maxAnisotropy });
@@ -352,7 +467,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   let clipSeconds: number | null = null;
   let clipTick = 0;
   /** Camera following a clip that moves the vehicle: where the car was last frame and the view to give back. */
-  let follow: { center: THREE.Vector3; heading: number; from: { position: THREE.Vector3; target: THREE.Vector3 }; userMoved: boolean } | null = null;
+  let follow: { center: THREE.Vector3; heading: number; from: { position: THREE.Vector3; target: THREE.Vector3; zoom?: number }; userMoved: boolean } | null = null;
   /** Driving on the circuit; null in the studio. */
   let play: { scene: TrackScene; state: DriveState; chase: ChaseState; tick: number; pending: number; wheelAngle: number; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
   /** Mouse look while driving: drag to look around, it recentres by itself. */
@@ -374,7 +489,15 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   let disposed = false;
 
   // Smooth damped camera transition goal — cleared on arrival or whenever the user grabs OrbitControls.
-  let cameraGoal: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  let cameraGoal: { position: THREE.Vector3; target: THREE.Vector3; zoom?: number } | null = null;
+  let frameCallback: ViewportFrameCallback | null = null;
+  let forceFrameNotification = true;
+  let lastNotifiedCameraSignature = '';
+  let previousCameraPosition: THREE.Vector3 | null = null;
+  let previousCameraSampleMs = 0;
+  let cameraIsMovingFast = false;
+  /** Cloned highlight materials need the originals back and a dispose; shared factory materials stay untouched. */
+  let highlightedParts: { readonly mesh: THREE.Mesh; readonly originalMaterial: THREE.MeshPhysicalMaterial; readonly highlightedMaterial: THREE.MeshPhysicalMaterial }[] = [];
   controls.addEventListener('start', () => {
     cameraGoal = null;
     if (follow) follow.userMoved = true;
@@ -383,31 +506,123 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   const animateCamera = (seconds: number): boolean => {
     if (!cameraGoal) return false;
     if (reducedMotion.matches) {
-      camera.position.copy(cameraGoal.position);
+      activeCamera.position.copy(cameraGoal.position);
       controls.target.copy(cameraGoal.target);
+      if (activeCamera === orthoCamera && cameraGoal.zoom !== undefined) {
+        orthoCamera.zoom = cameraGoal.zoom;
+        orthoCamera.updateProjectionMatrix();
+      }
       cameraGoal = null;
       return false;
     }
     const dt = isSoftwareGl ? Math.max(seconds, 0.16) : seconds;
-    camera.position.set(
-      THREE.MathUtils.damp(camera.position.x, cameraGoal.position.x, CAMERA_DAMP_LAMBDA, dt),
-      THREE.MathUtils.damp(camera.position.y, cameraGoal.position.y, CAMERA_DAMP_LAMBDA, dt),
-      THREE.MathUtils.damp(camera.position.z, cameraGoal.position.z, CAMERA_DAMP_LAMBDA, dt),
+    activeCamera.position.set(
+      THREE.MathUtils.damp(activeCamera.position.x, cameraGoal.position.x, CAMERA_DAMP_LAMBDA, dt),
+      THREE.MathUtils.damp(activeCamera.position.y, cameraGoal.position.y, CAMERA_DAMP_LAMBDA, dt),
+      THREE.MathUtils.damp(activeCamera.position.z, cameraGoal.position.z, CAMERA_DAMP_LAMBDA, dt),
     );
     controls.target.set(
       THREE.MathUtils.damp(controls.target.x, cameraGoal.target.x, CAMERA_DAMP_LAMBDA, dt),
       THREE.MathUtils.damp(controls.target.y, cameraGoal.target.y, CAMERA_DAMP_LAMBDA, dt),
       THREE.MathUtils.damp(controls.target.z, cameraGoal.target.z, CAMERA_DAMP_LAMBDA, dt),
     );
-    const posError = camera.position.distanceTo(cameraGoal.position);
+    if (activeCamera === orthoCamera && cameraGoal.zoom !== undefined) {
+      orthoCamera.zoom = THREE.MathUtils.damp(orthoCamera.zoom, cameraGoal.zoom, CAMERA_DAMP_LAMBDA, dt);
+      orthoCamera.updateProjectionMatrix();
+    }
+    const posError = activeCamera.position.distanceTo(cameraGoal.position);
     const targetError = controls.target.distanceTo(cameraGoal.target);
-    if (posError < 0.008 && targetError < 0.006) {
-      camera.position.copy(cameraGoal.position);
+    const zoomError = activeCamera === orthoCamera && cameraGoal.zoom !== undefined ? Math.abs(orthoCamera.zoom - cameraGoal.zoom) : 0;
+    if (posError < 0.008 && targetError < 0.006 && zoomError < 0.004) {
+      activeCamera.position.copy(cameraGoal.position);
       controls.target.copy(cameraGoal.target);
+      if (activeCamera === orthoCamera && cameraGoal.zoom !== undefined) {
+        orthoCamera.zoom = cameraGoal.zoom;
+        orthoCamera.updateProjectionMatrix();
+      }
       cameraGoal = null;
       return false;
     }
     return true;
+  };
+
+  const clearHighlightedParts = (): void => {
+    for (const highlighted of highlightedParts) {
+      highlighted.originalMaterial.wireframe = highlighted.highlightedMaterial.wireframe;
+      highlighted.mesh.material = highlighted.originalMaterial;
+      highlighted.highlightedMaterial.dispose();
+    }
+    highlightedParts = [];
+  };
+
+  const setHighlightedParts = (partIds: readonly string[]): void => {
+    const hadHighlighted = highlightedParts.length > 0;
+    clearHighlightedParts();
+    if (!current || partIds.length === 0) {
+      if (hadHighlighted) requestRender();
+      return;
+    }
+    for (const partId of new Set(partIds)) {
+      const mesh = current.parts.get(partId);
+      if (!mesh) continue;
+      const originalMaterial = mesh.material as THREE.MeshPhysicalMaterial;
+      const highlightedMaterial = originalMaterial.clone();
+      highlightedMaterial.onBeforeCompile = originalMaterial.onBeforeCompile;
+      highlightedMaterial.customProgramCacheKey = originalMaterial.customProgramCacheKey;
+      highlightedMaterial.emissive = originalMaterial.emissive.clone().lerp(new THREE.Color(HIGHLIGHT_EMISSIVE_COLOR), HIGHLIGHT_EMISSIVE_MIX);
+      highlightedMaterial.emissiveIntensity = Math.max(originalMaterial.emissiveIntensity, HIGHLIGHT_MINIMUM_EMISSIVE_INTENSITY);
+      mesh.material = highlightedMaterial;
+      highlightedParts.push({ mesh, originalMaterial, highlightedMaterial });
+    }
+    requestRender();
+  };
+
+  const scratchAnchor = new THREE.Vector3();
+  const scratchNormal = new THREE.Vector3();
+  const scratchCameraDirection = new THREE.Vector3();
+  const scratchToAnchor = new THREE.Vector3();
+  const scratchProjected = new THREE.Vector3();
+  const projectAnchor: ProjectAnchor = (anchor, normal) => {
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+    scratchAnchor.set(anchor[0], anchor[1], anchor[2]);
+    scratchNormal.set(normal[0], normal[1], normal[2]);
+    // Clips and play mode move the whole car root; anchors live in asset space.
+    if (current) {
+      scratchAnchor.applyMatrix4(current.root.matrixWorld);
+      scratchNormal.transformDirection(current.root.matrixWorld);
+    }
+    scratchToAnchor.copy(scratchAnchor).sub(activeCamera.position);
+    activeCamera.getWorldDirection(scratchCameraDirection);
+    scratchProjected.copy(scratchAnchor).project(activeCamera);
+    const isBehindCamera =
+      activeCamera === orthoCamera ? (scratchProjected.z < -1 || scratchProjected.z > 1) : scratchToAnchor.dot(scratchCameraDirection) <= 0;
+    const isFacingAway =
+      (activeCamera === orthoCamera ? scratchNormal.dot(scratchCameraDirection) : scratchNormal.dot(scratchToAnchor.normalize())) >= 0;
+    const isOnScreen = scratchProjected.x >= -1 && scratchProjected.x <= 1 && scratchProjected.y >= -1 && scratchProjected.y <= 1;
+    return {
+      x: (scratchProjected.x * 0.5 + 0.5) * width,
+      y: (-scratchProjected.y * 0.5 + 0.5) * height,
+      isVisible: !isBehindCamera && !isFacingAway && isOnScreen,
+    };
+  };
+
+  const cameraSignature = (): string =>
+    [
+      activeCamera === orthoCamera ? `ortho:${orthoCamera.zoom.toFixed(4)}` : `persp:${camera.fov.toFixed(3)}:${camera.aspect.toFixed(5)}`,
+      activeCamera.position.x.toFixed(5), activeCamera.position.y.toFixed(5), activeCamera.position.z.toFixed(5),
+      activeCamera.quaternion.x.toFixed(5), activeCamera.quaternion.y.toFixed(5), activeCamera.quaternion.z.toFixed(5), activeCamera.quaternion.w.toFixed(5),
+      container.clientWidth, container.clientHeight,
+      cameraIsMovingFast ? 'fast' : 'steady', current?.root.matrixWorld.elements.map((value) => value.toFixed(4)).join(',') ?? '',
+    ].join('|');
+
+  const notifyFrameCallback = (): void => {
+    if (!frameCallback) return;
+    const signature = cameraSignature();
+    if (!forceFrameNotification && signature === lastNotifiedCameraSignature) return;
+    forceFrameNotification = false;
+    lastNotifiedCameraSignature = signature;
+    frameCallback(projectAnchor, { width: Math.max(1, container.clientWidth), height: Math.max(1, container.clientHeight) }, cameraIsMovingFast);
   };
 
   const activeClip = () => lastAsset?.metadata.animations.find((candidate) => candidate.name === pose.clip);
@@ -452,7 +667,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     if (!follow) return;
     const turn = settings.cameraFollowsHeading ? Math.atan2(Math.sin(heading - follow.heading), Math.cos(heading - follow.heading)) : 0;
     const delta = center.clone().sub(follow.center);
-    for (const view of [{ position: camera.position, target: controls.target }, ...(cameraGoal ? [cameraGoal] : [])]) {
+    for (const view of [{ position: activeCamera.position, target: controls.target }, ...(cameraGoal ? [cameraGoal] : [])]) {
       const offset = view.position.clone().sub(view.target).applyAxisAngle(THREE.Object3D.DEFAULT_UP, turn);
       view.target.add(delta);
       view.position.copy(view.target).add(offset);
@@ -464,7 +679,16 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   const startFollow = (): void => {
     const { center, radius } = boundsCenterAndRadius();
     cameraGoal = null;
-    follow = { center, heading: 0, from: { position: camera.position.clone(), target: controls.target.clone() }, userMoved: false };
+    follow = {
+      center,
+      heading: 0,
+      from: {
+        position: activeCamera.position.clone(),
+        target: controls.target.clone(),
+        ...(activeCamera === orthoCamera ? { zoom: orthoCamera.zoom } : {}),
+      },
+      userMoved: false,
+    };
     if (!settings.cameraFollowsHeading || !lastAsset) return;
     const [x, z] = FORWARD_VECTORS[lastAsset.metadata.axes.forward];
     const [left, up, ahead] = CHASE_VIEW;
@@ -621,6 +845,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     cameraGoal = null;
     if (on) {
       stopFollow();
+      applyProjection('perspective', true);
       const track = buildTrackScene(maxAnisotropy);
       scene.add(track.group);
       const state: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0 };
@@ -664,6 +889,8 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     const sky = (scene.background as THREE.Color).getHex();
     scene.fog = new THREE.Fog(sky, on ? 110 : 14, on ? 360 : 38);
     controls.update();
+    if (!on) applyProjection(settings.cameraProjection, false);
+    emitAzimuth();
   };
 
   const scheduleNext = (delayMs: number): void => {
@@ -686,6 +913,14 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     const now = performance.now();
     const seconds = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
+    if (previousCameraPosition && now > previousCameraSampleMs) {
+      const cameraSpeed = activeCamera.position.distanceTo(previousCameraPosition) / ((now - previousCameraSampleMs) / 1000);
+      cameraIsMovingFast = cameraSpeed > FAST_CAMERA_METERS_PER_SECOND;
+    } else if (previousCameraPosition && activeCamera.position.distanceToSquared(previousCameraPosition) === 0) {
+      cameraIsMovingFast = false;
+    }
+    previousCameraPosition = activeCamera.position.clone();
+    previousCameraSampleMs = now;
     const gliding = animateCamera(seconds);
     const posing = animatePose(seconds, now);
     // After the pose, so the playing clip wins over it.
@@ -694,9 +929,11 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     const driving = animatePlay(now);
     // Orbit controls would fight the chase camera.
     const moving = play ? false : controls.update();
-    renderer.render(scene, camera);
+    renderer.render(scene, activeCamera);
+    emitAzimuth();
+    notifyFrameCallback();
     inRender = false;
-    if (gliding || moving || posing || playing || driving || settings.autoRotate) {
+    if (gliding || moving || posing || playing || driving || settings.autoRotate || cameraIsMovingFast) {
       scheduleNext(isSoftwareGl ? 60 : 0);
     }
   };
@@ -707,14 +944,23 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       frameRequest = requestAnimationFrame(render);
     }
   };
-  controls.addEventListener('change', requestRender);
+  controls.addEventListener('change', () => {
+    emitAzimuth();
+    requestRender();
+  });
 
   const resize = (): void => {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
+    const aspect = width / height;
     renderer.setSize(width, height, false);
-    camera.aspect = width / height;
+    camera.aspect = aspect;
     camera.updateProjectionMatrix();
+    orthoCamera.left = -aspect;
+    orthoCamera.right = aspect;
+    orthoCamera.top = 1;
+    orthoCamera.bottom = -1;
+    orthoCamera.updateProjectionMatrix();
     requestRender();
   };
   const observer = new ResizeObserver(resize);
@@ -734,7 +980,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     radius: number,
     direction: readonly [number, number, number],
     distanceMultiplier: number,
-  ): { position: THREE.Vector3; target: THREE.Vector3 } => {
+  ): { position: THREE.Vector3; target: THREE.Vector3; zoom: number } => {
     const halfVerticalFov = THREE.MathUtils.degToRad(camera.fov / 2);
     const halfHorizontalFov = Math.atan(Math.tan(halfVerticalFov) * Math.max(0.5, camera.aspect));
     const limitingFov = Math.min(halfVerticalFov, halfHorizontalFov);
@@ -746,15 +992,22 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     const position = center.clone().addScaledVector(dir, distance);
     // Keep camera smoothly above the studio floor plane.
     position.y = Math.max(0.24, position.y);
-    return { position, target: center.clone() };
+    const halfHeight = Math.max(0.05, distance * Math.tan(halfVerticalFov));
+    const zoom = THREE.MathUtils.clamp(1 / halfHeight, controls.minZoom, controls.maxZoom);
+    return { position, target: center.clone(), zoom };
   };
 
-  const moveCameraToGoal = (goal: { position: THREE.Vector3; target: THREE.Vector3 }, instant: boolean): void => {
+  const moveCameraToGoal = (goal: { position: THREE.Vector3; target: THREE.Vector3; zoom?: number }, instant: boolean): void => {
     if (instant || reducedMotion.matches) {
       cameraGoal = null;
-      camera.position.copy(goal.position);
+      activeCamera.position.copy(goal.position);
       controls.target.copy(goal.target);
+      if (activeCamera === orthoCamera && goal.zoom !== undefined) {
+        orthoCamera.zoom = goal.zoom;
+        orthoCamera.updateProjectionMatrix();
+      }
       controls.update();
+      emitAzimuth();
     } else {
       cameraGoal = goal;
     }
@@ -768,6 +1021,13 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
 
   const zoomBy = (factor: number): void => {
     cameraGoal = null;
+    if (activeCamera === orthoCamera) {
+      orthoCamera.zoom = THREE.MathUtils.clamp(orthoCamera.zoom / factor, controls.minZoom, controls.maxZoom);
+      orthoCamera.updateProjectionMatrix();
+      controls.update();
+      requestRender();
+      return;
+    }
     const offset = camera.position.clone().sub(controls.target).multiplyScalar(factor);
     const clampedLength = THREE.MathUtils.clamp(offset.length(), controls.minDistance, controls.maxDistance);
     offset.setLength(clampedLength);
@@ -818,6 +1078,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
 
   resize();
   applyBackground();
+  applyNavigationTool(settings.navigationTool);
   return {
     setAsset(asset, shouldReframe) {
       const next = buildPartsGroup(asset.parts, asset.recipe.style, materials, asset.metadata.pivots);
@@ -830,6 +1091,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
           }
         });
       }
+      clearHighlightedParts();
       if (current) {
         scene.remove(current.root);
         disposeGroupGeometry(current.root);
@@ -851,7 +1113,16 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       applyWireframe();
       rebuildOverlays();
       if (shouldReframe && !play) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], isInitialAsset);
+      forceFrameNotification = true;
       requestRender();
+    },
+    onFrame(callback) {
+      frameCallback = callback;
+      forceFrameNotification = true;
+      if (callback) requestRender();
+    },
+    setHighlightedParts(partIds) {
+      setHighlightedParts(partIds);
     },
     setPose(next) {
       if (next === pose) return;
@@ -874,8 +1145,10 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       controls.autoRotateSpeed = 1.4;
       grid.visible = next.showGrid && !next.playMode;
       applyBackground();
+      applyNavigationTool(next.navigationTool);
       // After the background, whose fog the circuit stretches.
       setPlaying(next.playMode);
+      if (!next.playMode) applyProjection(next.cameraProjection, false);
       applyWireframe();
       if (overlaysChanged) rebuildOverlays();
       requestRender();
@@ -899,6 +1172,24 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       const entry = CAMERA_PRESETS.find((candidate) => candidate.id === preset);
       if (entry) placeCamera(entry.direction, false);
     },
+    focusCardinal(cardinal) {
+      if (play) return;
+      placeCamera(CARDINAL_DIRECTIONS[cardinal], false);
+    },
+    onAzimuthChange(listener) {
+      azimuthListeners.add(listener);
+      listener(currentAzimuth());
+      return () => {
+        azimuthListeners.delete(listener);
+      };
+    },
+    captureSnapshot() {
+      if (disposed) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        renderer.render(scene, activeCamera);
+        renderer.domElement.toBlob((blob) => resolve(blob), 'image/png');
+      });
+    },
     focusRegion(target) {
       if (play) return;
       const goal = computeCameraGoal(
@@ -910,7 +1201,10 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       moveCameraToGoal(goal, false);
     },
     dispose() {
+      clearHighlightedParts();
+      frameCallback = null;
       disposed = true;
+      azimuthListeners.clear();
       cancelAnimationFrame(frameRequest);
       window.clearTimeout(softPaceTimer);
       observer.disconnect();

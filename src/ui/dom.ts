@@ -1,4 +1,5 @@
 import { createElement, type IconNode } from 'lucide';
+import type { AssetPart } from '../model/assets/contract';
 
 export function createEl<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -22,8 +23,13 @@ export function createIcon(node: IconNode, size = 15): SVGElement {
   return svg;
 }
 
-export function downloadBlob(filename: string, mimeType: string, data: Uint8Array | string): void {
-  const blob = typeof data === 'string' ? new Blob([data], { type: mimeType }) : new Blob([data.slice().buffer], { type: mimeType });
+export function downloadBlob(filename: string, mimeType: string, data: Blob | Uint8Array | string): void {
+  const blob =
+    data instanceof Blob
+      ? data
+      : typeof data === 'string'
+        ? new Blob([data], { type: mimeType })
+        : new Blob([data.slice().buffer], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = createEl('a');
   anchor.href = url;
@@ -32,6 +38,24 @@ export function downloadBlob(filename: string, mimeType: string, data: Uint8Arra
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function formatBytes(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(2).replace('.', ',')} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+export function meshBytes(parts: readonly AssetPart[]): number {
+  return parts.reduce(
+    (sum, part) =>
+      sum +
+      part.mesh.positions.byteLength +
+      part.mesh.normals.byteLength +
+      part.mesh.uvs.byteLength +
+      part.mesh.indices.byteLength,
+    0,
+  );
 }
 
 /** Class strings shared by the floating chrome (same tokens as PropCraft). */

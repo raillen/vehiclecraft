@@ -1,39 +1,63 @@
-// Studio shell, laid out like PropCraft: full-bleed 3D viewport with floating pills (brand + metrics, history,
-// style, theme), camera toolbar bottom-left, action dock bottom-right (Aleatório + Arquivo), single
-// "Personalização" panel on the right. Every action is a registry command.
+// Studio shell: full-width top bar, full-bleed 3D viewport with centered top pill, compass,
+// grouped bottom-left camera toolbar, neutral bottom-right dock, and right "Personalização" panel.
 import {
-  Box, ChevronDown, CircleHelp, Download, Eye, EyeOff, FileCode, Focus, FolderOpen, Gamepad2, Grid3x3, Layers, Moon, Pause, Play, Redo2, Repeat, RotateCw, Shuffle, SlidersHorizontal,
-  Sparkles, Sun, Triangle, Undo2, Upload, X, ZoomIn, ZoomOut,
+  Box, Camera, ChevronDown, CircleDot, Download, Eye, EyeOff, FolderOpen, Gamepad2, Grid3x3,
+  Layers, Maximize, Minus, Move, Orbit, Pause, Play, Plus, Redo2, Repeat, RotateCw, ScanSearch,
+  Shuffle, SlidersHorizontal, Sparkles, Sun, Undo2, Upload, Video, X,
 } from 'lucide';
 import type { ExportPayload, PartPreview, SessionSnapshot, StudioAgent } from '../agent/commands';
 import { APP_NAME, APP_VERSION } from '../app-version';
 import { ARTISTIC_STYLES, type AssetPart, type Diagnostic } from '../model/assets/contract';
+import { NO_DRIVE_INPUT, type DriveInput } from '../model/play/drive-physics';
+import { type ParameterGroupId } from '../model/assets/parameter-schema';
+import type { VehiclePreset } from '../model/presets';
 import { CAMERA_PRESETS, VIEWPORT_BACKGROUNDS, type ViewportSettings } from '../model/settings';
 import { createThumbnailRenderer, type ThumbnailRenderer } from '../rendering/thumbnails/part-thumbnails';
-import { NO_DRIVE_INPUT, type DriveInput } from '../model/play/drive-physics';
 import { createViewport, type ViewportController } from '../rendering/viewport/viewport';
 import { focusTargetForParameter, focusTargetForPivot } from './camera-focus';
-import { createEl, createIcon, downloadBlob, FLOAT_BUTTON, FLOAT_CARD, ICON_BUTTON, MENU_ITEM } from './dom';
+import { deriveInspectionAreas } from '../core/inspection-areas';
+import { createCompassWidget } from './compass';
+import { createEl, createIcon, downloadBlob, FLOAT_BUTTON, FLOAT_CARD, formatBytes, ICON_BUTTON, MENU_ITEM, meshBytes } from './dom';
 import { createInspector, type InspectorController } from './inspector';
+import { createInspectionOverlay } from './inspection-overlay';
 import { dispatchRandomize } from './random-seed';
-
-function formatBytes(bytes: number): string {
-  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(2).replace('.', ',')} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
-
-function meshBytes(parts: readonly AssetPart[]): number {
-  return parts.reduce((sum, part) => sum + part.mesh.positions.byteLength + part.mesh.normals.byteLength + part.mesh.uvs.byteLength + part.mesh.indices.byteLength, 0);
-}
+import type { SearchableParameter } from './studio-search';
+import { createTopBar } from './top-bar';
 
 /** Without WebGL the studio keeps working headless: panel, commands and export stay available. */
-function createViewportOrFallback(host: HTMLElement, onClipEnd: () => void, onSpeed: (metersPerSecond: number) => void): ViewportController {
+function createViewportOrFallback(
+  host: HTMLElement,
+  onClipEnd: () => void,
+  onSpeed: (metersPerSecond: number) => void,
+): ViewportController {
   try {
     return createViewport(host, onClipEnd, onSpeed);
   } catch {
-    const message = createEl('div', 'flex h-full items-center justify-center p-6 text-center text-sm text-slate-500 dark:text-slate-300', 'O navegador não liberou WebGL, então a prévia 3D está desligada. Edição, validação e exportação GLB continuam funcionando.');
+    const message = createEl(
+      'div',
+      'flex h-full items-center justify-center p-6 text-center text-sm text-slate-600 dark:text-slate-300',
+      'O navegador não liberou WebGL, então a prévia 3D está desligada. Edição, validação e exportação GLB continuam funcionando.',
+    );
     message.setAttribute('role', 'status');
     host.append(message);
-    return { setAsset: () => undefined, setPose: () => undefined, applySettings: () => undefined, setVisible: () => undefined, zoomIn: () => undefined, zoomOut: () => undefined, reframe: () => undefined, setCameraPreset: () => undefined, focusRegion: () => undefined, setDriveInput: () => undefined, dispose: () => message.remove() };
+    return {
+      setAsset: () => undefined,
+      onFrame: () => undefined,
+      setHighlightedParts: () => undefined,
+      setPose: () => undefined,
+      applySettings: () => undefined,
+      setVisible: () => undefined,
+      zoomIn: () => undefined,
+      zoomOut: () => undefined,
+      reframe: () => undefined,
+      setCameraPreset: () => undefined,
+      focusCardinal: () => undefined,
+      onAzimuthChange: () => () => undefined,
+      captureSnapshot: () => Promise.resolve(null),
+      focusRegion: () => undefined,
+      setDriveInput: () => undefined,
+      dispose: () => message.remove(),
+    };
   }
 }
 
@@ -46,18 +70,27 @@ function createThumbnailsOrNull(): ThumbnailRenderer | null {
   }
 }
 
-function createAboutModal(): { open(): void } {
-  const backdrop = createEl('div', 'fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/45 dark:bg-black/65 backdrop-blur-[2px] p-4');
+function createAboutModal(): { open(): void; close(): void; isOpen(): boolean; dispose(): void } {
+  const backdrop = createEl(
+    'div',
+    'fixed inset-0 z-[60] hidden items-center justify-center bg-slate-900/45 dark:bg-black/65 backdrop-blur-[2px] p-4',
+  );
   backdrop.setAttribute('role', 'dialog');
   backdrop.setAttribute('aria-modal', 'true');
   backdrop.setAttribute('aria-label', `Sobre ${APP_NAME}`);
-  const card = createEl('div', 'w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-[#171d28] text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden');
+  const card = createEl(
+    'div',
+    'w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-[#171d28] text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden',
+  );
   const head = createEl('div', 'px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between');
   const brand = createEl('div', 'flex items-center gap-2.5');
   const mark = createEl('span', 'w-8 h-8 rounded-xl bg-[#0f6858] dark:bg-teal-600 text-white flex items-center justify-center');
   mark.appendChild(createIcon(Box, 16));
   const titles = createEl('div');
-  titles.append(createEl('h2', 'text-sm font-bold', APP_NAME), createEl('p', 'text-[11px] font-mono text-slate-400', `ALPHA ${APP_VERSION}`));
+  titles.append(
+    createEl('h2', 'text-sm font-bold', APP_NAME),
+    createEl('p', 'text-[11px] font-mono text-slate-500 dark:text-slate-400', `v${APP_VERSION} ALPHA`),
+  );
   brand.append(mark, titles);
   const close = createEl('button', 'p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer');
   close.type = 'button';
@@ -66,15 +99,26 @@ function createAboutModal(): { open(): void } {
   head.append(brand, close);
   const body = createEl('div', 'p-5 space-y-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed');
   body.append(
-    createEl('p', '', 'Veículos 3D procedurais, modulares e determinísticos. Mesma receita e mesma semente geram sempre a mesma geometria.'),
-    createEl('div', 'rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1 font-mono text-[11px]', 'Arrastar: orbitar · Scroll: zoom · Botão direito: mover · Ctrl+Z desfazer · Ctrl+Y refazer · F enquadrar · V alternar 3D'),
+    createEl(
+      'p',
+      '',
+      'Veículos 3D procedurais, modulares e determinísticos. Mesma receita e mesma semente geram sempre a mesma geometria.',
+    ),
+    createEl(
+      'div',
+      'rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1 font-mono text-[11px]',
+      'Arrastar: orbitar ou mover (Pan) · Scroll: zoom · Botão direito: mover/orbitar · Ctrl+K ou /: pesquisar · P: pontos de inspeção · U: ocultar UI · V: alternar 3D · F: enquadrar · Ctrl+Z/Y: desfazer/refazer',
+    ),
   );
   card.append(head, body);
   backdrop.appendChild(card);
   document.body.appendChild(backdrop);
+  let triggerElement: HTMLElement | null = null;
   const hide = (): void => {
     backdrop.classList.add('hidden');
     backdrop.classList.remove('flex');
+    triggerElement?.focus();
+    triggerElement = null;
   };
   close.addEventListener('click', hide);
   backdrop.addEventListener('click', (event) => {
@@ -82,24 +126,46 @@ function createAboutModal(): { open(): void } {
   });
   return {
     open() {
+      triggerElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       backdrop.classList.remove('hidden');
       backdrop.classList.add('flex');
       close.focus();
     },
+    close: hide,
+    isOpen: () => !backdrop.classList.contains('hidden'),
+    dispose: () => backdrop.remove(),
   };
+}
+
+interface DescribedSummary {
+  readonly presets: readonly VehiclePreset[];
+  readonly parameters: readonly {
+    readonly key: string;
+    readonly label: string;
+    readonly description: string;
+    readonly group: ParameterGroupId;
+    readonly visible: boolean;
+  }[];
 }
 
 export function mountStudioShell(container: HTMLElement, agent: StudioAgent): () => void {
   container.replaceChildren();
   const { registry } = agent;
-  const shell = createEl('div', 'relative flex h-screen w-screen overflow-hidden bg-[#edf2f7] dark:bg-[#11151d] text-slate-900 dark:text-slate-100');
-  const viewportMain = createEl('main', 'relative flex-1 min-w-0 h-full overflow-hidden');
+  const shell = createEl(
+    'div',
+    'relative flex flex-col h-dvh w-screen overflow-hidden bg-[#edf2f7] dark:bg-[#11151d] text-slate-900 dark:text-slate-100',
+  );
+  const workspace = createEl('div', 'relative flex flex-1 min-h-0 overflow-hidden');
+  const viewportMain = createEl('main', '@container relative flex-1 min-w-0 h-full overflow-hidden');
   viewportMain.setAttribute('aria-label', 'Preview 3D interativo');
   const canvasHost = createEl('div', 'w-full h-full');
   viewportMain.appendChild(canvasHost);
 
   // Toast
-  const toast = createEl('div', 'pointer-events-none fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-xl bg-white/95 dark:bg-[#181e29]/95 border border-[#0f6858]/30 dark:border-teal-500/40 shadow-md text-xs font-medium text-[#0f6858] dark:text-teal-200 opacity-0 transition-opacity duration-150');
+  const toast = createEl(
+    'div',
+    'pointer-events-none fixed bottom-16 left-1/2 -translate-x-1/2 z-[60] px-3.5 py-1.5 rounded-xl bg-white/95 dark:bg-[#181e29]/95 border border-[#0f6858]/30 dark:border-teal-500/40 shadow-md text-xs font-medium text-[#0f6858] dark:text-teal-200 opacity-0 transition-opacity duration-150',
+  );
   toast.setAttribute('role', 'status');
   toast.setAttribute('aria-live', 'polite');
   shell.appendChild(toast);
@@ -112,109 +178,190 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   };
 
   let queueTimer = 0;
+  let drawerOpen = false;
+  let showPreview = true;
+  let showChrome = true;
+  let viewport: ViewportController | null = null;
+  let inspector!: InspectorController;
   const about = createAboutModal();
+
   const setViewport = (patch: Partial<ViewportSettings>): void => {
     registry.dispatch('session.setViewport', { viewport: patch });
   };
 
-  // ---- top floating bar -------------------------------------------------------------------------------------
-  const topBar = createEl('div', 'pointer-events-none absolute top-3 inset-x-3 sm:top-3.5 sm:inset-x-3.5 z-20 flex items-start justify-between gap-2');
-  const topLeft = createEl('div', 'flex flex-wrap items-center gap-2 min-w-0');
-  const brandCard = createEl('div', `pointer-events-auto flex items-center gap-2 sm:gap-2.5 pl-1.5 pr-2 sm:pl-2 sm:pr-2.5 py-1 sm:py-1.5 rounded-xl ${FLOAT_CARD} shrink-0`);
-  const brandIcon = createEl('span', 'w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#0f6858] dark:bg-teal-600 text-white flex items-center justify-center shrink-0');
-  brandIcon.appendChild(createIcon(Box, 16));
-  const brandText = createEl('div', 'leading-tight');
-  const brandTitle = createEl('div', 'text-[12px] sm:text-[13px] tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap');
-  brandTitle.append(createEl('span', 'font-bold', 'VehicleCraft'), createEl('span', 'hidden sm:inline font-medium text-slate-600 dark:text-slate-300 ml-1', 'Studio'));
-  brandText.append(brandTitle, createEl('div', 'text-[9px] sm:text-[9.5px] font-semibold tracking-wider text-slate-400 dark:text-slate-500 uppercase mt-0.5', `ALPHA ${APP_VERSION}`));
-  const helpButton = createEl('button', 'w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 flex items-center justify-center transition-colors cursor-pointer shrink-0');
-  helpButton.type = 'button';
-  helpButton.title = 'Sobre o VehicleCraft Studio e atalhos';
-  helpButton.setAttribute('aria-label', 'Sobre o VehicleCraft Studio');
-  helpButton.appendChild(createIcon(CircleHelp, 12));
-  helpButton.addEventListener('click', () => about.open());
-  brandCard.append(brandIcon, brandText, helpButton);
-
-  const metricsCard = createEl('div', `pointer-events-auto hidden md:flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl ${FLOAT_CARD} text-xs text-slate-600 dark:text-slate-300 tabular-nums`);
-  metricsCard.setAttribute('aria-label', 'Métricas da malha');
-  const metric = (iconNode: typeof Triangle, label: string, labelFirst = false): { item: HTMLElement; value: HTMLElement } => {
-    const item = createEl('span', 'flex items-center gap-1.5 whitespace-nowrap');
-    const icon = createIcon(iconNode, 12);
-    icon.classList.add('text-slate-400');
-    const value = createEl('strong', 'font-semibold text-slate-800 dark:text-slate-100', '0');
-    const text = createEl('span', 'text-slate-500 dark:text-slate-400', label);
-    item.append(icon, ...(labelFirst ? [text, value] : [value, text]));
-    return { item, value };
+  const exportFile = (format: 'glb' | 'json'): void => {
+    const result = registry.dispatch<ExportPayload>('asset.export', { format });
+    if (result.ok && result.data) {
+      downloadBlob(result.data.filename, result.data.mimeType, result.data.bytes ?? result.data.text ?? '');
+      showToast(`${result.data.filename} exportado`);
+    }
   };
-  const separator = (): HTMLElement => createEl('span', 'w-px h-3.5 bg-slate-200 dark:bg-slate-700');
-  const triMetric = metric(Triangle, 'tris');
-  const partsMetric = metric(Layers, 'peças');
-  const sizeMetric = metric(FileCode, 'malha', true);
-  metricsCard.append(triMetric.item, separator(), partsMetric.item, separator(), sizeMetric.item);
-  topLeft.append(brandCard, metricsCard);
 
-  const topRight = createEl('div', 'pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0');
-  const hideButton = createEl('button', FLOAT_BUTTON);
-  hideButton.type = 'button';
-  hideButton.title = 'Ocultar painel de Preview 3D (V)';
-  hideButton.setAttribute('aria-label', 'Alternar Preview 3D');
-  hideButton.append(createIcon(EyeOff, 14), createEl('span', 'hidden sm:inline', 'Ocultar 3D'));
-  hideButton.addEventListener('click', () => setViewport({ showPreviewPane: false }));
+  // ---- full-width top bar -----------------------------------------------------------------------------------
+  const topBar = createTopBar({
+    onReset: () => {
+      if (registry.dispatch('session.resetParameters').ok) showToast('Parâmetros restaurados');
+    },
+    onOpenHelp: () => about.open(),
+    onToggleTheme: () => {
+      const nextTheme = agent.getSnapshot().viewport.theme === 'dark' ? 'light' : 'dark';
+      setViewport({
+        theme: nextTheme,
+        background: nextTheme === 'dark' ? 'studio-dark' : 'light-cyclorama',
+      });
+    },
+    onExportGlb: () => exportFile('glb'),
+    onSelectPreset: (presetId) => {
+      if (registry.dispatch('preset.apply', { presetId }).ok) {
+        showToast('Modelo aplicado');
+      }
+    },
+    onSelectParameter: (key) => {
+      if (!agent.getSnapshot().viewport.showPreviewPane) setViewport({ showPreviewPane: true });
+      if (!window.matchMedia('(min-width: 1024px)').matches) {
+        drawerOpen = true;
+        syncLayout();
+      }
+      inspector.focusParameterInPanel(key);
+    },
+    onSearchChange: (query) => inspector.setSearchQuery(query),
+    getSearchContext: () => {
+      const familyId = agent.getSnapshot().recipe.generatorId;
+      const described = registry.dispatch<DescribedSummary>('family.describe', { familyId });
+      if (!described.ok || !described.data) return { presets: [], parameters: [] };
+      const parameters: readonly SearchableParameter[] = described.data.parameters.map((param) => ({
+        key: param.key,
+        label: param.label,
+        description: param.description,
+        group: param.group,
+        visible: param.visible,
+      }));
+      return { presets: described.data.presets, parameters };
+    },
+  });
+  shell.appendChild(topBar.element);
 
-  const history = createEl('div', `hidden sm:flex items-center p-1 rounded-xl ${FLOAT_CARD}`);
-  const undo = createEl('button', ICON_BUTTON.replace('w-8 h-8', 'w-7 h-7'));
+  // ---- centered floating viewport pill ----------------------------------------------------------------------
+  const pillDivider = (): HTMLElement => createEl('span', 'w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0');
+  const pillSubButton =
+    'h-7 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0';
+
+  const topFloatPill = createEl(
+    'div',
+    `absolute top-3 inset-x-2 mx-auto w-fit sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-max z-20 flex flex-wrap sm:flex-nowrap items-center justify-center gap-0.5 p-1 rounded-xl ${FLOAT_CARD} max-w-[calc(100%-1rem)]`,
+  );
+  topFloatPill.setAttribute('role', 'toolbar');
+  topFloatPill.setAttribute('aria-label', 'Atalhos rápidos do estúdio');
+
+  const compactIconBtn = ICON_BUTTON.replace('w-8 h-8', 'w-7 h-7');
+  const undo = createEl('button', compactIconBtn);
   undo.type = 'button';
   undo.title = 'Desfazer (Ctrl+Z)';
   undo.setAttribute('aria-label', 'Desfazer');
   undo.appendChild(createIcon(Undo2, 14));
   undo.addEventListener('click', () => registry.dispatch('session.undo'));
-  const redo = createEl('button', ICON_BUTTON.replace('w-8 h-8', 'w-7 h-7'));
+
+  const redo = createEl('button', compactIconBtn);
   redo.type = 'button';
   redo.title = 'Refazer (Ctrl+Y)';
   redo.setAttribute('aria-label', 'Refazer');
   redo.appendChild(createIcon(Redo2, 14));
   redo.addEventListener('click', () => registry.dispatch('session.redo'));
-  history.append(undo, redo);
+
+  const hideUiButton = createEl('button', pillSubButton);
+  hideUiButton.type = 'button';
+  hideUiButton.title = 'Ocultar interface e deixar só o 3D (U)';
+  hideUiButton.setAttribute('aria-label', 'Ocultar interface');
+  hideUiButton.append(createIcon(EyeOff, 14), createEl('span', 'hidden sm:inline', 'Ocultar UI'));
+  hideUiButton.addEventListener('click', () => setViewport({ showChrome: false }));
 
   const styleWrap = createEl('div', 'relative');
-  const styleTrigger = createEl('button', FLOAT_BUTTON.replace('text-slate-700', 'text-slate-800').replace('text-[11.5px] sm:text-xs font-semibold', 'text-[11.5px] sm:text-xs font-semibold gap-2'));
+  const styleTrigger = createEl('button', pillSubButton);
   styleTrigger.type = 'button';
   styleTrigger.setAttribute('aria-haspopup', 'menu');
   styleTrigger.setAttribute('aria-expanded', 'false');
-  const styleSparkle = createIcon(Sparkles, 14);
-  styleSparkle.classList.add('text-[#0f6858]', 'dark:text-teal-400');
-  const styleLabel = createEl('span');
-  const styleChevron = createIcon(ChevronDown, 13);
+  styleTrigger.title = 'Estilo artístico';
+  const styleIcon = createIcon(CircleDot, 13);
+  styleIcon.classList.add('text-[#0f6858]', 'dark:text-teal-400');
+  const styleLabel = createEl('span', '', 'PBR realista');
+  const styleChevron = createIcon(ChevronDown, 12);
   styleChevron.classList.add('text-slate-400');
-  styleTrigger.append(styleSparkle, styleLabel, styleChevron);
-  const stylePopover = createEl('div', 'hidden absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-2 space-y-2 z-30');
+  styleTrigger.append(styleIcon, styleLabel, styleChevron);
+  const stylePopover = createEl(
+    'div',
+    'hidden absolute left-0 mt-2 w-56 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-2 space-y-1 z-30',
+  );
   stylePopover.setAttribute('role', 'menu');
   styleWrap.append(styleTrigger, stylePopover);
 
-  let dark = false;
-  const themeButton = createEl('button', `w-9 h-9 rounded-xl ${FLOAT_CARD} hover:bg-slate-50 dark:hover:bg-slate-800/90 text-slate-700 dark:text-amber-300 flex items-center justify-center transition-colors cursor-pointer shrink-0`);
-  themeButton.type = 'button';
-  themeButton.title = 'Alternar tema claro / escuro';
-  themeButton.setAttribute('aria-label', 'Alternar tema claro ou escuro');
-  const syncThemeIcon = (): void => themeButton.replaceChildren(createIcon(dark ? Moon : Sun, 16));
-  syncThemeIcon();
-  themeButton.addEventListener('click', () => {
-    dark = !dark;
-    document.documentElement.classList.toggle('dark', dark);
-    syncThemeIcon();
-    setViewport({ background: dark ? 'studio-dark' : 'light-cyclorama' });
-  });
-  topRight.append(hideButton, history, styleWrap, themeButton);
-  topBar.append(topLeft, topRight);
-  viewportMain.appendChild(topBar);
+  const studioWrap = createEl('div', 'relative');
+  const studioTrigger = createEl('button', pillSubButton);
+  studioTrigger.type = 'button';
+  studioTrigger.setAttribute('aria-haspopup', 'menu');
+  studioTrigger.setAttribute('aria-expanded', 'false');
+  studioTrigger.title = 'Fundo e iluminação do estúdio';
+  const studioIcon = createIcon(Sun, 13);
+  studioIcon.classList.add('text-amber-500', 'dark:text-amber-300');
+  const studioLabel = createEl('span', '', 'Estúdio Claro');
+  const studioChevron = createIcon(ChevronDown, 12);
+  studioChevron.classList.add('text-slate-400');
+  studioTrigger.append(studioIcon, studioLabel, studioChevron);
+  const studioPopover = createEl(
+    'div',
+    'hidden absolute right-0 sm:left-0 mt-2 w-52 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-2 space-y-1 z-30',
+  );
+  studioPopover.setAttribute('role', 'menu');
+  studioWrap.append(studioTrigger, studioPopover);
 
-  // ---- bottom-left camera toolbar ---------------------------------------------------------------------------
-  let viewport: ViewportController | null = null;
-  const bottomLeft = createEl('div', `absolute bottom-16 sm:bottom-4 left-1/2 -translate-x-1/2 sm:left-4 sm:translate-x-0 z-20 flex items-center gap-0.5 p-1 rounded-xl ${FLOAT_CARD}`);
+  const projectionButton = createEl('button', pillSubButton);
+  projectionButton.type = 'button';
+  projectionButton.dataset['action'] = 'toggle-projection';
+  projectionButton.title = 'Alternar projeção Perspectiva / Ortográfica';
+  projectionButton.setAttribute('aria-label', 'Alternar projeção Perspectiva / Ortográfica');
+  const projectionLabel = createEl('span', '', 'Perspectiva / Orto');
+  projectionButton.append(createIcon(Video, 14), projectionLabel);
+  projectionButton.addEventListener('click', () => {
+    const next = agent.getSnapshot().viewport.cameraProjection === 'orthographic' ? 'perspective' : 'orthographic';
+    setViewport({ cameraProjection: next });
+  });
+
+  topFloatPill.append(
+    undo,
+    redo,
+    pillDivider(),
+    hideUiButton,
+    pillDivider(),
+    styleWrap,
+    pillDivider(),
+    studioWrap,
+    pillDivider(),
+    projectionButton,
+  );
+  viewportMain.appendChild(topFloatPill);
+
+  // Restore UI floating pill when showChrome === false
+  const restoreChromeButton = createEl('button', `hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 ${FLOAT_BUTTON}`);
+  restoreChromeButton.type = 'button';
+  restoreChromeButton.dataset['action'] = 'restore-ui';
+  restoreChromeButton.title = 'Mostrar interface (U ou Esc)';
+  restoreChromeButton.append(createIcon(Eye, 14), createEl('span', '', 'Mostrar UI (U)'));
+  restoreChromeButton.addEventListener('click', () => setViewport({ showChrome: true }));
+  viewportMain.appendChild(restoreChromeButton);
+
+  // Compass widget (top-right of viewport)
+  const compass = createCompassWidget((cardinal) => viewport?.focusCardinal(cardinal));
+  viewportMain.appendChild(compass.element);
+
+  // ---- bottom-left grouped camera toolbar -------------------------------------------------------------------
+  const bottomLeft = createEl(
+    'div',
+    `absolute bottom-15 inset-x-2 mx-auto w-fit @[840px]:inset-x-auto @[840px]:mx-0 @[840px]:bottom-4 @[840px]:left-4 @[840px]:w-max z-20 flex items-center gap-0.5 p-1 rounded-xl ${FLOAT_CARD} max-w-[calc(100%-0.75rem)]`,
+  );
   bottomLeft.setAttribute('role', 'toolbar');
   bottomLeft.setAttribute('aria-label', 'Controles de câmera e visualização');
+  const toolbarButtonClass = ICON_BUTTON.replace('w-8 h-8', 'w-7 h-7 sm:w-8 sm:h-8');
   const toolbarButton = (label: string, iconNode: typeof Eye, onClick: () => void): HTMLButtonElement => {
-    const button = createEl('button', ICON_BUTTON);
+    const button = createEl('button', toolbarButtonClass);
     button.type = 'button';
     button.title = label;
     button.setAttribute('aria-label', label);
@@ -223,21 +370,46 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     bottomLeft.appendChild(button);
     return button;
   };
-  toolbarButton('Aproximar zoom', ZoomIn, () => viewport?.zoomIn());
-  toolbarButton('Afastar zoom', ZoomOut, () => viewport?.zoomOut());
-  toolbarButton('Enquadrar modelo (F)', Focus, () => viewport?.reframe());
 
-  // Animation button: lists the featured clips, each with its loop and play/pause buttons.
+  // Group 1: Navigation tool (Pan / Orbit)
+  const panButton = toolbarButton('Mover câmera (Pan)', Move, () => setViewport({ navigationTool: 'pan' }));
+  panButton.dataset['tool'] = 'pan';
+  const orbitButton = toolbarButton('Orbitar câmera', Orbit, () => setViewport({ navigationTool: 'orbit' }));
+  orbitButton.dataset['tool'] = 'orbit';
+  bottomLeft.appendChild(pillDivider());
+
+  // Group 2: Zoom / Reframe
+  toolbarButton('Afastar zoom', Minus, () => viewport?.zoomOut());
+  toolbarButton('Aproximar zoom', Plus, () => viewport?.zoomIn());
+  toolbarButton('Enquadrar modelo (F)', Maximize, () => viewport?.reframe());
+  bottomLeft.appendChild(pillDivider());
+
+  // Group 3: Capture / Motion
+  const snapshotButton = toolbarButton('Capturar PNG do viewport', Camera, async () => {
+    const blob = await viewport?.captureSnapshot();
+    if (!blob) {
+      showToast('Prévia 3D indisponível para captura PNG');
+      return;
+    }
+    const { recipe } = agent.getSnapshot();
+    const safeName = `${recipe.generatorId}-${recipe.seed}`.replace(/[^\w.-]/g, '_');
+    downloadBlob(`${safeName}.png`, 'image/png', blob);
+    showToast('Captura PNG salva');
+  });
+  snapshotButton.dataset['action'] = 'capture-png';
+
   const animationWrap = createEl('div', 'relative');
-  const animationButton = createEl('button', ICON_BUTTON);
+  const animationButton = createEl('button', toolbarButtonClass);
   animationButton.type = 'button';
   animationButton.dataset['action'] = 'animation-menu';
   animationButton.setAttribute('aria-haspopup', 'true');
   animationButton.setAttribute('aria-expanded', 'false');
-  const animationPopover = createEl('div', 'hidden absolute bottom-11 left-0 w-72 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-1.5 z-30');
+  const animationPopover = createEl(
+    'div',
+    'hidden absolute bottom-11 left-0 w-72 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-1.5 z-30',
+  );
   animationPopover.setAttribute('role', 'group');
   animationPopover.setAttribute('aria-label', 'Animações');
-  // Its buttons re-render it, so clicks inside must not reach the "click outside" handler.
   animationPopover.addEventListener('click', (event) => event.stopPropagation());
   const syncAnimationButton = (): void => {
     const { clip, paused } = agent.getSnapshot().pose;
@@ -255,45 +427,86 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   animationWrap.append(animationButton, animationPopover);
   bottomLeft.appendChild(animationWrap);
 
-  const autoRotateButton = toolbarButton('Rotação automática', RotateCw, () => setViewport({ autoRotate: !agent.getSnapshot().viewport.autoRotate }));
-  const gridButton = toolbarButton('Alternar grade do piso', Grid3x3, () => setViewport({ showGrid: !agent.getSnapshot().viewport.showGrid }));
-  const wireButton = toolbarButton('Alternar wireframe', Layers, () => setViewport({ showWireframe: !agent.getSnapshot().viewport.showWireframe }));
+  const autoRotateButton = toolbarButton('Rotação automática', RotateCw, () =>
+    setViewport({ autoRotate: !agent.getSnapshot().viewport.autoRotate }),
+  );
+  bottomLeft.appendChild(pillDivider());
+
+  // Group 4: Visualization
+  const gridButton = toolbarButton('Alternar grade do piso', Grid3x3, () =>
+    setViewport({ showGrid: !agent.getSnapshot().viewport.showGrid }),
+  );
+  const wireButton = toolbarButton('Alternar wireframe', Layers, () =>
+    setViewport({ showWireframe: !agent.getSnapshot().viewport.showWireframe }),
+  );
+  const toggleInspectionPoints = (announce = false): void => {
+    const next = !agent.getSnapshot().viewport.showInspectionPoints;
+    setViewport({ showInspectionPoints: next });
+    if (announce) showToast(next ? 'Pontos de inspeção ligados' : 'Pontos de inspeção ocultos');
+  };
+  const inspectionPointsButton = createEl(
+    'button',
+    `${toolbarButtonClass} @[880px]:w-auto @[880px]:px-2 @[880px]:gap-1.5`,
+  );
+  inspectionPointsButton.type = 'button';
+  inspectionPointsButton.dataset['action'] = 'toggle-inspection-points';
+  inspectionPointsButton.title = 'Mostrar ou ocultar pontos de inspeção (P)';
+  inspectionPointsButton.setAttribute('aria-label', 'Pontos de inspeção');
+  inspectionPointsButton.append(
+    createIcon(ScanSearch, 15),
+    createEl('span', 'hidden @[880px]:inline text-[11px] font-semibold whitespace-nowrap', 'Pontos'),
+  );
+  inspectionPointsButton.addEventListener('click', () => toggleInspectionPoints(false));
+  bottomLeft.appendChild(inspectionPointsButton);
   const inspectWrap = createEl('div', 'relative');
-  const inspectTrigger = createEl('button', ICON_BUTTON);
+  const inspectTrigger = createEl('button', toolbarButtonClass);
   inspectTrigger.type = 'button';
   inspectTrigger.title = 'Ângulos de câmera e inspeção (bounds, pivôs, sockets)';
   inspectTrigger.setAttribute('aria-label', 'Ângulos de câmera e overlays de inspeção');
   inspectTrigger.setAttribute('aria-haspopup', 'menu');
+  inspectTrigger.setAttribute('aria-expanded', 'false');
   inspectTrigger.appendChild(createIcon(Eye, 15));
-  const inspectPopover = createEl('div', 'hidden absolute bottom-11 left-0 w-56 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-2.5 z-30');
+  const inspectPopover = createEl(
+    'div',
+    'hidden absolute bottom-11 right-0 sm:left-0 sm:right-auto w-56 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-2.5 z-30',
+  );
+  inspectPopover.setAttribute('role', 'menu');
+  inspectPopover.addEventListener('click', (event) => event.stopPropagation());
   inspectWrap.append(inspectTrigger, inspectPopover);
   bottomLeft.appendChild(inspectWrap);
   viewportMain.appendChild(bottomLeft);
 
-  // ---- bottom-right dock ------------------------------------------------------------------------------------
-  const dock = createEl('div', 'absolute bottom-3.5 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-4 z-20 flex items-center gap-2');
-  const dockButton = 'h-10 px-3.5 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap';
-  const randomizeButton = createEl('button', `${dockButton} ${FLOAT_CARD} hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100`);
+  // ---- bottom-right dock (neutral buttons: Dirigir, Aleatório, Arquivo ▾, Personalizar) ---------------------
+  const dock = createEl(
+    'div',
+    'absolute bottom-2.5 inset-x-2 mx-auto w-fit @[840px]:inset-x-auto @[840px]:mx-0 @[840px]:bottom-3.5 @[840px]:right-4 @[840px]:w-max z-20 flex flex-wrap @[840px]:flex-nowrap items-center justify-center gap-1.5 @[840px]:gap-2 max-w-[calc(100%-0.75rem)]',
+  );
+  const dockButton = `h-9 sm:h-10 px-2 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${FLOAT_CARD} hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100`;
+
+  const playButton = createEl('button', dockButton);
+  playButton.type = 'button';
+  playButton.dataset['action'] = 'play-mode';
+  playButton.title = 'Dirigir o carro no circuito';
+  playButton.append(createIcon(Gamepad2, 14), createEl('span', '', 'Dirigir'));
+
+  const randomizeButton = createEl('button', dockButton);
   randomizeButton.type = 'button';
   randomizeButton.append(createIcon(Shuffle, 14), createEl('span', '', 'Aleatório'));
   randomizeButton.addEventListener('click', () => {
     if (dispatchRandomize(registry).ok) showToast('Novas combinações sorteadas');
   });
+
   const fileWrap = createEl('div', 'relative');
-  const fileTrigger = createEl('button', 'h-10 px-4 rounded-xl bg-[#0f6858] hover:bg-[#0c5649] dark:bg-teal-600 dark:hover:bg-teal-500 text-white shadow-sm text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap');
+  const fileTrigger = createEl('button', dockButton);
   fileTrigger.type = 'button';
   fileTrigger.setAttribute('aria-haspopup', 'menu');
   fileTrigger.setAttribute('aria-expanded', 'false');
   fileTrigger.append(createIcon(FolderOpen, 14), createEl('span', '', 'Arquivo'), createIcon(ChevronDown, 13));
-  const filePopover = createEl('div', 'hidden absolute bottom-12 right-0 w-56 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-1.5 space-y-0.5 z-30');
+  const filePopover = createEl(
+    'div',
+    'hidden absolute bottom-11 right-0 w-56 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-1.5 space-y-0.5 z-30',
+  );
   filePopover.setAttribute('role', 'menu');
-  const exportFile = (format: 'glb' | 'json'): void => {
-    const result = registry.dispatch<ExportPayload>('asset.export', { format });
-    if (result.ok && result.data) {
-      downloadBlob(result.data.filename, result.data.mimeType, result.data.bytes ?? result.data.text ?? '');
-      showToast(`${result.data.filename} exportado`);
-    }
-  };
   const menuItem = (label: string, extension: string | null, iconNode: typeof Download, onClick: () => void): void => {
     const item = createEl('button', MENU_ITEM);
     item.type = 'button';
@@ -301,7 +514,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     const left = createEl('span', 'flex items-center gap-2');
     left.append(createIcon(iconNode, 13), createEl('span', '', label));
     item.appendChild(left);
-    if (extension) item.appendChild(createEl('span', 'text-[10.5px] font-mono text-slate-400', extension));
+    if (extension) item.appendChild(createEl('span', 'text-[10.5px] font-mono text-slate-500 dark:text-slate-400', extension));
     item.addEventListener('click', () => {
       closePopovers();
       onClick();
@@ -322,26 +535,32 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   menuItem('Importar receita JSON…', null, Upload, () => importInput.click());
   fileWrap.append(fileTrigger, filePopover, importInput);
 
-  const customizeButton = createEl('button', `lg:hidden ${dockButton} ${FLOAT_CARD} hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100`);
+  const customizeButton = createEl('button', `lg:hidden ${dockButton}`);
   customizeButton.type = 'button';
   customizeButton.append(createIcon(SlidersHorizontal, 14), createEl('span', '', 'Personalizar'));
-  const playButton = createEl('button', `${dockButton} ${FLOAT_CARD} hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100`);
-  playButton.type = 'button';
-  playButton.dataset['action'] = 'play-mode';
-  playButton.title = 'Dirigir o carro no circuito';
-  playButton.append(createIcon(Gamepad2, 14), createEl('span', '', 'Dirigir'));
+
   dock.append(playButton, randomizeButton, fileWrap, customizeButton);
   viewportMain.appendChild(dock);
 
   // ---- play mode HUD and keys (ADR-18) ----------------------------------------------------------------------
-  const hud = createEl('div', `hidden absolute bottom-16 left-1/2 -translate-x-1/2 z-20 items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 ${FLOAT_CARD}`);
+  const hud = createEl(
+    'div',
+    `hidden absolute bottom-16 left-1/2 -translate-x-1/2 z-20 items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 ${FLOAT_CARD}`,
+  );
   const speed = createEl('span', 'font-mono text-sm font-bold tabular-nums text-[#0f6858] dark:text-teal-300 w-[76px] text-right', '0 km/h');
-  const exitPlay = createEl('button', 'px-2 py-1 rounded-md text-[11px] font-semibold bg-[#0f6858] text-white dark:bg-teal-600 cursor-pointer whitespace-nowrap', 'Sair (Esc)');
+  const exitPlay = createEl(
+    'button',
+    'px-2 py-1 rounded-md text-[11px] font-semibold bg-[#0f6858] text-white dark:bg-teal-600 cursor-pointer whitespace-nowrap',
+    'Sair (Esc)',
+  );
   exitPlay.type = 'button';
-  hud.append(speed, createEl('span', 'hidden sm:inline whitespace-nowrap', 'W/↑ acelera · S/↓ freia e dá ré · A D/← → viram · Espaço/Shift freio de mão'), exitPlay);
+  hud.append(
+    speed,
+    createEl('span', 'hidden sm:inline whitespace-nowrap', 'W/↑ acelera · S/↓ freia e dá ré · A D/← → viram · Espaço/Shift freio de mão'),
+    exitPlay,
+  );
   viewportMain.appendChild(hud);
 
-  // Physical keys, so WASD works on any keyboard layout.
   const DRIVE_KEYS: Readonly<Record<string, keyof DriveInput>> = {
     KeyW: 'throttle', ArrowUp: 'throttle', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left',
     KeyD: 'right', ArrowRight: 'right', Space: 'handbrake', ShiftLeft: 'handbrake', ShiftRight: 'handbrake',
@@ -368,49 +587,63 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   window.addEventListener('blur', releaseKeys);
 
   const setPlayMode = (playMode: boolean): void => {
-    // The car leaves for the circuit shut and without an animation running.
     if (playMode) {
-      const shut = Object.fromEntries(agent.getSnapshot().asset.metadata.pivots.filter((pivot) => pivot.role !== 'wheel-spin').map((pivot) => [pivot.id, 0]));
+      const shut = Object.fromEntries(
+        agent
+          .getSnapshot()
+          .asset.metadata.pivots.filter((pivot) => pivot.role !== 'wheel-spin')
+          .map((pivot) => [pivot.id, 0]),
+      );
       registry.dispatch('pose.set', { pose: { clip: null, wheelsSpinning: false, pivots: shut } });
+      if (agent.getSnapshot().inspectedAreaId !== null) registry.dispatch('session.inspect', { areaId: null });
     }
     closePopovers();
     registry.dispatch('session.setViewport', { viewport: { playMode } });
-    // A focused button would swallow Space.
     (document.activeElement as HTMLElement | null)?.blur();
   };
   playButton.addEventListener('click', () => setPlayMode(!agent.getSnapshot().viewport.playMode));
   exitPlay.addEventListener('click', () => setPlayMode(false));
+
   let wasPlaying = false;
   const syncPlayMode = (playMode: boolean): void => {
     playButton.setAttribute('aria-pressed', String(playMode));
-    for (const token of ['!bg-[#e6f4f0]', 'dark:!bg-teal-950/70', '!text-[#0f6858]', 'dark:!text-teal-300']) playButton.classList.toggle(token, playMode);
+    const activeClasses = ['bg-[#e6f4f0]', 'dark:bg-teal-950/70', 'text-[#0f6858]', 'dark:text-teal-300', 'border-[#0f6858]/40', 'dark:border-teal-500/50'];
+    const idleClasses = ['bg-white/95', 'dark:bg-[#181e29]/95', 'text-slate-800', 'dark:text-slate-100', 'border-slate-200/90', 'dark:border-slate-700/75'];
+    for (const token of activeClasses) playButton.classList.toggle(token, playMode);
+    for (const token of idleClasses) playButton.classList.toggle(token, !playMode);
     hud.classList.toggle('hidden', !playMode);
     hud.classList.toggle('flex', playMode);
-    // Studio framing and animations do not apply on the circuit.
-    bottomLeft.classList.toggle('hidden', playMode);
+    bottomLeft.classList.toggle('hidden', playMode || !showChrome);
+    compass.setVisible(!playMode && showChrome);
     if (wasPlaying && !playMode) releaseKeys();
     wasPlaying = playMode;
   };
 
   // ---- right panel (+ drawer on narrow screens, + "3D hidden" bar) -----------------------------------------
-  let drawerOpen = false;
-  const drawerBackdrop = createEl('div', 'fixed inset-0 z-30 bg-slate-900/40 dark:bg-black/60 hidden');
+  const drawerBackdrop = createEl('div', 'fixed top-12 inset-x-0 bottom-0 z-30 bg-slate-900/40 dark:bg-black/60 hidden');
   const panelSlot = createEl('div', 'shrink-0 h-full z-40 flex flex-col');
-  const focusedBar = createEl('div', 'hidden shrink-0 items-center justify-between gap-3 px-4 py-2.5 bg-white dark:bg-[#151a24] border-b border-slate-200/90 dark:border-slate-800');
+  const focusedBar = createEl(
+    'div',
+    'hidden shrink-0 items-center justify-between gap-3 px-4 py-2.5 bg-white dark:bg-[#151a24] border-b border-slate-200/90 dark:border-slate-800',
+  );
   const focusedText = createEl('div', 'text-xs font-semibold text-slate-700 dark:text-slate-200 truncate');
-  const showButton = createEl('button', 'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#0f6858] text-white dark:bg-teal-600 flex items-center gap-1.5 cursor-pointer');
+  const showButton = createEl(
+    'button',
+    'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#0f6858] text-white dark:bg-teal-600 flex items-center gap-1.5 cursor-pointer',
+  );
   showButton.type = 'button';
   showButton.append(createIcon(Eye, 13), createEl('span', '', 'Mostrar Preview 3D'));
   showButton.addEventListener('click', () => setViewport({ showPreviewPane: true }));
   focusedBar.append(focusedText, showButton);
 
   let thumbnails: ThumbnailRenderer | null = null;
-  const inspector: InspectorController = createInspector(agent, {
+  inspector = createInspector(agent, {
     onFeedback: showToast,
     onClosePanel: () => {
       drawerOpen = false;
       syncLayout();
     },
+    onClearSearch: () => topBar.clearSearch(),
     onRendered: () => scheduleThumbnails(),
     onFocusParameter: (key) => {
       const target = focusTargetForParameter(agent.getSnapshot().asset, key);
@@ -428,9 +661,28 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   inspector.element.classList.add('flex-1', 'min-h-0');
   panelSlot.append(focusedBar, inspector.element);
 
-  let showPreview = true;
   const syncLayout = (): void => {
     const desktop = window.matchMedia('(min-width: 1024px)').matches;
+    const isPlaying = agent.getSnapshot().viewport.playMode;
+    topBar.setVisible(showChrome);
+    restoreChromeButton.classList.toggle('hidden', showChrome);
+    restoreChromeButton.classList.toggle('flex', !showChrome);
+    topFloatPill.classList.toggle('hidden', !showChrome);
+    dock.classList.toggle('hidden', !showChrome);
+    bottomLeft.classList.toggle('hidden', !showChrome || isPlaying);
+    compass.setVisible(showChrome && !isPlaying);
+
+    if (!showChrome) {
+      viewportMain.classList.remove('hidden');
+      focusedBar.classList.add('hidden');
+      focusedBar.classList.remove('flex');
+      panelSlot.className = 'hidden';
+      drawerBackdrop.classList.add('hidden');
+      customizeButton.setAttribute('aria-expanded', 'false');
+      viewport?.setVisible(true);
+      return;
+    }
+
     viewportMain.classList.toggle('hidden', !showPreview);
     focusedBar.classList.toggle('hidden', showPreview);
     focusedBar.classList.toggle('flex', !showPreview);
@@ -438,10 +690,10 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       panelSlot.className = 'flex-1 min-w-0 h-full z-40 flex flex-col';
       drawerBackdrop.classList.add('hidden');
     } else if (desktop) {
-      panelSlot.className = 'w-[376px] shrink-0 h-full z-40 flex flex-col';
+      panelSlot.className = 'w-[392px] shrink-0 h-full z-40 flex flex-col';
       drawerBackdrop.classList.add('hidden');
     } else {
-      panelSlot.className = `w-[min(92vw,376px)] shrink-0 h-full z-40 fixed inset-y-0 right-0 flex flex-col transition-transform duration-200 ${drawerOpen ? 'shadow-2xl' : 'translate-x-full'}`;
+      panelSlot.className = `w-[min(92vw,392px)] shrink-0 z-40 fixed top-12 bottom-0 right-0 flex flex-col transition-transform duration-200 ${drawerOpen ? 'shadow-2xl' : 'translate-x-full'}`;
       drawerBackdrop.classList.toggle('hidden', !drawerOpen);
     }
     customizeButton.setAttribute('aria-expanded', String(drawerOpen));
@@ -456,48 +708,75 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     syncLayout();
   });
   window.addEventListener('resize', syncLayout);
-  shell.append(viewportMain, drawerBackdrop, panelSlot);
+  workspace.append(viewportMain, drawerBackdrop, panelSlot);
+  shell.appendChild(workspace);
   container.appendChild(shell);
 
   // ---- popovers ---------------------------------------------------------------------------------------------
   function closePopovers(): void {
     stylePopover.classList.add('hidden');
+    studioPopover.classList.add('hidden');
     inspectPopover.classList.add('hidden');
     filePopover.classList.add('hidden');
     animationPopover.classList.add('hidden');
     animationButton.setAttribute('aria-expanded', 'false');
     styleTrigger.setAttribute('aria-expanded', 'false');
+    studioTrigger.setAttribute('aria-expanded', 'false');
+    inspectTrigger.setAttribute('aria-expanded', 'false');
     fileTrigger.setAttribute('aria-expanded', 'false');
   }
-  const sectionTitle = (text: string): HTMLElement => createEl('div', 'px-1 pt-0.5 text-[10.5px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500', text);
-  const optionButton = (label: string, active: boolean, onClick: () => void, extra?: string, disabled = false): HTMLButtonElement => {
-    const button = createEl('button', `w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium flex items-center justify-between gap-2 transition-colors ${disabled ? 'text-slate-400 cursor-not-allowed' : 'cursor-pointer'} ${active ? 'bg-[#e6f4f0] dark:bg-teal-950/60 text-[#0f6858] dark:text-teal-300' : disabled ? '' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'}`);
+  const sectionTitle = (text: string): HTMLElement =>
+    createEl('div', 'px-1 pt-0.5 text-[10.5px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400', text);
+  const optionButton = (
+    label: string,
+    active: boolean,
+    onClick: () => void,
+    extra?: string,
+    disabled = false,
+    swatchColor?: string,
+  ): HTMLButtonElement => {
+    const button = createEl(
+      'button',
+      `w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium flex items-center justify-between gap-2 transition-colors ${disabled ? 'text-slate-400 cursor-not-allowed' : 'cursor-pointer'} ${active ? 'bg-[#e6f4f0] dark:bg-teal-950/60 text-[#0f6858] dark:text-teal-300' : disabled ? '' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'}`,
+    );
     button.type = 'button';
     button.setAttribute('role', 'menuitemradio');
     button.setAttribute('aria-checked', String(active));
     button.disabled = disabled;
-    button.append(createEl('span', '', label));
-    if (extra) button.appendChild(createEl('span', 'text-[10px] text-slate-400', extra));
+    const left = createEl('span', 'flex items-center gap-2 min-w-0');
+    if (swatchColor) {
+      const swatch = createEl('span', 'w-3 h-3 rounded-full border border-slate-300 dark:border-slate-600 shrink-0');
+      swatch.style.backgroundColor = swatchColor;
+      left.appendChild(swatch);
+    }
+    left.appendChild(createEl('span', 'truncate', label));
+    button.appendChild(left);
+    if (extra) button.appendChild(createEl('span', 'text-[10px] text-slate-500 dark:text-slate-400', extra));
     else if (active) button.appendChild(createIcon(Sparkles, 11));
     button.addEventListener('click', onClick);
     return button;
   };
-  /** Plays, pauses or resumes a clip; a new one starts from a closed, parked car. */
+
   const toggleClip = (name: string): void => {
     const { asset, pose } = agent.getSnapshot();
     if (pose.clip === name) {
       registry.dispatch('pose.set', { pose: { paused: !pose.paused } });
       return;
     }
-    const shut = Object.fromEntries(asset.metadata.pivots.filter((pivot) => pivot.role !== 'wheel-spin').map((pivot) => [pivot.id, 0]));
+    const shut = Object.fromEntries(
+      asset.metadata.pivots.filter((pivot) => pivot.role !== 'wheel-spin').map((pivot) => [pivot.id, 0]),
+    );
     registry.dispatch('pose.set', { pose: { clip: name, paused: false, wheelsSpinning: false, pivots: shut } });
   };
+
   const renderAnimationPopover = (): void => {
     const { asset, pose, viewport: settings } = agent.getSnapshot();
-    // Re-rendering destroys the focused button: keep keyboard users where they were.
     const focused = (document.activeElement as HTMLElement | null)?.dataset['key'];
     const rowButton = (key: string, label: string, icon: typeof Play, pressed: boolean, onClick: () => void): HTMLButtonElement => {
-      const button = createEl('button', `${ICON_BUTTON.replace('w-8 h-8', 'w-7 h-7')} shrink-0 ${pressed ? 'bg-[#e6f4f0] dark:bg-teal-950/70 text-[#0f6858] dark:text-teal-300' : ''}`);
+      const button = createEl(
+        'button',
+        `${ICON_BUTTON.replace('w-8 h-8', 'w-7 h-7')} shrink-0 ${pressed ? 'bg-[#e6f4f0] dark:bg-teal-950/70 text-[#0f6858] dark:text-teal-300' : ''}`,
+      );
       button.type = 'button';
       button.dataset['key'] = key;
       button.title = label;
@@ -514,14 +793,24 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       const looping = pose.loops[clip.name] === true;
       const row = createEl('div', 'flex items-center gap-1 pl-1');
       row.append(
-        createEl('span', `flex-1 min-w-0 truncate text-xs font-medium ${current ? 'text-[#0f6858] dark:text-teal-300' : 'text-slate-700 dark:text-slate-200'}`, clip.label),
-        rowButton(`loop-${clip.name}`, `Repetir em loop: ${clip.label}`, Repeat, looping, () => registry.dispatch('pose.set', { pose: { loops: { [clip.name]: !looping } } })),
-        rowButton(`play-${clip.name}`, `${playing ? 'Pausar' : 'Reproduzir'}: ${clip.label}`, playing ? Pause : Play, playing, () => toggleClip(clip.name)),
+        createEl(
+          'span',
+          `flex-1 min-w-0 truncate text-xs font-medium ${current ? 'text-[#0f6858] dark:text-teal-300' : 'text-slate-700 dark:text-slate-200'}`,
+          clip.label,
+        ),
+        rowButton(`loop-${clip.name}`, `Repetir em loop: ${clip.label}`, Repeat, looping, () =>
+          registry.dispatch('pose.set', { pose: { loops: { [clip.name]: !looping } } }),
+        ),
+        rowButton(`play-${clip.name}`, `${playing ? 'Pausar' : 'Reproduzir'}: ${clip.label}`, playing ? Pause : Play, playing, () =>
+          toggleClip(clip.name),
+        ),
       );
       animationPopover.appendChild(row);
     }
     animationPopover.appendChild(createEl('div', 'border-t border-slate-100 dark:border-slate-800'));
-    const follows = optionButton('Câmera gira com o carro', settings.cameraFollowsHeading, () => setViewport({ cameraFollowsHeading: !settings.cameraFollowsHeading }));
+    const follows = optionButton('Câmera gira com o carro', settings.cameraFollowsHeading, () =>
+      setViewport({ cameraFollowsHeading: !settings.cameraFollowsHeading }),
+    );
     follows.setAttribute('role', 'checkbox');
     follows.dataset['key'] = 'follow';
     animationPopover.appendChild(follows);
@@ -534,45 +823,99 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     }
     if (focused) animationPopover.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();
   };
+
   const renderStylePopover = (snapshot: SessionSnapshot): void => {
     stylePopover.replaceChildren(sectionTitle('Estilo artístico'));
     const list = createEl('div', 'space-y-0.5');
     for (const style of ARTISTIC_STYLES) {
-      list.appendChild(optionButton(style.label.replace(' (planejado)', ''), snapshot.recipe.style === style.id, () => {
-        closePopovers();
-        registry.dispatch('recipe.patch', { style: style.id });
-      }, style.isImplemented ? undefined : 'Em breve', !style.isImplemented));
+      list.appendChild(
+        optionButton(
+          style.label.replace(' (planejado)', ''),
+          snapshot.recipe.style === style.id,
+          () => {
+            closePopovers();
+            registry.dispatch('recipe.patch', { style: style.id });
+          },
+          style.isImplemented ? undefined : 'Em breve',
+          !style.isImplemented,
+        ),
+      );
     }
-    stylePopover.append(list, createEl('div', 'border-t border-slate-100 dark:border-slate-800'), sectionTitle('Fundo do viewport'));
-    const grid = createEl('div', 'grid grid-cols-2 gap-1');
-    for (const background of VIEWPORT_BACKGROUNDS) {
-      const button = optionButton(background.label, snapshot.viewport.background === background.id, () => setViewport({ background: background.id }));
-      grid.appendChild(button);
-    }
-    stylePopover.appendChild(grid);
+    stylePopover.appendChild(list);
   };
+
+  const renderStudioPopover = (snapshot: SessionSnapshot): void => {
+    studioPopover.replaceChildren(sectionTitle('Fundo do viewport'));
+    const list = createEl('div', 'space-y-0.5');
+    for (const background of VIEWPORT_BACKGROUNDS) {
+      list.appendChild(
+        optionButton(
+          background.label,
+          snapshot.viewport.background === background.id,
+          () => {
+            closePopovers();
+            setViewport({ background: background.id });
+          },
+          undefined,
+          false,
+          background.hexColor,
+        ),
+      );
+    }
+    studioPopover.appendChild(list);
+  };
+
+  const overlayToggleButton = (label: string, active: boolean, onClick: () => void): HTMLButtonElement => {
+    const button = createEl(
+      'button',
+      `w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${active ? 'bg-[#e6f4f0] dark:bg-teal-950/60 text-[#0f6858] dark:text-teal-300' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'}`,
+    );
+    button.type = 'button';
+    button.setAttribute('role', 'menuitemcheckbox');
+    button.setAttribute('aria-checked', String(active));
+    button.appendChild(createEl('span', 'truncate', label));
+    const track = createEl(
+      'span',
+      `w-7 h-4 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${active ? 'bg-[#0f6858] dark:bg-teal-500 justify-end' : 'bg-slate-300 dark:bg-slate-600 justify-start'}`,
+    );
+    track.setAttribute('aria-hidden', 'true');
+    track.appendChild(createEl('span', 'w-3 h-3 rounded-full bg-white shadow-xs'));
+    button.appendChild(track);
+    button.addEventListener('click', onClick);
+    return button;
+  };
+
   const renderInspectPopover = (snapshot: SessionSnapshot): void => {
+    const focusedKey = (document.activeElement as HTMLElement | null)?.dataset['overlayKey'];
     inspectPopover.replaceChildren(sectionTitle('Ângulos de câmera'));
     const cameras = createEl('div', 'grid grid-cols-3 gap-1');
     for (const preset of CAMERA_PRESETS) {
-      const button = createEl('button', 'px-2 py-1.5 rounded-lg text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer', preset.label);
+      const button = createEl(
+        'button',
+        'px-2 py-1.5 rounded-lg text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer',
+        preset.label,
+      );
       button.type = 'button';
+      button.setAttribute('role', 'menuitem');
       button.addEventListener('click', () => viewport?.setCameraPreset(preset.id));
       cameras.appendChild(button);
     }
     inspectPopover.append(cameras, createEl('div', 'border-t border-slate-100 dark:border-slate-800'), sectionTitle('Overlays de inspeção'));
     const overlays = [
+      { key: 'showInspectionPoints', label: 'Pontos de inspeção' },
       { key: 'showBounds', label: 'Bounds (caixa)' },
       { key: 'showPivots', label: 'Pivôs de giro/esterço' },
       { key: 'showSockets', label: 'Sockets dos módulos' },
     ] as const;
     for (const overlay of overlays) {
       const active = snapshot.viewport[overlay.key];
-      const button = optionButton(overlay.label, active, () => setViewport({ [overlay.key]: !active }));
-      button.setAttribute('role', 'menuitemcheckbox');
+      const button = overlayToggleButton(overlay.label, active, () => setViewport({ [overlay.key]: !active }));
+      button.dataset['overlayKey'] = overlay.key;
       inspectPopover.appendChild(button);
     }
+    if (focusedKey) inspectPopover.querySelector<HTMLElement>(`[data-overlay-key="${focusedKey}"]`)?.focus();
   };
+
   const toggleMenu = (popover: HTMLElement, render?: () => void, trigger?: HTMLElement): void => {
     const wasHidden = popover.classList.contains('hidden');
     closePopovers();
@@ -581,6 +924,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     popover.classList.remove('hidden');
     trigger?.setAttribute('aria-expanded', 'true');
   };
+
   animationButton.addEventListener('click', (event) => {
     event.stopPropagation();
     toggleMenu(animationPopover, renderAnimationPopover, animationButton);
@@ -589,21 +933,35 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     event.stopPropagation();
     toggleMenu(stylePopover, () => renderStylePopover(agent.getSnapshot()), styleTrigger);
   });
+  studioTrigger.addEventListener('click', (event) => {
+    event.stopPropagation();
+    toggleMenu(studioPopover, () => renderStudioPopover(agent.getSnapshot()), studioTrigger);
+  });
   inspectTrigger.addEventListener('click', (event) => {
     event.stopPropagation();
-    toggleMenu(inspectPopover, () => renderInspectPopover(agent.getSnapshot()));
+    toggleMenu(inspectPopover, () => renderInspectPopover(agent.getSnapshot()), inspectTrigger);
   });
   fileTrigger.addEventListener('click', (event) => {
     event.stopPropagation();
     toggleMenu(filePopover, undefined, fileTrigger);
   });
+
   const onDocumentClick = (event: MouseEvent): void => {
     const target = event.target as Node | null;
-    if (target && !styleWrap.contains(target) && !inspectWrap.contains(target) && !fileWrap.contains(target) && !animationWrap.contains(target)) closePopovers();
+    if (
+      target &&
+      !styleWrap.contains(target) &&
+      !studioWrap.contains(target) &&
+      !inspectWrap.contains(target) &&
+      !fileWrap.contains(target) &&
+      !animationWrap.contains(target)
+    ) {
+      closePopovers();
+    }
   };
   document.addEventListener('click', onDocumentClick);
 
-  // ---- viewport, thumbnails and state sync ------------------------------------------------------------------
+  // ---- viewport, compass, thumbnails and state sync ---------------------------------------------------------
   viewport = createViewportOrFallback(
     canvasHost,
     () => void registry.dispatch('pose.set', { pose: { clip: null } }),
@@ -611,7 +969,16 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       speed.textContent = `${Math.round(Math.abs(metersPerSecond) * 3.6)} km/h`;
     },
   );
+  const stopCompass = viewport.onAzimuthChange((radians) => compass.setAzimuth(radians));
   thumbnails = createThumbnailsOrNull();
+
+  const exitInspection = (restoreFocus = false): void => {
+    registry.dispatch('session.inspect', { areaId: null });
+    viewport?.reframe();
+    if (restoreFocus) inspectionPointsButton.focus();
+  };
+  const inspectionOverlay = createInspectionOverlay({ registry, getViewport: () => viewport, onExitInspection: exitInspection });
+  viewportMain.appendChild(inspectionOverlay.element);
 
   const presetsRendered = new Set<string>();
   const scheduleThumbnails = (): void => {
@@ -620,7 +987,6 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     if (!renderer) return;
     const current = agent.getSnapshot();
     const tasks: { delay: number; run: () => void }[] = [];
-    // Prioritize visible part cards on the active tab first.
     for (const card of inspector.listPartCards()) {
       tasks.push({
         delay: 48,
@@ -629,11 +995,19 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
           if (!key || renderer.getCached(key)) return;
           const preview = registry.dispatch<PartPreview>('part.preview', card);
           if (!preview.ok || !preview.data || preview.data.parts.length === 0) return;
-          inspector.setPartThumbnail(card.key, card.value, renderer.render({ cacheKey: preview.data.cacheKey, view: preview.data.view, style: current.recipe.style, parts: preview.data.parts }));
+          inspector.setPartThumbnail(
+            card.key,
+            card.value,
+            renderer.render({
+              cacheKey: preview.data.cacheKey,
+              view: preview.data.view,
+              style: current.recipe.style,
+              parts: preview.data.parts,
+            }),
+          );
         },
       });
     }
-    // Only render preset thumbnails when preset stages are actually present in the DOM (Models tab).
     if (inspector.element.querySelector('[data-thumb-key]')) {
       for (const preset of registry.dispatch<{ presets: readonly { id: string }[] }>('preset.list').data?.presets ?? []) {
         if (presetsRendered.has(preset.id)) continue;
@@ -641,11 +1015,24 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
           delay: 160,
           run: () => {
             if (!inspector.element.querySelector('[data-thumb-key]')) return;
-            const result = registry.dispatch<{ cacheKey: string; style: typeof current.recipe.style; parts: readonly AssetPart[] }>('preset.preview', { presetId: preset.id });
+            const result = registry.dispatch<{
+              cacheKey: string;
+              style: typeof current.recipe.style;
+              parts: readonly AssetPart[];
+            }>('preset.preview', { presetId: preset.id });
             if (!result.ok || !result.data) return;
             presetsRendered.add(preset.id);
             const cached = renderer.getCached(result.data.cacheKey);
-            const url = cached ?? renderer.render({ cacheKey: result.data.cacheKey, view: 'three-quarter', style: result.data.style, parts: result.data.parts, width: 200, height: 150 });
+            const url =
+              cached ??
+              renderer.render({
+                cacheKey: result.data.cacheKey,
+                view: 'three-quarter',
+                style: result.data.style,
+                parts: result.data.parts,
+                width: 200,
+                height: 150,
+              });
             inspector.setPresetThumbnail(preset.id, url);
           },
         });
@@ -658,7 +1045,6 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       next.run();
       if (tasks.length > 0) queueTimer = window.setTimeout(step, tasks[0]?.delay ?? 60);
     };
-    // Defer start so the 3D viewport frame and smooth camera glide render first without contention.
     queueTimer = window.setTimeout(step, 320);
   };
 
@@ -668,42 +1054,97 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   let lastPreset: string | null | undefined;
   let lastPoseRef: SessionSnapshot['pose'] | null = null;
   let lastErrorRef: readonly Diagnostic[] | null = null;
+  let lastInspectedAreaId: string | null = null;
+
+  const setActiveButton = (button: HTMLElement, on: boolean): void => {
+    for (const token of ['bg-[#e6f4f0]', 'dark:bg-teal-950/70', 'text-[#0f6858]', 'dark:text-teal-300']) {
+      button.classList.toggle(token, on);
+    }
+    button.setAttribute('aria-pressed', String(on));
+  };
+
   const sync = (snapshot: SessionSnapshot): void => {
+    document.documentElement.classList.toggle('dark', snapshot.viewport.theme === 'dark');
+    topBar.update(snapshot);
+
     undo.disabled = !snapshot.canUndo;
     redo.disabled = !snapshot.canRedo;
-    styleLabel.textContent = ARTISTIC_STYLES.find((style) => style.id === snapshot.recipe.style)?.label ?? snapshot.recipe.style;
-    const active = (button: HTMLElement, on: boolean): void => {
-      for (const token of ['bg-[#e6f4f0]', 'dark:bg-teal-950/70', 'text-[#0f6858]', 'dark:text-teal-300']) button.classList.toggle(token, on);
-      button.setAttribute('aria-pressed', String(on));
-    };
-    active(autoRotateButton, snapshot.viewport.autoRotate);
-    active(gridButton, snapshot.viewport.showGrid);
-    active(wireButton, snapshot.viewport.showWireframe);
-    active(inspectTrigger, snapshot.viewport.showBounds || snapshot.viewport.showPivots || snapshot.viewport.showSockets);
-    if (showPreview !== snapshot.viewport.showPreviewPane) {
+    styleLabel.textContent =
+      ARTISTIC_STYLES.find((style) => style.id === snapshot.recipe.style)?.label ?? snapshot.recipe.style;
+    studioLabel.textContent =
+      VIEWPORT_BACKGROUNDS.find((bg) => bg.id === snapshot.viewport.background)?.label ?? snapshot.viewport.background;
+
+    const isPlaying = snapshot.viewport.playMode;
+    const isOrtho = !isPlaying && snapshot.viewport.cameraProjection === 'orthographic';
+    projectionLabel.textContent = isPlaying ? 'Perspectiva' : isOrtho ? 'Ortográfica' : 'Perspectiva / Orto';
+    projectionButton.disabled = isPlaying;
+    projectionButton.classList.toggle('opacity-45', isPlaying);
+    projectionButton.classList.toggle('pointer-events-none', isPlaying);
+    projectionButton.title = isPlaying
+      ? 'No modo Dirigir a câmera usa Perspectiva'
+      : 'Alternar projeção Perspectiva / Ortográfica';
+    setActiveButton(projectionButton, isOrtho);
+
+    setActiveButton(panButton, snapshot.viewport.navigationTool === 'pan');
+    setActiveButton(orbitButton, snapshot.viewport.navigationTool === 'orbit');
+    setActiveButton(autoRotateButton, snapshot.viewport.autoRotate);
+    setActiveButton(gridButton, snapshot.viewport.showGrid);
+    setActiveButton(wireButton, snapshot.viewport.showWireframe);
+    setActiveButton(inspectionPointsButton, snapshot.viewport.showInspectionPoints);
+    setActiveButton(inspectTrigger, snapshot.viewport.showBounds || snapshot.viewport.showPivots || snapshot.viewport.showSockets);
+
+    if (showPreview !== snapshot.viewport.showPreviewPane || showChrome !== snapshot.viewport.showChrome) {
       showPreview = snapshot.viewport.showPreviewPane;
+      showChrome = snapshot.viewport.showChrome;
       syncLayout();
     }
+
     viewport?.applySettings(snapshot.viewport);
     viewport?.setPose(snapshot.pose);
     syncPlayMode(snapshot.viewport.playMode);
     syncAnimationButton();
     if (!animationPopover.classList.contains('hidden')) renderAnimationPopover();
+    if (!studioPopover.classList.contains('hidden')) renderStudioPopover(snapshot);
+    if (!stylePopover.classList.contains('hidden')) renderStylePopover(snapshot);
+
     const asset = snapshot.asset;
-    triMetric.value.textContent = asset.metrics.triangleCount.toLocaleString('pt-BR');
-    partsMetric.value.textContent = String(asset.metrics.partCount);
-    sizeMetric.value.textContent = formatBytes(meshBytes(asset.parts));
     focusedText.textContent = `${asset.metrics.triangleCount.toLocaleString('pt-BR')} tris · ${asset.metrics.partCount} peças · ${formatBytes(meshBytes(asset.parts))}`;
     if (!inspectPopover.classList.contains('hidden')) renderInspectPopover(snapshot);
+
     const revisionChanged = snapshot.revision !== lastRevision;
     if (revisionChanged) {
       const initial = lastRevision === -1;
-      const reframe = initial || lastFamily !== snapshot.recipe.generatorId || (snapshot.recipe.presetId !== undefined && snapshot.recipe.presetId !== lastPreset);
+      const reframe =
+        initial ||
+        lastFamily !== snapshot.recipe.generatorId ||
+        (snapshot.recipe.presetId !== undefined && snapshot.recipe.presetId !== lastPreset);
       lastRevision = snapshot.revision;
       lastFamily = snapshot.recipe.generatorId;
       lastPreset = snapshot.recipe.presetId;
       viewport?.setAsset(asset, reframe);
     }
+    const inspectionJustChanged = snapshot.inspectedAreaId !== lastInspectedAreaId;
+    if (inspectionJustChanged || (revisionChanged && snapshot.inspectedAreaId !== null)) {
+      const inspectedArea = snapshot.inspectedAreaId
+        ? deriveInspectionAreas(asset).find((area) => area.id === snapshot.inspectedAreaId)
+        : undefined;
+      if (inspectedArea) {
+        viewport?.setHighlightedParts(inspectedArea.partIds);
+        // A new asset keeps the same inspected area: re-highlight without yanking the camera again.
+        if (inspectionJustChanged) {
+          viewport?.focusRegion({
+            center: inspectedArea.focus.center,
+            radius: inspectedArea.focus.radius,
+            direction: inspectedArea.normal,
+            distanceMultiplier: 1.75,
+          });
+        }
+      } else {
+        viewport?.setHighlightedParts([]);
+      }
+    }
+    lastInspectedAreaId = snapshot.inspectedAreaId;
+    inspectionOverlay.sync(snapshot);
     if (revisionChanged || snapshot.pose !== lastPoseRef || errors !== lastErrorRef) {
       lastPoseRef = snapshot.pose;
       lastErrorRef = errors;
@@ -723,21 +1164,38 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   syncLayout();
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    const mod = event.metaKey || event.ctrlKey;
+    if (mod && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      if (!agent.getSnapshot().viewport.showChrome) setViewport({ showChrome: true });
+      topBar.focusSearch();
+      return;
+    }
     if (event.key === 'Escape') {
+      if (about.isOpen()) {
+        about.close();
+        return;
+      }
       closePopovers();
       if (agent.getSnapshot().viewport.playMode) setPlayMode(false);
+      else if (!agent.getSnapshot().viewport.showChrome) setViewport({ showChrome: true });
+      else if (agent.getSnapshot().inspectedAreaId !== null) exitInspection();
       return;
     }
     const target = event.target as HTMLElement | null;
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-    if (agent.getSnapshot().viewport.playMode && DRIVE_KEYS[event.code] && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      // Also stops arrows from scrolling and Space from pressing buttons.
+    if (!mod && !event.altKey && event.key === '/') {
+      event.preventDefault();
+      if (!agent.getSnapshot().viewport.showChrome) setViewport({ showChrome: true });
+      topBar.focusSearch();
+      return;
+    }
+    if (agent.getSnapshot().viewport.playMode && DRIVE_KEYS[event.code] && !mod && !event.altKey) {
       event.preventDefault();
       held.add(event.code);
       sendDriveInput();
       return;
     }
-    const mod = event.metaKey || event.ctrlKey;
     if (mod && event.key.toLowerCase() === 'z') {
       event.preventDefault();
       registry.dispatch(event.shiftKey ? 'session.redo' : 'session.undo');
@@ -748,6 +1206,10 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       viewport?.reframe();
     } else if (!mod && !event.altKey && event.key.toLowerCase() === 'v') {
       setViewport({ showPreviewPane: !agent.getSnapshot().viewport.showPreviewPane });
+    } else if (!mod && !event.altKey && event.key.toLowerCase() === 'p') {
+      toggleInspectionPoints(true);
+    } else if (!mod && !event.altKey && event.key.toLowerCase() === 'u') {
+      setViewport({ showChrome: !agent.getSnapshot().viewport.showChrome });
     }
   };
   window.addEventListener('keydown', onKeyDown);
@@ -760,8 +1222,12 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onDriveKeyUp);
     window.removeEventListener('blur', releaseKeys);
+    stopCompass();
     stopObserving();
     unsubscribe();
+    about.dispose();
+    topBar.dispose();
+    inspectionOverlay.dispose();
     thumbnails?.dispose();
     viewport?.dispose();
   };

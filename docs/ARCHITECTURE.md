@@ -17,6 +17,8 @@ src/
   core/
     agent-api.ts           registro de comandos injetável (sem handlers)
     diagnostics.ts         inspeção geométrica
+    inspection-areas.ts    áreas de inspeção diegéticas derivadas do contrato
+    part-bounds.ts         caixas de peças compartilhadas entre foco e inspeção
     geometry/              mesh-math (builder, normais, espelho, rotações)
     random/                PRNG FNV-1a + Mulberry32
     materials/             ruído e receitas de textura (CPU, ADR-02)
@@ -30,7 +32,7 @@ src/
   export/                  glb (com texturas), serialize
   agent/commands.ts        handlers dos comandos (sessão transacional, undo/redo)
   rendering/               material-factory, mesh-adapter, viewport, thumbnails
-  ui/                      shell, inspector, part-card-grid, part-icons, dom, random-seed (semente nova do "Aleatório")
+  ui/                      shell, top-bar, studio-search, compass, inspector, inspection-overlay, camera-focus, part-card-grid, part-icons, dom, random-seed (semente nova do "Aleatório")
 tests/                     *.test.ts (node --test via tsx)
 ```
 
@@ -69,17 +71,23 @@ Comandos que mudam a receita são transacionais: validam, geram, inspecionam e s
 
 ## Interface
 
-Referência: demo do PropCraft (https://raillen.com/propcraft/) e `src/ui/` do repositório. Tokens e classes foram copiados de lá (`src/styles.css`, constantes `FLOAT_CARD`, `FLOAT_BUTTON`, `ICON_BUTTON` em `src/ui/dom.ts`).
+Base visual derivada dos tokens do PropCraft (`src/styles.css`, constantes `FLOAT_CARD`, `FLOAT_BUTTON`, `ICON_BUTTON` em `src/ui/dom.ts`), evoluída para o layout dedicado do VehicleCraft Studio:
 
 | Região | Arquivo | Conteúdo |
 | --- | --- | --- |
-| Viewport em tela cheia | `rendering/viewport/viewport.ts` | ciclorama + névoa, grade, sombra de contato, 3 luzes; zoom, enquadrar, giro automático, wireframe, ângulos, overlays (bounds, pivôs, sockets) |
-| Pílulas superiores | `ui/shell.ts` | marca + métricas (tris, peças, malha), Ocultar 3D, desfazer/refazer, estilo + fundo, tema claro/escuro |
-| Barra inferior esquerda | `ui/shell.ts` | câmera e visualização |
-| Dock inferior direita | `ui/shell.ts` | Aleatório (semente nova a cada clique, `ui/random-seed.ts`) e menu Arquivo (GLB, receita JSON, importar) |
-| Painel "Personalização" | `ui/inspector.ts` | abas Modelos / Geometria / Estrutura / Aparência; seções colapsáveis com sortear e travar; linhas com travar e restaurar; banner de erros com "Como resolver"; inspeção técnica |
-| Cards de parte | `ui/part-card-grid.ts` | mesmo desenho dos "Modelos prontos"; teclado e rótulos (ADR-07) |
+| Barra superior fixa (`h-12`) | `ui/top-bar.ts` | marca + versão, métricas inline (tris, peças, malha), busca ao vivo (`Ctrl+K` / `/`), `Restaurar`, ajuda (`?`), alternador de tema (`☀️/🌙`) e CTA `Exportar 3D` (GLB) |
+| Busca pura determinística | `ui/studio-search.ts` | normalização NFD e busca ranqueada em presets e parâmetros visíveis da família |
+| Viewport em tela cheia | `rendering/viewport/viewport.ts` | ciclorama + névoa, grade, sombra de contato, 3 luzes; projeção `Perspectiva / Orto`, ferramenta `Orbit / Pan`, azimute para bússola, captura PNG (`renderer.render + toBlob`), projeção por quadro e realce emissivo de inspeção, overlays (`bounds`, `pivôs`, `sockets`) |
+| Bússola `N / E / S / W` | `ui/compass.ts` | mostrador SVG sincronizado ao azimute da câmera com botões cardeais acessíveis |
+| Pílula superior do viewport | `ui/shell.ts` | desfazer/refazer, `Ocultar UI` (`U`/`Esc` para restaurar), `Estilo ▾`, `Estúdio ▾` (fundos) e `Perspectiva / Orto` |
+| Barra inferior esquerda | `ui/shell.ts` | grupos com divisores: navegação (`Pan`/`Orbit`), zoom/enquadrar (`−`/`+`/`F`), captura/movimento (`PNG`, `Animações`, `Rotação automática`) e visualização (`Grade`, `Wireframe`, `Pontos de inspeção`, `Ângulos e overlays`) |
+| Dock inferior direito | `ui/shell.ts` | `Dirigir`, `Aleatório` (semente nova a cada clique, `ui/random-seed.ts`), `Arquivo ▾` (GLB, JSON, importar) e `Personalizar` no mobile |
+| Painel "Personalização" | `ui/inspector.ts` | cabeçalho fixo, 5 abas (`Modelos`, `Carroceria`, `Equipamentos`, `Pintura`, `Animação`), busca ao vivo + chips de filtro em `Modelos`, seções colapsáveis com sortear/travar, foco por parâmetro e inspeção técnica |
+| Cards de parte | `ui/part-card-grid.ts` | grade de cards com miniatura offscreen, teclado e rótulos (ADR-07) |
+| Pontos de inspeção | `ui/inspection-overlay.ts` | pontos diegéticos de 24 px sobre as peças (âncoras de `core/inspection-areas.ts`, projetadas por quadro pelo viewport), rótulo no hover/foco e menu Inspecionar/Abrir·Fechar; toggle `Pontos` na barra inferior (`P`), switch "Pontos de inspeção" no menu *Overlays de inspeção* (`session.setViewport` → `showInspectionPoints`) |
 
-Diferenças deliberadas em relação ao PropCraft: escolha de **parte** do veículo é grade de cards (o PropCraft usa dropdown); enums que não são parte usam rádio segmentado; abas agrupam as camadas de parâmetros do ADR-01 (Geometria = dimensões e carroceria, Estrutura = rodas, luzes, vidros, motorização e detalhes, Aparência = materiais, desgaste, universais e pivô). Ainda ausentes: "Salvar preset" do usuário, exportar OBJ e Viewer HTML.
+Diferenças deliberadas em relação ao PropCraft: barra superior dedicada com busca e `Exportar 3D`, bússola e alternância `Perspectiva / Orto` + `Pan / Orbit` + captura PNG + `Ocultar UI`, escolha de **parte** em grade de cards (o PropCraft usa dropdown), enums em rádio segmentado e 5 abas agrupando as camadas do ADR-01 + pose/animações. Ainda ausentes: "Salvar preset" do usuário, exportar OBJ e Viewer HTML.
 
 Configurações de exibição (`session.setViewport`) ficam fora da receita e do histórico.
+
+**Pontos de inspeção diegéticos.** `core/inspection-areas.ts` deriva as áreas só do contrato (`deriveInspectionAreas`, sem DOM/Three/famílias): uma por pivô que abre (`door-hinge`, `hood-hinge`, `trunk-hinge`, `hatch-hinge`, `tailgate-hinge`, `sunroof-slide`, com `openValue` = limite superior), uma por `wheel-spin` e áreas por tag (`headlamp`, `taillamp`, `mirror`, `grille`, `exhaust`, `fuel-port`, `charge-port`) para peças ainda não cobertas por um pivô — por isso o retrovisor, que viaja no pivô da porta, não ganha ponto próprio. A âncora fica na face externa da caixa da área (eixo dominante do deslocamento em relação ao centro do veículo, normalizado pela meia-extensão, mais 0,02 m), calculada na pose de repouso. Comandos: `asset.getInspectionAreas` lista as áreas; `session.inspect { areaId | null }` guarda `inspectedAreaId` no snapshot (área desconhecida → `INSPECTION_AREA_NOT_FOUND`; área que some com a troca de asset volta a `null`); Abrir/Fechar reutiliza `pose.set` com `openValue`/`0`. Ao inspecionar, o shell foca a área (`focusRegion` com centro, raio e normal), realça as peças (`setHighlightedParts`, emissive do acento por material clonado) e mostra o chip "Sair da inspeção (Esc)". O viewport projeta as âncoras por quadro somente quando a câmera (ou a raiz do carro) muda, escondendo ponto atrás da câmera, fora da tela, de costas para ela ou durante órbita rápida; em modo de pilotagem o overlay some.

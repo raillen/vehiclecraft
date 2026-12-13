@@ -3,32 +3,50 @@ export type ViewportBackgroundId = 'light-cyclorama' | 'studio-dark' | 'slate-ne
 
 export type CameraPresetId = 'three-quarter' | 'front' | 'side' | 'back' | 'top';
 
+export type CameraProjectionMode = 'perspective' | 'orthographic';
+
+export type NavigationToolMode = 'orbit' | 'pan';
+
+export type StudioThemeId = 'light' | 'dark';
+
 export interface ViewportSettings {
   readonly showPreviewPane: boolean;
+  /** Shows the full studio chrome (top bar, inspector, toolbars). False leaves only 3D + restore pill. */
+  readonly showChrome: boolean;
   readonly showGrid: boolean;
   readonly showWireframe: boolean;
   readonly showBounds: boolean;
   readonly showPivots: boolean;
   readonly showSockets: boolean;
+  /** Diegetic inspection points floating over the viewport parts. */
+  readonly showInspectionPoints: boolean;
   readonly autoRotate: boolean;
   /** While an animation drives the vehicle: the camera turns with its heading (off = it only follows). */
   readonly cameraFollowsHeading: boolean;
   /** Driving on the circuit instead of the studio (ADR-18). */
   readonly playMode: boolean;
   readonly background: ViewportBackgroundId;
+  readonly cameraProjection: CameraProjectionMode;
+  readonly navigationTool: NavigationToolMode;
+  readonly theme: StudioThemeId;
 }
 
 export const DEFAULT_VIEWPORT_SETTINGS: ViewportSettings = {
   showPreviewPane: true,
+  showChrome: true,
   showGrid: true,
   showWireframe: false,
   showBounds: false,
   showPivots: false,
   showSockets: false,
+  showInspectionPoints: true,
   autoRotate: false,
   cameraFollowsHeading: true,
   playMode: false,
   background: 'light-cyclorama',
+  cameraProjection: 'perspective',
+  navigationTool: 'orbit',
+  theme: 'light',
 };
 
 export interface BackgroundPreset {
@@ -57,7 +75,7 @@ export const CAMERA_PRESETS: readonly { readonly id: CameraPresetId; readonly la
   { id: 'top', label: 'Topo', direction: [0, 1, 0.001] },
 ];
 
-const BOOLEAN_KEYS = ['showPreviewPane', 'showGrid', 'showWireframe', 'showBounds', 'showPivots', 'showSockets', 'autoRotate', 'cameraFollowsHeading', 'playMode'] as const;
+const BOOLEAN_KEYS = ['showPreviewPane', 'showChrome', 'showGrid', 'showWireframe', 'showBounds', 'showPivots', 'showSockets', 'showInspectionPoints', 'autoRotate', 'cameraFollowsHeading', 'playMode'] as const;
 
 /** Validates a partial patch at the command boundary; returns an error string or the merged settings. */
 export function mergeViewportSettings(current: ViewportSettings, patch: Record<string, unknown>): ViewportSettings | string {
@@ -67,6 +85,18 @@ export function mergeViewportSettings(current: ViewportSettings, patch: Record<s
       if (typeof value !== 'boolean') return `"${key}" precisa ser verdadeiro ou falso.`;
     } else if (key === 'background') {
       if (!VIEWPORT_BACKGROUNDS.some((background) => background.id === value)) return `Fundo "${String(value)}" não existe.`;
+    } else if (key === 'cameraProjection') {
+      if (value !== 'perspective' && value !== 'orthographic') {
+        return `Projeção "${String(value)}" não existe. Use "perspective" ou "orthographic".`;
+      }
+    } else if (key === 'navigationTool') {
+      if (value !== 'orbit' && value !== 'pan') {
+        return `Ferramenta de navegação "${String(value)}" não existe. Use "orbit" ou "pan".`;
+      }
+    } else if (key === 'theme') {
+      if (value !== 'light' && value !== 'dark') {
+        return `Tema "${String(value)}" não existe. Use "light" ou "dark".`;
+      }
     } else {
       return `A configuração "${key}" não existe.`;
     }

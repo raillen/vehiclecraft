@@ -127,7 +127,7 @@ LOD0 = detalhe completo; LOD1 ≈ metade dos segmentos; LOD2 ≈ um quarto e sem
 
 ## 10. Comandos (UI é cliente)
 
-Todo controle e toda escolha existem como comando em `src/agent/commands.ts`: `catalog.list`, `family.describe`, `recipe.create|validate|patch|randomize|import`, `part.listChoices|select|preview|previewKey`, `preset.list|apply|preview`, `asset.inspect|getParts|getPivots|getSockets|export`, `pose.get|set|reset`, `session.getState|setViewport|resetParameters|undo|redo`. A pose (aberturas, luzes, giro, clipe em reprodução e loop) é estado de sessão: não entra na receita nem no histórico (ADR-09). Cada comando tem teste de sucesso e de erro (`tests/commands.test.ts` falha se faltar).
+Todo controle e toda escolha existem como comando em `src/agent/commands.ts`: `catalog.list`, `family.describe`, `recipe.create|validate|patch|randomize|import`, `part.listChoices|select|preview|previewKey`, `preset.list|apply|preview`, `asset.inspect|getInspectionAreas|getParts|getPivots|getSockets|export`, `pose.get|set|reset`, `session.getState|inspect|setViewport|resetParameters|undo|redo`. A pose (aberturas, luzes, giro, clipe em reprodução e loop) e a área inspecionada (`session.inspect`) são estado de sessão: não entram na receita nem no histórico (ADR-09). Cada comando tem teste de sucesso e de erro (`tests/commands.test.ts` falha se faltar).
 
 ## 11. Como adicionar uma família (resumo; detalhe na skill `vehicle-family-authoring`)
 

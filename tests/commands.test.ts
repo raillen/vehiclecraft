@@ -24,6 +24,8 @@ const SUCCESS: Readonly<Record<string, Case>> = {
   'asset.getParts': { input: { tag: 'wheel' } },
   'asset.getPivots': { input: { role: 'wheel-steer' } },
   'asset.getSockets': { input: { kind: 'lamp' } },
+  'asset.getInspectionAreas': {},
+  'session.inspect': { input: { areaId: 'hood' } },
   'asset.export': { input: { format: 'glb' } },
   'session.getState': {},
   'pose.get': {},
@@ -59,6 +61,8 @@ const FAILURE: Readonly<Record<string, unknown>> = {
   'asset.getParts': { tag: 42 },
   'asset.getPivots': { role: 7 },
   'asset.getSockets': { kind: false },
+  'asset.getInspectionAreas': 42,
+  'session.inspect': { areaId: 'area-que-nao-existe' },
   'asset.export': { format: 'fbx' },
   'session.undo': undefined,
   'session.redo': undefined,
@@ -127,15 +131,45 @@ describe('command registry', () => {
   it('session.setViewport never touches the recipe or the undo history, and rejects unknown settings', () => {
     const agent = createStudioAgent();
     const before = agent.getSnapshot();
-    assert.ok(agent.registry.dispatch('session.setViewport', { viewport: { showWireframe: true, background: 'warm-atelier' } }).ok);
+    assert.deepEqual(
+      [before.viewport.cameraProjection, before.viewport.navigationTool, before.viewport.showChrome, before.viewport.theme, before.viewport.showPreviewPane],
+      ['perspective', 'orbit', true, 'light', true],
+    );
+    assert.ok(
+      agent.registry.dispatch('session.setViewport', {
+        viewport: {
+          showWireframe: true,
+          background: 'warm-atelier',
+          cameraProjection: 'orthographic',
+          navigationTool: 'pan',
+          showChrome: false,
+          theme: 'dark',
+        },
+      }).ok,
+    );
     const after = agent.getSnapshot();
     assert.equal(after.viewport.showWireframe, true);
     assert.equal(after.viewport.background, 'warm-atelier');
+    assert.equal(after.viewport.cameraProjection, 'orthographic');
+    assert.equal(after.viewport.navigationTool, 'pan');
+    assert.equal(after.viewport.showChrome, false);
+    assert.equal(after.viewport.theme, 'dark');
     assert.equal(after.recipe, before.recipe);
     assert.equal(after.canUndo, false);
-    for (const bad of [{ viewport: { nope: true } }, { viewport: { background: 'neon' } }, { viewport: 'x' }]) {
-      assert.equal(agent.registry.dispatch('session.setViewport', bad).ok, false);
+    for (const bad of [
+      { viewport: { nope: true } },
+      { viewport: { background: 'neon' } },
+      { viewport: { cameraProjection: 'isometric' } },
+      { viewport: { navigationTool: 'zoom' } },
+      { viewport: { showChrome: 'nao' } },
+      { viewport: { theme: 'sepia' } },
+      { viewport: 'x' },
+    ]) {
+      const rejected = agent.registry.dispatch('session.setViewport', bad);
+      assert.equal(rejected.ok, false);
+      assert.ok(rejected.diagnostics.every((d) => d.message.length > 0));
     }
+    assert.deepEqual(agent.getSnapshot().viewport, after.viewport);
   });
 
   it('session.resetParameters restores unlocked parameters, keeps locked ones, seed and LOD', () => {
