@@ -4,6 +4,31 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## Não publicada — 12–13/12/2026
 
+### Corrigido — direção sim-cade: pneu progressivo, assistências e volante assistido no Dirigir (13/12/2026)
+
+- **Pedido e diagnóstico (do mantenedor ao testar):** "direção bem próxima ao Forza Horizon 4" (só a mecânica, sem nada do jogo). No banco de manobras de teclado (`scratchpad`, padrão FWD / `car.evo-sedan` AWD / `car.fusca` RWD), o commit `10e0b0a` rodava os três tipos de tração ao frear em curva e ao largar virando, e acelerava em curva só até ~0,46 g. Duas causas: o teto `STEER_GRIP_FRACTION` limitava o ângulo da roda, mas o círculo de atrito dava prioridade à força longitudinal, e nada segurava a traseira quando ela passava do pico.
+- **Modelo novo** (`src/model/play/drive-dynamics.ts` e `drive-dynamics-step.ts`, detalhes no [plano 4b](docs/PHYSICS_PLAN.md#fase-4b--integração-na-direção-stepdrive)):
+  - **Pneu progressivo:** fórmula mágica sem curvatura, `C = 1,3`, pico em 9° (`dossie`; os 5° anteriores só seguravam o raio do arcade).
+  - **Elipse de atrito proporcional por roda.**
+  - **ABS, controle de tração e ESC preditivo.** O ESC só corrige a traseira escapando para fora da guinada. A deriva do lado da guinada é a geometria de uma curva lenta fechada; corrigi-la girava o carro de tração dianteira a 20 km/h.
+  - **Volante assistido:** mira o ângulo de pico a partir da guinada da trajetória e faz o contraesterço sozinho quando a traseira passa de 0,6 do pico. Abaixo de 3 m/s continua o volante do arcade. O retorno 3× mais rápido divide o passo que cruza o centro: decidir pelo sinal fazia um resíduo de 1e-15 rad virar a direita mais rápido que a esquerda, e a suíte completa pegou isso ("turns left and right, mirrored").
+  - **Aderência lateral traseira ×1,08**, o leve subesterço no limite.
+  - `STEER_GRIP_FRACTION` sai.
+- **HUD:** "patinando" e `slipping` passam a valer acima de `SLIDING_GRIP_UTILIZATION = 1,1`. Uma curva limpa no pico do pneu mede 1,00–1,05 e mostra "perto do limite"; antes aparecia "patinando".
+- **Testes:**
+  - **Suíte nova** "handling: assisted and recoverable on the keyboard" em `tests/drive-physics.test.ts`: 6 manobras × 3 trações. Acelerador em curva > 0,8 g; tirar o pé, slalom e frear em curva sem rodar; freio de mão gira > 15° e volta a < 5°; soltar a tecla zera guinada e volante.
+  - **Camada A:** tempo de resposta do volante, curva mais aberta na grama e limite do pneu medido na velocidade que o carro de fato manteve.
+  - **HUD:** limiares em `tests/ui-physics.test.ts`.
+- **Evidência:**
+  - `tests/drive-physics.test.ts` 56/56; com `ui-physics` 69/69; `tsc` limpo.
+  - Banco de manobras (deriva máxima, padrão / Evo / Fusca): curva a 80 km/h acelerando 4,9° / 2,4° / 3,6° a ~0,9 g; frear em curva a 100 km/h 16,6° / 11,3° / 12,5°, ainda virando; slalom 6,0° / 6,3° / 7,1°; freio de mão 23,6° / 22,1° / 31,3°, reto de novo em ~1 s. Nenhum pião.
+  - Navegador (3020, SwiftShader, Evo, teclas reais): 0–52 km/h em 2 s, curva a 66 km/h com atitude leve, freio de mão girando a traseira e recuperando, HUD "perto do limite" em curva limpa. Gravação de 12 s.
+  - `npm test` completo em 13/12/2026: **984 testes, 982 passam, 0 falham, 2 `todo`** (as pendências do mantenedor: 0–100 e `TODO(human)` da massa girante), 381,2 s; `npm run build` limpo (2.355 módulos).
+- **Não verificado:**
+  - Sensação em GPU real com o mantenedor ao volante (lacuna 10).
+  - Se a recuperação do drift ficou assistida demais para quem quer sustentar a derrapagem.
+  - **Defeito antigo, não corrigido:** o câmbio reduz para a 1ª a ~51 km/h mesmo sem acelerador (6.974 rpm), porque `selectGear` escolhe a marcha de maior força independente do pedal.
+
 ### Adicionado — Fase 5 da física: comandos, aba Chassi, ficha técnica, sala de dinamômetro 3D, HUD e GLB (ADR-21, 13/12/2026)
 
 - **O que mudou:**
@@ -19,7 +44,7 @@ Histórico factual. Formato: data, o que mudou, evidência.
 ### Corrigido — sensação do Dirigir: esterço limitado pelo grip, superfícies por zona e pista de Interlagos (13/12/2026)
 
 - **Diagnóstico (do mantenedor ao testar):** o carro derrapava demais — o alcance do esterço era só o fade herdado do arcade (a 100 km/h pedia raio de ~21 m contra os ≥87 m do μ 0,90), o círculo de atrito dava prioridade total à força longitudinal, e acima de 1 m/s nada amortecia a velocidade lateral. A pista antiga era única, sem variação de superfície.
-- **Calibração:** `steerRangeRadians` ganha o teto de grip do eixo dianteiro (`STEER_GRIP_FRACTION = 0,9`, `design-range`): `δ ≤ atan(0,9·μ·g·L/v²)`, só no caminho dinâmico (o arcade segue bit a bit). Camada A recalculada contra o alcance limitado; o teste de taxa de esterço mede na slew rate do arcade.
+- **Calibração:** `steerRangeRadians` ganha o teto de grip do eixo dianteiro (`STEER_GRIP_FRACTION = 0,9`, `design-range`): `δ ≤ atan(0,9·μ·g·L/v²)`, só no caminho dinâmico (o arcade segue bit a bit). Camada A recalculada contra o alcance limitado; o teste de taxa de esterço mede na slew rate do arcade. *Substituído pela calibração sim-cade (entrada acima).*
 - **Superfícies:** `surfaceAt(x, z)` em `track.ts` classifica asfalto/zebra (concreto a 1,2 m da borda)/cascalho/grama por polígonos; `stepDrive` amostra por eixo e passa fatores ao passo dinâmico (μ por eixo no círculo de atrito, Crr por eixo na resistência) e ao arcade (decaimento lateral e arrasto) — a dinâmica continua sem conhecer a pista; testes de camada A/B injetam asfalto constante via `surfaceOf`. Fatores sobre o pneu `street`: zebra `0,95/1,2`, cascalho solto `0,50/7`, grama `0,42/6` — pesquisa profunda em [fisica-veicular](docs/research/fisica-veicular.md#superfícies-da-pista--pesquisa-13122026) (Cenek et al. `dossie` para o deslizamento em grama; restante `design-range`).
 - **Pista nova:** Interlagos traçado do desenho de referência (extração do esqueleto → suavização → offsets com clamp por raio e por proximidade entre trechos; anéis simples verificados), ~197×193 m e 18 m de faixa onde o desenho permite (mais estreita nos hairpins do miolo), anéis de cascalho de 5 m, 3 lombadas nas retas, largada na reta dos boxes. `TRACK_ISLAND` sai; muros são os 2 anéis do asfalto.
 - **Cenário dos projetos irmãos:** árvores cipreste/pinheiro/carvalho/jatobá geradas pelo FloraGen e poste `urban-led`/barril pelo PropCraft (JSON mesclados em `src/rendering/play/trackside/`, instanciados, ~110 árvores rejeitadas para fora do cascalho), galpão e torre do PolyCraft em GLB (`public/trackside/`, carregados assíncronos no modo Dirigir); arquibancada segue primitiva local (não existe nos três). Atribuição em [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md). Armadilha registrada: os cartões de conífero do FloraGen guardam só luminância — cozida na paleta na geração, senão renderizam brancos.

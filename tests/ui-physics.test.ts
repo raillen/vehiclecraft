@@ -123,11 +123,11 @@ describe('dynamometer room helpers', () => {
 });
 
 describe('Dirigir HUD helpers', () => {
-  it('names the grip at 70% and 90% of the limit, and whenever the car is sliding', () => {
+  it('names the grip from 70% of the limit, a turn right at the tire peak as near the limit, and a tire past it as sliding', () => {
     assert.equal(classifyGrip({ gripUtilization: 0.69, slipping: false }), 'firme');
     assert.equal(classifyGrip({ gripUtilization: 0.7, slipping: false }), 'perto do limite');
-    assert.equal(classifyGrip({ gripUtilization: 0.89, slipping: false }), 'perto do limite');
-    assert.equal(classifyGrip({ gripUtilization: 0.9, slipping: false }), 'patinando');
+    assert.equal(classifyGrip({ gripUtilization: 1.05, slipping: false }), 'perto do limite');
+    assert.equal(classifyGrip({ gripUtilization: 1.11, slipping: false }), 'patinando');
     assert.equal(classifyGrip({ gripUtilization: 0.1, slipping: true }), 'patinando');
     assert.equal(classifyGrip({ gripUtilization: null, slipping: false }), null);
   });

@@ -1,11 +1,13 @@
 // One integration step of the driving dynamics (docs/PHYSICS_PLAN.md, Fase 4b): automatic gearbox, axle and wheel loads, traction, brakes,
-// a friction circle per wheel and a bicycle yaw with the real inertia. Pure and deterministic; knows no family and no track.
+// a progressive tire with a friction ellipse per wheel, anti-lock brakes, traction control and a bicycle yaw with the real inertia.
+// Pure and deterministic; knows no family and no track.
 // The state travels in the car frame (ahead, side, yaw rate): the caller turns it into world velocity at the OLD heading, so the `v·r` and `u·r`
 // terms of the body-frame equations come from that change of frame and are not written here (adding them would count them twice).
 import { AIR_DENSITY_KILOGRAMS_PER_CUBIC_METER, curveRevolutionsPerMinute, engineRevolutionsPerMinute, nextGearIndex, overallGearRatio, wheelTorqueNewtonMetersAt } from '../physics/dyno';
 import { rotationalMassFactor } from '../physics/rotating-mass';
 import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../physics/suspension';
 import {
+  ANTILOCK_MINIMUM_BRAKE_SHARE,
   BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND,
   DEFAULT_BRAKE_FRONT_BIAS_RATIO,
   ENGINE_BRAKING_TORQUE_FRACTION,
@@ -16,8 +18,18 @@ import {
   LOW_SPEED_LATERAL_DAMPING_RATE_PER_SECOND,
   LOW_SPEED_YAW_RECOVERY_RATE_PER_SECOND,
   MINIMUM_SLIP_SPEED_METERS_PER_SECOND,
+  REAR_LATERAL_GRIP_FACTOR,
   REVERSE_FORCE_FRACTION,
   REVERSE_MAXIMUM_SPEED_METERS_PER_SECOND,
+  SLIDING_GRIP_UTILIZATION,
+  STABILITY_CONTROL_FULL_SIDESLIP_RADIANS,
+  STABILITY_CONTROL_LOOKAHEAD_SECONDS,
+  STABILITY_CONTROL_MINIMUM_SPEED_METERS_PER_SECOND,
+  STABILITY_CONTROL_RATE_PER_SECOND,
+  STABILITY_CONTROL_START_SIDESLIP_RADIANS,
+  TIRE_SHAPE_FACTOR,
+  TIRE_SLIP_ANGLE_AT_PEAK_RADIANS,
+  TRACTION_CONTROL_MINIMUM_DRIVE_SHARE,
   type DriveDynamics,
   type DynamicsControls,
   type DynamicsMotion,
@@ -77,95 +89,6 @@ function selectGear(dynamics: DriveDynamics, gearIndex: number, speedMetersPerSe
   return selected;
 }
 
-interface LongitudinalDemand {
-  /** Force asked of each axle in the car's forward direction (positive pushes forward), before the friction circle. */
-  readonly axleNewtons: AxlePair;
-  readonly isDriveForceApplied: boolean;
-}
-
-interface DemandInput {
-  readonly dynamics: DriveDynamics;
-  readonly controls: DynamicsControls;
-  readonly mode: PedalMode;
-  readonly aheadSpeedMetersPerSecond: number;
-  readonly gearIndex: number;
-  readonly axleLoadsNewtons: AxlePair;
-}
-
-/** Signed force of the powertrain at the driven axle(s): positive in drive, negative in reverse and when lifting off. */
-function powertrainForceNewtons(input: DemandInput): number {
-  const { dynamics, mode, gearIndex } = input;
-  const speed = Math.abs(input.aheadSpeedMetersPerSecond);
-  if (mode === 'drive') return forceAtGearNewtons(dynamics, gearIndex, speed);
-  if (mode === 'reverse') {
-    return input.aheadSpeedMetersPerSecond > -REVERSE_MAXIMUM_SPEED_METERS_PER_SECOND ? -REVERSE_FORCE_FRACTION * forceAtGearNewtons(dynamics, 0, speed) : 0;
-  }
-  if (mode === 'coast' && input.aheadSpeedMetersPerSecond > 0) return -ENGINE_BRAKING_TORQUE_FRACTION * forceAtGearNewtons(dynamics, gearIndex, speed);
-  return 0;
-}
-
-/**
- * Brake force asked of each axle: the pedal demand split by the fixed bias, with what one axle cannot hold (`μ · load`) handed to the other,
- * as a brake-force distribution does. shortcut: sem ABS nem pedal analógico (a tecla é tudo ou nada); trocar quando houver freio proporcional.
- */
-function brakeSplitNewtons(dynamics: DriveDynamics, axleLoadsNewtons: AxlePair): AxlePair {
-  const demandNewtons = FULL_BRAKE_FRICTION_DEMAND_FRACTION * dynamics.frictionCoefficient * weightNewtonsOf(dynamics);
-  const frontCapacityNewtons = dynamics.frictionCoefficient * axleLoadsNewtons[0];
-  const rearCapacityNewtons = dynamics.frictionCoefficient * axleLoadsNewtons[1];
-  const front = demandNewtons * DEFAULT_BRAKE_FRONT_BIAS_RATIO;
-  const rear = demandNewtons - front;
-  if (rear > rearCapacityNewtons) return [front + rear - rearCapacityNewtons, rearCapacityNewtons];
-  if (front > frontCapacityNewtons) return [frontCapacityNewtons, rear + front - frontCapacityNewtons];
-  return [front, rear];
-}
-
-function longitudinalDemandOf(input: DemandInput): LongitudinalDemand {
-  const { dynamics, controls, mode, axleLoadsNewtons } = input;
-  const travelDirection = input.aheadSpeedMetersPerSecond < 0 ? -1 : 1;
-  const powertrainNewtons = powertrainForceNewtons(input);
-  const [frontShare, rearShare] = DRIVEN_AXLE_SHARE[dynamics.drivenAxles](axleLoadsNewtons);
-  const [frontBrakeNewtons, rearBrakeNewtons] = mode === 'service-brake' ? brakeSplitNewtons(dynamics, axleLoadsNewtons) : [0, 0];
-  const handbrakeNewtons = controls.handbrake ? HANDBRAKE_REAR_FORCE_FRACTION * dynamics.frictionCoefficient * axleLoadsNewtons[1] : 0;
-  const front = powertrainNewtons * frontShare - travelDirection * frontBrakeNewtons;
-  const rear = powertrainNewtons * rearShare - travelDirection * rearBrakeNewtons - Math.sign(input.aheadSpeedMetersPerSecond) * handbrakeNewtons;
-  return { axleNewtons: [front, rear], isDriveForceApplied: (mode === 'drive' || mode === 'reverse') && powertrainNewtons !== 0 };
-}
-
-interface AxleResult {
-  /** Along the wheel plane, summed over the two wheels. */
-  readonly longitudinalNewtons: number;
-  readonly lateralNewtons: number;
-  readonly gripUtilization: number;
-}
-
-interface AxleInput {
-  readonly wheelLoadsNewtons: WheelPair;
-  readonly longitudinalDemandNewtons: number;
-  /** Linear lateral force of the whole axle (stiffness × slip angle), before the friction circle. */
-  readonly lateralDemandNewtons: number;
-  readonly frictionCoefficient: number;
-}
-
-/** Friction circle per wheel: the longitudinal force gets the grip first, the lateral force keeps what is left. */
-function axleForcesOf(input: AxleInput): AxleResult {
-  let longitudinalNewtons = 0;
-  let lateralNewtons = 0;
-  let gripUtilization = 0;
-  for (const loadNewtons of input.wheelLoadsNewtons) {
-    const limitNewtons = input.frictionCoefficient * loadNewtons;
-    const longitudinalDemand = input.longitudinalDemandNewtons / 2;
-    const lateralDemand = input.lateralDemandNewtons / 2;
-    const longitudinal = clamp(longitudinalDemand, -limitNewtons, limitNewtons);
-    const lateralLimit = Math.sqrt(Math.max(0, limitNewtons * limitNewtons - longitudinal * longitudinal));
-    longitudinalNewtons += longitudinal;
-    lateralNewtons += clamp(lateralDemand, -lateralLimit, lateralLimit);
-    const demandNewtons = Math.hypot(longitudinalDemand, lateralDemand);
-    const wheelUtilization = limitNewtons > 0 ? demandNewtons / limitNewtons : demandNewtons > 0 ? MAXIMUM_REPORTED_GRIP_UTILIZATION : 0;
-    gripUtilization = Math.max(gripUtilization, Math.min(wheelUtilization, MAXIMUM_REPORTED_GRIP_UTILIZATION));
-  }
-  return { longitudinalNewtons, lateralNewtons, gripUtilization };
-}
-
 interface SlipAngles {
   readonly front: number;
   readonly rear: number;
@@ -185,6 +108,147 @@ function slipAnglesOf(dynamics: DriveDynamics, motion: DynamicsMotion): SlipAngl
 
 /** Below the minimum slip speed the slip angle means nothing: the lateral forces fade out and the kinematic model takes over. */
 const kinematicBlendOf = (aheadSpeedMetersPerSecond: number): number => clamp(Math.abs(aheadSpeedMetersPerSecond) / MINIMUM_SLIP_SPEED_METERS_PER_SECOND, 0, 1);
+
+/** Lateral magic formula without the curvature term, as a share of the peak force: rises, peaks at the peak slip angle, settles at `sin(C·π/2)`. */
+function lateralShareOf(slipAngleRadians: number, peakSlipAngleRadians: number): number {
+  const stiffness = Math.tan(Math.PI / (2 * TIRE_SHAPE_FACTOR)) / peakSlipAngleRadians;
+  return Math.sin(TIRE_SHAPE_FACTOR * Math.atan(stiffness * slipAngleRadians));
+}
+
+/** How hard the slip angle works the tire: the force share up to the peak, then the slip angle over the peak one (above 1 the tire slides). */
+function lateralUseOf(slipAngleRadians: number, peakSlipAngleRadians: number): number {
+  const ratio = Math.abs(slipAngleRadians) / peakSlipAngleRadians;
+  return ratio <= 1 ? Math.abs(lateralShareOf(slipAngleRadians, peakSlipAngleRadians)) : ratio;
+}
+
+interface AxleLateral {
+  /** Signed share of the axle's lateral grip the slip angle asks for (positive to the left), after the low-speed blend. */
+  readonly share: number;
+  /** Unsigned demand for the telemetry: above 1 the tire is past its peak and slides. */
+  readonly use: number;
+}
+
+/** What the slip angles ask of each axle; the handbrake locks the rear, which then needs a much larger slip angle to grip. */
+function axleLateralsOf(dynamics: DriveDynamics, controls: DynamicsControls, motion: DynamicsMotion): readonly [front: AxleLateral, rear: AxleLateral] {
+  const slip = slipAnglesOf(dynamics, motion);
+  const blend = kinematicBlendOf(motion.aheadSpeedMetersPerSecond);
+  const direction = motion.aheadSpeedMetersPerSecond < 0 ? -1 : 1;
+  const rearPeakSlipAngleRadians = TIRE_SLIP_ANGLE_AT_PEAK_RADIANS / (controls.handbrake ? HANDBRAKE_REAR_CORNERING_STIFFNESS_FRACTION : 1);
+  const lateralOf = (slipAngleRadians: number, peakSlipAngleRadians: number): AxleLateral => ({
+    share: direction * blend * lateralShareOf(slipAngleRadians, peakSlipAngleRadians),
+    use: blend * lateralUseOf(slipAngleRadians, peakSlipAngleRadians),
+  });
+  return [lateralOf(slip.front, TIRE_SLIP_ANGLE_AT_PEAK_RADIANS), lateralOf(slip.rear, rearPeakSlipAngleRadians)];
+}
+
+/** Share of an axle's longitudinal grip an assist leaves beside the lateral demand (friction ellipse), never below the assist's floor. */
+const longitudinalReserveOf = (lateralShare: number, minimumShare: number): number => Math.max(minimumShare, Math.sqrt(Math.max(0, 1 - lateralShare * lateralShare)));
+
+interface LongitudinalDemand {
+  /** Force asked of each axle in the car's forward direction (positive pushes forward), before the friction ellipse. */
+  readonly axleNewtons: AxlePair;
+  readonly isDriveForceApplied: boolean;
+}
+
+interface DemandInput {
+  readonly dynamics: DriveDynamics;
+  readonly controls: DynamicsControls;
+  readonly mode: PedalMode;
+  readonly aheadSpeedMetersPerSecond: number;
+  readonly gearIndex: number;
+  readonly axleLoadsNewtons: AxlePair;
+  /** Longitudinal grip of each axle on its surface, `μ · factor · N` (front, rear). */
+  readonly axleGripNewtons: AxlePair;
+  readonly laterals: readonly [front: AxleLateral, rear: AxleLateral];
+}
+
+/** Signed force of the powertrain at the driven axle(s): positive in drive, negative in reverse and when lifting off. */
+function powertrainForceNewtons(input: DemandInput): number {
+  const { dynamics, mode, gearIndex } = input;
+  const speed = Math.abs(input.aheadSpeedMetersPerSecond);
+  if (mode === 'drive') return forceAtGearNewtons(dynamics, gearIndex, speed);
+  if (mode === 'reverse') {
+    return input.aheadSpeedMetersPerSecond > -REVERSE_MAXIMUM_SPEED_METERS_PER_SECOND ? -REVERSE_FORCE_FRACTION * forceAtGearNewtons(dynamics, 0, speed) : 0;
+  }
+  if (mode === 'coast' && input.aheadSpeedMetersPerSecond > 0) return -ENGINE_BRAKING_TORQUE_FRACTION * forceAtGearNewtons(dynamics, gearIndex, speed);
+  return 0;
+}
+
+/**
+ * Brake force asked of each axle: the pedal demand split by the fixed bias, with what one axle cannot hold handed to the other, as a brake-force
+ * distribution does. The capacities come from the anti-lock brakes, so a car braking in a turn keeps the grip it needs to turn.
+ */
+function brakeSplitNewtons(dynamics: DriveDynamics, capacitiesNewtons: AxlePair): AxlePair {
+  const demandNewtons = FULL_BRAKE_FRICTION_DEMAND_FRACTION * dynamics.frictionCoefficient * weightNewtonsOf(dynamics);
+  const [frontCapacityNewtons, rearCapacityNewtons] = capacitiesNewtons;
+  const front = demandNewtons * DEFAULT_BRAKE_FRONT_BIAS_RATIO;
+  const rear = demandNewtons - front;
+  if (rear > rearCapacityNewtons) return [Math.min(frontCapacityNewtons, front + rear - rearCapacityNewtons), rearCapacityNewtons];
+  if (front > frontCapacityNewtons) return [frontCapacityNewtons, Math.min(rearCapacityNewtons, rear + front - frontCapacityNewtons)];
+  return [front, rear];
+}
+
+/** Traction control: the drive (or reverse) force of an axle never takes more than the grip its lateral demand leaves. */
+const tractionCappedNewtons = (forceNewtons: number, capacityNewtons: number): number => Math.sign(forceNewtons) * Math.min(Math.abs(forceNewtons), capacityNewtons);
+
+function longitudinalDemandOf(input: DemandInput): LongitudinalDemand {
+  const { dynamics, controls, mode, axleLoadsNewtons, axleGripNewtons, laterals } = input;
+  const travelDirection = input.aheadSpeedMetersPerSecond < 0 ? -1 : 1;
+  const powertrainNewtons = powertrainForceNewtons(input);
+  const [frontShare, rearShare] = DRIVEN_AXLE_SHARE[dynamics.drivenAxles](axleLoadsNewtons);
+  const capacityOf = (axle: 0 | 1, minimumShare: number): number => axleGripNewtons[axle] * longitudinalReserveOf(laterals[axle].share, minimumShare);
+  const isPowered = mode === 'drive' || mode === 'reverse';
+  const frontDriveNewtons = isPowered ? tractionCappedNewtons(powertrainNewtons * frontShare, capacityOf(0, TRACTION_CONTROL_MINIMUM_DRIVE_SHARE)) : powertrainNewtons * frontShare;
+  const rearDriveNewtons = isPowered ? tractionCappedNewtons(powertrainNewtons * rearShare, capacityOf(1, TRACTION_CONTROL_MINIMUM_DRIVE_SHARE)) : powertrainNewtons * rearShare;
+  const [frontBrakeNewtons, rearBrakeNewtons] =
+    mode === 'service-brake' ? brakeSplitNewtons(dynamics, [capacityOf(0, ANTILOCK_MINIMUM_BRAKE_SHARE), capacityOf(1, ANTILOCK_MINIMUM_BRAKE_SHARE)]) : [0, 0];
+  const handbrakeNewtons = controls.handbrake ? HANDBRAKE_REAR_FORCE_FRACTION * axleGripNewtons[1] : 0;
+  const front = frontDriveNewtons - travelDirection * frontBrakeNewtons;
+  const rear = rearDriveNewtons - travelDirection * rearBrakeNewtons - Math.sign(input.aheadSpeedMetersPerSecond) * handbrakeNewtons;
+  return { axleNewtons: [front, rear], isDriveForceApplied: isPowered && powertrainNewtons !== 0 };
+}
+
+interface AxleResult {
+  /** Along the wheel plane, summed over the two wheels. */
+  readonly longitudinalNewtons: number;
+  readonly lateralNewtons: number;
+  readonly gripUtilization: number;
+}
+
+interface AxleInput {
+  readonly wheelLoadsNewtons: WheelPair;
+  readonly longitudinalDemandNewtons: number;
+  readonly lateral: AxleLateral;
+  readonly frictionCoefficient: number;
+  /** Lateral grip of this axle over its longitudinal grip: the semi-axis ratio of its friction ellipse. */
+  readonly lateralGripFactor: number;
+}
+
+/**
+ * Friction ellipse per wheel. The axle force is shared by wheel load, and a demand beyond the ellipse is scaled back in proportion, so neither
+ * direction starves the other: a car on full throttle still turns, and one braking still steers.
+ */
+function axleForcesOf({ wheelLoadsNewtons, longitudinalDemandNewtons, lateral, frictionCoefficient, lateralGripFactor }: AxleInput): AxleResult {
+  const axleLoadNewtons = wheelLoadsNewtons[0] + wheelLoadsNewtons[1];
+  let longitudinalNewtons = 0;
+  let lateralNewtons = 0;
+  let gripUtilization = 0;
+  for (const loadNewtons of wheelLoadsNewtons) {
+    const limitNewtons = frictionCoefficient * loadNewtons;
+    const longitudinalDemand = axleLoadNewtons > 0 ? (longitudinalDemandNewtons * loadNewtons) / axleLoadNewtons : longitudinalDemandNewtons / 2;
+    if (limitNewtons <= 0) {
+      if (longitudinalDemand !== 0 || lateral.use > 0) gripUtilization = MAXIMUM_REPORTED_GRIP_UTILIZATION;
+      continue;
+    }
+    const longitudinalUse = longitudinalDemand / limitNewtons;
+    const excess = Math.hypot(longitudinalUse, lateral.share);
+    const scale = excess > 1 ? 1 / excess : 1;
+    longitudinalNewtons += longitudinalDemand * scale;
+    lateralNewtons += lateral.share * lateralGripFactor * limitNewtons * scale;
+    gripUtilization = Math.max(gripUtilization, Math.min(Math.hypot(longitudinalUse, lateral.use), MAXIMUM_REPORTED_GRIP_UTILIZATION));
+  }
+  return { longitudinalNewtons, lateralNewtons, gripUtilization };
+}
 
 /** Air drag on the whole car plus rolling resistance summed per axle, each with its surface multiplier. */
 function resistanceNewtonsOf(
@@ -217,34 +281,66 @@ interface AxleSet {
 
 interface AxleSetInput {
   readonly dynamics: DriveDynamics;
-  readonly controls: DynamicsControls;
   readonly motion: DynamicsMotion;
   readonly demand: LongitudinalDemand;
+  readonly laterals: readonly [front: AxleLateral, rear: AxleLateral];
   readonly axleLoadsNewtons: AxlePair;
   /** Friction share each axle keeps on its surface (front, rear). */
   readonly frictionFactors: WheelPair;
 }
 
-/** Forces of both axles: the lateral load transfer is split by the static weight of each axle and the handbrake softens the rear tires. */
-function axleSetOf({ dynamics, controls, motion, demand, axleLoadsNewtons, frictionFactors }: AxleSetInput): AxleSet {
+/** Forces of both axles: the lateral load transfer is split by the static weight of each axle. */
+function axleSetOf({ dynamics, motion, demand, laterals, axleLoadsNewtons, frictionFactors }: AxleSetInput): AxleSet {
   const rollTransferNewtons = (dynamics.massKilograms * motion.previousLateralAccelerationMetersPerSecondSquared * dynamics.centerOfMassHeightMeters) / dynamics.averageTrackMeters;
-  const slip = slipAnglesOf(dynamics, motion);
-  const cornering = (motion.aheadSpeedMetersPerSecond < 0 ? -1 : 1) * kinematicBlendOf(motion.aheadSpeedMetersPerSecond);
-  const rearStiffnessScale = controls.handbrake ? HANDBRAKE_REAR_CORNERING_STIFFNESS_FRACTION : 1;
   return {
     front: axleForcesOf({
       wheelLoadsNewtons: wheelLoadsOf(axleLoadsNewtons[0], rollTransferNewtons * dynamics.frontWeightFraction),
       longitudinalDemandNewtons: demand.axleNewtons[0],
-      lateralDemandNewtons: cornering * dynamics.frontCorneringStiffnessNewtonsPerRadian * slip.front,
+      lateral: laterals[0],
       frictionCoefficient: dynamics.frictionCoefficient * frictionFactors[0],
+      lateralGripFactor: 1,
     }),
     rear: axleForcesOf({
       wheelLoadsNewtons: wheelLoadsOf(axleLoadsNewtons[1], rollTransferNewtons * (1 - dynamics.frontWeightFraction)),
       longitudinalDemandNewtons: demand.axleNewtons[1],
-      lateralDemandNewtons: cornering * rearStiffnessScale * dynamics.rearCorneringStiffnessNewtonsPerRadian * slip.rear,
+      lateral: laterals[1],
       frictionCoefficient: dynamics.frictionCoefficient * frictionFactors[1],
+      lateralGripFactor: REAR_LATERAL_GRIP_FACTOR,
     }),
   };
+}
+
+interface StabilityAction {
+  readonly yawMomentNewtonMeters: number;
+  /** Brake force of the braked wheel, against the travel. */
+  readonly dragNewtons: number;
+}
+
+const NO_STABILITY_ACTION: StabilityAction = { yawMomentNewtonMeters: 0, dragNewtons: 0 };
+
+/**
+ * Stability control: once the body sideslip, judged a moment ahead at its present rate, passes its threshold and keeps growing, brake the outer
+ * front wheel to cancel that growth (the sideslip rate is `a_y / u − r`). The cap is what that one wheel can brake. The handbrake switches it off.
+ */
+function stabilityActionOf(dynamics: DriveDynamics, controls: DynamicsControls, motion: DynamicsMotion, frontGripNewtons: number): StabilityAction {
+  const ahead = motion.aheadSpeedMetersPerSecond;
+  if (controls.handbrake || ahead < STABILITY_CONTROL_MINIMUM_SPEED_METERS_PER_SECOND) return NO_STABILITY_ACTION;
+  const sideslipRadians = Math.atan2(motion.sideSpeedMetersPerSecond, ahead);
+  const sideslipRate = motion.previousLateralAccelerationMetersPerSecondSquared / ahead - motion.yawRateRadiansPerSecond;
+  const predictedSideslipRadians = sideslipRadians + sideslipRate * STABILITY_CONTROL_LOOKAHEAD_SECONDS;
+  if (Math.sign(sideslipRate) !== Math.sign(predictedSideslipRadians)) return NO_STABILITY_ACTION;
+  // Sideslip on the side of the yaw is the geometry of a slow tight turn, not a spin: only the tail stepping out is corrected.
+  if (Math.sign(predictedSideslipRadians) === Math.sign(motion.yawRateRadiansPerSecond)) return NO_STABILITY_ACTION;
+  const weight = clamp(
+    (Math.abs(predictedSideslipRadians) - STABILITY_CONTROL_START_SIDESLIP_RADIANS) / (STABILITY_CONTROL_FULL_SIDESLIP_RADIANS - STABILITY_CONTROL_START_SIDESLIP_RADIANS),
+    0,
+    1,
+  );
+  const leverMeters = dynamics.averageTrackMeters / 2;
+  const maximumMomentNewtonMeters = (frontGripNewtons / 2) * leverMeters;
+  const wantedMomentNewtonMeters = weight * dynamics.yawInertiaKilogramSquareMeters * STABILITY_CONTROL_RATE_PER_SECOND * sideslipRate;
+  const yawMomentNewtonMeters = clamp(wantedMomentNewtonMeters, -maximumMomentNewtonMeters, maximumMomentNewtonMeters);
+  return { yawMomentNewtonMeters, dragNewtons: Math.abs(yawMomentNewtonMeters) / leverMeters };
 }
 
 interface BodyForces {
@@ -259,10 +355,11 @@ interface BodyForcesInput {
   readonly motion: DynamicsMotion;
   readonly axleLoadsNewtons: AxlePair;
   readonly rollingResistanceFactors: WheelPair;
+  readonly stability: StabilityAction;
 }
 
 /** The front wheel plane is turned by the steering, so its forces reach the body rotated by that angle. */
-function bodyForcesOf({ dynamics, axles, motion, axleLoadsNewtons, rollingResistanceFactors }: BodyForcesInput): BodyForces {
+function bodyForcesOf({ dynamics, axles, motion, axleLoadsNewtons, rollingResistanceFactors, stability }: BodyForcesInput): BodyForces {
   const steerCosine = Math.cos(motion.steerAngleRadians);
   const steerSine = Math.sin(motion.steerAngleRadians);
   const frontForwardNewtons = axles.front.longitudinalNewtons * steerCosine - axles.front.lateralNewtons * steerSine;
@@ -270,10 +367,12 @@ function bodyForcesOf({ dynamics, axles, motion, axleLoadsNewtons, rollingResist
   return {
     forwardNewtons:
       frontForwardNewtons +
-      axles.rear.longitudinalNewtons +
+      axles.rear.longitudinalNewtons -
+      stability.dragNewtons +
       resistanceNewtonsOf(dynamics, motion.aheadSpeedMetersPerSecond, axleLoadsNewtons, rollingResistanceFactors),
     leftNewtons: frontLeftNewtons + axles.rear.lateralNewtons,
-    yawMomentNewtonMeters: dynamics.centerOfMassToFrontAxleMeters * frontLeftNewtons - dynamics.centerOfMassToRearAxleMeters * axles.rear.lateralNewtons,
+    yawMomentNewtonMeters:
+      dynamics.centerOfMassToFrontAxleMeters * frontLeftNewtons - dynamics.centerOfMassToRearAxleMeters * axles.rear.lateralNewtons + stability.yawMomentNewtonMeters,
   };
 }
 
@@ -327,14 +426,16 @@ export function stepDriveDynamics({ dynamics, controls, motion, dtSeconds, surfa
   const mode = pedalModeOf(controls, ahead);
   const gearIndex = selectGear(dynamics, motion.gearIndex, speed);
   const axleLoadsNewtons = axleLoadsOf(dynamics, motion.previousLongitudinalAccelerationMetersPerSecondSquared);
-  const demand = longitudinalDemandOf({ dynamics, controls, mode, aheadSpeedMetersPerSecond: ahead, gearIndex, axleLoadsNewtons });
   const frictionFactors: WheelPair = surface?.frictionFactors ?? [1, 1];
   const rollingResistanceFactors: WheelPair = surface?.rollingResistanceFactors ?? [1, 1];
-  const axles = axleSetOf({ dynamics, controls, motion, demand, axleLoadsNewtons, frictionFactors });
+  const axleGripNewtons: AxlePair = [dynamics.frictionCoefficient * frictionFactors[0] * axleLoadsNewtons[0], dynamics.frictionCoefficient * frictionFactors[1] * axleLoadsNewtons[1]];
+  const laterals = axleLateralsOf(dynamics, controls, motion);
+  const demand = longitudinalDemandOf({ dynamics, controls, mode, aheadSpeedMetersPerSecond: ahead, gearIndex, axleLoadsNewtons, axleGripNewtons, laterals });
+  const axles = axleSetOf({ dynamics, motion, demand, laterals, axleLoadsNewtons, frictionFactors });
   const next = integrateMotion({
     dynamics,
     motion,
-    forces: bodyForcesOf({ dynamics, axles, motion, axleLoadsNewtons, rollingResistanceFactors }),
+    forces: bodyForcesOf({ dynamics, axles, motion, axleLoadsNewtons, rollingResistanceFactors, stability: stabilityActionOf(dynamics, controls, motion, axleGripNewtons[0]) }),
     equivalentMassKilograms: equivalentMassOf(dynamics, mode, gearIndex),
     isDriveForceApplied: demand.isDriveForceApplied,
     dtSeconds,
@@ -345,6 +446,6 @@ export function stepDriveDynamics({ dynamics, controls, motion, dtSeconds, surfa
     gearIndex,
     engineRevolutionsPerMinute: revolutionsForDisplay(dynamics, mode, gearIndex, speed),
     gripUtilization,
-    slipping: gripUtilization > 1 || (controls.handbrake && speed > MINIMUM_SLIP_SPEED_METERS_PER_SECOND),
+    slipping: gripUtilization > SLIDING_GRIP_UTILIZATION || (controls.handbrake && speed > MINIMUM_SLIP_SPEED_METERS_PER_SECOND),
   };
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createMulberry32 } from '../src/core/random/prng';
 import { simulateStraightLineRun } from '../src/model/physics/dyno';
-import { driveDynamicsFromPhysicsSummary, type DriveDynamics } from '../src/model/play/drive-dynamics';
+import { driveDynamicsFromPhysicsSummary, REAR_LATERAL_GRIP_FACTOR, TIRE_SLIP_ANGLE_AT_PEAK_RADIANS, type DriveDynamics } from '../src/model/play/drive-dynamics';
 import {
   AT_REST_DRIVE_TELEMETRY,
   driveBodyOf,
@@ -91,8 +91,8 @@ function brakeFrom(driven: DriveBody, speed: number): { distanceMeters: number; 
   return { distanceMeters, peakGripUtilization };
 }
 
-/** Radius and yaw rate of a turn held at constant speed, measured once the car has settled. */
-function steadyTurn(driven: DriveBody, kilometersPerHour: number, steerFraction: number): { radiusMeters: number; yawRate: number } {
+/** Radius, yaw rate and mean speed of a turn held at constant speed (as far as the tires allow), measured once the car has settled. */
+function steadyTurn(driven: DriveBody, kilometersPerHour: number, steerFraction: number): { radiusMeters: number; yawRate: number; meanSpeed: number } {
   const target = kilometersPerHour / KILOMETERS_PER_HOUR;
   const settledFrom = STEADY_TURN_SETTLED_FROM_SECONDS * STEPS_PER_SECOND;
   let state = atRest(target);
@@ -106,15 +106,14 @@ function steadyTurn(driven: DriveBody, kilometersPerHour: number, steerFraction:
     distance += Math.hypot(state.x - before.x, state.z - before.z);
     heading += wrapAngle(state.heading - before.heading);
   }
-  return { radiusMeters: distance / Math.abs(heading), yawRate: heading / (STEADY_TURN_SECONDS - STEADY_TURN_SETTLED_FROM_SECONDS) };
+  const settledSeconds = STEADY_TURN_SECONDS - STEADY_TURN_SETTLED_FROM_SECONDS;
+  return { radiusMeters: distance / Math.abs(heading), yawRate: heading / settledSeconds, meanSpeed: distance / settledSeconds };
 }
 
-/** Seconds a held key takes to bring the wheels to 63 % of the range at that speed (grip cap included, as the car steers). */
-function steerResponseSeconds(driven: DriveBody, kilometersPerHour: number): number {
+/** Seconds a held key takes, from straight ahead, to turn the wheels by `goalRadians`. */
+function steerResponseSeconds(driven: DriveBody, kilometersPerHour: number, goalRadians: number): number {
   const target = kilometersPerHour / KILOMETERS_PER_HOUR;
-  const dynamics = driven.dynamics;
-  const range = steerRangeRadians(driven, target, dynamics ? { frictionCoefficient: dynamics.frictionCoefficient, wheelbaseMeters: driven.wheelbase } : undefined);
-  const goal = 0.63 * range;
+  const goal = goalRadians;
   let state = atRest(target);
   for (let count = 0; count < 2 * STEPS_PER_SECOND; count += 1) state = step(state, holdingSpeed(state, target), driven);
   for (let count = 1; count <= 2 * STEPS_PER_SECOND; count += 1) {
@@ -167,11 +166,12 @@ describe('layer B: the physics of the car against the dynamometer', () => {
     });
 
     it(`${name}: no tight turn beats the tire limit`, () => {
-      const { frictionCoefficient } = dynamics;
+      // The front-drive car at the limit cannot hold its speed, so the circle is checked at the speed it really kept.
+      const { frictionCoefficient, frontWeightFraction } = dynamics;
+      const lateralLimit = frictionCoefficient * GRAVITY * (frontWeightFraction + (1 - frontWeightFraction) * REAR_LATERAL_GRIP_FACTOR);
       for (const kilometersPerHour of [60, 100]) {
-        const speed = kilometersPerHour / KILOMETERS_PER_HOUR;
-        const { radiusMeters } = steadyTurn(driven, kilometersPerHour, 1);
-        assert.ok(radiusMeters >= speed ** 2 / (frictionCoefficient * GRAVITY), `${name} at ${kilometersPerHour} km/h: ${radiusMeters.toFixed(1)} m`);
+        const { radiusMeters, meanSpeed } = steadyTurn(driven, kilometersPerHour, 1);
+        assert.ok(radiusMeters >= meanSpeed ** 2 / lateralLimit, `${name} at ${kilometersPerHour} km/h: ${radiusMeters.toFixed(1)} m at ${(meanSpeed * KILOMETERS_PER_HOUR).toFixed(0)} km/h`);
       }
     });
   }
@@ -214,13 +214,15 @@ describe('layer B: the physics of the car against the dynamometer', () => {
 });
 
 describe('layer A: the feel the arcade car had', () => {
-  it('turns the wheels at the arcade rate: 63 % of the grip-capped range at the arcade slew rate', () => {
-    const dynamics = dynamicsOf(body);
-    const range = steerRangeRadians(body, 60 / KILOMETERS_PER_HOUR, { frictionCoefficient: dynamics.frictionCoefficient, wheelbaseMeters: body.wheelbase });
-    const expectedSeconds = (0.63 * range) / 2.5; // 2.5 rad/s: the arcade steering slew rate, unchanged by the grip cap
-    const seconds = steerResponseSeconds(body, 60);
-    // Two steps of slack: at the small capped range the response is only a few 1/120 s steps long.
-    assert.ok(seconds >= expectedSeconds * 0.8 && seconds <= expectedSeconds + 2 * PHYSICS_STEP, `${seconds} vs ${expectedSeconds}`);
+  it('turns the wheels at the arcade rate at a crawl, and to the tire peak slip angle within a fifth of a second at speed', () => {
+    const crawlGoal = 0.63 * steerRangeRadians(body, 10 / KILOMETERS_PER_HOUR);
+    const crawlSeconds = steerResponseSeconds(body, 10, crawlGoal);
+    const crawlExpected = crawlGoal / 2.5; // 2.5 rad/s: the arcade steering slew rate
+    assert.ok(crawlSeconds >= crawlExpected * 0.8 && crawlSeconds <= crawlExpected + 2 * PHYSICS_STEP, `${crawlSeconds} vs ${crawlExpected}`);
+    for (const kilometersPerHour of [60, 120]) {
+      const seconds = steerResponseSeconds(body, kilometersPerHour, 0.63 * TIRE_SLIP_ANGLE_AT_PEAK_RADIANS);
+      assert.ok(seconds <= 0.2, `${kilometersPerHour} km/h: ${seconds} s`);
+    }
   });
 
   it('half lock at 30 km/h draws a circle of about 10.8 m, within 15 %', () => {
@@ -380,15 +382,91 @@ describe('surfaces', () => {
     assert.ok(onGrassSpeed < onAsphaltSpeed * 0.7, `${onGrassSpeed.toFixed(1)} vs ${onAsphaltSpeed.toFixed(1)} m/s`);
   });
 
-  it('the steering range shrinks with the surface grip at speed', () => {
-    const dynamics = dynamicsOf(body);
-    const speed = 60 / KILOMETERS_PER_HOUR;
-    const asphaltRange = steerRangeRadians(body, speed, { frictionCoefficient: dynamics.frictionCoefficient, wheelbaseMeters: body.wheelbase });
+  it('the same held key draws a wider turn on grass than on asphalt', () => {
     const grass = surfaceAt(1000, 1000);
-    const grassRange = steerRangeRadians(body, speed, { frictionCoefficient: dynamics.frictionCoefficient * grass.frictionFactor, wheelbaseMeters: body.wheelbase });
-    assert.ok(grassRange < asphaltRange, `${grassRange} vs ${asphaltRange}`);
-    // The demand at the capped range stays within the front grip share.
-    const demanded = (speed * speed * Math.tan(asphaltRange)) / body.wheelbase;
-    assert.ok(demanded <= 0.9 * dynamics.frictionCoefficient * GRAVITY * 1.05, `${demanded} m/s²`);
+    const headingAfterTwoSeconds = (surfaceOf?: SurfaceOf): number => {
+      let state = atRest(60 / KILOMETERS_PER_HOUR);
+      for (let count = 0; count < 2 * STEPS_PER_SECOND; count += 1) state = step(state, { ...holdingSpeed(state, 60 / KILOMETERS_PER_HOUR), left: true }, body, surfaceOf);
+      return state.heading;
+    };
+    const onAsphalt = headingAfterTwoSeconds();
+    const onGrass = headingAfterTwoSeconds(() => grass);
+    assert.ok(onGrass < onAsphalt * 0.7, `${onGrass} vs ${onAsphalt} rad`);
   });
+});
+
+/** One car per driven axle: the default drives the front, the Evo all four, the Fusca the rear. */
+const HANDLING_CARS = [
+  { name: 'default car (front drive)', driven: body },
+  { name: 'car.evo-sedan (all-wheel drive)', driven: bodyOfPreset('car.evo-sedan') },
+  { name: 'car.fusca (rear drive)', driven: bodyOfPreset('car.fusca') },
+];
+
+/** Below this speed the sideslip angle is noise: the velocity is too small to give it a direction. */
+const SIDESLIP_MEASURED_FROM_METERS_PER_SECOND = 3;
+
+const sideslipOf = (state: DriveState): number => wrapAngle(Math.atan2(state.vx, state.vz) - state.heading);
+
+/** Drives `seconds` of binary keys from `kilometersPerHour` straight ahead and records how far the car slid. */
+function driveKeys(
+  driven: DriveBody,
+  kilometersPerHour: number,
+  keys: (seconds: number, state: DriveState) => Partial<DriveInput>,
+  seconds: number,
+): { state: DriveState; peakSideslipRadians: number; peakLateralG: number; turnedRadians: number } {
+  let state = atRest(kilometersPerHour / KILOMETERS_PER_HOUR);
+  let peakSideslipRadians = 0;
+  let peakLateralG = 0;
+  let turnedRadians = 0;
+  for (let count = 0; count < seconds * STEPS_PER_SECOND; count += 1) {
+    const before = state;
+    state = step(state, keys(count * PHYSICS_STEP, state), driven);
+    turnedRadians += wrapAngle(state.heading - before.heading);
+    peakLateralG = Math.max(peakLateralG, Math.abs(state.previousLateralAccelerationMetersPerSecondSquared) / GRAVITY);
+    if (Math.hypot(state.vx, state.vz) > SIDESLIP_MEASURED_FROM_METERS_PER_SECOND) peakSideslipRadians = Math.max(peakSideslipRadians, Math.abs(sideslipOf(state)));
+  }
+  return { state, peakSideslipRadians, peakLateralG, turnedRadians };
+}
+
+const degreesOf = (radians: number): number => (radians * 180) / Math.PI;
+
+describe('handling: assisted and recoverable on the keyboard', () => {
+  for (const { name, driven } of HANDLING_CARS) {
+    it(`${name}: full throttle in a turn at 80 km/h pulls more than 0.8 g without sliding`, () => {
+      const run = driveKeys(driven, 80, () => ({ throttle: true, left: true }), 3);
+      assert.ok(run.peakLateralG > 0.8, `${run.peakLateralG} g`);
+      assert.ok(degreesOf(run.peakSideslipRadians) < 10, `${degreesOf(run.peakSideslipRadians)}°`);
+    });
+
+    it(`${name}: lifting off in a turn at 80 km/h does not spin the car`, () => {
+      const run = driveKeys(driven, 80, () => ({ left: true }), 3);
+      assert.ok(degreesOf(run.peakSideslipRadians) < 10, `${degreesOf(run.peakSideslipRadians)}°`);
+    });
+
+    it(`${name}: braking hard in a turn at 100 km/h keeps turning and stays under 20° of slide`, () => {
+      const run = driveKeys(driven, 100, () => ({ brake: true, left: true }), 2.5);
+      assert.ok(degreesOf(run.peakSideslipRadians) < 20, `${degreesOf(run.peakSideslipRadians)}°`);
+      assert.ok(degreesOf(run.turnedRadians) > 20, `turned ${degreesOf(run.turnedRadians)}°`);
+    });
+
+    it(`${name}: a slalom at 80 km/h stays under 10° of slide`, () => {
+      const target = 80 / KILOMETERS_PER_HOUR;
+      const run = driveKeys(driven, 80, (seconds, state) => ({ ...holdingSpeed(state, target), left: Math.floor(seconds) % 2 === 0, right: Math.floor(seconds) % 2 === 1 }), 6);
+      assert.ok(degreesOf(run.peakSideslipRadians) < 10, `${degreesOf(run.peakSideslipRadians)}°`);
+    });
+
+    it(`${name}: a handbrake flick at 60 km/h slides past 15°, then straightens within 2 s of letting go`, () => {
+      const release = 0.6;
+      const run = driveKeys(driven, 60, (seconds) => ({ left: true, handbrake: seconds < release, throttle: seconds >= release }), release + 2);
+      assert.ok(degreesOf(run.peakSideslipRadians) > 15, `${degreesOf(run.peakSideslipRadians)}°`);
+      assert.ok(degreesOf(Math.abs(sideslipOf(run.state))) < 5, `${degreesOf(sideslipOf(run.state))}°`);
+    });
+
+    it(`${name}: letting go of the key at 90 km/h brings the car back to straight`, () => {
+      const target = 90 / KILOMETERS_PER_HOUR;
+      const run = driveKeys(driven, 90, (seconds, state) => ({ ...holdingSpeed(state, target), left: seconds < 1.5 }), 4);
+      assert.ok(Math.abs(run.state.yawRateRadiansPerSecond) < 0.05, `${run.state.yawRateRadiansPerSecond} rad/s`);
+      assert.ok(Math.abs(run.state.steer) < 0.01, `${run.state.steer} rad`);
+    });
+  }
 });

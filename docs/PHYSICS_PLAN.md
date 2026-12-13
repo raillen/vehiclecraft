@@ -161,16 +161,16 @@ Cada fase termina com `npm test` e `npm run build` verdes e docs no mesmo trabal
   - **Estado no referencial do carro** (`u` à frente, `v` lateral, `r` guinada). O chamador recompõe a velocidade de mundo no rumo **antigo**, e é isso que gera os termos `v·r` e `u·r`; escrevê-los na dinâmica os contaria duas vezes.
   - **Longitudinal:** força na roda = `T·G·η/r` pela marcha automática (sobe no corte, como o dinamômetro; desce só quando a marcha de baixo puxa 5 % mais forte, para não oscilar), limitada pelo círculo de atrito; arrasto `½ρ·CdA·u·|u|` com o `dragAreaSquareMeters` de `metadata.physics`; rolamento `Crr·m·g`; freio-motor `0,15·T·G·η/r` ao soltar o pedal; `rotationalMassFactor` só com o motor conectado. Tração dianteira, traseira ou nas quatro rodas vem de `drivenAxles`; AWD reparte a força pelas cargas dinâmicas dos eixos.
   - **Cargas:** transferência longitudinal `ΔN = m·a·h/L` e lateral por lado, com a aceleração do **passo anterior** (para a força não depender de si mesma no passo explícito); altura do CG = `centerOfMassMeters[1] − minGroundContactY/escala`, medida 0,5391 m nos três `pivotMode`.
-  - **Pneu:** bicicleta com círculo de atrito por roda. Rigidez de curva por eixo `C = μ·N_estática/α_pico`; força lateral por roda `clamp(C/2·α, ±√((μN)² − Fx²))`; forças dianteiras giradas pelo esterço.
+  - **Pneu:** bicicleta com elipse de atrito por roda (redesenhado na calibração sim-cade, abaixo). Fração lateral `sin(C·atan(B·α))` (fórmula mágica sem curvatura, `C = 1,3`, pico em `α_pico = 9°`); se `hypot(Fx/μN, fração lateral) > 1` as duas forças escalam juntas; forças dianteiras giradas pelo esterço.
   - **Freios:** demanda `0,95·μ·m·g`, viés 0,65 na frente com o excedente do eixo saturado indo para o outro (estilo EBD); freio de mão trava o eixo traseiro (demanda `0,85·μ·N_traseira`, rigidez lateral traseira reduzida) e alimenta `slipping`.
   - **Baixa velocidade:** abaixo de 1 m/s mistura com a cinemática (`r` relaxa para `u·tanδ/L` a 10/s; `v` decai a 9/s), porque o ângulo de deriva de um carro parado não existe.
-  - **Esterço:** o ângulo da roda segue a tecla na mesma taxa fixa do arcade (`STEER_RATE`, 2,5 rad/s) e o alcance cai com a velocidade pela mesma função (`steerRangeRadians`, exportada de `drive-physics.ts`); só a guinada passa a vir da dinâmica.
+  - **Esterço:** abaixo de 3 m/s o ângulo da roda segue a tecla na taxa do arcade (`STEER_RATE`, 2,5 rad/s) e no alcance de `steerRangeRadians`; de 3 a 8 m/s mistura com o volante assistido, que acima disso mira o ângulo de deriva de pico (calibração sim-cade, abaixo).
   - **Ré:** 3/7 da força da 1ª marcha e teto de 6 m/s (o corte deixa ~0,01 m/s de sobra, então chega a −6,01).
 - **Constantes calibradas** (`design-range`; sem fonte primária, registradas na [lacuna 12](research/fisica-veicular.md#6-lacunas-que-bloqueiam-números-de-verdade)):
 
 | Constante | Valor | Por quê |
 |---|---|---|
-| `TIRE_SLIP_ANGLE_AT_PEAK_RADIANS` | 5° | faixa 5–8°; a 6° um hatch FWD faz curva 15 % mais aberta que o arcade a 30 km/h (12,4 m contra 10,8 m) |
+| `TIRE_SLIP_ANGLE_AT_PEAK_RADIANS` | 9° (era 5°) | `dossie` desde a calibração sim-cade: faixa medida 9–11° (Stanford/Pacejka); os 5° só existiam para segurar o raio do arcade, papel que o volante assistido assumiu |
 | `FULL_BRAKE_FRICTION_DEMAND_FRACTION` | 0,95 | com 1,0 a roda satura e não sobra aderência lateral; com 0,7 a frenagem passa de 48 m |
 | `DEFAULT_BRAKE_FRONT_BIAS_RATIO` | 0,65 | não há `brake` em `VehiclePhysicsSummary` v1 (decisão Q3); com a redistribuição entre eixos o viés quase não muda a distância |
 | `ENGINE_BRAKING_TORQUE_FRACTION` | 0,15 | sem fonte (nova lacuna 12); fração do torque de motor devolvida como freio ao soltar o pedal com `u > 0` |
@@ -222,6 +222,27 @@ Cada fase termina com `npm test` e `npm run build` verdes e docs no mesmo trabal
 
 - Documentação (`README.md`, `ROADMAP.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, `PHYSICS_PLAN.md`, fichas e dossiê de física) sincronizada; [ADR-21](decisoes/adr-21-fisica-por-carro.md) promovida a `aceita` com evidência de testes, build, verificador de links e captura em Chrome headless + SwiftShader. Pendências exclusivas do mantenedor permanecem abertas (`src/model/physics/rotating-mass.ts` `TODO(human)`, teste `todo` de 8–14 s em `tests/dyno.test.ts` e julgamento subjetivo em GPU real — lacuna 10).
 - **Pós-fechamento (13/12/2026), a pedido do mantenedor:** a sensação de derrapagem em excesso foi endereçada no código — o esterço passou a ser limitado pelo grip da superfície do eixo dianteiro (`STEER_GRIP_FRACTION` em `drive-physics.ts`, antes só o fade herdado do arcade pedia raios impossíveis a 60–100 km/h) e a pista ganhou superfícies por zona com fatores pesquisados ([dossiê](research/fisica-veicular.md#superfícies-da-pista--pesquisa-13122026), `surfaceAt` em `track.ts`, amostragem por eixo em `stepDrive` com injeção para testes). No mesmo lote a pista foi redesenhada como Interlagos (traçado do desenho de referência, ~20% mais larga, anéis de cascalho, cenário dos geradores FloraGen/PropCraft/PolyCraft — ver [CHANGELOG](../CHANGELOG.md)). A lacuna 10 fica **parcialmente** endereçada: os limites agora são físicos e medidos, mas o julgamento subjetivo ao volante continua com o mantenedor.
+- **Calibração sim-cade (13/12/2026), a pedido do mantenedor ("direção bem próxima ao Forza Horizon 4"):** só a mecânica, sem nada do jogo. O teto `STEER_GRIP_FRACTION` saiu: limitava o ângulo da roda, mas deixava frear ou tirar o pé em curva rodar o carro, e a aceleração em curva ficava em 0,46 g.
+  - **Pneu progressivo:** fórmula mágica sem curvatura (`C = 1,3`, pico em 9°); passado o pico, a força cai para ~0,89 do pico em vez de ficar plana.
+  - **Elipse proporcional por roda:** a força longitudinal do eixo é dividida pela carga de cada roda; quando a soma passa do círculo, lateral e longitudinal escalam juntas (antes a longitudinal tinha prioridade e cortava a lateral).
+  - **Assistências:** ABS (o freio por eixo cabe em `μN·max(0,3, √(1−f²))`, com repasse ao outro eixo), controle de tração (força motriz em `μN·max(0,2, √(1−f²))`) e ESC preditivo: deriva prevista em 0,3 s acima de 8° (pleno em 14°), crescendo e **para fora da guinada**; momento `Iz·8·β̇` até o grip dianteiro, com o arrasto da roda freada. Deriva do lado da guinada é a geometria de uma curva lenta fechada, não pião; sem esse filtro o ESC empurrava a guinada para dentro como catraca e o carro de tração dianteira rodava a 20 km/h.
+  - **Volante assistido:** acima de 8 m/s a roda mira `atan2(v + a·a_y/u, u) + tecla·α_pico·(1 − sobre-esterço)`. Usa a guinada da **trajetória** (`a_y/u`), não a medida, porque mirar a medida anulava o amortecimento de guinada do pneu dianteiro e virava pêndulo. A parcela de sobre-esterço vai de 0 a 1 quando a traseira passa de 0,6 a 1,0 do pico (contraesterço automático); a taxa é `max(2,5/(1+(v/14)²), α_pico/0,2)`, e o retorno ao centro ou ao contraesterço é 3× mais rápido. Um passo que cruza o centro é dividido: até o zero na taxa de retorno, dali em diante na normal. Decidir só pelo sinal fazia o resíduo de 1e-15 rad de uma reta virar um lado mais rápido que o outro (`tests/play.test.ts`, "turns left and right, mirrored").
+  - **Viés de estabilidade:** aderência lateral traseira ×1,08 (`design-range`), o leve subesterço no limite.
+  - **HUD:** `slipping` e o "patinando" passam a valer acima de `SLIDING_GRIP_UTILIZATION = 1,1` (pneu 10 % além do pico); uma curva limpa no pico mede 1,00–1,05 e mostra "perto do limite".
+
+| Constante | Valor | Procedência |
+|---|---|---|
+| `TIRE_SHAPE_FACTOR` | 1,3 | `dossie` (Pacejka, carro de passeio) |
+| `REAR_LATERAL_GRIP_FACTOR` | 1,08 | `design-range` |
+| `ANTILOCK_MINIMUM_BRAKE_SHARE` / `TRACTION_CONTROL_MINIMUM_DRIVE_SHARE` | 0,3 / 0,2 | `design-range` |
+| `STABILITY_CONTROL_START_SIDESLIP_RADIANS` / `…_FULL_…` | 8° / 14° | `design-range` |
+| `STABILITY_CONTROL_LOOKAHEAD_SECONDS` / `…_RATE_PER_SECOND` / `…_MINIMUM_SPEED_…` | 0,3 s / 8 / 5 m/s | `design-range` |
+| `STEER_ASSIST_START_SPEED` / `…_FULL_SPEED` / `…_RAMP_SECONDS` / `…_UNWIND_RATE_FACTOR` | 3 m/s / 8 m/s / 0,2 s / 3 | `design-range` |
+| `STEER_ASSIST_REAR_SLIP_START_SHARE` / `…_END_SHARE` | 0,6 / 1,0 | `design-range` |
+| `SLIDING_GRIP_UTILIZATION` | 1,1 | `design-range` |
+
+  - **Medido** (teclas binárias, asfalto; padrão FWD / `car.evo-sedan` AWD / `car.fusca` RWD): deriva máxima com acelerador cheio em curva a 80 km/h 4,9° / 2,4° / 3,6° a 0,92 / 0,88 / 0,90 g; tirando o pé 6,9° / 6,8° / 7,2°; freando em curva a 100 km/h 16,6° / 11,3° / 12,5°, ainda virando 42° / 49° / 55°; slalom a 80 km/h 6,0° / 6,3° / 7,1°; freio de mão a 60 km/h 23,6° / 22,1° / 31,3° e reto de novo em ~1 s após soltar. Antes (commit `10e0b0a`), frear em curva e largar virando rodavam os três tipos de tração.
+  - **Testes:** suíte "handling: assisted and recoverable on the keyboard" em `tests/drive-physics.test.ts` (6 manobras × 3 trações); a Camada A troca o teste de alcance por tempo de resposta (taxa do arcade parado, pico em ≤ 0,2 s a 60 e 120 km/h) e por "a mesma tecla faz curva mais aberta na grama"; o teste do limite do pneu passa a medir na velocidade que o carro de fato manteve (o FWD no limite não sustenta 60 km/h) e com o viés traseiro.
 
 ## 3. Riscos
 

@@ -1,13 +1,13 @@
 // Dirigir HUD: speed, gear, rpm with the redline zone and grip, all fed by the real `DriveState` (nothing is
 // computed here beyond words and bar fractions). Values are hidden from assistive tech; one group label carries
 // the summary, refreshed at most once a second or when the gear or grip word changes.
+import { SLIDING_GRIP_UTILIZATION } from '../model/play/drive-dynamics';
 import type { DriveHudState } from '../rendering/viewport/viewport';
 import { createEl, formatIntegerPtBr } from './dom';
 
 export type GripWord = 'firme' | 'perto do limite' | 'patinando';
 
 const GRIP_NEAR_LIMIT_FRACTION = 0.7;
-const GRIP_SLIDING_FRACTION = 0.9;
 const RPM_BAR_HEADROOM = 1.08;
 const SUMMARY_REFRESH_MILLISECONDS = 1000;
 const NO_VALUE = '—';
@@ -16,7 +16,7 @@ const NO_VALUE = '—';
 export function classifyGrip(state: Pick<DriveHudState, 'gripUtilization' | 'slipping'>): GripWord | null {
   if (state.slipping) return 'patinando';
   if (state.gripUtilization === null) return null;
-  if (state.gripUtilization >= GRIP_SLIDING_FRACTION) return 'patinando';
+  if (state.gripUtilization > SLIDING_GRIP_UTILIZATION) return 'patinando';
   if (state.gripUtilization >= GRIP_NEAR_LIMIT_FRACTION) return 'perto do limite';
   return 'firme';
 }

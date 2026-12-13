@@ -2,7 +2,6 @@
 // Pure data, validation and the contract types of one step: the step itself lives in `drive-dynamics-step.ts`. Knows no family and imports nothing from `drive-physics.ts`.
 import type { VehiclePhysicsSummary } from '../assets/contract';
 import type { DrivetrainView } from '../physics/dyno';
-import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../physics/suspension';
 
 const DEGREES_PER_HALF_TURN = 180;
 const WATTS_PER_KILOWATT = 1000;
@@ -10,8 +9,31 @@ const MAXIMUM_FRICTION_COEFFICIENT = 2;
 
 // Provenance of the constants below (the physics of the car itself comes from the summary and keeps the provenance it recorded).
 
-/** `design-range`: the 5–8° band of the drive-game tire note (secondary source), at its stiff end: at 6° a front-wheel-drive hatch turns 15 % wider than the arcade radius at 30 km/h (12.4 m against 10.8 m). The one structural knob of the lateral model. */
-export const TIRE_SLIP_ANGLE_AT_PEAK_RADIANS = (5 * Math.PI) / DEGREES_PER_HALF_TURN;
+/** `dossie`: slip angle of the lateral force peak of a passenger tire, the low end of the 9–11° measured band (Stanford/Pacejka, TU/e; gap 12 of docs/research/fisica-veicular.md). */
+export const TIRE_SLIP_ANGLE_AT_PEAK_RADIANS = (9 * Math.PI) / DEGREES_PER_HALF_TURN;
+/**
+ * `dossie`: shape factor `C` of the lateral magic formula (Pacejka, typical 1.3 for the lateral force). Without the curvature term the force rises,
+ * peaks at the peak slip angle and settles at `sin(C·π/2)` ≈ 0.89 of the peak once the tire slides: a slide keeps most of the grip, so it can be caught.
+ */
+export const TIRE_SHAPE_FACTOR = 1.3;
+/**
+ * `design-range`, no source: lateral grip of the rear axle over the front one. It stands for the front-heavy roll stiffness and the tire load
+ * sensitivity of a road car, which make the front axle saturate first: the car pushes wide at the limit instead of spinning.
+ */
+export const REAR_LATERAL_GRIP_FACTOR = 1.08;
+/** `design-range`, no source: the anti-lock brakes keep this share of the brake force even when the tire is at its lateral limit, so the car still slows. */
+export const ANTILOCK_MINIMUM_BRAKE_SHARE = 0.3;
+/** `design-range`, no source: the traction control keeps this share of the drive force at the lateral limit, so the car still pulls out of a corner. */
+export const TRACTION_CONTROL_MINIMUM_DRIVE_SHARE = 0.2;
+/** `design-range`, no source: body sideslip (rad) at which the stability control starts to brake a growing slide, and the one at which it acts in full. */
+export const STABILITY_CONTROL_START_SIDESLIP_RADIANS = (8 * Math.PI) / DEGREES_PER_HALF_TURN;
+export const STABILITY_CONTROL_FULL_SIDESLIP_RADIANS = (14 * Math.PI) / DEGREES_PER_HALF_TURN;
+/** `design-range`, no source: the stability control judges the sideslip this many seconds ahead at its present rate, so it brakes a fast slide before it is large. */
+export const STABILITY_CONTROL_LOOKAHEAD_SECONDS = 0.3;
+/** `design-range`, no source: how fast (1/s) the stability control cancels the growth of the sideslip, before the cap of one braked front wheel. */
+export const STABILITY_CONTROL_RATE_PER_SECOND = 8;
+/** Below this forward speed (m/s) the stability control stays off: the sideslip of a crawling car means nothing. */
+export const STABILITY_CONTROL_MINIMUM_SPEED_METERS_PER_SECOND = 5;
 /** `design-range`: floor of the slip-angle denominator; below it the model mixes into the kinematic one (no division by speed). */
 export const MINIMUM_SLIP_SPEED_METERS_PER_SECOND = 1;
 /** `design-range`, no source: how fast the yaw rate relaxes to the kinematic one at a crawl. */
@@ -24,6 +46,12 @@ export const FULL_BRAKE_FRICTION_DEMAND_FRACTION = 0.95;
 export const DEFAULT_BRAKE_FRONT_BIAS_RATIO = 0.65;
 /** `design-range`, no source: rear-axle share of `μ · N_rear` the handbrake asks for. */
 export const HANDBRAKE_REAR_FORCE_FRACTION = 0.85;
+
+/**
+ * Grip use past which the car counts as sliding (`design-range`): the assisted steering parks the front tire at its
+ * peak (use 1), so a clean turn at the limit reads 1 to 1.05; only a tire 10 % past its peak slip angle is a slide.
+ */
+export const SLIDING_GRIP_UTILIZATION = 1.1;
 /** `derived`: `HANDBRAKE_GRIP / GRIP` of the arcade model (1.6 / 9). A locked rear axle keeps this share of its cornering stiffness. */
 export const HANDBRAKE_REAR_CORNERING_STIFFNESS_FRACTION = 1.6 / 9;
 /** `design-range`, no source (gap in docs/research/fisica-veicular.md): lift-off drag as a share of the engine torque at the same speed. */
@@ -58,9 +86,6 @@ export interface DriveDynamics {
   readonly drivenAxles: VehiclePhysicsSummary['drivenAxles'];
   /** Engine, gearbox and the tire of the driven axle, in the shape `dyno.ts` helpers read. */
   readonly drivetrain: DrivetrainView;
-  /** `μ · N_static / peak slip angle`: linear up to the friction limit. shortcut: sem sensibilidade de carga do pneu, trocar só com fonte primária. */
-  readonly frontCorneringStiffnessNewtonsPerRadian: number;
-  readonly rearCorneringStiffnessNewtonsPerRadian: number;
 }
 
 const isPositive = (value: number): boolean => Number.isFinite(value) && value > 0;
@@ -120,9 +145,7 @@ export function driveDynamicsFromPhysicsSummary(physics: VehiclePhysicsSummary, 
   const dragAreaSquareMeters = physics.aero?.dragAreaSquareMeters ?? FALLBACK_DRAG_AREA_SQUARE_METERS;
   if (!isValidSummary(physics, centerOfMassHeightMeters, dragAreaSquareMeters)) return null;
   const { engine, gearing, tire, frontWeightFraction } = physics;
-  const staticWeightNewtons = physics.massKilograms * GRAVITY_METERS_PER_SECOND_SQUARED;
   const drivenTireRadiusMeters = physics.drivenAxles === 'rear' ? tire.rearRadiusMeters : tire.frontRadiusMeters;
-  const stiffnessOf = (axleWeightFraction: number): number => (tire.frictionCoefficient * staticWeightNewtons * axleWeightFraction) / TIRE_SLIP_ANGLE_AT_PEAK_RADIANS;
   return {
     massKilograms: physics.massKilograms,
     centerOfMassHeightMeters,
@@ -148,8 +171,6 @@ export function driveDynamicsFromPhysicsSummary(physics: VehiclePhysicsSummary, 
       tireRadiusMeters: drivenTireRadiusMeters,
       drivetrainEfficiency: gearing.efficiency,
     },
-    frontCorneringStiffnessNewtonsPerRadian: stiffnessOf(frontWeightFraction),
-    rearCorneringStiffnessNewtonsPerRadian: stiffnessOf(1 - frontWeightFraction),
   };
 }
 

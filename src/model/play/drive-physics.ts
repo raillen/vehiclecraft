@@ -3,7 +3,7 @@
 // dynamics refuses, keeps the arcade model below, unchanged (bit for bit) in position, velocity, heading and steering.
 import type { AssetMetadata, AxisConvention } from '../assets/contract';
 import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../physics/suspension';
-import { BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND, driveDynamicsFromPhysicsSummary, type DriveDynamics } from './drive-dynamics';
+import { BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND, driveDynamicsFromPhysicsSummary, TIRE_SLIP_ANGLE_AT_PEAK_RADIANS, type DriveDynamics } from './drive-dynamics';
 import { stepDriveDynamics } from './drive-dynamics-step';
 import { surfaceAt, TRACK_BUMPS, type TrackBump, type TrackPoint, type TrackSurface } from './track';
 
@@ -105,9 +105,17 @@ const HANDBRAKE_GRIP = 1.6;
 const DEGREES_PER_HALF_TURN = 180;
 /** Speed (m/s) at which the steering range is half of the parked one. */
 const STEER_FADE_SPEED = 14;
-/** Share of the front surface grip (`μ·g`) the steering may demand laterally; `design-range` feel calibration. */
-const STEER_GRIP_FRACTION = 0.9;
 const STEER_RATE = 2.5;
+/** Forward speeds (m/s) over which the dynamic steering hands over from the key angle of the arcade to the slip-angle assist. */
+const STEER_ASSIST_START_SPEED = 3;
+const STEER_ASSIST_FULL_SPEED = 8;
+/** `design-range`, no source: seconds a held key takes to bring the front tires from straight to their peak slip angle (keyboard smoothing). */
+const STEER_ASSIST_RAMP_SECONDS = 0.2;
+/** `design-range`, no source: the wheels unwind (back toward straight or into a counter-steer) this many times faster than they wind in. */
+const STEER_ASSIST_UNWIND_RATE_FACTOR = 3;
+/** `design-range`, no source: share of its peak slip angle at which a rear tire starts to take the front's slip target away, and the share at which none is left. */
+const STEER_ASSIST_REAR_SLIP_START_SHARE = 0.6;
+const STEER_ASSIST_REAR_SLIP_END_SHARE = 1;
 const BOUNCE = 0.25;
 const SCRAPE = 1.5;
 /** Contacts shallower than this turn the car along the wall (share of the difference per step). */
@@ -225,34 +233,87 @@ interface SteerInput {
   readonly body: DriveBody;
   readonly aheadSpeed: number;
   readonly dtSeconds: number;
-  /** Front-axle grip limit for the dynamic model; absent in the arcade model (fade only). */
-  readonly gripLimit?: SteeringGripLimit;
 }
 
-interface SteeringGripLimit {
-  readonly frictionCoefficient: number;
-  readonly wheelbaseMeters: number;
-}
+const clamp = (value: number, minimum: number, maximum: number): number => Math.min(maximum, Math.max(minimum, value));
 
-/**
- * Wheel angle (rad) a held key asks for at this speed: it shrinks with speed so the car does not spin out at the top.
- * With a grip limit, also capped so the kinematic lateral demand (`v²·tan(δ)/L`) stays within the front
- * surface grip — full lock at speed otherwise asks for several g the tire cannot give, and the car only slides.
- */
-export function steerRangeRadians(body: Pick<DriveBody, 'maxSteerRadians'>, aheadSpeed: number, gripLimit?: SteeringGripLimit): number {
-  const fadedRange = body.maxSteerRadians / (1 + (aheadSpeed / STEER_FADE_SPEED) ** 2);
-  if (!gripLimit) return fadedRange;
-  const speedSquared = aheadSpeed * aheadSpeed;
-  if (speedSquared === 0) return fadedRange;
-  const gripRange = Math.atan((STEER_GRIP_FRACTION * gripLimit.frictionCoefficient * GRAVITY_METERS_PER_SECOND_SQUARED * gripLimit.wheelbaseMeters) / speedSquared);
-  return Math.min(fadedRange, gripRange);
+/** Wheel angle (rad) a held key asks for in the arcade model: it shrinks with speed so the car does not spin out at the top. */
+export function steerRangeRadians(body: Pick<DriveBody, 'maxSteerRadians'>, aheadSpeed: number): number {
+  return body.maxSteerRadians / (1 + (aheadSpeed / STEER_FADE_SPEED) ** 2);
 }
 
 /** The wheel angle follows the key at a fixed rate. */
-function nextSteer({ state, input, body, aheadSpeed, dtSeconds, gripLimit }: SteerInput): number {
-  const range = steerRangeRadians(body, aheadSpeed, gripLimit);
+function nextSteer({ state, input, body, aheadSpeed, dtSeconds }: SteerInput): number {
+  const range = steerRangeRadians(body, aheadSpeed);
   const wanted = (Number(input.left) - Number(input.right)) * range;
   return state.steer + Math.max(-STEER_RATE * dtSeconds, Math.min(STEER_RATE * dtSeconds, wanted - state.steer));
+}
+
+interface RearSlipInput {
+  readonly sideSpeed: number;
+  readonly referenceSpeed: number;
+  readonly key: number;
+  readonly handbrake: boolean;
+}
+
+/**
+ * 0 while the rear tires hold, 1 once they are past their peak sliding toward the turn the key asks for. The steering assist then stops
+ * asking the front for more yaw, so a car that steps out is caught instead of spun. The handbrake turns it off: that slide is wanted.
+ */
+function oversteerShareOf(state: DriveState, dynamics: DriveDynamics, { sideSpeed, referenceSpeed, key, handbrake }: RearSlipInput): number {
+  if (handbrake || key === 0) return 0;
+  const rearSlipRadians = -Math.atan((sideSpeed - dynamics.centerOfMassToRearAxleMeters * state.yawRateRadiansPerSecond) / referenceSpeed);
+  const towardTurn = (key * rearSlipRadians) / TIRE_SLIP_ANGLE_AT_PEAK_RADIANS;
+  return clamp((towardTurn - STEER_ASSIST_REAR_SLIP_START_SHARE) / (STEER_ASSIST_REAR_SLIP_END_SHARE - STEER_ASSIST_REAR_SLIP_START_SHARE), 0, 1);
+}
+
+interface AssistedSteerInput extends SteerInput {
+  readonly dynamics: DriveDynamics;
+  readonly sideSpeed: number;
+}
+
+/**
+ * Steering of the dynamic car, as the standard steering of a racing game: at speed a held key aims the front tires at their peak slip angle,
+ * measured from where the front axle is really going, and a released key lines them up with it. The wheels never ask for more than the tire
+ * gives, and in a slide they counter-steer by themselves. At a crawl the key angle of the arcade takes over (there the slip angle means little).
+ */
+function nextAssistedSteer({ state, input, body, dynamics, aheadSpeed, sideSpeed, dtSeconds }: AssistedSteerInput): number {
+  const key = Number(input.left) - Number(input.right);
+  const keyAngle = key * steerRangeRadians(body, aheadSpeed);
+  const referenceSpeed = Math.max(aheadSpeed, STEER_ASSIST_START_SPEED);
+  // The front axle is taken at the yaw rate of the path (`a_y / u`), not the measured one: rotation beyond the path then lowers the front
+  // slip angle, which is the yaw damping of the front tire; aiming at the measured rate would cancel it and let the car swing like a pendulum.
+  const pathYawRate = state.previousLateralAccelerationMetersPerSecondSquared / referenceSpeed;
+  const frontTravelRadians = Math.atan2(sideSpeed + dynamics.centerOfMassToFrontAxleMeters * pathYawRate, referenceSpeed);
+  const frontSlipTarget = key * TIRE_SLIP_ANGLE_AT_PEAK_RADIANS * (1 - oversteerShareOf(state, dynamics, { sideSpeed, referenceSpeed, key, handbrake: input.handbrake }));
+  const assistedAngle = clamp(frontTravelRadians + frontSlipTarget, -body.maxSteerRadians, body.maxSteerRadians);
+  const assistWeight = clamp((aheadSpeed - STEER_ASSIST_START_SPEED) / (STEER_ASSIST_FULL_SPEED - STEER_ASSIST_START_SPEED), 0, 1);
+  const wanted = keyAngle + (assistedAngle - keyAngle) * assistWeight;
+  const windRate = Math.max(STEER_RATE / (1 + (aheadSpeed / STEER_FADE_SPEED) ** 2), TIRE_SLIP_ANGLE_AT_PEAK_RADIANS / STEER_ASSIST_RAMP_SECONDS);
+  const unwindRate = windRate * (1 + (STEER_ASSIST_UNWIND_RATE_FACTOR - 1) * assistWeight);
+  return rateLimitedSteer(state.steer, wanted, { windRate, unwindRate, dtSeconds });
+}
+
+interface SteerRates {
+  readonly windRate: number;
+  readonly unwindRate: number;
+  readonly dtSeconds: number;
+}
+
+/**
+ * Moves the wheels toward `wanted`, back toward the center at the unwind rate and away from it at the wind rate. A step that crosses the
+ * center is split there: deciding by the sign alone let a 1e-15 rad residual of a straight run turn one side faster than the other.
+ */
+function rateLimitedSteer(steer: number, wanted: number, { windRate, unwindRate, dtSeconds }: SteerRates): number {
+  const crossesCenter = wanted * steer < 0;
+  if (!crossesCenter) {
+    const rate = Math.abs(wanted) < Math.abs(steer) ? unwindRate : windRate;
+    return steer + clamp(wanted - steer, -rate * dtSeconds, rate * dtSeconds);
+  }
+  const secondsToCenter = Math.abs(steer) / unwindRate;
+  if (secondsToCenter >= dtSeconds) return steer - Math.sign(steer) * unwindRate * dtSeconds;
+  const windLimit = windRate * (dtSeconds - secondsToCenter);
+  return clamp(wanted, -windLimit, windLimit);
 }
 
 /** Climbing a bump slows, descending gives some of it back; the hump itself costs a little. */
@@ -302,16 +363,10 @@ function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): 
   const lx = fz;
   const lz = -fx;
   const aheadSpeed = state.vx * fx + state.vz * fz;
+  const sideSpeed = state.vx * lx + state.vz * lz;
   const frontSurface = input.surfaceOf(state.x + fx * dynamics.centerOfMassToFrontAxleMeters, state.z + fz * dynamics.centerOfMassToFrontAxleMeters);
   const rearSurface = input.surfaceOf(state.x - fx * dynamics.centerOfMassToRearAxleMeters, state.z - fz * dynamics.centerOfMassToRearAxleMeters);
-  const steer = nextSteer({
-    state,
-    input: input.input,
-    body,
-    aheadSpeed,
-    dtSeconds,
-    gripLimit: { frictionCoefficient: dynamics.frictionCoefficient * frontSurface.frictionFactor, wheelbaseMeters: body.wheelbase },
-  });
+  const steer = nextAssistedSteer({ state, input: input.input, body, dynamics, aheadSpeed, sideSpeed, dtSeconds });
   const result = stepDriveDynamics({
     dynamics,
     controls: input.input,
@@ -321,7 +376,7 @@ function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): 
     },
     motion: {
       aheadSpeedMetersPerSecond: aheadSpeed,
-      sideSpeedMetersPerSecond: state.vx * lx + state.vz * lz,
+      sideSpeedMetersPerSecond: sideSpeed,
       yawRateRadiansPerSecond: state.yawRateRadiansPerSecond,
       steerAngleRadians: steer,
       gearIndex: state.gearIndex,
