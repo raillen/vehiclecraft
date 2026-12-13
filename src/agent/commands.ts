@@ -559,8 +559,8 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
 
   registry.register({
     name: 'session.setViewport',
-    summary: 'Altera configurações de exibição (grade, wireframe, giro automático, câmera que gira com o carro, modo de dirigir (playMode), overlays, fundo, painel 3D). Não entra no histórico nem na receita.',
-    inputSchema: { description: 'Objeto parcial em "viewport".', fields: [{ name: 'viewport', type: 'object', required: true, description: 'Ex.: { showGrid: false, background: "studio-dark" }.' }] },
+    summary: 'Altera configurações de exibição (grade, wireframe, giro automático, projeção, ferramenta orbit/pan, tema, ocultar UI, overlays, fundo, painel 3D). Não entra no histórico nem na receita.',
+    inputSchema: { description: 'Objeto parcial em "viewport".', fields: [{ name: 'viewport', type: 'object', required: true, description: 'Ex.: { showGrid: false, background: "studio-dark", cameraProjection: "orthographic", navigationTool: "pan", showChrome: false, theme: "dark" }.' }] },
     execute: (raw) => {
       const patch = input(raw)['viewport'];
       if (!isPlainObject(patch)) {
