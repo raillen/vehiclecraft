@@ -2,13 +2,14 @@
 // must not cover the plate, and interior parts (seals, bay walls) must stay behind the body skin.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Ray, Vector3 } from 'three';
 import { computeFascia } from '../src/generators/ground/car/details';
-import { lowerTopAt, skinHalfWidthAt, skinTopAt } from '../src/generators/ground/car/sections';
+import { cabinTopAt, lowerTopAt, skinHalfWidthAt, skinTopAt } from '../src/generators/ground/car/sections';
 import { createSurfaceFrame, triangulateOutline } from '../src/generators/shared/panel';
 import { cutMeshWithPrism } from '../src/generators/shared/mesh-cut';
 import type { AssetPart, MeshData } from '../src/model/assets/contract';
-import { computeCarLayout } from '../src/model/families/ground/car';
-import { DETECTOR_SCENARIOS, generateValid } from './helpers';
+import { computeCarLayout, WHEEL_TUB_CABIN_CLEARANCE } from '../src/model/families/ground/car';
+import { DETECTOR_SCENARIOS, generateValid, PRESETS, presetRecipe } from './helpers';
 
 /** Flat 1 × 1 m grid in the XY plane facing +Z, `n` × `n` cells. */
 function grid(n: number): MeshData {
@@ -232,10 +233,11 @@ describe('detector: nothing pokes out of the body or into its neighbours', () =>
         Math.abs(x ?? 0) >= lampX && (y ?? 0) <= fascia.lampCenterY + fascia.lampMaxHeight / 2 + 0.025 && (y ?? 0) >= fascia.lampCenterY - fascia.lampMaxHeight / 2 - 0.025;
       for (const { count, mid: [x, y, z], ends } of edges.values()) {
         if (count !== 1 || Math.abs(x) > layout.halfWidth * 0.5 || ends.some(onLamp)) continue;
-        // A seam between the loft and a cap runs across the car; an edge running along it (the rim of a trunk lid's
-        // opening, which reaches the tail) is an opening, not a gap.
+        // A seam between the loft and a cap is the edge of one station: it runs across the car at a single z. An edge
+        // between two stations (the rim of a trunk lid's opening, which reaches the tail and turns across a narrow
+        // tapered corner) is an opening, not a gap.
         const [[ax, , az], [bx, , bz]] = ends as [[number, number, number], [number, number, number]];
-        if (Math.abs(bx - ax) <= Math.abs(bz - az)) continue;
+        if (Math.abs(bx - ax) <= Math.abs(bz - az) || Math.abs(bz - az) > 1e-6) continue;
         // A loft that stops short of its cap leaves open edges *behind* the cap plane; edges on the cap plane itself
         // are collinear top points (zero area) and are not gaps.
         if (z >= layout.zNose - 0.012 && z < layout.zNose - 0.001) assert.ok(y < noseBand, `${name}: open seam across the nose top at x ${x.toFixed(3)} y ${y.toFixed(3)} z ${z.toFixed(3)} (band from ${noseBand.toFixed(3)})`);
@@ -277,6 +279,153 @@ describe('detector: nothing pokes out of the body or into its neighbours', () =>
         const front = Math.max(...depthsAt(lens, x, y));
         const back = Math.min(...depthsAt(reflector, x, y));
         assert.ok(!(z < front - 0.002 && z > back + 0.002), `${name}: engine-bay face between lens and reflector at x ${x.toFixed(2)} y ${y.toFixed(2)} z ${z.toFixed(2)}`);
+      }
+    }
+  });
+});
+
+describe('cabin against the wheel arches', () => {
+  /** How far (m) the part reaches past the wheel tub wall, counting only vertices inside the arch of that axle. */
+  const intrusionIntoArch = (part: AssetPart, layout: ReturnType<typeof computeCarLayout>, axleZ: number): number => {
+    const tubWallX = layout.wheelInnerFaceX - WHEEL_TUB_CABIN_CLEARANCE;
+    const { positions } = part.mesh;
+    let deepest = 0;
+    for (let i = 0; i < positions.length; i += 3) {
+      const height = (positions[i + 1] ?? 0) - layout.wheel.tireRadius;
+      const isInsideArch = Math.hypot(height, (positions[i + 2] ?? 0) - axleZ) < layout.archRadius;
+      if (isInsideArch) deepest = Math.max(deepest, Math.abs(positions[i] ?? 0) - tubWallX);
+    }
+    return deepest;
+  };
+
+  it('no preset lets the rear bench into the wheel arch, where it would show beside the tire', () => {
+    for (const preset of PRESETS) {
+      const asset = generateValid(presetRecipe(preset));
+      const layout = computeCarLayout(asset.recipe.parameters);
+      for (const part of asset.parts.filter((candidate) => candidate.ownerModule === 'seating')) {
+        const intrusion = intrusionIntoArch(part, layout, layout.zRearAxle);
+        assert.ok(intrusion < 1e-6, `${preset.id}: ${part.partId} is ${(intrusion * 1000).toFixed(0)} mm inside the rear arch`);
+      }
+    }
+  });
+
+  it('no preset lets the dashboard into the front wheel arch', () => {
+    for (const preset of PRESETS) {
+      const asset = generateValid(presetRecipe(preset));
+      const layout = computeCarLayout(asset.recipe.parameters);
+      for (const part of asset.parts.filter((candidate) => candidate.partId === 'interior.dashboard')) {
+        const intrusion = intrusionIntoArch(part, layout, layout.zFrontAxle);
+        assert.ok(intrusion < 1e-6, `${preset.id}: the dashboard is ${(intrusion * 1000).toFixed(0)} mm inside the front arch`);
+      }
+    }
+  });
+});
+
+describe('roof header: rear glass, hatch seal and open-car trim', () => {
+  type Point = readonly [number, number, number];
+  const worldPoints = (part: AssetPart): Point[] => {
+    const [originX, originY, originZ] = part.transform.position;
+    const { positions } = part.mesh;
+    return Array.from({ length: positions.length / 3 }, (_, i): Point => [
+      (positions[i * 3] ?? 0) + originX, (positions[i * 3 + 1] ?? 0) + originY, (positions[i * 3 + 2] ?? 0) + originZ,
+    ]);
+  };
+  const layouts = PRESETS.map((preset) => {
+    const asset = generateValid(presetRecipe(preset));
+    return { preset, asset, layout: computeCarLayout(asset.recipe.parameters) };
+  });
+
+  it('the rear glass takes at least half of the cabin height above the vertical panel, upright cabs included', () => {
+    const MIN_GLASS_SHARE = 0.5;
+    let checked = 0;
+    for (const { preset, asset, layout } of layouts) {
+      const heights = asset.parts
+        .filter((part) => part.ownerModule === 'glazing' && part.partId.endsWith('glass'))
+        .flatMap(worldPoints)
+        .filter(([, , z]) => z < layout.zRoofRear)
+        .map(([, y]) => y);
+      if (heights.length === 0) continue; // open cars have no rear glass
+      checked += 1;
+      const verticalTop = layout.yBelt + layout.rearVerticalFraction * (layout.yRoof - layout.yBelt);
+      // The cabin ends at the roof's rear corner, which an arched roof (ADR-20) lowers below the roof line.
+      const share = (Math.max(...heights) - Math.min(...heights)) / (cabinTopAt(layout, layout.zRoofRear) - verticalTop);
+      assert.ok(share > MIN_GLASS_SHARE, `${preset.id}: the rear glass takes ${(share * 100).toFixed(0)}% of the height`);
+    }
+    assert.ok(checked >= 17, `only ${checked} presets have a rear glass`);
+  });
+
+  it('the hatch header seal stays in front of the shut line, so its ends never pierce the sloped paint', () => {
+    for (const { preset, asset, layout } of layouts.filter((entry) => entry.layout.rearOpening === 'hatch')) {
+      const headerHeight = cabinTopAt(layout, layout.zRoofRear) - 0.1;
+      const header = asset.parts
+        .filter((part) => part.partId === 'interior.aperture-seals')
+        .flatMap(worldPoints)
+        .filter(([, y, z]) => y > headerHeight && z < layout.zRoofRear + 0.02);
+      for (const [, y, z] of header) {
+        assert.ok(y < cabinTopAt(layout, z) && z > layout.zRoofRear - 0.005, `${preset.id}: seal at y ${y.toFixed(3)}, z ${z.toFixed(3)}`);
+      }
+    }
+  });
+
+  it('an open car keeps its mirror and visors on the windshield: none hangs behind the header or pokes through the glass', () => {
+    const open = layouts.filter(({ asset }) => asset.recipe.parameters['car.roofType'] === 'convertible-open');
+    assert.ok(open.length > 0);
+    for (const { preset, asset, layout } of open) {
+      const trim = asset.parts
+        .filter((part) => part.partId === 'interior.trim' || part.partId === 'interior.accents')
+        .flatMap(worldPoints)
+        .filter(([, y]) => y > layout.yRoof - 0.16);
+      assert.ok(trim.length > 0);
+      for (const [, y, z] of trim) {
+        assert.ok(z > layout.zRoofFront - 0.04 && y < cabinTopAt(layout, z), `${preset.id}: trim at y ${y.toFixed(3)}, z ${z.toFixed(3)}`);
+      }
+    }
+  });
+});
+
+describe('footwell seen from the driver seat', () => {
+  type Triangle = { readonly owner: string; readonly corners: readonly [Vector3, Vector3, Vector3] };
+  const trianglesOfPart = (part: AssetPart): Triangle[] => {
+    const origin = new Vector3(...part.transform.position);
+    const { positions, indices } = part.mesh;
+    const corner = (slot: number): Vector3 => new Vector3().fromArray(positions, (indices[slot] ?? 0) * 3).add(origin);
+    return Array.from({ length: indices.length / 3 }, (_, t): Triangle => ({ owner: part.ownerModule, corners: [corner(t * 3), corner(t * 3 + 1), corner(t * 3 + 2)] }));
+  };
+  /** Module that owns the closest face turned to the eye, as the renderer culls the others; null means the background shows. */
+  const visibleOwner = (ray: Ray, triangles: readonly Triangle[]): string | null => {
+    const hit = new Vector3();
+    let closest = Infinity;
+    let owner: string | null = null;
+    for (const triangle of triangles) {
+      const [a, b, c] = triangle.corners;
+      if (!ray.intersectTriangle(a, b, c, true, hit)) continue;
+      const distance = hit.distanceToSquared(ray.origin);
+      if (distance < closest) [closest, owner] = [distance, triangle.owner];
+    }
+    return owner;
+  };
+
+  it('no preset shows a wheel or the background beside and below the dashboard', () => {
+    const [COLUMNS, ROWS] = [40, 10];
+    for (const preset of PRESETS) {
+      const asset = generateValid(presetRecipe(preset));
+      const layout = computeCarLayout(asset.recipe.parameters);
+      const seat = asset.metadata.sockets.find((socket) => socket.consumer === 'seating');
+      assert.ok(seat, `${preset.id}: no seat socket`);
+      const eye = new Vector3(seat.position[0], seat.position[1] + 0.9, seat.position[2] - 0.12);
+      const triangles = asset.parts.flatMap(trianglesOfPart).filter(({ corners }) => corners.some(({ z }) => z > eye.z));
+      // Aim at the far front corner: across the firewall's half, then back along the side, between carpet and dashboard.
+      const farSide = -Math.sign(eye.x || 1);
+      for (let column = 0; column < COLUMNS; column += 1) {
+        for (let row = 0; row < ROWS; row += 1) {
+          const along = (column + 0.5) / COLUMNS;
+          const x = farSide * (layout.halfWidth - 0.1) * Math.min(1, along * 2);
+          const z = layout.zCowl - 0.03 - Math.max(0, along - 0.5);
+          const y = layout.yFloor + 0.12 + ((layout.yBelt - layout.yFloor - 0.2) * row) / (ROWS - 1);
+          const owner = visibleOwner(new Ray(eye, new Vector3(x, y, z).sub(eye).normalize()), triangles);
+          const spot = `x ${x.toFixed(2)}, y ${y.toFixed(2)}, z ${z.toFixed(2)}`;
+          assert.ok(owner !== null && owner !== 'wheel-set', `${preset.id}: ${owner ?? 'the background'} shows at ${spot}`);
+        }
       }
     }
   });

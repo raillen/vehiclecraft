@@ -46,6 +46,15 @@ Uma linha por preset (`tests/taillamps.test.ts` confere que o estilo da coluna "
 | `car.retro-ps1` | hatch estilizado | redonda simples | `round` | estilo antigo mantido |
 | `car.abandonado` | hatch dos anos 80 (Uno, Gol, Brasília) | padrão tricolor da época | `vertical-strip` | padrão da família; o estilo `tricolor-block` fica disponível no card |
 | `car.evo-sedan` | Mitsubishi Lancer Evolution X (2007–2016) | bloco horizontal largo que dobra o canto da carroceria, vermelho com células claras de ré e seta, acima do para-choque e abaixo da tampa | `wraparound` | média, a confirmar: desenho conhecido do Evo X, sem fonte de texto localizada |
+| `car.fusca` | Volkswagen Fusca (anos 60) | lanterna pequena sobre cada para-lama traseiro, vermelha; o tamanho e o formato mudam com o ano | `round` | média: desenho conhecido do carro; sem fonte de texto lida nesta entrega (12/12/2026, ADR-20); o card redondo é a aproximação da lanterna pequena |
+| `car.mini-classico` | Mini (1959) | unidade pequena e vertical em cada quina da carroceria, vermelha com seta âmbar | `round` | média: desenho conhecido do carro; sem fonte de texto lida nesta entrega (12/12/2026, ADR-20); aproximação: o card mais próximo da unidade pequena |
+| `car.peugeot-205` | Peugeot 205 | bloco horizontal nos cantos da tampa, vermelho com seta âmbar e ré clara | `horizontal-bar` | média: desenho conhecido do carro; sem fonte de texto lida nesta entrega (12/12/2026, ADR-20) |
+| `car.opala` | Chevrolet Opala cupê | bloco horizontal baixo nos cantos, acima do para-choque cromado | `horizontal-bar` | média: desenho conhecido do carro; sem fonte de texto lida nesta entrega (12/12/2026, ADR-20) |
+| `car.gol-bolinha` | Volkswagen Gol G2 (1994) | bloco horizontal que envolve a quina, vermelho com seta âmbar | `wraparound` | média: desenho conhecido do carro; sem fonte de texto lida nesta entrega (12/12/2026, ADR-20) |
+| `car.ka-classico` | Ford Ka (1997) | unidade alta e estreita na coluna, ao lado da tampa | `pillar` | média: desenho conhecido do carro; sem fonte de texto lida nesta entrega (12/12/2026, ADR-20) |
+| `car.peugeot-206` | Peugeot 206 | unidade que sobe pela quina da tampa, vermelha com seta clara | `pillar` | média: desenho conhecido do carro; sem fonte de texto lida nesta entrega (12/12/2026, ADR-20) |
+| `car.mini-moderno` | Mini (2001) | unidade em pé, oval, em cada quina, com moldura cromada | `pillar` | média: desenho conhecido do carro; sem fonte de texto lida nesta entrega (12/12/2026, ADR-20); o oval vira o card de coluna |
+| `car.skyline-r34` | Nissan Skyline R34 | quatro lanternas redondas, duas por lado | `dual-round` | média: desenho conhecido do carro; sem fonte de texto lida nesta entrega (12/12/2026, ADR-20) |
 
 ## 3. Gramática: formato × época × carroceria × exemplo × regra de proporção
 

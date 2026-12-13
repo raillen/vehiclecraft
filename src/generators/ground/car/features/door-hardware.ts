@@ -9,6 +9,7 @@ import type { ShellMesh } from '../../../shared/surface-probe';
 import { buildDoorHandle, buildDoorMolding, buildMirror, type HandlePose, type MirrorPose } from '../details';
 import { buildDoorCard } from '../interior';
 import type { CarFeatureBuilder } from './types';
+import { isClassicEra } from '../../../../model/families/ground/car/archetypes';
 
 const mm = (meters: number): string => String(Math.round(meters * 1000));
 
@@ -47,7 +48,7 @@ export const buildDoorHardwareFeature: CarFeatureBuilder = ({ build: context, la
     const skinPart = body.parts.find((part) => part.partId === `${door.id}.skin`);
     const handle = buildDoorHandle(layout, door, handleStyle, context.lod, handlePose, skinPart ? { mesh: skinPart.mesh, position: skinPart.position ?? [0, 0, 0] } : undefined);
     handleUpApplied = handle.upApplied;
-    const handleMat = handleStyle === 'flush' ? glossBlack : layout.era === 'eighties' ? brightChrome : detailPaint;
+    const handleMat = handleStyle === 'flush' ? glossBlack : isClassicEra(layout.era) ? brightChrome : detailPaint;
     parts.push(attachTo(door.id, { partId: `${door.id}.handle`, label: 'Maçaneta', ownerModule: OWNER, tags: ['door', 'handle'], materialSlot: 'handle', material: handleMat, mesh: handle.handle }));
     parts.push(attachTo(door.id, { partId: `${door.id}.handle-recess`, label: 'Concha da maçaneta', ownerModule: OWNER, tags: ['door'], materialSlot: 'trim', material: trim, mesh: handle.recess }));
 

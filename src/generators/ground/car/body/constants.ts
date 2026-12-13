@@ -26,3 +26,7 @@ export const MIN_END_SLICE_METERS = 0.003;
 /** A uniform body station this close to a fixed one only crowds a shut line and is dropped (m), or within this share of the uniform step. */
 export const CROWDED_STATION_METERS = 0.012;
 export const CROWDED_STATION_STEP_SHARE = 0.25;
+/** Painted header above the rear glass (m), measured along the glass. */
+export const REAR_HEADER_BAND = 0.04;
+/** The rear glass ends this far (m, along the glass) below the roof header fillet, so it stays flat. */
+export const REAR_FILLET_CLEARANCE = 0.005;

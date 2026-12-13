@@ -13,6 +13,15 @@ const DECLARED_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
   // Citycar estilizado (PS1): aro de 13" e pneu 155/70 dão altura de 2,67 pneus contra 2,5–2,6 do citycar. As rodas
   // pequenas e a carroceria alta fazem parte da estética PS1 do preset, então o excesso é intencional, não erro de medida.
   'car.retro-ps1': ['CAR_PROPORTION_HEIGHT_TIRE'],
+  // Clássicos (ADR-20): as faixas vêm de carros atuais; estes divergem nas medidas reais do carro de época
+  // (família §2). Fusca e Opala: teto alto ou pneu alto; Minis: rodas nos cantos (entre-eixos 67–68 %) e aro 10/16;
+  // Ka 1997: entre-eixos de 2,45 m em 3,62 m; Peugeots: aro baixo para a altura do hatch.
+  'car.fusca': ['CAR_PROPORTION_HEIGHT_TIRE'],
+  'car.mini-classico': ['CAR_PROPORTION_WHEELBASE', 'CAR_PROPORTION_HEIGHT_TIRE'],
+  'car.mini-moderno': ['CAR_PROPORTION_WHEELBASE', 'CAR_PROPORTION_HEIGHT_TIRE'],
+  'car.ka-classico': ['CAR_PROPORTION_WHEELBASE'],
+  'car.peugeot-205': ['CAR_PROPORTION_HEIGHT_TIRE'],
+  'car.peugeot-206': ['CAR_PROPORTION_HEIGHT_TIRE'],
 };
 
 const proportionCodes = (recipe: AssetRecipe): string[] =>

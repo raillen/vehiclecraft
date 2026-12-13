@@ -197,6 +197,45 @@ function applyAging(
 
 /** Rain channels per texture tile along U (one tile covers 2 m of body length). */
 const RAIN_CHANNELS_PER_TILE = 6;
+/** Each texel looks at its own lane and both neighbours, so the row keeps one wrapped channel past each tile edge. */
+const RAIN_ROW_SLOTS = RAIN_CHANNELS_PER_TILE + 2;
+/** Beyond this many sigmas the sediment gaussian is below 1e-21 and cannot change an 8-bit texel. */
+const SEDIMENT_CUTOFF_SIGMAS = 7;
+
+/** Channel geometry shared by every texel of one texture row: it depends on V and the seed, never on U. */
+interface RainRow {
+  readonly lines: Float64Array;
+  readonly widths: Float64Array;
+  readonly caps: Float64Array;
+}
+
+function buildRainRow(v: number, seed: number): RainRow {
+  const lines = new Float64Array(RAIN_ROW_SLOTS);
+  const widths = new Float64Array(RAIN_ROW_SLOTS);
+  const caps = new Float64Array(RAIN_ROW_SLOTS);
+  for (let slot = 0; slot < RAIN_ROW_SLOTS; slot += 1) {
+    const index = slot - 1;
+    const wrapped = (index + RAIN_CHANNELS_PER_TILE) % RAIN_CHANNELS_PER_TILE;
+    const phase = 6.28 * hash2(wrapped, 41, seed);
+    const center = (index + 0.5 + 0.38 * (hash2(wrapped, 3, seed) - 0.5)) / RAIN_CHANNELS_PER_TILE;
+    // Channels start where the rain sheets off a crease (random height) and run down to the sill.
+    const top = 0.35 + 0.6 * hash2(wrapped, 6, seed);
+    lines[slot] = center + 0.006 * Math.sin(3.3 * v * 6 + phase) + 0.003 * Math.sin(7.7 * v * 6 + 0.4 * phase) + 0.002 * Math.sin(12.2 * v * 6 + phase);
+    widths[slot] = (0.0035 + 0.005 * hash2(wrapped, 18, seed)) * (0.88 + 0.19 * valueNoise(v * 54, phase, seed + 59));
+    caps[slot] = smoothstep(top + 0.02, top - 0.04, v);
+  }
+  return { lines, widths, caps };
+}
+
+let lastRainRow: { readonly v: number; readonly seed: number; readonly row: RainRow } | null = null;
+
+/** Memo of the last row: textures are baked row by row, so every texel after the first reuses it. */
+function rainRowAt(v: number, seed: number): RainRow {
+  if (lastRainRow === null || lastRainRow.v !== v || lastRainRow.seed !== seed) {
+    lastRainRow = { v, seed, row: buildRainRow(v, seed) };
+  }
+  return lastRainRow.row;
+}
 
 /**
  * Road dust that thickens toward the sills (V 0), with vertical rain-washed channels where water ran off the
@@ -219,20 +258,15 @@ function applyRainWashedDust(sample: MutableSample, u: number, v: number, dirt: 
 
   let clear = 0;
   let sediment = 0;
+  const rainRow = rainRowAt(v, seed);
   const lane = Math.floor(u * RAIN_CHANNELS_PER_TILE);
-  for (let k = -1; k <= 1; k += 1) {
-    const index = lane + k;
-    const wrapped = ((index % RAIN_CHANNELS_PER_TILE) + RAIN_CHANNELS_PER_TILE) % RAIN_CHANNELS_PER_TILE;
-    const phase = 6.28 * hash2(wrapped, 41, seed);
-    const center = (index + 0.5 + 0.38 * (hash2(wrapped, 3, seed) - 0.5)) / RAIN_CHANNELS_PER_TILE;
-    // Channels start where the rain sheets off a crease (random height) and run down to the sill.
-    const top = 0.35 + 0.6 * hash2(wrapped, 6, seed);
-    const line = center + 0.006 * Math.sin(3.3 * v * 6 + phase) + 0.003 * Math.sin(7.7 * v * 6 + 0.4 * phase) + 0.002 * Math.sin(12.2 * v * 6 + phase);
-    const width = (0.0035 + 0.005 * hash2(wrapped, 18, seed)) * (0.88 + 0.19 * valueNoise(v * 54, phase, seed + 59));
-    const cap = smoothstep(top + 0.02, top - 0.04, v);
-    const d = Math.abs(u - line) - width + 0.0008 * (coarse - 0.5) + 0.0005 * (grit - 0.5);
+  for (let slot = lane; slot <= lane + 2; slot += 1) {
+    const cap = rainRow.caps[slot] ?? 0;
+    if (cap === 0) continue;
+    const d = Math.abs(u - (rainRow.lines[slot] ?? 0)) - (rainRow.widths[slot] ?? 0) + 0.0008 * (coarse - 0.5) + 0.0005 * (grit - 0.5);
     clear = Math.max(clear, cap * (1 - smoothstep(-0.0009, 0.0009, d)));
-    sediment = Math.max(sediment, cap * gauss((d - 0.0016) / 0.0014) * (0.23 + 0.67 * coarse));
+    const sigmas = (d - 0.0016) / 0.0014;
+    if (Math.abs(sigmas) < SEDIMENT_CUTOFF_SIGMAS) sediment = Math.max(sediment, cap * gauss(sigmas) * (0.23 + 0.67 * coarse));
   }
   // Silt dragged to the channel edges is darker and denser than the open dust.
   const silt = 0.55 + 0.43 * clumps;
@@ -870,7 +904,7 @@ export function bakeMaterialMaps(input: TextureBakeInput): MaterialMaps {
         const xLt = (x - 1 + size) % size;
         const dx = ((heights[yRow + xRt] ?? 0.5) - (heights[yRow + xLt] ?? 0.5)) * halfStrength;
         const dy = ((heights[yUp + x] ?? 0.5) - (heights[yDn + x] ?? 0.5)) * halfStrength;
-        const invLen = 1 / Math.hypot(dx, dy, 1);
+        const invLen = 1 / Math.sqrt(dx * dx + dy * dy + 1);
         const idx = (yRow + x) * 4;
         normal[idx] = clampByte(-dx * invLen * 0.5 + 0.5);
         normal[idx + 1] = clampByte(-dy * invLen * 0.5 + 0.5);

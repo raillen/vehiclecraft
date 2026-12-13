@@ -8,7 +8,7 @@
 flowchart LR
   GEN[Gerador: PartMaterialSpec + paint] --> BAKE[core/materials: bakeMaterialMaps]
   BAKE --> VIEW[rendering: map + normalMap + metalness/roughnessMap, clearcoat, iridescence]
-  BAKE --> PNG[core/encoding/png: LZ77 + Huffman fixo] --> GLB[export/glb: 3 PNGs + KHR clearcoat/iridescence/emissive_strength]
+  BAKE --> PNG[core/encoding/png: LZ77 + Huffman dinâmico, RGB se opaco] --> GLB[export/glb: 3 PNGs + KHR clearcoat/iridescence/emissive_strength]
 ```
 
 1. O gerador escolhe um **preset** (`MATERIAL_PRESETS` em `src/model/assets/contract.ts`) via `createMaterial` / `createPaintMaterial`. O preset define receita de textura, cor padrão, rugosidade, metalicidade e clearcoat.

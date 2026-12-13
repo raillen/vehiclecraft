@@ -1,7 +1,7 @@
 // Sculpted multi-material interior of ground.car: dashboard, console, steering wheel, trim, engine bay and cargo bay.
 import type { MeshData } from '../../../../model/assets/contract';
 import { mergeMeshes, mirrorMeshX, rotateMeshEulerXYZ, translateMesh } from '../../../../core/geometry/mesh-math';
-import { STEERING_WHEEL_ABOVE_BELT, type CarLayout } from '../../../../model/families/ground/car';
+import { STEERING_WHEEL_ABOVE_BELT, WHEEL_TUB_CABIN_CLEARANCE, type CarLayout } from '../../../../model/families/ground/car';
 import { buildVerticalLatheMesh, type LatheProfilePoint } from '../../../shared/lathe';
 import { buildBoxMesh, buildExtrudedOutlineMesh, createSurfaceFrame, ellipseOutline, roundedRectOutline, type OutlinePoint } from '../../../shared/panel';
 import { normalizePolygon } from '../../../shared/polygon';
@@ -20,12 +20,28 @@ import {
   skinHalfWidthAt,
   skinTopAt,
   underbodyRiseAt,
+  roofCornerHeights,
+  windshieldZAt,
 } from '../sections';
 import { computeFascia } from '../details';
 import type { InteriorMeshes } from './types';
 import { buildContouredInnerApron, sampleApronZ, buildOutboardFloorPair, buildWheelHouseTub } from './floor-wells';
 import { knobAlongZ } from './dash';
 import { steeringRim } from './steering';
+import { isClassicEra } from '../../../../model/families/ground/car/archetypes';
+
+/** Height (m) of the rearview mirror's stalk foot above the mirror center, and how far the mirror sits behind the glass line there, so the foot (16 mm radius) stays inside. */
+const MIRROR_STALK_TOP = 0.09;
+const MIRROR_STALK_INSET = 0.045;
+/** Front-to-back size (m) of a sun visor. */
+const VISOR_CHORD = 0.115;
+/** The dashboard's underside sits this far (m) below the belt line; the kick panels end there. */
+const DASH_UNDERSIDE_DROP = 0.14;
+/** Kick panel (m): thickness, how far its edge stays behind the outer skin, how far it runs into the wheel-house wall, and the heights that follow the curved side. */
+const KICK_PANEL_DEPTH = 0.022;
+const KICK_PANEL_SKIN_GAP = 0.014;
+const KICK_PANEL_WALL_OVERLAP = 0.012;
+const KICK_PANEL_HEIGHT_STEPS = 6;
 
 export function buildInterior(layout: CarLayout, tumblehome: number, segments: number, lod: 0 | 1 | 2, roofType = 'hardtop'): InteriorMeshes {
   const detailed = lod === 0;
@@ -39,12 +55,12 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
   const dashBaseZ = layout.zCowl - 0.03;
   const driverX = isOpenCockpit && layout.noseShape === 'aero-formula' ? 0 : dashHalf * 0.5;
   const isModern = layout.era === 'modern';
-  const isClassic80s = layout.era === 'eighties';
+  const isClassic80s = isClassicEra(layout.era);
   const accentPieces: MeshData[] = [];
   const screenPieces: MeshData[] = [];
 
   // ---- Contoured carpet floor pan (notched cleanly around front & rear wheel arches!) + front floor mats ----
-  const wheelTubFloorHalf = Math.max(0.22, layout.wheelInnerFaceX - 0.034);
+  const wheelTubFloorHalf = Math.max(0.22, layout.wheelInnerFaceX - WHEEL_TUB_CABIN_CLEARANCE);
   const archFloorClear = layout.archRadius + 0.018;
   const wideZRear = Math.max(cabinRear, layout.zRearAxle + archFloorClear);
   const wideZFront = Math.min(layout.zCowl - 0.01, layout.zFrontAxle - archFloorClear);
@@ -133,10 +149,13 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
       [dashBaseZ - 0.05, layout.yBelt - 0.275],
     ].map(([z, y]) => [-(z ?? 0), y ?? 0] as const),
   ) as OutlinePoint[];
+  // With a low belt line the front bottom corner reaches the wheel house, so the bolster ends at its wall.
+  const isBolsterInsideArch = lowerProfile.some(([reversedZ, y]) => Math.hypot(y - layout.wheel.tireRadius, -reversedZ - layout.zFrontAxle) < layout.archRadius);
+  const lowerDashHalf = isBolsterInsideArch ? Math.min(dashHalf - 0.03, wheelTubFloorHalf) : dashHalf - 0.03;
   const lowerDash = buildExtrudedOutlineMesh({
     outline: lowerProfile,
-    frame: createSurfaceFrame([-(dashHalf - 0.03), 0, 0], [1, 0, 0], [0, 1, 0]),
-    depth: (dashHalf - 0.03) * 2,
+    frame: createSurfaceFrame([-lowerDashHalf, 0, 0], [1, 0, 0], [0, 1, 0]),
+    depth: lowerDashHalf * 2,
     includeBack: true,
   });
 
@@ -425,6 +444,24 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
   if (layout.bed) {
     trimPieces.push(buildBoxMesh([0, (floorY + layout.yBelt) / 2, layout.zCabinRearBase + 0.02], [wheelTubFloorHalf * 2, layout.yBelt - floorY, 0.024]));
   }
+  // Kick panels: they close the footwell between the wheel house and the body side, where only the back of the paint is left.
+  // They stand right ahead of the door's front edge and follow the curved side, so no slit opens next to the door.
+  const frontDoorEdgeZ = Math.min(layout.zCowl - 0.03, ...layout.doors.map((door) => door.zFront).filter((z) => z > layout.zBPillar));
+  const kickTopY = layout.yBelt - DASH_UNDERSIDE_DROP;
+  const kickInnerX = wheelTubFloorHalf - KICK_PANEL_WALL_OVERLAP;
+  const kickOuterEdge = Array.from({ length: KICK_PANEL_HEIGHT_STEPS + 1 }, (_, step): OutlinePoint => {
+    const y = floorY + ((kickTopY - floorY) * step) / KICK_PANEL_HEIGHT_STEPS;
+    return [skinHalfWidthAt(layout, frontDoorEdgeZ, y) - KICK_PANEL_SKIN_GAP, y];
+  });
+  if (Math.min(...kickOuterEdge.map(([x]) => x)) > wheelTubFloorHalf) {
+    const kickPanel = buildExtrudedOutlineMesh({
+      outline: [[kickInnerX, floorY], ...kickOuterEdge, [kickInnerX, kickTopY]],
+      frame: createSurfaceFrame([0, 0, frontDoorEdgeZ], [0, 0, 1], [0, 1, 0]),
+      depth: KICK_PANEL_DEPTH,
+      includeBack: true,
+    });
+    trimPieces.push(kickPanel, mirrorMeshX(kickPanel));
+  }
   // Interior A-pillar sculpted trim garnishes running along left/right windshield edges
   if (medium && !isOpenCockpit) {
     const aLowY = layout.yBelt + 0.02;
@@ -439,12 +476,14 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
   }
 
   // Overhead dome/map-light console + sculpted rearview mirror with ball stalk + reflective glass
-  const mirrorZ = layout.zRoofFront - 0.085;
-  const roofFrontY = cabinTopAt(layout, mirrorZ);
+  const consoleZ = layout.zRoofFront - 0.085;
+  const roofFrontY = cabinTopAt(layout, consoleZ);
   const mirrorY = roofFrontY - ROOF_CROWN - 0.115;
+  // An open car has no roof lining to hang the stalk from, so its foot sits on the windshield header.
+  const mirrorZ = isOpenConvertible ? windshieldZAt(layout, mirrorY + MIRROR_STALK_TOP) - MIRROR_STALK_INSET : consoleZ;
   if (medium && !isOpenCockpit) {
     if (!isOpenConvertible) {
-      const domeFrame = createSurfaceFrame([0, roofFrontY - ROOF_CROWN - 0.024, mirrorZ - 0.055], [0, -1, 0], [0, 0, 1]);
+      const domeFrame = createSurfaceFrame([0, roofFrontY - ROOF_CROWN - 0.024, consoleZ - 0.055], [0, -1, 0], [0, 0, 1]);
       trimPieces.push(buildExtrudedOutlineMesh({ outline: roundedRectOutline(0.145, 0.105, 0.025, detailed ? 2 : 1), frame: domeFrame, depth: 0.022 }));
     }
     const mirrorFrame = createSurfaceFrame([0, mirrorY, mirrorZ], [0, 0, -1], [0, 1, 0]);
@@ -458,16 +497,20 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
   // Contoured sun visors tucked neatly at the windshield header
   const visorHalf = Math.min(0.36, greenhouseSideX(layout, tumblehome, layout.yRoof) - layout.roofCornerRadius - 0.06);
   if (detailed && !isOpenCockpit && visorHalf > 0.18) {
-    const visorProfile = roundedRectOutline(visorHalf * 0.78, 0.115, 0.022, 2);
+    // Closed roof: tucked under the lining, behind the header. Open car: folded against the windshield, hinged at the header.
+    const visorTilt = isOpenConvertible ? Math.atan2(roofCornerHeights(layout).front - layout.yBelt, layout.zCowl - layout.zRoofFront) : 0.24;
+    const visorZ = isOpenConvertible ? layout.zRoofFront + (VISOR_CHORD / 2) * Math.cos(visorTilt) : layout.zRoofFront - 0.07;
+    const visorY = (isOpenConvertible ? cabinTopAt(layout, visorZ) : roofFrontY) - ROOF_CROWN - 0.042;
+    const visorProfile = roundedRectOutline(visorHalf * 0.78, VISOR_CHORD, 0.022, 2);
     const visorBase = rotateMeshEulerXYZ(
       buildExtrudedOutlineMesh({ outline: visorProfile, frame: createSurfaceFrame([0, 0, 0], [0, -1, 0], [0, 0, 1]), depth: 0.016, includeBack: true }),
-      0.24,
+      visorTilt,
       0,
       0,
     );
     trimPieces.push(
-      translateMesh(visorBase, visorHalf * 0.52, roofFrontY - ROOF_CROWN - 0.042, layout.zRoofFront - 0.07),
-      translateMesh(visorBase, -visorHalf * 0.52, roofFrontY - ROOF_CROWN - 0.042, layout.zRoofFront - 0.07),
+      translateMesh(visorBase, visorHalf * 0.52, visorY, visorZ),
+      translateMesh(visorBase, -visorHalf * 0.52, visorY, visorZ),
     );
   }
 
@@ -585,11 +628,13 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
       layout.zFrontAxle,
       layout.wheel.tireRadius,
       archClearR,
-      bayBottom,
+      // Down to the carpet, not to the bay pan 40 mm above it: the slot between them showed the wheel from the footwell.
+      floorY,
       innerShoulderTopY(layout, layout.zFrontAxle),
       wheelTubInboardX,
       (z) => innerShoulderX(layout, z),
-      bayZRear,
+      // Past the firewall too: the arch reaches into the footwell of a cab-forward car, where the tire would show.
+      Math.min(bayZRear, layout.zFrontAxle - archClearR),
       bayZFront,
       tubSegs,
     );

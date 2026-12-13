@@ -20,4 +20,5 @@ export type { MirrorPose } from './mirrors';
 export { PLATE_HEIGHT, PLATE_WIDTH, buildPlates, buildRearDeckCover, frontPlateCenterY, rearPlateCenterY, rearPlateY } from './rear';
 export type { PlateMeshes } from './rear';
 export { BUMPER_PROUD } from './shared';
+export { buildPontoonFenders, pontoonLampPose } from './fenders';
 export { buildSpecialBodyDetails, popupPocketMount } from './special';
