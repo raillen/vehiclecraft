@@ -2,10 +2,11 @@
 // Electric is a powertrain variant, not a family (docs/decisoes/adr-03-eletrico-variante.md).
 import type { CapabilityModuleSchema } from '../assets/composition';
 import type { ParameterRecord, VectorTuple } from '../assets/contract';
-import { readString, type ParameterDefinition } from '../assets/parameter-schema';
+import { readString, type ParameterDefinition, type PartChoice } from '../assets/parameter-schema';
+import { DEFAULT_ENGINE_LAYOUT, ENGINE_LAYOUT_IDS, ENGINE_LAYOUTS, isEngineLayoutId, type EngineLayoutId } from '../powertrain/engine-layouts';
 
 export const POWERTRAIN_MODULE_ID = 'powertrain';
-export const POWERTRAIN_MODULE_VERSION = 6;
+export const POWERTRAIN_MODULE_VERSION = 7;
 
 export const POWERTRAIN_TYPES = ['combustion', 'hybrid', 'electric'] as const;
 export type PowertrainType = (typeof POWERTRAIN_TYPES)[number];
@@ -44,6 +45,11 @@ export function readOutputClass(parameters: ParameterRecord): OutputClass {
   return OUTPUT_CLASSES.find((outputClass) => outputClass === raw) ?? DEFAULT_OUTPUT_CLASS;
 }
 
+export function readEngineLayout(parameters: ParameterRecord): EngineLayoutId {
+  const raw = readString(parameters, 'powertrain.engineLayout');
+  return isEngineLayoutId(raw) ? raw : DEFAULT_ENGINE_LAYOUT;
+}
+
 export function readGearingProfile(parameters: ParameterRecord): GearingProfile {
   const raw = readString(parameters, 'powertrain.gearingProfile');
   return GEARING_PROFILES.find((profile) => profile === raw) ?? DEFAULT_GEARING_PROFILE;
@@ -57,6 +63,34 @@ const canMoveEngineBack = (parameters: ParameterRecord): boolean => isElectric(p
 
 const FRONT_DRIVE_HINT = 'Tração dianteira exige o motor na frente. Escolha a posição do motor Dianteiro primeiro (ou a motorização Elétrica).';
 const ENGINE_BACK_HINT = 'Motor atrás do eixo dianteiro pede tração traseira ou integral. Escolha a tração Traseira ou Integral primeiro.';
+
+/** Random draw of the engine layout: its weight, and the engine classes it fits (a V12 never lands on an economy car). */
+const ENGINE_LAYOUT_RANDOM_DRAW: Readonly<Record<EngineLayoutId, { readonly weight: number; readonly outputClasses: readonly OutputClass[] }>> = {
+  i3: { weight: 1.5, outputClasses: ['economy', 'standard'] },
+  i4: { weight: 6, outputClasses: OUTPUT_CLASSES },
+  i6: { weight: 1.5, outputClasses: ['standard', 'performance', 'high-performance', 'work'] },
+  'boxer-4': { weight: 0.6, outputClasses: ['economy', 'standard', 'performance'] },
+  'boxer-6': { weight: 0.3, outputClasses: ['performance', 'high-performance'] },
+  v6: { weight: 1.5, outputClasses: ['standard', 'performance', 'high-performance', 'work'] },
+  'v8-cross-plane': { weight: 1, outputClasses: ['standard', 'performance', 'high-performance', 'work'] },
+  'v8-flat-plane': { weight: 0.25, outputClasses: ['high-performance'] },
+  v10: { weight: 0.2, outputClasses: ['high-performance'] },
+  v12: { weight: 0.2, outputClasses: ['high-performance'] },
+  'rotary-2': { weight: 0.15, outputClasses: ['performance'] },
+};
+
+const ENGINE_LAYOUT_CHOICES: readonly PartChoice[] = ENGINE_LAYOUT_IDS.map((id) => ({
+  value: id,
+  label: ENGINE_LAYOUTS[id].label,
+  description: ENGINE_LAYOUTS[id].description,
+  icon: `engine-layout-${id}`,
+  weight: ENGINE_LAYOUT_RANDOM_DRAW[id].weight,
+}));
+
+function engineLayoutRandomWeights(parameters: ParameterRecord): Readonly<Record<string, number>> {
+  const outputClass = readOutputClass(parameters);
+  return Object.fromEntries(ENGINE_LAYOUT_IDS.map((id) => [id, ENGINE_LAYOUT_RANDOM_DRAW[id].outputClasses.includes(outputClass) ? ENGINE_LAYOUT_RANDOM_DRAW[id].weight : 0]));
+}
 
 export interface ExhaustSocket {
   readonly id: string;
@@ -191,6 +225,27 @@ const POWERTRAIN_SCHEMA: readonly ParameterDefinition[] = [
     affects: 'metadata',
     randomPolicy: 'weighted',
     subSeedComponent: 'powertrain:output-class',
+  },
+  {
+    key: 'powertrain.engineLayout',
+    type: 'part',
+    owner: POWERTRAIN_MODULE_ID,
+    label: 'Arranjo do motor',
+    description: 'Quantos cilindros o motor tem e como se dispõem. Define o ronco: a ordem e o intervalo das explosões. Não muda a forma externa.',
+    defaultValue: DEFAULT_ENGINE_LAYOUT,
+    choices: ENGINE_LAYOUT_CHOICES,
+    // No part of the generated car shows the engine layout (yet: the future engine model will), so the card uses its SVG icon only.
+    previewTags: [],
+    previewView: 'side',
+    // An electric has no cylinders; its hum depends on the revolutions only.
+    visibleWhen: (parameters) => parameters['powertrain.type'] !== 'electric',
+    group: 'powertrain',
+    affects: 'metadata',
+    randomPolicy: 'weighted',
+    randomWeightsWhen: engineLayoutRandomWeights,
+    subSeedComponent: 'powertrain:engine-layout',
+    // Drawn after the engine class, which decides which layouts are plausible.
+    randomOrder: 2,
   },
   {
     key: 'powertrain.gearingProfile',

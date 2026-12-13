@@ -10,6 +10,7 @@ import { GLAZING_MODULE } from '../../../modules/glazing';
 import { LIGHTS_MODULE } from '../../../modules/lights';
 import { CHASSIS_MODULE } from '../../../modules/chassis';
 import { describePowertrainFeatures, POWERTRAIN_MODULE } from '../../../modules/powertrain';
+import { DEFAULT_ENGINE_LAYOUT } from '../../../powertrain/engine-layouts';
 import { SEATED_HEAD_CLEARANCE, SEATING_MODULE } from '../../../modules/seating';
 import { SUSPENSION_MODULE, SUSPENSION_TYPES } from '../../../modules/suspension';
 import { WHEEL_SET_MODULE } from '../../../modules/wheel-set';
@@ -27,7 +28,7 @@ export { PROPORTION_BANDS, classifyProportionSegment, type ProportionSegment } f
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 20;
+export const CAR_GENERATOR_VERSION = 21;
 
 const CAR_FRONT_SUSPENSION_TYPES = SUSPENSION_TYPES.filter((type) => type !== 'torsion-beam');
 
@@ -198,7 +199,10 @@ export function normalizeCarParameters(parameters: ParameterRecord): ParameterRe
     next['car.twoToneRoof'] = false;
   }
   // Electric hides the engine position: pin it to the one value every drive layout accepts, so leaving electric never trips a rule the player cannot see.
-  if (next['powertrain.type'] === 'electric') next['powertrain.enginePosition'] = 'front';
+  if (next['powertrain.type'] === 'electric') {
+    next['powertrain.enginePosition'] = 'front';
+    next['powertrain.engineLayout'] = DEFAULT_ENGINE_LAYOUT;
+  }
   // The skateboard is the electric platform (battery in the floor): leaving electric falls back to the unibody, like the ADR-11 couplings.
   else if (next['chassis.structure'] === 'skateboard') next['chassis.structure'] = 'unibody';
   const nose = next['car.noseShape'];

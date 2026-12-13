@@ -13,6 +13,7 @@ src/
     modules/               camada 1 (base) e 2 (schemas de módulos, sockets, derivados)
     families/<cat>/        camada 3 (schema da família, composição explícita, layout, semântica)
     physics/               derivação pura de massa, CG, distribuição de peso, inércia de guinada, suspensão, pneu, motor, marchas, dinamômetro, aero e massa girante (sem família)
+    powertrain/            arranjos de motor (tabela de ignições) e perfil sonoro derivado da receita (sem família, ADR-22)
     catalog.ts, presets.ts
   core/
     agent-api.ts           registro de comandos injetável (sem handlers)
@@ -22,6 +23,7 @@ src/
     geometry/              mesh-math (builder, normais, espelho, rotações)
     random/                PRNG FNV-1a + Mulberry32
     materials/             ruído e receitas de textura (CPU, ADR-02)
+    audio/                 núcleo DSP do som do motor: filtros, pulsos por cilindro, sintetizadores, controlador (puro, sem DOM/Web Audio, testado em Node; ADR-22)
     color/                 quantização PS1
     encoding/              PNG headless
   generators/
@@ -31,6 +33,8 @@ src/
     registry.ts            único ponto que liga descritor de modelo e gerador
   export/                  glb (com texturas), serialize
   agent/commands.ts        handlers dos comandos (sessão transacional, undo/redo)
+  rendering/               material-factory, mesh-adapter, viewport, thumbnails, play/ (track-scene, dyno-scene), audio/ (player + AudioWorklet do som do motor)
+  ui/                      shell, top-bar, studio-search, compass, inspector, inspection-overlay, camera-focus, part-card-grid, part-icons, tech-sheet, dyno-room, dyno-chart, drive-hud, engine-sound-controls, dom, random-seed (semente nova do "Aleatório")
   rendering/               material-factory, mesh-adapter, viewport, thumbnails, play/ (track-scene, track-scenery, dyno-scene)
   ui/                      shell, top-bar, studio-search, compass, inspector, inspection-overlay, camera-focus, part-card-grid, part-icons, tech-sheet, dyno-room, dyno-chart, drive-hud, dom, random-seed (semente nova do "Aleatório")
 tests/                     *.test.ts (node --test via tsx)
@@ -86,6 +90,7 @@ Base visual derivada dos tokens do PropCraft (`src/styles.css`, constantes `FLOA
 | Ficha técnica | `ui/tech-sheet.ts` | modal comparativo (Atual × preset via `physics.describe`), selos de procedência (`calculado`/`dossiê`/`provisória ⚠️`) e leitura de Cd/CdA |
 | Sala do dinamômetro | `ui/dyno-room.ts`, `ui/dyno-chart.ts`, `rendering/play/dyno-scene.ts` | bancada 3D com rolos nos eixos motrizes, playback determinístico (~8 s) sobre `physics.dyno`, gráfico SVG dual (`Nm` × `kW`) sondável por teclado e curva-fantasma de sessão |
 | HUD do Dirigir | `ui/drive-hud.ts` | velocidade, marcha (`n/total` ou `R`), giro com zona de corte e aderência com símbolo + palavra alimentados pelo `DriveState` |
+| Som do motor | `ui/engine-sound-controls.ts`, `rendering/audio/` (player + worklet), `rendering/viewport/viewport.ts` | switch + slider de volume (`session.setViewport` → `engineSoundEnabled`/`engineSoundVolume`) no HUD do Dirigir e no cabeçalho do dinamômetro; o viewport alimenta giro/acelerador/marcha do núcleo DSP de `core/audio` (ADR-22), que roda no worklet e é testado offline em Node com o mesmo sinal |
 | Cards de parte | `ui/part-card-grid.ts` | grade de cards com miniatura offscreen, teclado e rótulos (ADR-07) |
 | Pontos de inspeção | `ui/inspection-overlay.ts` | pontos diegéticos de 24 px sobre as peças (âncoras de `core/inspection-areas.ts`, projetadas por quadro pelo viewport), rótulo no hover/foco e menu Inspecionar/Abrir·Fechar; toggle `Pontos` na barra inferior (`P`), switch "Pontos de inspeção" no menu *Overlays de inspeção* (`session.setViewport` → `showInspectionPoints`) |
 

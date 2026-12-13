@@ -499,7 +499,7 @@ describe('migration', () => {
 });
 
 describe('isolation in a family that knows neither the chassis nor the wheel-set', () => {
-  it('composes powertrain v6 into a toy family whose defaults validate and feed the engine and gearing derivations', () => {
+  it('composes powertrain v7 into a toy family whose defaults validate and feed the engine and gearing derivations', () => {
     const composed = composeVehicleSchema(BASE_MODULE, [{ module: POWERTRAIN_MODULE }], { id: 'test.family', namespace: 'test', schema: [] });
     const defaults: ParameterRecord = Object.fromEntries(composed.schema.map((definition) => [definition.key, definition.defaultValue]));
     for (const definition of composed.schema) {

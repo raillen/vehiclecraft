@@ -223,6 +223,17 @@ export type PartIconId =
   | 'output-work'
   | 'gearing-short'
   | 'gearing-medium'
+  | 'engine-layout-i3'
+  | 'engine-layout-i4'
+  | 'engine-layout-i6'
+  | 'engine-layout-boxer-4'
+  | 'engine-layout-boxer-6'
+  | 'engine-layout-v6'
+  | 'engine-layout-v8-cross-plane'
+  | 'engine-layout-v8-flat-plane'
+  | 'engine-layout-v10'
+  | 'engine-layout-v12'
+  | 'engine-layout-rotary-2'
   | 'gearing-long';
 
 export interface PartChoice extends ParameterChoice {

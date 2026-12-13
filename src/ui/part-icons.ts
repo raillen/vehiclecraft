@@ -191,6 +191,18 @@ const PATHS: Readonly<Record<PartIconId, string>> = {
   'gearing-short': 'M6 26h36M8 26a16 16 0 0 1 32 0M24 26L14 17',
   'gearing-medium': 'M6 26h36M8 26a16 16 0 0 1 32 0M24 26V12',
   'gearing-long': 'M6 26h36M8 26a16 16 0 0 1 32 0M24 26L34 17',
+  // Engine layout, seen down the crankshaft: one arm of squares per bank (a square is a cylinder); the mark at the vertex is the crank (+ cross-plane, - flat-plane).
+  'engine-layout-i3': 'M22.4 17.9h3.2v3.2h-3.2ZM22.4 11.9h3.2v3.2h-3.2ZM22.4 5.9h3.2v3.2h-3.2ZM18 30h12',
+  'engine-layout-i4': 'M22.4 18.4h3.2v3.2h-3.2ZM22.4 12.9h3.2v3.2h-3.2ZM22.4 7.4h3.2v3.2h-3.2ZM22.4 1.9h3.2v3.2h-3.2ZM18 30h12',
+  'engine-layout-i6': 'M22.6 20.4h2.8v2.8h-2.8ZM22.6 16.8h2.8v2.8h-2.8ZM22.6 13.1h2.8v2.8h-2.8ZM22.6 9.4h2.8v2.8h-2.8ZM22.6 5.8h2.8v2.8h-2.8ZM22.6 2.1h2.8v2.8h-2.8ZM18 30h12',
+  'engine-layout-boxer-4': 'M14.1 14.4h3.2v3.2h-3.2ZM30.7 14.4h3.2v3.2h-3.2ZM8.1 14.4h3.2v3.2h-3.2ZM36.7 14.4h3.2v3.2h-3.2ZM22 16h4',
+  'engine-layout-boxer-6': 'M14.1 14.4h3.2v3.2h-3.2ZM30.7 14.4h3.2v3.2h-3.2ZM8.1 14.4h3.2v3.2h-3.2ZM36.7 14.4h3.2v3.2h-3.2ZM2.1 14.4h3.2v3.2h-3.2ZM42.7 14.4h3.2v3.2h-3.2ZM22 16h4',
+  'engine-layout-v6': 'M17.6 17.2h3.2v3.2h-3.2ZM14.7 12h3.2v3.2h-3.2ZM11.7 6.8h3.2v3.2h-3.2ZM27.1 17.2h3.2v3.2h-3.2ZM30.1 12h3.2v3.2h-3.2ZM33.1 6.8h3.2v3.2h-3.2ZM21 27h6',
+  'engine-layout-v8-cross-plane': 'M16.2 19.2h3.2v3.2h-3.2ZM12.5 15.5h3.2v3.2h-3.2ZM8.8 11.8h3.2v3.2h-3.2ZM5.1 8.1h3.2v3.2h-3.2ZM28.6 19.2h3.2v3.2h-3.2ZM32.3 15.5h3.2v3.2h-3.2ZM36 11.8h3.2v3.2h-3.2ZM39.7 8.1h3.2v3.2h-3.2ZM24 24v6M21 27h6',
+  'engine-layout-v8-flat-plane': 'M16.2 19.2h3.2v3.2h-3.2ZM12.5 15.5h3.2v3.2h-3.2ZM8.8 11.8h3.2v3.2h-3.2ZM5.1 8.1h3.2v3.2h-3.2ZM28.6 19.2h3.2v3.2h-3.2ZM32.3 15.5h3.2v3.2h-3.2ZM36 11.8h3.2v3.2h-3.2ZM39.7 8.1h3.2v3.2h-3.2ZM20 27h8',
+  'engine-layout-v10': 'M17.9 19.2h3.2v3.2h-3.2ZM15.4 15.8h3.2v3.2h-3.2ZM12.9 12.4h3.2v3.2h-3.2ZM10.5 9h3.2v3.2h-3.2ZM8 5.6h3.2v3.2h-3.2ZM26.9 19.2h3.2v3.2h-3.2ZM29.4 15.8h3.2v3.2h-3.2ZM31.9 12.4h3.2v3.2h-3.2ZM34.3 9h3.2v3.2h-3.2ZM36.8 5.6h3.2v3.2h-3.2ZM21 27h6',
+  'engine-layout-v12': 'M19.2 19.6h2.7v2.7h-2.7ZM17.4 16.6h2.7v2.7h-2.7ZM15.7 13.5h2.7v2.7h-2.7ZM13.9 10.5h2.7v2.7h-2.7ZM12.2 7.5h2.7v2.7h-2.7ZM10.4 4.5h2.7v2.7h-2.7ZM26.2 19.6h2.7v2.7h-2.7ZM27.9 16.6h2.7v2.7h-2.7ZM29.7 13.5h2.7v2.7h-2.7ZM31.4 10.5h2.7v2.7h-2.7ZM33.2 7.5h2.7v2.7h-2.7ZM34.9 4.5h2.7v2.7h-2.7ZM21 27h6',
+  'engine-layout-rotary-2': 'M24 5l10 17H14ZM6 16a18 10 0 0 1 36 0a18 10 0 0 1-36 0Z',
   palette: 'M24 4a12 12 0 1 0 0 24',
 };
 

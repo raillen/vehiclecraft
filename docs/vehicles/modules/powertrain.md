@@ -1,4 +1,6 @@
-# Módulo `powertrain` (v6)
+# Módulo `powertrain` (v7)
+
+**v7 (som do motor por carro, ADR-22):** uma chave de escolha nova, `powertrain.engineLayout` (arranjo do motor: `i3`, `i4`, `i6`, `boxer-4`, `boxer-6`, `v6`, `v8-cross-plane`, `v8-flat-plane`, `v10`, `v12`, `rotary-2`), `type: 'part'` com cards de ícone SVG próprio (`engine-layout-*`), padrão `i4`, oculto no elétrico. Nenhuma altera peça ou material (`affects: 'metadata'`), então a geometria é a da v6; o bump muda as sementes do dono. A tabela de arranjos (cilindros, bancos, ângulo do V, virabrequim e ordem de ignição) mora em `src/model/powertrain/engine-layouts.ts` e alimenta hoje a síntese procedural do som (`src/core/audio/`, perfil em `src/model/powertrain/engine-sound-profile.ts`); foi desenhada para alimentar também o **motor 3D futuro** (modelagem junto do painel e do interior) sem trocar o parâmetro. O V8 existe em dois arranjos, cruzado e plano; o elétrico ganha um zumbido de inversor próprio em vez de fingir combustão. Decisão, alternativas e limites: [ADR-22](../../decisoes/adr-22-som-do-motor.md). Detalhes, fontes dos presets e a nota de uso futuro na geometria: seção "Arranjo do motor e som (v7)".
 
 **v6 (Fase 3 da física, ADR-21):** duas chaves de escolha novas, `powertrain.outputClass` (classe de motor: `economy`, `standard`, `performance`, `high-performance`, `work`) e `powertrain.gearingProfile` (`short`, `medium`, `long`). Nenhuma altera peça ou material (`affects: 'metadata'`), então a geometria é a da v5; o bump de versão muda as sementes de textura e as sub-seeds do dono (todo sorteio de `powertrain.*` e de `car.*` muda). Os 8 cards novos usam ícone SVG próprio (`output-*` e `gearing-*`). O módulo só guarda a escolha: as tabelas de motor e de marchas ficam em `src/model/physics/engine.ts`, o deslocamento de massa por classe em `src/model/physics/mass.ts`, e o dinamômetro headless em `src/model/physics/dyno.ts`. Números, medidas e a decisão em aberto: seção "Tabelas e dinamômetro (v6)".
 
@@ -25,6 +27,7 @@ Tipo de motorização e suas partes visíveis de fora: ponteiras de escapamento 
 | `powertrain.drivenAxles` | part | front, rear, all | front | weighted (3 : 2 : 1) |
 | `powertrain.outputClass` | part | economy, standard, performance, high-performance, work | standard | weighted (3 : 4 : 1,5 : 0,5 : 1); `ground.car` troca os pesos pela carroceria; `metadata` |
 | `powertrain.gearingProfile` | part | short, medium, long | medium | weighted (1 : 3 : 1); oculto se elétrico; `metadata` |
+| `powertrain.engineLayout` | part | i3, i4, i6, boxer-4, boxer-6, v6, v8-cross-plane, v8-flat-plane, v10, v12, rotary-2 | i4 | weighted por classe de motor (sorteada depois dela, `randomOrder: 2`); oculto se elétrico; `metadata` — **v7** |
 | `powertrain.exhaustLayout` | part | single, dual-side, center-twin, quad-sport, jdm-angled | single | weighted (3 : 1 : 1 : 0,8 : 0,7); oculto se elétrico |
 | `powertrain.exhaustTipDiameterMm` | int | 35–120 (passo 5) | 50 | triangular; oculto se elétrico |
 
@@ -142,6 +145,36 @@ Na Fase 1 (v5), **feitos** em `tests/chassis-powertrain.test.ts`: isolamento e c
 - `part.select` e `recipe.patch` com sucesso e erro para as duas chaves; `gearingProfile` oculto no elétrico; 200 sementes de `recipe.randomize` válidas; pesos de `outputClass` seguem a carroceria;
 - migração v18 → v19 e v19 → v20 (`tests/design-and-migration.test.ts`);
 - dinamômetro e presets (`tests/dyno.test.ts`, `tests/preset-powertrain.test.ts`): determinismo bit a bit; `short` acelera mais que `long` e `long` gira menos a 120 km/h na última marcha; carbono vence longarinas; `all` vence `front` no 0–100 com `high-performance`; a picape `work` perde para o hatch `performance`; CdA vem do estimador de Cd (e usa fallback 0,67 m² só quando recusado); todos os 29 presets com suas escolhas reais e tempos em 0–100/400 m/velocidade máxima.
+
+## Arranjo do motor e som (v7, ADR-22)
+
+**Estado: implementada (13/12/2026).** A chave guarda **quantos cilindros há, como se dispõem e em que ordem disparam**; hoje quem lê é o sintetizador de som do carro, amanhã é a geometria do motor.
+
+**A tabela (`src/model/powertrain/engine-layouts.ts`)** é dado puro, sem família nem áudio: para cada arranjo, `cylinderCount` (rotores no rotativo), `arrangement` (`inline`/`boxer`/`v`/`rotary`), `bankCount`, `bankAngleDegrees` (180° no boxer, o ângulo do V, `null` com um banco só), `crankshaftType` e `firingEvents` (cilindro, banco e ângulo de virabrequim dentro dos 720° do ciclo quatro tempos — a soma dos intervalos é sempre 720°, testado). São **exatamente os campos de que o futuro bloco 3D precisa**: cilindros por banco e ângulo entre bancos dizem onde cada cilindro nasce; o tipo de virabrequim (`flat-plane`, `cross-plane`, `three-plane`, `split-pin`, `five-plane`, `eccentric`) diz o desenho dos mancais; a ordem de ignição já traz a sequência de fases. Quando o motor virar malha (com o painel e o interior), a geometria lê a mesma tabela — o parâmetro não muda, só ganha leitor novo. `shortcut:` o `v6` é o 60° even-fire de passeio (split-pin), não o 90° de um F1 atual; o rotativo é simplificado a dois rotores e quatro pulsos por ciclo do eixo excêntrico.
+
+**O V8 tem dois virabrequins porque o som (e o desenho) são outros.** Cruzado: bancos `01011010` (um banco dispara duas vezes seguidas — o ronco irregular americano). Plano: bancos `01010101` (alternância perfeita — o grito regular de corrida), embora os intervalos sejam os mesmos 90°. Dois ids e o campo `crankshaftType` separados custam uma linha de tabela cada; fundir os dois apagaria as duas coisas. Os presets clássicos americanos levam o cruzado.
+
+**No elétrico, o arranjo some e o som muda de natureza.** A chave fica oculta por disponibilidade (`visibleWhen`, dado do módulo — nunca `if` na UI) e `ground.car` fixa o padrão `i4` enquanto elétrico (`normalizeCarParameters`), para o controle invisível nunca guardar um V12 fantasma. O perfil elétrico ignora o arranjo e o sintetizador (`src/core/audio/electric-motor-synthesizer.ts`) toca um **zumbido de inversor**: parciais de 6ª/12ª/18ª ordem do eixo, ganho crescente com rotação e acelerador, silêncio parado. Decidido em vez de silêncio total (ADR-22): o elétrico continua reconhecível como elétrico sem fingir escapamento.
+
+**O som deriva da receita, sem campo novo no contrato.** `deriveEngineSoundProfile` (`src/model/powertrain/engine-sound-profile.ts`) combina o arranjo com o `VehiclePhysicsSummary` que o ativo já traz (marcha lenta e corte das curvas da v6) e com `powertrain.exhaustLayout`/`exhaustTipDiameterMm` (dois canais de escape só quando o arranjo tem dois bancos **e** o escape os separa; ponta maior = mais abertura/brilho). Nada entra em `AssetMetadata` nem no GLB: som é sessão, não receita.
+
+**Arranjo dos presets** (`src/model/presets.ts`; o teste `tests/engine-layouts.test.ts` pinha o valor efetivo dos 29 a partir da receita). Só quem difere do padrão `i4` é escrita explícita no preset; os demais combustão (incluindo o Evo, Lancer Evolution X 2.0 turbo em linha) ficam no padrão, que é o arranjo verdadeiro deles:
+
+| Preset | Arranjo | Fonte (carro real que o preset representa) |
+| --- | --- | --- |
+| `car.fusca` | `boxer-4` | VW Fusca 1300/1500: flat-four refrigerado a ar, dois cilindros por lado |
+| `car.opala` | `i6` | Chevrolet Opala: seis em linha GM (250/4100) longitudinal |
+| `car.hot-hatch` | `i3` | Toyota GR Yaris: 1.6 turbo de três cilindros |
+| `car.tuner-rx7` | `rotary-2` | Mazda RX-7 FD: rotativo 13B de dois rotores |
+| `car.skyline-r34` | `i6` | Nissan Skyline GT-R (BNR34): RB26DETT seis em linha |
+| `car.conversivel-roadster` | `i6` | Roadster esportivo de seis em linha (referência BMW Z3/Z4) |
+| `car.cupe-classico` | `v8-cross-plane` | Cupê clássico americano de V8 small-block, virabrequim cruzado |
+| `car.perua` | `v8-cross-plane` | Perua grande de V8 americano cruzado |
+| `car.suv-urbano` | `i3` | SUV urbano 1.0 turbo de três cilindros (classe T-Cross 200 TSI) |
+| `car.formula-1` | `v6` | Monoposto de F1: V6 turbo híbrido (even-fire de passeio, `shortcut:` acima) |
+| `car.eletrico-urbano` | `i4` (guardado) | Elétrico: controle oculto e valor fixado no padrão; o perfil ignora o arranjo |
+
+**Sorteio:** a classe de motor (`outputClass`) decide o que é plausível — econômico nunca sorteia V12, `high-performance` é o único que sorteia plano/V10/V12 (pesos em `ENGINE_LAYOUT_RANDOM_DRAW`, `src/model/modules/powertrain.ts`; o i4 vale para todas as classes). Ordem de ignição e virabrequins de passeio conferidos contra os scripts do engine-sim (`assets/engines/atg-video-2`: 2JZ, GM LS, Ferrari F136, Lexus LFA, V6 even-fire) — ver ADR-22.
 
 ## Mudanças da v2 (ADR-09, ADR-11)
 
