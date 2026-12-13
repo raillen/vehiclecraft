@@ -4,7 +4,7 @@
 // Every table number carries its provenance (PHYSICS_PLAN §1.2): `dossie` has a source in
 // docs/research/fisica-veicular.md, `design-range` is a provisional design choice, `derived` is computed from the other two.
 import type { ChassisStructure } from '../modules/chassis';
-import type { DrivenAxles, EnginePosition, PowertrainType } from '../modules/powertrain';
+import type { DrivenAxles, EnginePosition, OutputClass, PowertrainType } from '../modules/powertrain';
 
 export type ProvenanceLabel = 'dossie' | 'design-range' | 'derived';
 
@@ -16,6 +16,18 @@ export const POWERTRAIN_MASS_KILOGRAMS: Readonly<Record<PowertrainType, number>>
   combustion: 180,
   hybrid: 260,
   electric: 450,
+};
+
+/**
+ * Mass added to (or taken from) the drivetrain by the engine class: a bigger engine, cooling and exhaust weigh more (`design-range`, dossier gap 4).
+ * shortcut: one table for combustion, hybrid and electric (an electric's class swaps battery and motor size, not a block), trocar quando houver fonte por tipo.
+ */
+export const OUTPUT_CLASS_MASS_OFFSET_KILOGRAMS: Readonly<Record<OutputClass, number>> = {
+  economy: -25,
+  standard: 0,
+  performance: 35,
+  'high-performance': 80,
+  work: 60,
 };
 
 /**
@@ -47,14 +59,16 @@ export interface DeriveMassInput {
   readonly densityKilogramsPerCubicMeter: number;
   readonly structure: ChassisStructure;
   readonly powertrainType: PowertrainType;
+  readonly outputClass: OutputClass;
   readonly massTrimPercent: number;
 }
 
-/** `(density × L × W × H × structure factor + powertrain mass) × (1 + trim / 100)`. */
+/** `(density × L × W × H × structure factor + powertrain mass + engine class offset) × (1 + trim / 100)`. */
 export function deriveMass(input: DeriveMassInput): number {
   const envelopeVolumeCubicMeters = input.lengthMeters * input.widthMeters * input.heightMeters;
   const shellMassKilograms = input.densityKilogramsPerCubicMeter * envelopeVolumeCubicMeters * STRUCTURE_MASS_FACTOR[input.structure];
-  const untrimmedMassKilograms = shellMassKilograms + POWERTRAIN_MASS_KILOGRAMS[input.powertrainType];
+  const drivetrainMassKilograms = POWERTRAIN_MASS_KILOGRAMS[input.powertrainType] + OUTPUT_CLASS_MASS_OFFSET_KILOGRAMS[input.outputClass];
+  const untrimmedMassKilograms = shellMassKilograms + drivetrainMassKilograms;
   return untrimmedMassKilograms * (1 + input.massTrimPercent / PERCENT_DENOMINATOR);
 }
 

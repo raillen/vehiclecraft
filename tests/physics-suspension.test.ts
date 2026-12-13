@@ -60,9 +60,9 @@ const baseInput: DeriveSuspensionInput = {
 };
 
 describe('suspension module v1 and schema composition', () => {
-  it('declares suspension v1 and adds 5 metadata-only keys in the provisional powertrain group (110 total car parameters after the PR #5 merge)', () => {
+  it('declares suspension v1 and adds 5 metadata-only keys in the provisional powertrain group (110 total car parameters after the PR #5 merge; 112 after the Fase 3 powertrain v6 adds outputClass and gearingProfile)', () => {
     assert.equal(SUSPENSION_MODULE_VERSION, 1);
-    assert.equal(car.schema.length, 110);
+    assert.equal(car.schema.length, 112);
     const keys = [
       'suspension.frontType',
       'suspension.rearType',

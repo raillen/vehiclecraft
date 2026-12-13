@@ -212,7 +212,15 @@ export type PartIconId =
   | 'travel-sport'
   | 'travel-hatch-sedan'
   | 'travel-suv'
-  | 'travel-pickup';
+  | 'travel-pickup'
+  | 'output-economy'
+  | 'output-standard'
+  | 'output-performance'
+  | 'output-high-performance'
+  | 'output-work'
+  | 'gearing-short'
+  | 'gearing-medium'
+  | 'gearing-long';
 
 export interface PartChoice extends ParameterChoice {
   readonly description: string;

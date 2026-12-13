@@ -183,7 +183,7 @@ O próprio dossiê avisa: demos públicos usam chassi de 80–150 kg; carro real
 
 - ✅ Geometria do pneu: raio ISO. 205/55R16 ⇒ `203,2 + 112,75 = 315,95 mm ≈ 0,316 m` 🔢 ✓ (confere com D.4).
 - ✅ `frictionSlip` 1,4 (pneu comum) a 2,8 (semi-slick) — referência de outro motor (cannon-es), **não é μ**.
-- ✅ `wheels.treadPattern` existe (4 valores: `street`, `semi-slick`, `all-terrain`, `slick`), mas **não altera nenhum número de física**. Decisão de 12/12/2026: μ e Crr passam a derivar dele, sem chave nova (ficha do [wheel-set](../vehicles/modules/wheel-set.md#extensão-proposta-adr-21)).
+- ✅ `wheels.treadPattern` existe (4 valores: `street`, `semi-slick`, `all-terrain`, `slick`), e, desde a Fase 3 (13/12/2026), define μ e Crr por uma tabela de dados, sem chave nova (ficha do [wheel-set](../vehicles/modules/wheel-set.md#extensão-adr-21); valores `design-range`).
 - ❓ Não há μ por composto, nem rigidez de curva (Pacejka), nem coeficiente de resistência ao rolamento.
 
 ### 4.2 Modelo recomendado para o jogo 🔢
@@ -238,11 +238,11 @@ Os [7 repositórios de física avaliados](referencias-fisica-externas.md) **não
 |---|---|---|---|---|---|
 | 1 | Massa por carro/classe (e por tipo de chassi/powertrain) | rigidez, transferência de carga, aceleração | Tabela de 10–20 carros com massa de fabricante, cruzada com a tabela de âncoras | Mantenedor aprova a fonte | 800–1780 kg (Fase 1: faixas por classe de 550 a 2.700 kg em `CAR_MASS_CLASSES`, ainda `design-range`) |
 | 2 | Altura do CG por classe | transferência de carga, rolagem | Fonte externa, ou regra derivada de `H` e da altura livre ❓ | Fase 1 + fonte externa | 0,30–0,58 m (Fase 1: fração 0,27–0,31 da altura útil, ainda `design-range`; SUV e picape passam de 0,58 m, ver [PHYSICS_PLAN](../PHYSICS_PLAN.md#fase-1--massa-cg-e-distribuição)) |
-| 3 | μ por padrão de banda e Crr | aderência e resistência | Fonte externa; manter padrão ajustável | Fonte externa; mantenedor aprova | μ 1,0–1,15; Crr 0,012–0,015 (só `street`) |
-| 4 | Potência/torque/rotação por motor | aceleração, velocidade final | Fichas de fabricante por classe de motor | Fichas de fabricante | — |
-| 5 | Relações de marcha e final | força na roda por marcha | Mesma fonte do item 4 | Mesma fonte do 4 | 1ª 3,6–3,8; última 0,72–0,84; final 3,0–4,44 |
+| 3 | μ por padrão de banda e Crr | aderência e resistência | Fonte externa; manter padrão ajustável | Fonte externa; mantenedor aprova (**aberta, não bloqueia:** Fase 3 implementada com valores de projeto `design-range` em 13/12/2026) | μ 1,0–1,15; Crr 0,012–0,015 (só `street`). **Usado:** μ `all-terrain` 0,90, `street` 1,05, `semi-slick` 1,20, `slick` 1,40; Crr 0,013 nas quatro ([wheel-set](../vehicles/modules/wheel-set.md#extensão-adr-21)) |
+| 4 | Potência/torque/rotação por motor | aceleração, velocidade final | Fichas de fabricante por classe de motor | Fichas de fabricante (**aberta, não bloqueia:** Fase 3 implementada com valores de projeto `design-range` em 13/12/2026) | **Usado:** cinco classes de combustão de 60 a 330 kW e de 110 a 540 N·m, e cinco de elétrico de 70 a 450 kW ([powertrain](../vehicles/modules/powertrain.md#tabelas-e-dinamômetro-v6)); o 0–100 do carro padrão (6,92 s) ficou abaixo da faixa de sanidade de 8–14 s: decisão do mantenedor em aberto |
+| 5 | Relações de marcha e final | força na roda por marcha | Mesma fonte do item 4 | Mesma fonte do 4 (**aberta, não bloqueia:** Fase 3 implementada em 13/12/2026) | 1ª 3,6–3,8; última 0,72–0,84; final 3,0–4,44. **Usado:** `short` 3,80 → 0,84 com final 4,44; `medium` 3,70 → 0,80 com 3,90; `long` 3,60 → 0,72 com 3,00; elétrico: uma relação, final 9,0 |
 | 6 | Frequência de rodagem por classe | rigidez e amortecimento | Fonte externa; o conflito da seção 3.5 já foi resolvido na Fase 0 | Fonte externa (aberta, não bloqueia: Fase 2 implementada com 1,5 Hz e ζ 0,31 `design-range` por decisão do mantenedor de 12/12/2026) | 1,35–1,6 Hz; ζ 0,30–0,32 |
-| 7 | Cl (downforce) e área frontal por malha | arrasto e aderência em alta | Projetar a malha; Cl fora do escopo inicial | Fase 4 | CdA 0,62–0,72 m² |
+| 7 | Cl (downforce) e área frontal por malha | arrasto e aderência em alta | Projetar a malha; Cl fora do escopo inicial | Fase 4 (a Fase 3 usa **0,67 m² provisório** e igual para todo carro, `CAR_DRAG_AREA_SQUARE_METERS`, `shortcut:` até o estimador de Cd) | CdA 0,62–0,72 m² |
 | 8 | Inércia de guinada | resposta de esterço | Calibrar por jogo-teste ou fonte | Fase 4 | `Iz = 0,95·m·a·b` (FSAE) × fator de calibração a decidir; o alvo `Iz/m ≈ 1,8 m²` vem só do drive-game, e a heurística dá 1,33–1,58 m² nos nossos exemplos |
 | 9 | Coeficientes de pneu (Pacejka) | fidelidade de curva | Fora do escopo; revisar se o jogo pedir simulação | Nenhum (só por ADR novo) | — |
 | 10 | Calibração da sensação | "carro bom de dirigir" | O mantenedor dirigir em GPU real (já pendente no ADR-18) | Mantenedor em GPU real | — |

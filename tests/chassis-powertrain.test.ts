@@ -1,4 +1,4 @@
-// Module `chassis` v1 and `powertrain` v5 (docs/vehicles/modules/chassis.md, powertrain.md; ADR-21, Fase 1):
+// Module `chassis` v1 and `powertrain` v6 (docs/vehicles/modules/chassis.md, powertrain.md; ADR-21, Fases 1 e 3):
 // schema, visibility, availability rules, randomization validity, isolation from geometry and the commands.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -9,7 +9,7 @@ import { isParameterVisible, type PartParameterDefinition } from '../src/model/a
 import { validateParameterValue } from '../src/model/assets/validation';
 import { BASE_MODULE } from '../src/model/modules/base';
 import { CHASSIS_MODULE, CHASSIS_MODULE_VERSION, readChassisStructure, readMassTrimPercent } from '../src/model/modules/chassis';
-import { DRIVEN_AXLES, POWERTRAIN_MODULE, POWERTRAIN_MODULE_VERSION, POWERTRAIN_TYPES, readPowertrainType } from '../src/model/modules/powertrain';
+import { DRIVEN_AXLES, POWERTRAIN_MODULE, POWERTRAIN_MODULE_VERSION, POWERTRAIN_TYPES, readOutputClass, readPowertrainType } from '../src/model/modules/powertrain';
 import { deriveMass } from '../src/model/physics/mass';
 import { deriveCarMassProperties } from '../src/model/families/ground/car/physics';
 import { car, generateValid, hashParts, PRESETS, presetRecipe, recipeWith } from './helpers';
@@ -23,9 +23,9 @@ const partDefinition = (key: string): PartParameterDefinition => {
 const textureSeeds = (parts: readonly AssetPart[]): number[] => parts.map((part) => part.material.textureSeed);
 
 describe('module versions and schema', () => {
-  it('declares chassis v1 and powertrain v5', () => {
+  it('declares chassis v1 and powertrain v6', () => {
     assert.equal(CHASSIS_MODULE_VERSION, 1);
-    assert.equal(POWERTRAIN_MODULE_VERSION, 5);
+    assert.equal(POWERTRAIN_MODULE_VERSION, 6);
   });
 
   it('composes the four new keys as metadata-only cards or sliders in the provisional powertrain group', () => {
@@ -313,7 +313,7 @@ describe('commands', () => {
 });
 
 describe('isolation in a family that knows neither module', () => {
-  it('composes chassis v1 and powertrain v5 into a toy family whose defaults validate and feed the mass derivation', () => {
+  it('composes chassis v1 and powertrain v6 into a toy family whose defaults validate and feed the mass derivation', () => {
     const composed = composeVehicleSchema(BASE_MODULE, [{ module: CHASSIS_MODULE }, { module: POWERTRAIN_MODULE }], { id: 'test.family', namespace: 'test', schema: [] });
     const defaults: ParameterRecord = Object.fromEntries(composed.schema.map((definition) => [definition.key, definition.defaultValue]));
     for (const definition of composed.schema) {
@@ -324,7 +324,7 @@ describe('isolation in a family that knows neither module', () => {
     assert.equal(structure.choices.find((choice) => choice.value === 'skateboard')?.availableWhen, undefined, 'the electric rule belongs to the family');
     const mass = deriveMass({
       lengthMeters: 4, widthMeters: 1.8, heightMeters: 1.5, densityKilogramsPerCubicMeter: 100,
-      structure: readChassisStructure(defaults), powertrainType: readPowertrainType(defaults), massTrimPercent: readMassTrimPercent(defaults),
+      structure: readChassisStructure(defaults), powertrainType: readPowertrainType(defaults), outputClass: readOutputClass(defaults), massTrimPercent: readMassTrimPercent(defaults),
     });
     assert.ok(Number.isFinite(mass) && mass > 0);
   });

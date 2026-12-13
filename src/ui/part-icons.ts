@@ -181,6 +181,16 @@ const PATHS: Readonly<Record<PartIconId, string>> = {
   'travel-hatch-sedan': 'M4 27h40M18 17a5 5 0 1 0 .01 0ZM10 15c2-4 14-4 16 0M36 14v10M33 17l3-3 3 3',
   'travel-suv': 'M4 27h40M18 17a5 5 0 1 0 .01 0ZM9 12c3-5 15-5 18 0M36 10v14M33 13l3-3 3 3',
   'travel-pickup': 'M4 27h40M18 17a5 5 0 1 0 .01 0ZM9 9c3-5 15-5 18 0M36 6v18M33 9l3-3 3 3M33 21l3 3 3-3',
+  // Engine class: rising power bars (one more bar per step up); the work class is a weight, torque instead of top output.
+  'output-economy': 'M4 28h38M6 28v-6h6v6Z',
+  'output-standard': 'M4 28h38M6 28v-6h6v6ZM15 28v-12h6v12Z',
+  'output-performance': 'M4 28h38M6 28v-6h6v6ZM15 28v-12h6v12ZM24 28v-18h6v18Z',
+  'output-high-performance': 'M4 28h38M6 28v-6h6v6ZM15 28v-12h6v12ZM24 28v-18h6v18ZM33 28V4h6v24Z',
+  'output-work': 'M12 26h24l-3-12H15ZM17 14v-3a7 7 0 0 1 14 0v3',
+  // Gearing: a speed gauge whose needle leans toward the short (left), middle or long (right) end of the scale.
+  'gearing-short': 'M6 26h36M8 26a16 16 0 0 1 32 0M24 26L14 17',
+  'gearing-medium': 'M6 26h36M8 26a16 16 0 0 1 32 0M24 26V12',
+  'gearing-long': 'M6 26h36M8 26a16 16 0 0 1 32 0M24 26L34 17',
   palette: 'M24 4a12 12 0 1 0 0 24',
 };
 

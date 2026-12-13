@@ -5,7 +5,8 @@ import { describe, it } from 'node:test';
 import { DEFAULT_CHASSIS_STRUCTURE } from '../src/model/modules/chassis';
 import { computeCarLayout } from '../src/model/families/ground/car';
 import { CAR_MASS_CLASSES, deriveCarMassProperties, massOutOfClassWarning } from '../src/model/families/ground/car/physics';
-import { deriveAxleLoads, deriveCenterOfMass, deriveFrontWeightFraction, deriveMass, STRUCTURE_MASS_FACTOR, type DeriveMassInput } from '../src/model/physics/mass';
+import { OUTPUT_CLASSES } from '../src/model/modules/powertrain';
+import { deriveAxleLoads, deriveCenterOfMass, deriveFrontWeightFraction, deriveMass, OUTPUT_CLASS_MASS_OFFSET_KILOGRAMS, STRUCTURE_MASS_FACTOR, type DeriveMassInput } from '../src/model/physics/mass';
 import { car, generateValid, PRESETS, presetRecipe, recipeWith } from './helpers';
 
 const RELATIVE_TOLERANCE = 1e-9;
@@ -17,6 +18,7 @@ const referenceInput: DeriveMassInput = {
   densityKilogramsPerCubicMeter: 100,
   structure: 'unibody',
   powertrainType: 'combustion',
+  outputClass: 'standard',
   massTrimPercent: 0,
 };
 
@@ -34,6 +36,16 @@ describe('deriveMass', () => {
     const [combustion, hybrid, electric] = (['combustion', 'hybrid', 'electric'] as const).map((powertrainType) => deriveMass({ ...referenceInput, powertrainType }));
     assert.ok(combustion !== undefined && hybrid !== undefined && electric !== undefined);
     assert.ok(combustion < hybrid && hybrid < electric);
+  });
+
+  it('adds the output class offset to the powertrain before the trim, with a row per class', () => {
+    for (const outputClass of OUTPUT_CLASSES) {
+      const offset = OUTPUT_CLASS_MASS_OFFSET_KILOGRAMS[outputClass];
+      assert.equal(typeof offset, 'number', outputClass);
+      assert.ok(Math.abs(deriveMass({ ...referenceInput, outputClass }) - deriveMass(referenceInput) - offset) < 1e-9, outputClass);
+    }
+    assert.ok(deriveMass({ ...referenceInput, outputClass: 'economy' }) < deriveMass(referenceInput));
+    assert.ok(deriveMass({ ...referenceInput, outputClass: 'performance' }) > deriveMass(referenceInput));
   });
 
   it('is bit-for-bit deterministic', () => {

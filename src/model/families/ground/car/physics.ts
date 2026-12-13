@@ -5,7 +5,7 @@
 import type { Diagnostic, ParameterRecord } from '../../../assets/contract';
 import { readNumber } from '../../../assets/parameter-schema';
 import { readChassisStructure, readMassTrimPercent } from '../../../modules/chassis';
-import { readDrivenAxles, readEnginePosition, readPowertrainType } from '../../../modules/powertrain';
+import { readDrivenAxles, readEnginePosition, readOutputClass, readPowertrainType } from '../../../modules/powertrain';
 import {
   readDampingRatio,
   readRideFrequencyHertz,
@@ -80,6 +80,7 @@ export function deriveCarMassProperties(parameters: ParameterRecord, layout: Car
     densityKilogramsPerCubicMeter: classTable.densityKilogramsPerCubicMeter,
     structure,
     powertrainType,
+    outputClass: readOutputClass(parameters),
     massTrimPercent: readMassTrimPercent(parameters),
   });
   const frontWeight = deriveFrontWeightFraction({

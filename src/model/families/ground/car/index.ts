@@ -25,7 +25,7 @@ export { PROPORTION_BANDS, classifyProportionSegment, type ProportionSegment } f
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 18;
+export const CAR_GENERATOR_VERSION = 19;
 
 const CAR_FRONT_SUSPENSION_TYPES = SUSPENSION_TYPES.filter((type) => type !== 'torsion-beam');
 
@@ -34,6 +34,14 @@ function travelClassWeights(parameters: ParameterRecord): Readonly<Record<string
   if (bodyStyle === 'suv') return { sport: 0, 'hatch-sedan': 0, suv: 1, pickup: 0 };
   if (bodyStyle === 'pickup') return { sport: 0, 'hatch-sedan': 0, suv: 0, pickup: 1 };
   return { sport: 1, 'hatch-sedan': 3, suv: 0, pickup: 0 };
+}
+
+/** The drawn engine class follows the body: a pickup tends to `work`, a city car to `economy`/`standard` (random draw only; the user may pick any). */
+function outputClassWeights(parameters: ParameterRecord): Readonly<Record<string, number>> {
+  const bodyStyle = parameters['car.bodyStyle'];
+  if (bodyStyle === 'pickup') return { economy: 0, standard: 2, performance: 0.5, 'high-performance': 0.2, work: 4 };
+  if (bodyStyle === 'suv') return { economy: 0.5, standard: 3, performance: 1, 'high-performance': 0.3, work: 1.5 };
+  return { economy: 3, standard: 4, performance: 1, 'high-performance': 0.2, work: 0.2 };
 }
 
 /**
@@ -97,6 +105,7 @@ const COMPOSED: ComposedSchema = composeVehicleSchema(
       overrides: {
         // A car sits its motor over or just behind the front axle; mid and rear layouts wait for the families that need them.
         'powertrain.enginePosition': { allowedChoices: ['front', 'front-mid'] },
+        'powertrain.outputClass': { randomWeightsWhen: outputClassWeights },
       },
     },
     {

@@ -3,7 +3,7 @@
 // ground.animal-cart later. Knows axles, never the family that offers them.
 import type { CapabilityModuleSchema } from '../assets/composition';
 import type { ParameterRecord } from '../assets/contract';
-import { readNumber, type ParameterDefinition } from '../assets/parameter-schema';
+import { readNumber, readString, type ParameterDefinition } from '../assets/parameter-schema';
 
 export const WHEEL_SET_MODULE_ID = 'wheel-set';
 export const WHEEL_SET_MODULE_VERSION = 7;
@@ -23,6 +23,15 @@ export interface AxleSocket {
 }
 
 export type TireSet = 'front' | 'rear';
+
+export const TREAD_PATTERNS = ['street', 'semi-slick', 'all-terrain', 'slick'] as const;
+export type TreadPattern = (typeof TREAD_PATTERNS)[number];
+export const DEFAULT_TREAD_PATTERN: TreadPattern = 'street';
+
+export function readTreadPattern(parameters: ParameterRecord): TreadPattern {
+  const raw = readString(parameters, 'wheels.treadPattern');
+  return TREAD_PATTERNS.find((pattern) => pattern === raw) ?? DEFAULT_TREAD_PATTERN;
+}
 
 /** Offset (ET) at which the rim sits exactly where the family's hub plane puts it, mm. */
 export const REFERENCE_OFFSET_ET_MM = 35;
