@@ -83,7 +83,7 @@ Base visual derivada dos tokens do PropCraft (`src/styles.css`, constantes `FLOA
 | Dock inferior direito | `ui/shell.ts` | `Dirigir`, `Aleatório` (semente nova a cada clique, `ui/random-seed.ts`), `Arquivo ▾` (GLB, JSON, importar) e `Personalizar` no mobile |
 | Painel "Personalização" | `ui/inspector.ts` | cabeçalho fixo, 5 abas (`Modelos`, `Carroceria`, `Equipamentos`, `Pintura`, `Animação`), busca ao vivo + chips de filtro em `Modelos`, seções colapsáveis com sortear/travar, foco por parâmetro e inspeção técnica |
 | Cards de parte | `ui/part-card-grid.ts` | grade de cards com miniatura offscreen, teclado e rótulos (ADR-07) |
-| Pontos de inspeção | `ui/inspection-overlay.ts` | pontos diegéticos de 24 px sobre as peças (âncoras de `core/inspection-areas.ts`, projetadas por quadro pelo viewport), rótulo no hover/foco e menu Inspecionar/Abrir·Fechar; botão "Pontos de inspeção" na barra de câmera (`session.setViewport` → `showInspectionPoints`) |
+| Pontos de inspeção | `ui/inspection-overlay.ts` | pontos diegéticos de 24 px sobre as peças (âncoras de `core/inspection-areas.ts`, projetadas por quadro pelo viewport), rótulo no hover/foco e menu Inspecionar/Abrir·Fechar; toggle `Pontos` na barra inferior (`P`), switch "Pontos de inspeção" no menu *Overlays de inspeção* (`session.setViewport` → `showInspectionPoints`) |
 
 Diferenças deliberadas em relação ao PropCraft: barra superior dedicada com busca e `Exportar 3D`, bússola e alternância `Perspectiva / Orto` + `Pan / Orbit` + captura PNG + `Ocultar UI`, escolha de **parte** em grade de cards (o PropCraft usa dropdown), enums em rádio segmentado e 5 abas agrupando as camadas do ADR-01 + pose/animações. Ainda ausentes: "Salvar preset" do usuário, exportar OBJ e Viewer HTML.
 

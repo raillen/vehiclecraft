@@ -107,7 +107,7 @@ function createAboutModal(): { open(): void; close(): void; isOpen(): boolean; d
     createEl(
       'div',
       'rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 space-y-1 font-mono text-[11px]',
-      'Arrastar: orbitar ou mover (Pan) · Scroll: zoom · Botão direito: mover/orbitar · Ctrl+K ou /: pesquisar · U: ocultar UI · V: alternar 3D · F: enquadrar · Ctrl+Z/Y: desfazer/refazer',
+      'Arrastar: orbitar ou mover (Pan) · Scroll: zoom · Botão direito: mover/orbitar · Ctrl+K ou /: pesquisar · P: pontos de inspeção · U: ocultar UI · V: alternar 3D · F: enquadrar · Ctrl+Z/Y: desfazer/refazer',
     ),
   );
   card.append(head, body);
@@ -439,9 +439,25 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   const wireButton = toolbarButton('Alternar wireframe', Layers, () =>
     setViewport({ showWireframe: !agent.getSnapshot().viewport.showWireframe }),
   );
-  const inspectionPointsButton = toolbarButton('Pontos de inspeção', ScanSearch, () =>
-    setViewport({ showInspectionPoints: !agent.getSnapshot().viewport.showInspectionPoints }),
+  const toggleInspectionPoints = (announce = false): void => {
+    const next = !agent.getSnapshot().viewport.showInspectionPoints;
+    setViewport({ showInspectionPoints: next });
+    if (announce) showToast(next ? 'Pontos de inspeção ligados' : 'Pontos de inspeção ocultos');
+  };
+  const inspectionPointsButton = createEl(
+    'button',
+    `${toolbarButtonClass} @[880px]:w-auto @[880px]:px-2 @[880px]:gap-1.5`,
   );
+  inspectionPointsButton.type = 'button';
+  inspectionPointsButton.dataset['action'] = 'toggle-inspection-points';
+  inspectionPointsButton.title = 'Mostrar ou ocultar pontos de inspeção (P)';
+  inspectionPointsButton.setAttribute('aria-label', 'Pontos de inspeção');
+  inspectionPointsButton.append(
+    createIcon(ScanSearch, 15),
+    createEl('span', 'hidden @[880px]:inline text-[11px] font-semibold whitespace-nowrap', 'Pontos'),
+  );
+  inspectionPointsButton.addEventListener('click', () => toggleInspectionPoints(false));
+  bottomLeft.appendChild(inspectionPointsButton);
   const inspectWrap = createEl('div', 'relative');
   const inspectTrigger = createEl('button', toolbarButtonClass);
   inspectTrigger.type = 'button';
@@ -455,6 +471,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     'hidden absolute bottom-11 right-0 sm:left-0 sm:right-auto w-56 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-2.5 z-30',
   );
   inspectPopover.setAttribute('role', 'menu');
+  inspectPopover.addEventListener('click', (event) => event.stopPropagation());
   inspectWrap.append(inspectTrigger, inspectPopover);
   bottomLeft.appendChild(inspectWrap);
   viewportMain.appendChild(bottomLeft);
@@ -848,7 +865,28 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     studioPopover.appendChild(list);
   };
 
+  const overlayToggleButton = (label: string, active: boolean, onClick: () => void): HTMLButtonElement => {
+    const button = createEl(
+      'button',
+      `w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${active ? 'bg-[#e6f4f0] dark:bg-teal-950/60 text-[#0f6858] dark:text-teal-300' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'}`,
+    );
+    button.type = 'button';
+    button.setAttribute('role', 'menuitemcheckbox');
+    button.setAttribute('aria-checked', String(active));
+    button.appendChild(createEl('span', 'truncate', label));
+    const track = createEl(
+      'span',
+      `w-7 h-4 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${active ? 'bg-[#0f6858] dark:bg-teal-500 justify-end' : 'bg-slate-300 dark:bg-slate-600 justify-start'}`,
+    );
+    track.setAttribute('aria-hidden', 'true');
+    track.appendChild(createEl('span', 'w-3 h-3 rounded-full bg-white shadow-xs'));
+    button.appendChild(track);
+    button.addEventListener('click', onClick);
+    return button;
+  };
+
   const renderInspectPopover = (snapshot: SessionSnapshot): void => {
+    const focusedKey = (document.activeElement as HTMLElement | null)?.dataset['overlayKey'];
     inspectPopover.replaceChildren(sectionTitle('Ângulos de câmera'));
     const cameras = createEl('div', 'grid grid-cols-3 gap-1');
     for (const preset of CAMERA_PRESETS) {
@@ -864,16 +902,18 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     }
     inspectPopover.append(cameras, createEl('div', 'border-t border-slate-100 dark:border-slate-800'), sectionTitle('Overlays de inspeção'));
     const overlays = [
+      { key: 'showInspectionPoints', label: 'Pontos de inspeção' },
       { key: 'showBounds', label: 'Bounds (caixa)' },
       { key: 'showPivots', label: 'Pivôs de giro/esterço' },
       { key: 'showSockets', label: 'Sockets dos módulos' },
     ] as const;
     for (const overlay of overlays) {
       const active = snapshot.viewport[overlay.key];
-      const button = optionButton(overlay.label, active, () => setViewport({ [overlay.key]: !active }));
-      button.setAttribute('role', 'menuitemcheckbox');
+      const button = overlayToggleButton(overlay.label, active, () => setViewport({ [overlay.key]: !active }));
+      button.dataset['overlayKey'] = overlay.key;
       inspectPopover.appendChild(button);
     }
+    if (focusedKey) inspectPopover.querySelector<HTMLElement>(`[data-overlay-key="${focusedKey}"]`)?.focus();
   };
 
   const toggleMenu = (popover: HTMLElement, render?: () => void, trigger?: HTMLElement): void => {
@@ -1166,6 +1206,8 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       viewport?.reframe();
     } else if (!mod && !event.altKey && event.key.toLowerCase() === 'v') {
       setViewport({ showPreviewPane: !agent.getSnapshot().viewport.showPreviewPane });
+    } else if (!mod && !event.altKey && event.key.toLowerCase() === 'p') {
+      toggleInspectionPoints(true);
     } else if (!mod && !event.altKey && event.key.toLowerCase() === 'u') {
       setViewport({ showChrome: !agent.getSnapshot().viewport.showChrome });
     }

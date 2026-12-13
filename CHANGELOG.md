@@ -4,6 +4,11 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## Não publicada — 12–13/12/2026
 
+### Alterado — toggle visível dos pontos diegéticos (13/12/2026)
+
+- **`src/ui/shell.ts` e `src/ui/inspection-overlay.ts`:** botão da barra inferior esquerda passa a exibir o rótulo `"Pontos"` em viewports `@[880px]` (ícone compacto em telas menores, `title` com atalho `P`); adicionado o switch `"Pontos de inspeção"` em *Overlays de inspeção* (menu do olho), com `stopPropagation()` e preservação de foco para que os switches do popover alternem sem fechar o menu; adicionado atalho `P` (documentado no modal `?`) e separação entre ocultar os pontos e manter o chip `"Sair da inspeção (Esc)"` caso haja inspeção ativa.
+- **Evidência:** `npm run build` (`tsc --noEmit && vite build`): exit 0, `2.322` módulos (`dist/assets/index-C0zFLUnD.css` 56,91 kB, `dist/assets/index-pZkazvy2.js` 1.129,25 kB); `npm test` focal (`tests/inspection-areas.test.ts`, `tests/commands.test.ts`, `tests/architecture.test.ts`, `tests/docs-drift.test.ts`): `92/92` passam em 6 suítes; Chrome headless + SwiftShader (`vite preview` porta `3050`, `errors: []`): botão `"Pontos"`, menu *Overlays de inspeção* aberto com switch sincronizado ao atalho `P`, ocultação dos 7 pontos visíveis e mobile `390×844` (`overflow: false`). (Suíte completa de `481` casos rodou no commit anterior `2312fba`; geradores/materiais não mudaram.)
+
 ### Integrado — redesign da UI/UX + pontos de inspeção diegéticos (13/12/2026)
 
 - Integradas em `t3/ui-integrada` sobre `origin/main` (`faff782`) as branches `t3/ui-redesign` (`89db324`) e `t3/ui-inspecao` (`c15fc1b`):

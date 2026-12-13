@@ -252,12 +252,15 @@ export function createInspectionOverlay(options: InspectionOverlayOptions): Insp
           frameRegistered = true;
         }
       }
-      const shouldShow = snapshot.viewport.showInspectionPoints && !snapshot.viewport.playMode && snapshot.viewport.showChrome;
-      element.classList.toggle('hidden', !shouldShow);
-      if (!shouldShow) closeMenu(false);
-      exitChip.classList.toggle('hidden', snapshot.inspectedAreaId === null || !shouldShow);
-      exitChip.classList.toggle('flex', snapshot.inspectedAreaId !== null && shouldShow);
-      if (!shouldShow) {
+      const shouldShowOverlay = !snapshot.viewport.playMode && snapshot.viewport.showChrome;
+      const shouldShowPoints = shouldShowOverlay && snapshot.viewport.showInspectionPoints;
+      const isInspecting = snapshot.inspectedAreaId !== null && shouldShowOverlay;
+      element.classList.toggle('hidden', !shouldShowPoints && !isInspecting);
+      pointsLayer.classList.toggle('hidden', !shouldShowPoints);
+      if (!shouldShowPoints) closeMenu(false);
+      exitChip.classList.toggle('hidden', !isInspecting);
+      exitChip.classList.toggle('flex', isInspecting);
+      if (!shouldShowPoints) {
         wasShowing = false;
         return;
       }
