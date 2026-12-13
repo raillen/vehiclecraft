@@ -1,0 +1,192 @@
+// Numbers of one car for the driving dynamics (docs/PHYSICS_PLAN.md, Fase 4b), read from `metadata.physics`, and the constants of the model.
+// Pure data, validation and the contract types of one step: the step itself lives in `drive-dynamics-step.ts`. Knows no family and imports nothing from `drive-physics.ts`.
+import type { VehiclePhysicsSummary } from '../assets/contract';
+import type { DrivetrainView } from '../physics/dyno';
+import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../physics/suspension';
+
+const DEGREES_PER_HALF_TURN = 180;
+const WATTS_PER_KILOWATT = 1000;
+const MAXIMUM_FRICTION_COEFFICIENT = 2;
+
+// Provenance of the constants below (the physics of the car itself comes from the summary and keeps the provenance it recorded).
+
+/** `design-range`: the 5–8° band of the drive-game tire note (secondary source), at its stiff end: at 6° a front-wheel-drive hatch turns 15 % wider than the arcade radius at 30 km/h (12.4 m against 10.8 m). The one structural knob of the lateral model. */
+export const TIRE_SLIP_ANGLE_AT_PEAK_RADIANS = (5 * Math.PI) / DEGREES_PER_HALF_TURN;
+/** `design-range`: floor of the slip-angle denominator; below it the model mixes into the kinematic one (no division by speed). */
+export const MINIMUM_SLIP_SPEED_METERS_PER_SECOND = 1;
+/** `design-range`, no source: how fast the yaw rate relaxes to the kinematic one at a crawl. */
+export const LOW_SPEED_YAW_RECOVERY_RATE_PER_SECOND = 10;
+/** `derived`: the `GRIP` of the arcade model, kept for the sideways speed of a car that barely moves. */
+export const LOW_SPEED_LATERAL_DAMPING_RATE_PER_SECOND = 9;
+/** `design-range`: the pedal asks for the whole friction limit; each axle then caps it at `μ · N`. */
+export const FULL_BRAKE_FRICTION_DEMAND_FRACTION = 0.95;
+/** `design-range`: share of the pedal demand sent to the front axle (64–70 % in the secondary references). `VehiclePhysicsSummary` v1 has no `brake`. */
+export const DEFAULT_BRAKE_FRONT_BIAS_RATIO = 0.65;
+/** `design-range`, no source: rear-axle share of `μ · N_rear` the handbrake asks for. */
+export const HANDBRAKE_REAR_FORCE_FRACTION = 0.85;
+/** `derived`: `HANDBRAKE_GRIP / GRIP` of the arcade model (1.6 / 9). A locked rear axle keeps this share of its cornering stiffness. */
+export const HANDBRAKE_REAR_CORNERING_STIFFNESS_FRACTION = 1.6 / 9;
+/** `design-range`, no source (gap in docs/research/fisica-veicular.md): lift-off drag as a share of the engine torque at the same speed. */
+export const ENGINE_BRAKING_TORQUE_FRACTION = 0.15;
+/** `design-range`: a lower gear is chosen only when it pulls this much harder than the current one (avoids hunting). */
+export const GEAR_DOWNSHIFT_FORCE_MARGIN_FRACTION = 1.05;
+/** `derived`: `REVERSE / ENGINE` of the arcade model (3 / 7): reverse pulls with this share of the first-gear force. */
+export const REVERSE_FORCE_FRACTION = 3 / 7;
+/** `derived`: the `REVERSE_TOP` of the arcade model. */
+export const REVERSE_MAXIMUM_SPEED_METERS_PER_SECOND = 6;
+/** The brake pedal brakes above this forward speed and reverses below it (the arcade rule). */
+export const BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND = 0.3;
+/**
+ * `design-range`: drag area of a car whose summary has no `aero` (the estimator refuses it); the same middle of the 0.62–0.72 m² band the dyno uses.
+ * shortcut: valor repetido porque `model/play` não importa a família, trocar quando o resumo trouxer sempre a área de arrasto.
+ */
+export const FALLBACK_DRAG_AREA_SQUARE_METERS = 0.67;
+
+export interface DriveDynamics {
+  readonly massKilograms: number;
+  readonly centerOfMassHeightMeters: number;
+  readonly wheelbaseMeters: number;
+  readonly frontWeightFraction: number;
+  readonly centerOfMassToFrontAxleMeters: number;
+  readonly centerOfMassToRearAxleMeters: number;
+  readonly yawInertiaKilogramSquareMeters: number;
+  /** Mean of the front and rear track: the lateral load transfer is `m · a · h / track`, split by the static axle loads. */
+  readonly averageTrackMeters: number;
+  readonly frictionCoefficient: number;
+  readonly rollingResistanceCoefficient: number;
+  readonly dragAreaSquareMeters: number;
+  readonly drivenAxles: VehiclePhysicsSummary['drivenAxles'];
+  /** Engine, gearbox and the tire of the driven axle, in the shape `dyno.ts` helpers read. */
+  readonly drivetrain: DrivetrainView;
+  /** `μ · N_static / peak slip angle`: linear up to the friction limit. shortcut: sem sensibilidade de carga do pneu, trocar só com fonte primária. */
+  readonly frontCorneringStiffnessNewtonsPerRadian: number;
+  readonly rearCorneringStiffnessNewtonsPerRadian: number;
+}
+
+const isPositive = (value: number): boolean => Number.isFinite(value) && value > 0;
+
+function isValidTorqueCurve(curve: VehiclePhysicsSummary['engine']['torqueCurve']): boolean {
+  if (curve.length === 0) return false;
+  return curve.every((point, index) => {
+    const previous = curve[index - 1];
+    const isSorted = previous === undefined || point.revolutionsPerMinute >= previous.revolutionsPerMinute;
+    return isSorted && Number.isFinite(point.revolutionsPerMinute) && point.revolutionsPerMinute >= 0 && Number.isFinite(point.torqueNewtonMeters) && point.torqueNewtonMeters >= 0;
+  });
+}
+
+function isValidSummary(physics: VehiclePhysicsSummary, centerOfMassHeightMeters: number, dragAreaSquareMeters: number): boolean {
+  const { engine, gearing, tire } = physics;
+  const numbersThatMustBePositive = [
+    physics.massKilograms,
+    physics.wheelbaseMeters,
+    physics.frontTrackMeters,
+    physics.rearTrackMeters,
+    physics.yawInertiaKilogramSquareMeters,
+    tire.frictionCoefficient,
+    tire.frontRadiusMeters,
+    tire.rearRadiusMeters,
+    engine.redlineRevolutionsPerMinute,
+    gearing.finalDriveRatio,
+    gearing.efficiency,
+    ...gearing.gearRatios,
+  ];
+  return (
+    numbersThatMustBePositive.every(isPositive) &&
+    gearing.gearRatios.length > 0 &&
+    gearing.efficiency <= 1 &&
+    tire.frictionCoefficient <= MAXIMUM_FRICTION_COEFFICIENT &&
+    Number.isFinite(tire.rollingResistanceCoefficient) &&
+    tire.rollingResistanceCoefficient >= 0 &&
+    physics.frontWeightFraction > 0 &&
+    physics.frontWeightFraction < 1 &&
+    Number.isFinite(centerOfMassHeightMeters) &&
+    centerOfMassHeightMeters >= 0 &&
+    Number.isFinite(dragAreaSquareMeters) &&
+    dragAreaSquareMeters >= 0 &&
+    Number.isFinite(engine.idleRevolutionsPerMinute) &&
+    engine.idleRevolutionsPerMinute >= 0 &&
+    (engine.constantPowerKilowatts === null || isPositive(engine.constantPowerKilowatts)) &&
+    isValidTorqueCurve(engine.torqueCurve)
+  );
+}
+
+/**
+ * The dynamics of a car from its `metadata.physics`, or `null` when any number is unusable (the car then drives with the arcade model:
+ * the viewport has no error channel, and the summary comes from our own generator, so this is a cheap second line of defense).
+ * `groundLevelMeters` is the ground in the frame of `centerOfMassMeters` (0 unless `base.pivotMode` moves the origin).
+ */
+export function driveDynamicsFromPhysicsSummary(physics: VehiclePhysicsSummary, groundLevelMeters = 0): DriveDynamics | null {
+  const centerOfMassHeightMeters = physics.centerOfMassMeters[1] - groundLevelMeters;
+  const dragAreaSquareMeters = physics.aero?.dragAreaSquareMeters ?? FALLBACK_DRAG_AREA_SQUARE_METERS;
+  if (!isValidSummary(physics, centerOfMassHeightMeters, dragAreaSquareMeters)) return null;
+  const { engine, gearing, tire, frontWeightFraction } = physics;
+  const staticWeightNewtons = physics.massKilograms * GRAVITY_METERS_PER_SECOND_SQUARED;
+  const drivenTireRadiusMeters = physics.drivenAxles === 'rear' ? tire.rearRadiusMeters : tire.frontRadiusMeters;
+  const stiffnessOf = (axleWeightFraction: number): number => (tire.frictionCoefficient * staticWeightNewtons * axleWeightFraction) / TIRE_SLIP_ANGLE_AT_PEAK_RADIANS;
+  return {
+    massKilograms: physics.massKilograms,
+    centerOfMassHeightMeters,
+    wheelbaseMeters: physics.wheelbaseMeters,
+    frontWeightFraction,
+    centerOfMassToFrontAxleMeters: (1 - frontWeightFraction) * physics.wheelbaseMeters,
+    centerOfMassToRearAxleMeters: frontWeightFraction * physics.wheelbaseMeters,
+    yawInertiaKilogramSquareMeters: physics.yawInertiaKilogramSquareMeters,
+    averageTrackMeters: (physics.frontTrackMeters + physics.rearTrackMeters) / 2,
+    frictionCoefficient: tire.frictionCoefficient,
+    rollingResistanceCoefficient: tire.rollingResistanceCoefficient,
+    dragAreaSquareMeters,
+    drivenAxles: physics.drivenAxles,
+    drivetrain: {
+      engine: {
+        powertrainType: engine.type,
+        torqueCurve: engine.torqueCurve,
+        constantPowerWatts: engine.constantPowerKilowatts === null ? null : engine.constantPowerKilowatts * WATTS_PER_KILOWATT,
+        idleRevolutionsPerMinute: engine.idleRevolutionsPerMinute,
+        redlineRevolutionsPerMinute: engine.redlineRevolutionsPerMinute,
+      },
+      gearing: { gearRatios: gearing.gearRatios, finalDriveRatio: gearing.finalDriveRatio },
+      tireRadiusMeters: drivenTireRadiusMeters,
+      drivetrainEfficiency: gearing.efficiency,
+    },
+    frontCorneringStiffnessNewtonsPerRadian: stiffnessOf(frontWeightFraction),
+    rearCorneringStiffnessNewtonsPerRadian: stiffnessOf(1 - frontWeightFraction),
+  };
+}
+
+export interface DynamicsControls {
+  readonly throttle: boolean;
+  readonly brake: boolean;
+  readonly handbrake: boolean;
+}
+
+/** State in the car frame: `ahead` along the heading (negative in reverse), `side` to the left, yaw positive turning left. */
+export interface DynamicsMotion {
+  readonly aheadSpeedMetersPerSecond: number;
+  readonly sideSpeedMetersPerSecond: number;
+  readonly yawRateRadiansPerSecond: number;
+  readonly steerAngleRadians: number;
+  readonly gearIndex: number;
+  /** Accelerations of the previous step: the load transfer uses them so the force does not depend on itself inside one explicit step. */
+  readonly previousLongitudinalAccelerationMetersPerSecondSquared: number;
+  readonly previousLateralAccelerationMetersPerSecondSquared: number;
+}
+
+export interface DynamicsStepInput {
+  readonly dynamics: DriveDynamics;
+  readonly controls: DynamicsControls;
+  readonly motion: DynamicsMotion;
+  readonly dtSeconds: number;
+}
+
+export interface DynamicsStepResult {
+  readonly aheadSpeedMetersPerSecond: number;
+  readonly sideSpeedMetersPerSecond: number;
+  readonly yawRateRadiansPerSecond: number;
+  readonly gearIndex: number;
+  readonly longitudinalAccelerationMetersPerSecondSquared: number;
+  readonly lateralAccelerationMetersPerSecondSquared: number;
+  readonly engineRevolutionsPerMinute: number;
+  /** Largest `|demanded force| / (μ · load)` over the four wheels, before the friction circle clips it; above 1 a wheel slides. */
+  readonly gripUtilization: number;
+  readonly slipping: boolean;
+}

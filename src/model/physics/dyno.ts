@@ -29,9 +29,10 @@ const FULL_CIRCLE_RADIANS = 2 * Math.PI;
 const toMetersPerSecond = (kilometersPerHour: number): number => kilometersPerHour / KILOMETERS_PER_HOUR_PER_METER_PER_SECOND;
 const toKilometersPerHour = (metersPerSecond: number): number => metersPerSecond * KILOMETERS_PER_HOUR_PER_METER_PER_SECOND;
 
-interface DrivetrainView {
-  readonly engine: DerivedEngine;
-  readonly gearing: DerivedGearing;
+/** What the straight-line helpers read of a drivetrain: a `DerivedEngine`/`DerivedGearing` or the same fields of a `VehiclePhysicsSummary`. */
+export interface DrivetrainView {
+  readonly engine: Pick<DerivedEngine, 'powertrainType' | 'torqueCurve' | 'constantPowerWatts' | 'idleRevolutionsPerMinute' | 'redlineRevolutionsPerMinute'>;
+  readonly gearing: Pick<DerivedGearing, 'gearRatios' | 'finalDriveRatio'>;
   readonly tireRadiusMeters: number;
   readonly drivetrainEfficiency: number;
 }
@@ -46,16 +47,18 @@ function validateDrivetrain(input: DrivetrainView): void {
   }
 }
 
-const overallRatio = (gearing: DerivedGearing, gearIndex: number): number => (gearing.gearRatios[gearIndex] ?? Number.NaN) * gearing.finalDriveRatio;
+/** Gear ratio times final drive (`NaN` for a gear the box does not have). */
+export const overallGearRatio = (gearing: DrivetrainView['gearing'], gearIndex: number): number => (gearing.gearRatios[gearIndex] ?? Number.NaN) * gearing.finalDriveRatio;
 
-const engineRevolutionsPerMinute = (drive: DrivetrainView, gearIndex: number, speedMetersPerSecond: number): number =>
-  (((speedMetersPerSecond / drive.tireRadiusMeters) * overallRatio(drive.gearing, gearIndex)) * SECONDS_PER_MINUTE) / FULL_CIRCLE_RADIANS;
+export const engineRevolutionsPerMinute = (drive: DrivetrainView, gearIndex: number, speedMetersPerSecond: number): number =>
+  (((speedMetersPerSecond / drive.tireRadiusMeters) * overallGearRatio(drive.gearing, gearIndex)) * SECONDS_PER_MINUTE) / FULL_CIRCLE_RADIANS;
 
-const wheelTorqueNewtonMeters = (drive: DrivetrainView, gearIndex: number, revolutionsPerMinute: number): number =>
-  torqueAtRevolutions(drive.engine, revolutionsPerMinute) * overallRatio(drive.gearing, gearIndex) * drive.drivetrainEfficiency;
+/** Engine torque at `revolutionsPerMinute`, multiplied by the overall ratio and the drivetrain efficiency. */
+export const wheelTorqueNewtonMetersAt = (drive: DrivetrainView, gearIndex: number, revolutionsPerMinute: number): number =>
+  torqueAtRevolutions(drive.engine, revolutionsPerMinute) * overallGearRatio(drive.gearing, gearIndex) * drive.drivetrainEfficiency;
 
 /** Gear whose box ratio is the closest to 1.0 (the dyno gear); the single ratio of an electric. Ties keep the lower gear. */
-function dynoGearIndex(gearing: DerivedGearing): number {
+function dynoGearIndex(gearing: DrivetrainView['gearing']): number {
   let bestIndex = 0;
   gearing.gearRatios.forEach((ratio, index) => {
     const best = gearing.gearRatios[bestIndex] ?? Number.POSITIVE_INFINITY;
@@ -97,7 +100,7 @@ export interface DynoPullResult {
   readonly peakWheelPower: DynoPeak;
 }
 
-function dynoRevolutionsPerMinute(engine: DerivedEngine): readonly number[] {
+function dynoRevolutionsPerMinute(engine: DrivetrainView['engine']): readonly number[] {
   const start = engine.idleRevolutionsPerMinute > 0 ? engine.idleRevolutionsPerMinute : ELECTRIC_DYNO_START_REVOLUTIONS_PER_MINUTE;
   const steps: number[] = [];
   for (let rpm = start; rpm < engine.redlineRevolutionsPerMinute; rpm += DYNO_CURVE_STEP_REVOLUTIONS_PER_MINUTE) steps.push(rpm);
@@ -118,7 +121,7 @@ function peakOf<Point extends { readonly revolutionsPerMinute: number }>(points:
 export function runDynoPull(input: DynoPullInput): DynoPullResult {
   validateDrivetrain(input);
   const gearIndex = dynoGearIndex(input.gearing);
-  const ratio = overallRatio(input.gearing, gearIndex);
+  const ratio = overallGearRatio(input.gearing, gearIndex);
   const revolutionsPerMinuteSteps = dynoRevolutionsPerMinute(input.engine);
   const engineCurve: DynoEnginePoint[] = revolutionsPerMinuteSteps.map((revolutionsPerMinute) => ({
     revolutionsPerMinute,
@@ -128,7 +131,7 @@ export function runDynoPull(input: DynoPullInput): DynoPullResult {
   const wheelCurve: DynoWheelPoint[] = engineCurve.map((point) => ({
     revolutionsPerMinute: point.revolutionsPerMinute,
     speedKilometersPerHour: toKilometersPerHour((revolutionsPerMinuteToRadiansPerSecond(point.revolutionsPerMinute) / ratio) * input.tireRadiusMeters),
-    wheelTorqueNewtonMeters: wheelTorqueNewtonMeters(input, gearIndex, point.revolutionsPerMinute),
+    wheelTorqueNewtonMeters: wheelTorqueNewtonMetersAt(input, gearIndex, point.revolutionsPerMinute),
     wheelPowerKilowatts: point.powerKilowatts * input.drivetrainEfficiency,
   }));
   return {
@@ -199,7 +202,7 @@ function drivenAxleLoadNewtons(input: StraightLineRunInput, previousAcceleration
  * Engine speed seen by the torque curve. shortcut: na 1ª marcha de combustão a embreagem patina e o motor nunca fica
  * abaixo do giro do torque de pico; sem modelo de embreagem, trocar quando houver fonte.
  */
-function curveRevolutionsPerMinute(input: StraightLineRunInput, gearIndex: number, speedMetersPerSecond: number): number {
+export function curveRevolutionsPerMinute(input: DrivetrainView, gearIndex: number, speedMetersPerSecond: number): number {
   const revolutionsPerMinute = engineRevolutionsPerMinute(input, gearIndex, speedMetersPerSecond);
   const isLaunchGear = gearIndex === 0 && input.engine.powertrainType !== 'electric';
   if (!isLaunchGear) return revolutionsPerMinute;
@@ -208,7 +211,7 @@ function curveRevolutionsPerMinute(input: StraightLineRunInput, gearIndex: numbe
 }
 
 /** Shift up at the redline, with no shift time. */
-function nextGearIndex(input: StraightLineRunInput, gearIndex: number, speedMetersPerSecond: number): number {
+export function nextGearIndex(input: DrivetrainView, gearIndex: number, speedMetersPerSecond: number): number {
   const isLastGear = gearIndex >= input.gearing.gearRatios.length - 1;
   if (isLastGear) return gearIndex;
   return engineRevolutionsPerMinute(input, gearIndex, speedMetersPerSecond) >= input.engine.redlineRevolutionsPerMinute ? gearIndex + 1 : gearIndex;
@@ -232,9 +235,9 @@ function simulateRun(input: StraightLineRunInput): RunMarks {
   for (let step = 0; step < stepLimit && (marks.zeroToHundredSeconds === null || marks.quarterMileSeconds === null); step += 1) {
     const time = step * DYNO_STEP_SECONDS;
     gearIndex = nextGearIndex(input, gearIndex, speed);
-    const engineForce = wheelTorqueNewtonMeters(input, gearIndex, curveRevolutionsPerMinute(input, gearIndex, speed)) / input.tireRadiusMeters;
+    const engineForce = wheelTorqueNewtonMetersAt(input, gearIndex, curveRevolutionsPerMinute(input, gearIndex, speed)) / input.tireRadiusMeters;
     const tractionLimit = input.frictionCoefficient * drivenAxleLoadNewtons(input, previousAcceleration);
-    const equivalentMass = input.massKilograms * rotationalMassFactor(overallRatio(input.gearing, gearIndex));
+    const equivalentMass = input.massKilograms * rotationalMassFactor(overallGearRatio(input.gearing, gearIndex));
     const acceleration = (Math.min(engineForce, tractionLimit) - resistanceNewtons(input, speed)) / equivalentMass;
     const nextSpeed = Math.max(0, speed + acceleration * DYNO_STEP_SECONDS);
     const nextDistance = distance + speed * DYNO_STEP_SECONDS;
@@ -257,7 +260,7 @@ function simulateRun(input: StraightLineRunInput): RunMarks {
 function findTopSpeedKilometersPerHour(input: StraightLineRunInput): number | null {
   const lastGearIndex = input.gearing.gearRatios.length - 1;
   const redlineSpeedMetersPerSecond =
-    (revolutionsPerMinuteToRadiansPerSecond(input.engine.redlineRevolutionsPerMinute) / overallRatio(input.gearing, lastGearIndex)) * input.tireRadiusMeters;
+    (revolutionsPerMinuteToRadiansPerSecond(input.engine.redlineRevolutionsPerMinute) / overallGearRatio(input.gearing, lastGearIndex)) * input.tireRadiusMeters;
   const stepCount = Math.ceil(toKilometersPerHour(redlineSpeedMetersPerSecond) / TOP_SPEED_SWEEP_STEP_KILOMETERS_PER_HOUR);
   let top: number | null = null;
   for (let index = 1; index <= stepCount; index += 1) {
@@ -267,7 +270,7 @@ function findTopSpeedKilometersPerHour(input: StraightLineRunInput): number | nu
     const canPull = input.gearing.gearRatios.some((_, gearIndex) => {
       const revolutionsPerMinute = engineRevolutionsPerMinute(input, gearIndex, speed);
       const isInRange = revolutionsPerMinute >= input.engine.idleRevolutionsPerMinute && revolutionsPerMinute <= input.engine.redlineRevolutionsPerMinute;
-      return isInRange && wheelTorqueNewtonMeters(input, gearIndex, revolutionsPerMinute) / input.tireRadiusMeters >= resistance;
+      return isInRange && wheelTorqueNewtonMetersAt(input, gearIndex, revolutionsPerMinute) / input.tireRadiusMeters >= resistance;
     });
     if (canPull) top = kilometersPerHour;
   }

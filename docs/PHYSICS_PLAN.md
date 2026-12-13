@@ -152,14 +152,63 @@ Cada fase termina com `npm test` e `npm run build` verdes e docs no mesmo trabal
 - **Motorização dos 29 presets:** cada preset ganhou `powertrain.*` coerente com seu carro real (`src/model/presets.ts`, `tests/preset-powertrain.test.ts`), liberando `mid` e `rear` na escolha manual de `ground.car` (`randomWeightsWhen` mantém `mid: 0, rear: 0` no sorteio). `car-geometry.json` permaneceu intacto.
 - **Contrato (`metadata.physics`):** `VehiclePhysicsSummary` (`version: 1`) adicionado como campo opcional em `AssetMetadata` (`src/model/assets/contract.ts`, sem importar física nem famílias); preenchido por `deriveCarPhysicsSummary` via `assembly.ts` (`centerOfMassMeters` transformado para o referencial do ativo em escala 1). Ainda fora de `extras` do GLB e de comandos (Fase 5).
 
-### Fase 4b — Integração na direção (`stepDrive`) (pendente)
+### Fase 4b — Integração na direção (`stepDrive`)
 
-- `DriveBody` (hoje `{ wheelbase, halfLength, halfWidth }`) **cresce** para carregar o `VehiclePhysicsSummary` de `metadata.physics`; `driveBodyOf(metadata)` o preenche.
-- `stepDrive`: força na roda = `T·G·η/r`, limitada por `μ·N_motriz`; arrasto aerodinâmico `½ρv²CdA` com o `dragAreaSquareMeters` de `metadata.physics` (ou fallback 0,67 m²); transferência de carga longitudinal e lateral; subesterço/sobresterço sai do par (`enginePosition`, `drivenAxles`).
-- `stepDrive` recebe cinco argumentos hoje: ao mudar, passa a receber **objeto nomeado**. `rideHeight` (altura do **terreno** sob os eixos) vira `groundHeightAt`, para não colidir com o vocabulário de suspensão (`groundHeight` já existe no arquivo: conferir o nome final).
-- Inércia nos três eixos: a guinada (`Iz`) já está calibrada e exposta em `metadata.physics.yawInertiaKilogramSquareMeters` (Fase 4a).
-- O carro de referência reproduz a sensação atual dentro de tolerância (`play.test.ts` verde).
-- **Aceite:** `tests/drive-physics.test.ts` — FWD perde tração dianteira ao acelerar forte; RWD ganha; AWD vence os dois na largada; picape mais lenta que esportivo em 0–100; determinismo bit a bit. Verificação no navegador com SwiftShader; o **julgamento de sensação é do mantenedor em GPU real** (lacuna 10, pendência herdada do ADR-18).
+- ✅ **Implementada em 13/12/2026** (sem bump de `generatorVersion`: nenhuma malha, receita nem golden muda; `tests/golden/` intacto).
+- **Código:** `src/model/play/drive-dynamics.ts` (constantes calibradas, `driveDynamicsFromPhysicsSummary`, tipos do passo), `src/model/play/drive-dynamics-step.ts` (`stepDriveDynamics`, puro e determinístico, sem DOM), `src/model/play/drive-physics.ts` (`stepDrive` agora recebe o objeto nomeado `StepDriveInput`; `DriveBody` ganhou `dynamics`; `DriveState` ganhou `yawRateRadiansPerSecond`, `gearIndex`, as duas acelerações do passo anterior e a telemetria `engineRevolutionsPerMinute`, `gripUtilization` e `slipping`, todas zeradas no caminho arcade), `src/rendering/viewport/viewport.ts` (único cliente) e `src/model/physics/dyno.ts` (exporta as funções de marcha e de torque que o dinamômetro já usava, para o `stepDrive` reaproveitá-las sem copiar). `rotating-mass.ts` ficou intocado: o `TODO(human)` segue devolvendo `1`.
+- **Dois caminhos.** Carro sem `metadata.physics`, ou com resumo inválido, segue o arcade da 4a **bit a bit** (`driveDynamicsFromPhysicsSummary` nunca lança: devolve `null` e o `stepDrive` cai no legado). Conferido contra o código do commit `825e9a8`: 48.084 passos (400 s aleatórios mais a lombada), 0 divergências; `tests/play.test.ts` fixa o estado final de 400 s aleatórios (semente 7, tolerância 1e-9). O carro com física passa nos mesmos cenários de `play.test.ts` que o arcade (acelerar, frear e ré, espelhamento, freio de mão, parede, não sair do asfalto, lombada), com tetos próprios por carro.
+- **Modelo (um passo de 1/120 s):**
+  - **Estado no referencial do carro** (`u` à frente, `v` lateral, `r` guinada). O chamador recompõe a velocidade de mundo no rumo **antigo**, e é isso que gera os termos `v·r` e `u·r`; escrevê-los na dinâmica os contaria duas vezes.
+  - **Longitudinal:** força na roda = `T·G·η/r` pela marcha automática (sobe no corte, como o dinamômetro; desce só quando a marcha de baixo puxa 5 % mais forte, para não oscilar), limitada pelo círculo de atrito; arrasto `½ρ·CdA·u·|u|` com o `dragAreaSquareMeters` de `metadata.physics`; rolamento `Crr·m·g`; freio-motor `0,15·T·G·η/r` ao soltar o pedal; `rotationalMassFactor` só com o motor conectado. Tração dianteira, traseira ou nas quatro rodas vem de `drivenAxles`; AWD reparte a força pelas cargas dinâmicas dos eixos.
+  - **Cargas:** transferência longitudinal `ΔN = m·a·h/L` e lateral por lado, com a aceleração do **passo anterior** (para a força não depender de si mesma no passo explícito); altura do CG = `centerOfMassMeters[1] − minGroundContactY/escala`, medida 0,5391 m nos três `pivotMode`.
+  - **Pneu:** bicicleta com círculo de atrito por roda. Rigidez de curva por eixo `C = μ·N_estática/α_pico`; força lateral por roda `clamp(C/2·α, ±√((μN)² − Fx²))`; forças dianteiras giradas pelo esterço.
+  - **Freios:** demanda `0,95·μ·m·g`, viés 0,65 na frente com o excedente do eixo saturado indo para o outro (estilo EBD); freio de mão trava o eixo traseiro (demanda `0,85·μ·N_traseira`, rigidez lateral traseira reduzida) e alimenta `slipping`.
+  - **Baixa velocidade:** abaixo de 1 m/s mistura com a cinemática (`r` relaxa para `u·tanδ/L` a 10/s; `v` decai a 9/s), porque o ângulo de deriva de um carro parado não existe.
+  - **Esterço:** o ângulo da roda segue a tecla na mesma taxa fixa do arcade (`STEER_RATE`, 2,5 rad/s) e o alcance cai com a velocidade pela mesma função (`steerRangeRadians`, exportada de `drive-physics.ts`); só a guinada passa a vir da dinâmica.
+  - **Ré:** 3/7 da força da 1ª marcha e teto de 6 m/s (o corte deixa ~0,01 m/s de sobra, então chega a −6,01).
+- **Constantes calibradas** (`design-range`; sem fonte primária, registradas na [lacuna 12](research/fisica-veicular.md#6-lacunas-que-bloqueiam-números-de-verdade)):
+
+| Constante | Valor | Por quê |
+|---|---|---|
+| `TIRE_SLIP_ANGLE_AT_PEAK_RADIANS` | 5° | faixa 5–8°; a 6° um hatch FWD faz curva 15 % mais aberta que o arcade a 30 km/h (12,4 m contra 10,8 m) |
+| `FULL_BRAKE_FRICTION_DEMAND_FRACTION` | 0,95 | com 1,0 a roda satura e não sobra aderência lateral; com 0,7 a frenagem passa de 48 m |
+| `DEFAULT_BRAKE_FRONT_BIAS_RATIO` | 0,65 | não há `brake` em `VehiclePhysicsSummary` v1 (decisão Q3); com a redistribuição entre eixos o viés quase não muda a distância |
+| `ENGINE_BRAKING_TORQUE_FRACTION` | 0,15 | sem fonte (nova lacuna 12); fração do torque de motor devolvida como freio ao soltar o pedal com `u > 0` |
+| `HANDBRAKE_REAR_FORCE_FRACTION` / `…_CORNERING_STIFFNESS_FRACTION` | 0,85 / 1,6/9 | calibrado à mão: com o freio de mão a traseira desliza (`slipping`) em vez de só frear |
+| `GEAR_DOWNSHIFT_FORCE_MARGIN_FRACTION` | 1,05 | histerese contra oscilação de marcha |
+| `LOW_SPEED_YAW_RECOVERY_RATE_PER_SECOND` / `…_LATERAL_DAMPING_RATE_PER_SECOND` | 10 / 9 | mistura cinemática abaixo de 1 m/s |
+
+- **Medições** (harness fora do repositório, mesmo código do `stepDrive`; "dino" é o dinamômetro da Fase 3, "passo" é o `stepDrive`; pneu `street`, μ 0,90, asfalto plano):
+
+| Carro | 0–100 dino / passo | vmax dino / passo | Frenagem 100→0 | Raio a 10 km/h |
+|---|---|---|---|---|
+| `car.base` (hatch FWD) | 7,20 s / 7,20 s | 209,6 / 209,7 km/h | 44,6 m (grip máx. 1,00) | 4,15 m |
+| `car.mini-classico` | 7,75 s / 7,75 s | 154,7 km/h | 44,5 m | 3,44 m |
+| `car.picape-cabine-dupla` (AWD) | 8,17 s / 8,17 s | 184,4 km/h | 47,1 m | 4,94 m |
+| `car.skyline-r34` (AWD) | 5,03 s / 5,03 s | 262,6 km/h | 44,9 m | 4,29 m |
+
+  - **Camada A (sensação):** ângulo da roda a 63 % do alcance a 60 km/h em **0,058 s** (faixa 0,052–0,078 s); raio a 30 km/h com meio esterço **12,01 m** contra o alvo de 10,81 m (±15 % de 10,81 = 9,19–12,43 m; passa pela margem estreita, ver achado (e)); raio a 10 km/h 4,15 m contra o alvo de 3,8 m ±10 % (3,42–4,18 m; o raio cinemático do eixo traseiro dá 3,72 m; +9 %, achado (f)); guinada final a 20 km/h 1,182 rad/s contra 1,306 do modelo cinemático (−9,5 %, dentro de ±25 %).
+  - **Camada B (física):** 0–100 km/h **idêntico ao dinamômetro** nos quatro carros (±0,30 s); velocidade máxima dentro de ±5 % do dinamômetro; frenagem 100→0 em **40–48 m** nos quatro; raio mínimo em velocidade acima do limite `μ·g/u` (a 60 km/h: 37,15 m contra 31,5 m do limite; a 100 km/h: 104,41 m contra 87,4 m).
+  - **Tração em μ 0,3** (carro com 65 % do peso na frente, 0–50 km/h): FWD 8,21 s, RWD 14,11 s, AWD 4,91 s. AWD vence.
+  - **Picape × cupê:** diferença de 0–100 de pelo menos 1 s (8,17 contra 5,03 s).
+  - **Determinismo:** mesma sequência de comandos, mesma saída em JSON (mesmo motor JS); fuzz de 400 s com 3 sementes em 4 carros termina finito, fora do asfalto 0 s, velocidade ≤ 80 m/s.
+- **Achados e divergências em relação ao plano (13/12/2026):**
+  - **(a)** A transferência lateral é por lado (`m·a·h/bitola · fração estática do eixo`, limitada a `N_eixo/2`), não `Δ/2` por roda.
+  - **(b)** O ângulo da roda a 63 % do alcance a 60 km/h leva 0,058 s (faixa de aceite 0,052–0,078 s; o arcade dá ≈ 0,065 s); não investiguei a diferença de ~0,007 s. A guinada física, ao contrário da cinemática do arcade, responde depois do ângulo da roda (depende do ângulo de deriva).
+  - **(c)** A guinada máxima a 30 km/h passa de `μ·g/u` (1,06 rad/s) no transiente; a Camada A de guinada é testada a 20 km/h.
+  - **(d)** O viés 0,65 sozinho dá 50,7 m (fora de 40–48 m): entraram a redistribuição entre eixos e a demanda 0,95 (a especificação dizia 1,0, que dá 42,4 m mas sem aderência lateral ao frear).
+  - **(e)** α_pico 5° é o limite da faixa 5–8°; com 6° o raio a 30 km/h chega a 12,43 m, exatamente no limite de +15 % e sem folga.
+  - **(f)** O ponto integrado é o **CG** (a colisão e o render tratam (x, z) como o meio do carro), não o eixo traseiro do arcade: por isso o raio a 10 km/h é ~9 % maior (o raio cinemático do CG é ≈ 4,08 m).
+  - **(g)** `previousLongitudinalAcceleration` guarda `du/dt` no referencial do carro (sem os termos `v·r`, que vêm da mudança de referencial).
+  - **(h)** O aceite "RWD ganha" depende da distribuição de peso: com 65 % na frente o FWD larga melhor que o RWD em baixo μ; com 40 % na frente (f = 0,4) o RWD vence. AWD vence nos dois casos. O teste cobre as duas distribuições.
+  - **(i)** `slipping` fica verdadeiro em curva normal porque a roda interna satura (a definição é por roda).
+  - **(j)** A ré chega a −6,01 m/s (sobra do corte de força); os testes aceitam −6,1.
+  - **(k)** A dinâmica trabalha em **escala 1** (decisão da 4a): `base.scaleMultiplier` só afeta o colisor.
+  - **(l)** O julgamento de sensação em GPU real continua com o mantenedor (lacuna 10).
+- **`shortcut:`** sem sensibilidade de carga do pneu (μ constante: o pneu não perde aderência com a carga); sem ABS e sem pedal analógico (freio é tudo ou nada, com demanda fixa); sem momento esquerda/direita (a demanda de cada eixo se divide por igual entre as duas rodas); o ponto integrado é o CG; escala 1; ré como 3/7 da força da 1ª marcha, sem marchas próprias. Trocar quando o jogo pedir simulação (lacuna 9, Pacejka, só por ADR novo).
+- **Aceite reinterpretado:** a spec trocou "o carro de referência reproduz o arcade" por **duas camadas**: A (sensação do arcade preservada nos pontos medidos) e B (física real contra o dinamômetro). `tests/drive-physics.test.ts` (36 testes) cobre as duas, mais tração, entradas inválidas e estabilidade; `tests/play.test.ts` (28 testes) cobre o carro com e sem física e a regressão bit a bit do arcade. Mutações verificadas (sem freio-motor, α 6,5°, demanda de freio 0,7 fazem falhar os testes certos; viés 0,3 não falha nenhum, porque a redistribuição compensa).
+- **Verificação no navegador:** Chrome headless com SwiftShader na porta 3060: HUD de 0 a 105 km/h, esterço dos dois lados, freio de mão e ré a 22 km/h; só o `404 /favicon.ico` no console. **Julgamento de sensação em GPU real segue do mantenedor.**
+- **Arquivo `drive-dynamics-step.ts`:** 324 linhas, abaixo do limite brando de 350 do [CLEAN_CODE](CLEAN_CODE.md); os tipos do passo moram em `drive-dynamics.ts` para manter o passo curto.
 
 ### Fase 5 — Comandos, UI, exportação e visual
 
@@ -193,7 +242,7 @@ Conferidos em 12/12/2026 no worktree desta branch (base `5365d54`). Cada um tem 
 |---|---|---|---|
 | 1 | **O vão de arco já é parâmetro:** `car.archClearanceMm`, inteiro 15–70, padrão 32, grupo `body`, `randomPolicy: 'fixed'`, sub-seed `ground.car:stance`; a descrição já dá faixas por classe. A constante morta `ARCH_CLEARANCE_METERS = 0.032` foi **removida na Fase 2** (`layout.ts`). `archRadius = tireRadius + archClearance` alimenta recorte do arco, para-choque, aero, interior e a casca da caixa de roda (`interior/floor-wells.ts`); na Fase 2 o curso visual fica separado do físico (lacuna 11, opção b). | `src/model/families/ground/car/schema.ts` · `…/layout.ts` | 2 ✅ |
 | 2 | **`MAX_STEER` unificado na Fase 2:** antes havia 3 fontes (34° em `drive-motion.ts`, 35° em `drive-physics.ts`, `maxSteerDegrees: 35` no socket do carro); agora há uma só (`CAR_MAX_STEER_DEGREES = 35` em `layout.ts`), propagada pelos limites do pivô `wheel-steer` para `drive-physics.ts` e `animation.ts`/`drive-motion.ts`. Só o eixo dianteiro esterça. | `src/model/families/ground/car/layout.ts` · `src/generators/ground/car/sockets.ts` · `src/model/play/drive-physics.ts` · `src/generators/shared/drive-motion.ts` | 2 ✅ |
-| 3 | **Direção arcade:** `DriveBody = { wheelbase, halfLength, halfWidth }`; `driveBodyOf(metadata)`; `stepDrive(state, input, body, walls, dt)` recebe cinco argumentos. `rideHeight(x, z, heading, wheelbase)` é a altura do **terreno**, nome que vai colidir com a suspensão. Passo fixo do estúdio: 1/120 s. | `src/model/play/drive-physics.ts:27-31`, `:93`, `:160`, `:56` | 4 |
+| 3 | **Direção arcade (resolvido na 4b: `stepDrive` recebe objeto nomeado e tem um caminho dinâmico; o arcade segue para carros sem `metadata.physics`):** `DriveBody = { wheelbase, halfLength, halfWidth }`; `driveBodyOf(metadata)`; `stepDrive(state, input, body, walls, dt)` recebe cinco argumentos. `rideHeight(x, z, heading, wheelbase)` é a altura do **terreno**, nome que vai colidir com a suspensão. Passo fixo do estúdio: 1/120 s. | `src/model/play/drive-physics.ts:27-31`, `:93`, `:160`, `:56` | 4 |
 | 4 | **Não existe layout motriz:** o motor fica sempre na frente. `EngineBaySocket { id, origin, width, length, height }` não é `SocketKind`, não aparece em `metadata.sockets` nem no GLB, e só existe na frente. Na Fase 4a, `powertrain.enginePosition` liberou `mid` e `rear` na escolha manual (sem mudar a malha; `EngineBaySocket` segue na frente). | `src/model/modules/powertrain.ts` (`EngineBaySocket`) · `src/generators/ground/car/sockets.ts` (`engineBay`) | 1 ✅, 4a ✅, 5 |
 | 5 | **Estimador de Cd implementado na Fase 4a:** `src/model/physics/aero.ts` e `src/model/families/ground/car/aero.ts`, conforme D.2. | [dossiê D.2](research/dossie-pesquisa.md) · `docs/IMPLEMENTATION_PLAN.md:113` | 4a ✅ |
 | 6 | **`AssetMetadata` ganhou `physics?: VehiclePhysicsSummary` na Fase 4a:** montado por `assembly.ts` via opções de `finalize`. Os `extras` do GLB ainda ficam para a Fase 5. | `src/model/assets/contract.ts` (`VehiclePhysicsSummary`) · `src/generators/shared/assembly.ts` · `src/export/glb.ts` | 4a ✅, 5 |

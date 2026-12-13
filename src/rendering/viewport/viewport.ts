@@ -3,9 +3,21 @@
 // smooth damped camera focusing on edited regions, contact shadow, and 3-point rig.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { AssetResult, NamedPivot, VectorTuple } from '../../model/assets/contract';
+import type { AssetMetadata, AssetResult, NamedPivot, VectorTuple } from '../../model/assets/contract';
 import { chaseView, startChase, updateChase, type ChaseCar, type ChaseState } from '../../model/play/chase-camera';
-import { driveBodyOf, FORWARD_VECTORS, forwardSpeed, NO_DRIVE_INPUT, PHYSICS_STEP, rideHeight, stepDrive, type DriveInput, type DriveState } from '../../model/play/drive-physics';
+import {
+  AT_REST_DRIVE_TELEMETRY,
+  driveBodyOf,
+  FORWARD_VECTORS,
+  forwardSpeed,
+  groundHeightAtAxles,
+  NO_DRIVE_INPUT,
+  PHYSICS_STEP,
+  stepDrive,
+  type DriveBody,
+  type DriveInput,
+  type DriveState,
+} from '../../model/play/drive-physics';
 import { TRACK_START, TRACK_WALLS } from '../../model/play/track';
 import { clipTime, isLightOn, REST_POSE, sampleTrack, type VehiclePose } from '../../model/pose';
 import {
@@ -769,30 +781,40 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     return true;
   };
 
+  // The body is rebuilt only when the asset changes: the dynamics validate the whole physics summary, too much for every frame.
+  const driveBodies = new WeakMap<AssetMetadata, DriveBody>();
+  const driveBodyFor = (metadata: AssetMetadata): DriveBody => {
+    const known = driveBodies.get(metadata);
+    if (known) return known;
+    const created = driveBodyOf(metadata);
+    driveBodies.set(metadata, created);
+    return created;
+  };
+
   /** Runs the physics in fixed steps up to `now` and puts car, wheels, shadows and camera where they belong. */
   const animatePlay = (now: number): boolean => {
     if (!play || !current || !lastAsset) return false;
-    const body = driveBodyOf(lastAsset.metadata);
+    const body = driveBodyFor(lastAsset.metadata);
     // Up to a quarter second per frame, so slow machines still drive in real time.
     const elapsed = Math.min(0.25, (now - play.tick) / 1000);
     play.pending += elapsed;
     play.tick = now;
     for (; play.pending >= PHYSICS_STEP; play.pending -= PHYSICS_STEP) {
-      play.state = stepDrive(play.state, driveInput, body, TRACK_WALLS);
+      play.state = stepDrive({ state: play.state, input: driveInput, body, walls: TRACK_WALLS });
       play.wheelAngle += forwardSpeed(play.state) * PHYSICS_STEP;
     }
     const { x, z, heading, steer } = play.state;
-    const ride = rideHeight(x, z, heading, body.wheelbase);
+    const ground = groundHeightAtAxles(x, z, heading, body.wheelbase);
     const [fx, fz] = FORWARD_VECTORS[lastAsset.metadata.axes.forward];
     const yaw = heading - Math.atan2(fx, fz);
     const { min, max } = lastAsset.metadata.bounds;
     // Yaw, then pitch about the car's own left axis: nose up on the way onto a bump.
     current.root.quaternion
       .setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw)
-      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(fz, 0, -fx), -Math.atan(ride.slope)));
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(fz, 0, -fx), -Math.atan(ground.slope)));
     // The physics tracks the middle of the car; the asset origin may be elsewhere (pivot modes).
     const middle = new THREE.Vector3((min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2).applyQuaternion(current.root.quaternion);
-    current.root.position.set(x - middle.x, ride.height - middle.y, z - middle.z);
+    current.root.position.set(x - middle.x, ground.heightMeters - middle.y, z - middle.z);
     for (const pivot of lastAsset.metadata.pivots) {
       const node = current.pivots.get(pivot.id);
       if (!node || (pivot.role !== 'wheel-spin' && pivot.role !== 'wheel-steer')) continue;
@@ -802,12 +824,12 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       pivotValues.set(pivot.id, degrees);
       applyPivot(node, pivot, degrees, restPositions.get(pivot.id) ?? node.position);
     }
-    contactShadow.position.set(x, ride.height + 0.0015, z);
+    contactShadow.position.set(x, ground.heightMeters + 0.0015, z);
     contactShadow.rotation.z = yaw;
     keyLight.position.copy(keyHome).add(current.root.position);
     keyLight.target.position.copy(current.root.position);
 
-    const car: ChaseCar = { x, y: ride.height, z, heading, vx: play.state.vx, vz: play.state.vz };
+    const car: ChaseCar = { x, y: ground.heightMeters, z, heading, vx: play.state.vx, vz: play.state.vz };
     play.chase = updateChase(play.chase, car, look, Math.max(elapsed, 1e-3), settings.cameraFollowsHeading);
     if (!look.dragging) {
       look.yaw = play.chase.look.yaw;
@@ -848,7 +870,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       applyProjection('perspective', true);
       const track = buildTrackScene(maxAnisotropy);
       scene.add(track.group);
-      const state: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0 };
+      const state: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0, ...AT_REST_DRIVE_TELEMETRY };
       play = {
         scene: track,
         state,

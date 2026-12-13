@@ -5,12 +5,13 @@ import { createStudioAgent } from '../src/agent/commands';
 import { bakeTrackTexture, type TrackTextureKind } from '../src/core/materials/track-textures';
 import { createMulberry32 } from '../src/core/random/prng';
 import { chaseView, startChase, updateChase, type ChaseCar, type ChaseState } from '../src/model/play/chase-camera';
-import { BUMP_HEIGHT, driveBodyOf, forwardSpeed, groundHeight, NO_DRIVE_INPUT, rideHeight, stepDrive, type DriveInput, type DriveState } from '../src/model/play/drive-physics';
+import { AT_REST_DRIVE_TELEMETRY, BUMP_HEIGHT, driveBodyOf, forwardSpeed, groundHeight, groundHeightAtAxles, NO_DRIVE_INPUT, stepDrive, type DriveBody, type DriveInput, type DriveState } from '../src/model/play/drive-physics';
 import { TRACK_BUMPS, TRACK_INFIELD, TRACK_ISLAND, TRACK_OUTER, TRACK_START, TRACK_WALLS, type TrackPoint } from '../src/model/play/track';
 import { generateValid, recipeWith } from './helpers';
 
 const body = driveBodyOf(generateValid(recipeWith({})).metadata);
-const parked: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0 };
+const arcadeBody: DriveBody = { ...body, dynamics: null };
+const parked: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0, ...AT_REST_DRIVE_TELEMETRY };
 
 const inside = (x: number, z: number, polygon: readonly TrackPoint[]): boolean => {
   let odd = false;
@@ -22,13 +23,16 @@ const inside = (x: number, z: number, polygon: readonly TrackPoint[]): boolean =
 };
 const onAsphalt = (x: number, z: number): boolean => inside(x, z, TRACK_OUTER) && !inside(x, z, TRACK_INFIELD) && !inside(x, z, TRACK_ISLAND);
 
-/** Drives with fixed input for `seconds`, with or without walls. */
-const run = (state: DriveState, input: Partial<DriveInput>, seconds: number, walls = TRACK_WALLS): DriveState => {
-  let next = state;
-  for (let step = 0; step < seconds * 120; step += 1) next = stepDrive(next, { ...NO_DRIVE_INPUT, ...input }, body, walls);
-  return next;
+/** Drives a body with fixed input for `seconds`, with or without walls. */
+const driverOf = (driven: DriveBody) => {
+  const run = (state: DriveState, input: Partial<DriveInput>, seconds: number, walls = TRACK_WALLS): DriveState => {
+    let next = state;
+    for (let step = 0; step < seconds * 120; step += 1) next = stepDrive({ state: next, input: { ...NO_DRIVE_INPUT, ...input }, body: driven, walls });
+    return next;
+  };
+  const open = (state: DriveState, input: Partial<DriveInput>, seconds: number): DriveState => run(state, input, seconds, []);
+  return { run, open };
 };
-const open = (state: DriveState, input: Partial<DriveInput>, seconds: number): DriveState => run(state, input, seconds, []);
 
 describe('circuit', () => {
   it('starts on the asphalt, on three closed walls', () => {
@@ -51,58 +55,84 @@ describe('circuit', () => {
   });
 });
 
+/** The car with a physics summary (ADR-21) and the arcade one it falls back to; the numbers differ, the behaviour must not. The physical ceiling is the dynamometer's ~58 m/s top speed. */
+const DRIVEN_CARS = [
+  { name: 'with physics', driver: driverOf(body), brakeDropInHalfSecond: 3.5, turnInOneSecond: 0.25, speedCeiling: 60 },
+  { name: 'arcade, without a physics summary', driver: driverOf(arcadeBody), brakeDropInHalfSecond: 6, turnInOneSecond: 0.3, speedCeiling: 30 },
+] as const;
+// A force limit of 6 m/s cuts the throttle one 1/120 s step late, hence the sliver past it.
+const REVERSE_OVERSHOOT_METERS_PER_SECOND = 0.1;
+
+for (const { name, driver, brakeDropInHalfSecond, turnInOneSecond, speedCeiling } of DRIVEN_CARS) {
+  const { run, open } = driver;
+  describe(`driving physics, ${name}`, () => {
+    it('accelerates forward and stays under the top speed', () => {
+      const quick = open(parked, { throttle: true }, 3);
+      assert.ok(forwardSpeed(quick) > 12 && quick.x > parked.x + 15, 'eastward');
+      assert.ok(forwardSpeed(open(parked, { throttle: true }, 60)) < speedCeiling);
+    });
+
+    it('brakes to a stop and then reverses', () => {
+      const rolling = open(parked, { throttle: true }, 3);
+      assert.ok(forwardSpeed(open(rolling, { brake: true }, 0.5)) < forwardSpeed(rolling) - brakeDropInHalfSecond);
+      const backing = open(rolling, { brake: true }, 5);
+      assert.ok(forwardSpeed(backing) < -3 && forwardSpeed(backing) >= -6 - REVERSE_OVERSHOOT_METERS_PER_SECOND);
+    });
+
+    it('turns left and right, mirrored', () => {
+      const rolling = open(parked, { throttle: true }, 1);
+      const left = open(rolling, { throttle: true, left: true }, 1);
+      const right = open(rolling, { throttle: true, right: true }, 1);
+      assert.ok(left.heading > rolling.heading + turnInOneSecond && left.steer > 0);
+      assert.ok(Math.abs((left.heading - rolling.heading) + (right.heading - rolling.heading)) < 1e-9);
+    });
+
+    it('slides when the handbrake is pulled in a turn', () => {
+      const rolling = open(parked, { throttle: true }, 3);
+      const slip = (state: DriveState): number => Math.abs(state.vx * Math.cos(state.heading) - state.vz * Math.sin(state.heading));
+      const gripped = open(rolling, { left: true }, 0.6);
+      const drifting = open(rolling, { left: true, handbrake: true }, 0.6);
+      assert.ok(slip(drifting) > slip(gripped) * 2, `${slip(drifting)} vs ${slip(gripped)}`);
+      assert.ok(forwardSpeed(drifting) < forwardSpeed(gripped));
+    });
+
+    it('never leaves the asphalt, whatever the keys do', () => {
+      const rng = createMulberry32(7);
+      const random = (): number => rng.nextFloat();
+      let state = parked;
+      for (let second = 0; second < 400; second += 1) {
+        const input = { throttle: random() < 0.8, brake: random() < 0.15, left: random() < 0.35, right: random() < 0.35, handbrake: random() < 0.1 };
+        state = run(state, input, 1);
+        assert.ok(onAsphalt(state.x, state.z), `escaped at second ${second}: ${state.x.toFixed(1)}, ${state.z.toFixed(1)}`);
+      }
+    });
+
+    it('stays inside when held flat out against a wall', () => {
+      const state = run(parked, { throttle: true }, 30);
+      assert.ok(onAsphalt(state.x, state.z));
+    });
+
+    it('slides along a wall hit at a shallow angle instead of stopping', () => {
+      // Heading east on the bottom straight, 20° into the infield wall: from rest it covers about 16 m in 3 s.
+      const state = run({ ...parked, x: -30, heading: Math.PI / 2 + 0.35 }, { throttle: true }, 3);
+      assert.ok(onAsphalt(state.x, state.z));
+      assert.ok(forwardSpeed(state) > 8 && state.x > -15, `speed ${forwardSpeed(state).toFixed(1)}, x ${state.x.toFixed(1)}`);
+    });
+  });
+}
+
 describe('driving physics', () => {
-  it('accelerates forward and stays under the top speed', () => {
-    const quick = open(parked, { throttle: true }, 3);
-    assert.ok(forwardSpeed(quick) > 12 && quick.x > parked.x + 15, 'eastward');
-    assert.ok(forwardSpeed(open(parked, { throttle: true }, 60)) < 30);
-  });
-
-  it('brakes to a stop and then reverses', () => {
-    const rolling = open(parked, { throttle: true }, 3);
-    assert.ok(forwardSpeed(open(rolling, { brake: true }, 0.5)) < forwardSpeed(rolling) - 6);
-    const backing = open(rolling, { brake: true }, 5);
-    assert.ok(forwardSpeed(backing) < -3 && forwardSpeed(backing) >= -6);
-  });
-
-  it('turns left and right, mirrored', () => {
-    const rolling = open(parked, { throttle: true }, 1);
-    const left = open(rolling, { throttle: true, left: true }, 1);
-    const right = open(rolling, { throttle: true, right: true }, 1);
-    assert.ok(left.heading > rolling.heading + 0.3 && left.steer > 0);
-    assert.ok(Math.abs((left.heading - rolling.heading) + (right.heading - rolling.heading)) < 1e-9);
-  });
-
-  it('slides when the handbrake is pulled in a turn', () => {
-    const rolling = open(parked, { throttle: true }, 3);
-    const slip = (state: DriveState): number => Math.abs(state.vx * Math.cos(state.heading) - state.vz * Math.sin(state.heading));
-    const gripped = open(rolling, { left: true }, 0.6);
-    const drifting = open(rolling, { left: true, handbrake: true }, 0.6);
-    assert.ok(slip(drifting) > slip(gripped) * 2, `${slip(drifting)} vs ${slip(gripped)}`);
-    assert.ok(forwardSpeed(drifting) < forwardSpeed(gripped));
-  });
-
-  it('never leaves the asphalt, whatever the keys do', () => {
+  it('keeps the arcade car exactly as it was before the physics, step by step', () => {
+    // Pinned from the Phase 4a code (825e9a8) with the same 400 random seconds as the asphalt test: 48 000 steps, no drift.
     const rng = createMulberry32(7);
     const random = (): number => rng.nextFloat();
     let state = parked;
     for (let second = 0; second < 400; second += 1) {
       const input = { throttle: random() < 0.8, brake: random() < 0.15, left: random() < 0.35, right: random() < 0.35, handbrake: random() < 0.1 };
-      state = run(state, input, 1);
-      assert.ok(onAsphalt(state.x, state.z), `escaped at second ${second}: ${state.x.toFixed(1)}, ${state.z.toFixed(1)}`);
+      state = driverOf(arcadeBody).run(state, input, 1);
     }
-  });
-
-  it('stays inside when held flat out against a wall', () => {
-    const state = run(parked, { throttle: true }, 30);
-    assert.ok(onAsphalt(state.x, state.z));
-  });
-
-  it('slides along a wall hit at a shallow angle instead of stopping', () => {
-    // Heading east on the bottom straight, 20° into the infield wall.
-    const state = run({ ...parked, x: -30, heading: Math.PI / 2 + 0.35 }, { throttle: true }, 3);
-    assert.ok(onAsphalt(state.x, state.z));
-    assert.ok(forwardSpeed(state) > 8 && state.x > -12, `speed ${forwardSpeed(state).toFixed(1)}, x ${state.x.toFixed(1)}`);
+    const pinned = { x: -19.81468225174018, z: -11.717358953836674, heading: 2.12627596866073, vx: -0.07666532051590731, vz: -0.09243420419608132, steer: 0 };
+    for (const [field, value] of Object.entries(pinned)) assert.ok(Math.abs(state[field as keyof typeof pinned] - value) < 1e-9, `${field}: ${state[field as keyof typeof pinned]} vs ${value}`);
   });
 
   it('reads the car size whatever the forward axis', () => {
@@ -132,12 +162,14 @@ describe('speed bumps', () => {
 
   it('tilts the car and costs speed', () => {
     const bump = TRACK_BUMPS[0]!;
-    const ride = rideHeight(bump.x - 1.4, bump.z, bump.heading, body.wheelbase);
-    assert.ok(ride.height > 0 && ride.slope > 0.03, `climbing: ${ride.slope}`);
-    const entering = (x: number): DriveState => ({ x, z: bump.z, heading: bump.heading, vx: 10, vz: 0, steer: 0 });
-    const crossing = open(entering(bump.x - 3), {}, 0.7);
-    const flat = open(entering(bump.x - 20), {}, 0.7);
-    assert.ok(forwardSpeed(crossing) < forwardSpeed(flat) - 0.3, `${forwardSpeed(crossing)} vs ${forwardSpeed(flat)}`);
+    const ride = groundHeightAtAxles(bump.x - 1.4, bump.z, bump.heading, body.wheelbase);
+    assert.ok(ride.heightMeters > 0 && ride.slope > 0.03, `climbing: ${ride.slope}`);
+    const entering = (x: number): DriveState => ({ x, z: bump.z, heading: bump.heading, vx: 10, vz: 0, steer: 0, ...AT_REST_DRIVE_TELEMETRY });
+    for (const { name, driver } of DRIVEN_CARS) {
+      const crossing = driver.open(entering(bump.x - 3), {}, 0.7);
+      const flat = driver.open(entering(bump.x - 20), {}, 0.7);
+      assert.ok(forwardSpeed(crossing) < forwardSpeed(flat) - 0.3, `${name}: ${forwardSpeed(crossing)} vs ${forwardSpeed(flat)}`);
+    }
   });
 });
 

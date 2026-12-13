@@ -1,5 +1,10 @@
-// Arcade driving on the play circuit (ADR-18). Pure and deterministic: state + input + time step → state.
+// Driving on the play circuit (ADR-18). Pure and deterministic: state + input + time step → state.
+// A car whose asset carries `metadata.physics` drives with the dynamics of Fase 4b (`drive-dynamics-step.ts`); any other car, and any summary the
+// dynamics refuses, keeps the arcade model below, unchanged (bit for bit) in position, velocity, heading and steering.
 import type { AssetMetadata, AxisConvention } from '../assets/contract';
+import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../physics/suspension';
+import { BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND, driveDynamicsFromPhysicsSummary, type DriveDynamics } from './drive-dynamics';
+import { stepDriveDynamics } from './drive-dynamics-step';
 import { TRACK_BUMPS, type TrackBump, type TrackPoint } from './track';
 
 export interface DriveInput {
@@ -22,7 +27,30 @@ export interface DriveState {
   readonly vz: number;
   /** Front wheel angle in radians, positive to the left. */
   readonly steer: number;
+  /** Rotation speed about +Y in rad/s (positive turning left); the arcade model has none and keeps 0. */
+  readonly yawRateRadiansPerSecond: number;
+  /** Gearbox gear, 0 being the first; the arcade model has no gearbox and keeps 0. */
+  readonly gearIndex: number;
+  /** Accelerations of the previous step, which the dynamics read to move load between the wheels. */
+  readonly previousLongitudinalAccelerationMetersPerSecondSquared: number;
+  readonly previousLateralAccelerationMetersPerSecondSquared: number;
+  /** Engine speed for the HUD; 0 in the arcade model. */
+  readonly engineRevolutionsPerMinute: number;
+  /** Largest demanded share of the tire grip over the wheels (above 1 a wheel slides); 0 in the arcade model. */
+  readonly gripUtilization: number;
+  readonly slipping: boolean;
 }
+
+/** The telemetry fields of a car that stands still (and of every car in the arcade model). */
+export const AT_REST_DRIVE_TELEMETRY = {
+  yawRateRadiansPerSecond: 0,
+  gearIndex: 0,
+  previousLongitudinalAccelerationMetersPerSecondSquared: 0,
+  previousLateralAccelerationMetersPerSecondSquared: 0,
+  engineRevolutionsPerMinute: 0,
+  gripUtilization: 0,
+  slipping: false,
+} as const;
 
 export interface DriveBody {
   readonly wheelbase: number;
@@ -30,6 +58,8 @@ export interface DriveBody {
   readonly halfWidth: number;
   /** Maximum front inner wheel angle in radians, read from the asset's `wheel-steer` pivot limits. */
   readonly maxSteerRadians: number;
+  /** Null when the asset has no physics summary or the dynamics refuse it: the car then drives with the arcade model. */
+  readonly dynamics: DriveDynamics | null;
 }
 
 export const PHYSICS_STEP = 1 / 120;
@@ -40,7 +70,6 @@ export const BUMP_LENGTH = 3.2;
 export const BUMP_HEIGHT = 0.16;
 /** Extra drag (m/s²) while a wheel axle is on a bump. */
 const BUMP_DRAG = 2.2;
-const GRAVITY = 9.81;
 
 /** Height of the ground at (x, z): zero except on a speed bump. */
 export function groundHeight(x: number, z: number, bumps: readonly TrackBump[] = TRACK_BUMPS): number {
@@ -55,11 +84,11 @@ export function groundHeight(x: number, z: number, bumps: readonly TrackBump[] =
 }
 
 /** Ground under the two axles: body height and slope (rise over wheelbase, positive nose up). */
-export function rideHeight(x: number, z: number, heading: number, wheelbase: number): { readonly height: number; readonly slope: number } {
+export function groundHeightAtAxles(x: number, z: number, heading: number, wheelbase: number): { readonly heightMeters: number; readonly slope: number } {
   const [dx, dz] = [(Math.sin(heading) * wheelbase) / 2, (Math.cos(heading) * wheelbase) / 2];
   const front = groundHeight(x + dx, z + dz);
   const rear = groundHeight(x - dx, z - dz);
-  return { height: (front + rear) / 2, slope: (front - rear) / wheelbase };
+  return { heightMeters: (front + rear) / 2, slope: (front - rear) / wheelbase };
 }
 
 // shortcut: feel constants tuned by hand, same for every car; derive from powertrain/weight when cars must differ.
@@ -91,8 +120,17 @@ export function forwardSpeed(state: DriveState): number {
   return state.vx * Math.sin(state.heading) + state.vz * Math.cos(state.heading);
 }
 
+/** Ground level in the frame of `physics.centerOfMassMeters`: the lowest ground contact, taken back to scale 1 (the summary does not scale). */
+function groundLevelOf(metadata: Pick<AssetMetadata, 'groundContacts' | 'physics'>, wheelbase: number): number {
+  const { physics, groundContacts } = metadata;
+  if (!physics || groundContacts.length === 0) return 0;
+  const scale = wheelbase / physics.wheelbaseMeters;
+  if (!Number.isFinite(scale) || scale <= 0) return 0;
+  return Math.min(...groundContacts.map((contact) => contact[1])) / scale;
+}
+
 /** Physics size of a car, read from its asset (any forward axis, pivot mode or scale). */
-export function driveBodyOf(metadata: Pick<AssetMetadata, 'bounds' | 'pivots' | 'axes'>): DriveBody {
+export function driveBodyOf(metadata: Pick<AssetMetadata, 'bounds' | 'pivots' | 'axes' | 'groundContacts' | 'physics'>): DriveBody {
   const [fx, fz] = FORWARD_VECTORS[metadata.axes.forward];
   const { min, max } = metadata.bounds;
   const size: readonly [number, number] = [max[0] - min[0], max[2] - min[2]];
@@ -110,6 +148,7 @@ export function driveBodyOf(metadata: Pick<AssetMetadata, 'bounds' | 'pivots' | 
     halfLength: Math.min(6, length / 2),
     halfWidth: Math.min(2.5, width / 2),
     maxSteerRadians: (maxSteerDegrees * Math.PI) / DEGREES_PER_HALF_TURN,
+    dynamics: metadata.physics ? driveDynamicsFromPhysicsSummary(metadata.physics, groundLevelOf(metadata, wheelbase)) : null,
   };
 }
 
@@ -168,13 +207,40 @@ function collide(state: DriveState, body: DriveBody, walls: readonly (readonly T
   return { ...state, x, z, heading, vx, vz };
 }
 
-export function stepDrive(
-  state: DriveState,
-  input: DriveInput,
-  body: DriveBody,
-  walls: readonly (readonly TrackPoint[])[],
-  dt: number = PHYSICS_STEP,
-): DriveState {
+export interface StepDriveInput {
+  readonly state: DriveState;
+  readonly input: DriveInput;
+  readonly body: DriveBody;
+  readonly walls: readonly (readonly TrackPoint[])[];
+  readonly dtSeconds?: number;
+}
+
+interface SteerInput {
+  readonly state: DriveState;
+  readonly input: DriveInput;
+  readonly body: DriveBody;
+  readonly aheadSpeed: number;
+  readonly dtSeconds: number;
+}
+
+/** Wheel angle (rad) a held key asks for at this speed: it shrinks with speed so the car does not spin out at the top. */
+export function steerRangeRadians(body: Pick<DriveBody, 'maxSteerRadians'>, aheadSpeed: number): number {
+  return body.maxSteerRadians / (1 + (aheadSpeed / STEER_FADE_SPEED) ** 2);
+}
+
+/** The wheel angle follows the key at a fixed rate. */
+function nextSteer({ state, input, body, aheadSpeed, dtSeconds }: SteerInput): number {
+  const range = steerRangeRadians(body, aheadSpeed);
+  const wanted = (Number(input.left) - Number(input.right)) * range;
+  return state.steer + Math.max(-STEER_RATE * dtSeconds, Math.min(STEER_RATE * dtSeconds, wanted - state.steer));
+}
+
+/** Climbing a bump slows, descending gives some of it back; the hump itself costs a little. */
+function aheadSpeedOnBump(aheadSpeed: number, slope: number, dtSeconds: number): number {
+  return slow(aheadSpeed - GRAVITY_METERS_PER_SECOND_SQUARED * slope * dtSeconds, BUMP_DRAG * dtSeconds);
+}
+
+function stepArcade({ state, input, body, walls, dtSeconds }: Required<StepDriveInput>): DriveState {
   const fx = Math.sin(state.heading);
   const fz = Math.cos(state.heading);
   // Left of the car, in the same convention as the wheel steering (+ = toward +X when facing +Z).
@@ -184,28 +250,77 @@ export function stepDrive(
   let side = state.vx * lx + state.vz * lz;
 
   if (input.brake) {
-    if (ahead > 0.3) ahead = Math.max(0, ahead - BRAKE * dt);
-    else ahead = Math.max(-REVERSE_TOP, ahead - REVERSE * dt);
+    if (ahead > BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND) ahead = Math.max(0, ahead - BRAKE * dtSeconds);
+    else ahead = Math.max(-REVERSE_TOP, ahead - REVERSE * dtSeconds);
   } else if (input.throttle) {
-    ahead += (ahead < 0 ? BRAKE : ENGINE * Math.max(0, 1 - ahead / TOP_SPEED)) * dt;
+    ahead += (ahead < 0 ? BRAKE : ENGINE * Math.max(0, 1 - ahead / TOP_SPEED)) * dtSeconds;
   }
-  if (input.handbrake) ahead = slow(ahead, HANDBRAKE * dt);
-  const ride = rideHeight(state.x, state.z, state.heading, body.wheelbase);
-  if (ride.height > 0) {
-    // Climbing slows, descending gives some of it back; the hump itself costs a little.
-    ahead -= GRAVITY * ride.slope * dt;
-    ahead = slow(ahead, BUMP_DRAG * dt);
-  }
-  ahead = slow(ahead, (ROLLING_DRAG + AIR_DRAG * ahead * ahead) * dt);
-  side *= Math.exp(-(input.handbrake ? HANDBRAKE_GRIP : GRIP) * dt);
+  if (input.handbrake) ahead = slow(ahead, HANDBRAKE * dtSeconds);
+  const ground = groundHeightAtAxles(state.x, state.z, state.heading, body.wheelbase);
+  if (ground.heightMeters > 0) ahead = aheadSpeedOnBump(ahead, ground.slope, dtSeconds);
+  ahead = slow(ahead, (ROLLING_DRAG + AIR_DRAG * ahead * ahead) * dtSeconds);
+  side *= Math.exp(-(input.handbrake ? HANDBRAKE_GRIP : GRIP) * dtSeconds);
 
-  const range = body.maxSteerRadians / (1 + (ahead / STEER_FADE_SPEED) ** 2);
-  const wanted = (Number(input.left) - Number(input.right)) * range;
-  const steer = state.steer + Math.max(-STEER_RATE * dt, Math.min(STEER_RATE * dt, wanted - state.steer));
+  const steer = nextSteer({ state, input, body, aheadSpeed: ahead, dtSeconds });
   const turn = ((ahead * Math.tan(steer)) / body.wheelbase) * (input.handbrake ? 1.5 : 1);
 
   // Velocity keeps its world direction while the body turns: that difference is the slip the grip eats next step.
   const vx = fx * ahead + lx * side;
   const vz = fz * ahead + lz * side;
-  return collide({ x: state.x + vx * dt, z: state.z + vz * dt, heading: state.heading + turn * dt, vx, vz, steer }, body, walls, dt);
+  return collide({ ...state, ...AT_REST_DRIVE_TELEMETRY, x: state.x + vx * dtSeconds, z: state.z + vz * dtSeconds, heading: state.heading + turn * dtSeconds, vx, vz, steer }, body, walls, dtSeconds);
+}
+
+function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): DriveState {
+  const { state, body, walls, dtSeconds } = input;
+  const fx = Math.sin(state.heading);
+  const fz = Math.cos(state.heading);
+  const lx = fz;
+  const lz = -fx;
+  const aheadSpeed = state.vx * fx + state.vz * fz;
+  const steer = nextSteer({ state, input: input.input, body, aheadSpeed, dtSeconds });
+  const result = stepDriveDynamics({
+    dynamics,
+    controls: input.input,
+    motion: {
+      aheadSpeedMetersPerSecond: aheadSpeed,
+      sideSpeedMetersPerSecond: state.vx * lx + state.vz * lz,
+      yawRateRadiansPerSecond: state.yawRateRadiansPerSecond,
+      steerAngleRadians: steer,
+      gearIndex: state.gearIndex,
+      previousLongitudinalAccelerationMetersPerSecondSquared: state.previousLongitudinalAccelerationMetersPerSecondSquared,
+      previousLateralAccelerationMetersPerSecondSquared: state.previousLateralAccelerationMetersPerSecondSquared,
+    },
+    dtSeconds,
+  });
+  const ground = groundHeightAtAxles(state.x, state.z, state.heading, body.wheelbase);
+  const ahead = ground.heightMeters > 0 ? aheadSpeedOnBump(result.aheadSpeedMetersPerSecond, ground.slope, dtSeconds) : result.aheadSpeedMetersPerSecond;
+  // The velocity is rebuilt at the OLD heading and the body turns afterwards: that change of frame is the `v·r`/`u·r` coupling.
+  const vx = fx * ahead + lx * result.sideSpeedMetersPerSecond;
+  const vz = fz * ahead + lz * result.sideSpeedMetersPerSecond;
+  return collide(
+    {
+      x: state.x + vx * dtSeconds,
+      z: state.z + vz * dtSeconds,
+      heading: state.heading + result.yawRateRadiansPerSecond * dtSeconds,
+      vx,
+      vz,
+      steer,
+      yawRateRadiansPerSecond: result.yawRateRadiansPerSecond,
+      gearIndex: result.gearIndex,
+      previousLongitudinalAccelerationMetersPerSecondSquared: result.longitudinalAccelerationMetersPerSecondSquared,
+      previousLateralAccelerationMetersPerSecondSquared: result.lateralAccelerationMetersPerSecondSquared,
+      engineRevolutionsPerMinute: result.engineRevolutionsPerMinute,
+      gripUtilization: result.gripUtilization,
+      slipping: result.slipping,
+    },
+    body,
+    walls,
+    dtSeconds,
+  );
+}
+
+/** One physics step. Dynamics when the body has them, the arcade model otherwise. */
+export function stepDrive(request: StepDriveInput): DriveState {
+  const input = { ...request, dtSeconds: request.dtSeconds ?? PHYSICS_STEP };
+  return input.body.dynamics ? stepDynamic(input, input.body.dynamics) : stepArcade(input);
 }
