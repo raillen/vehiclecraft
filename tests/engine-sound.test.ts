@@ -9,6 +9,9 @@ import {
   type EngineSoundControl,
   type EngineSoundReading,
 } from '../src/core/audio/engine-sound-control';
+import { primaryDelaySecondsForRank } from '../src/core/audio/combustion-engine-synthesizer';
+import { generateExhaustImpulseResponse } from '../src/core/audio/impulse-response';
+import { PartitionedConvolver } from '../src/core/audio/partitioned-convolution';
 import { AUDIO_BLOCK_FRAME_COUNT, renderEngineSound } from '../src/core/audio/render-engine-sound';
 import { BandPassResonator, ButterworthLowPassFilter, OnePoleLowPassFilter } from '../src/core/audio/filters';
 import { deriveCarPhysicsSummary } from '../src/model/families/ground/car/physics-summary';
@@ -300,6 +303,68 @@ describe('the combustion synthesizer', () => {
     assert.ok(peakOf(insideCut) < 0.5 * peakOf(beforeCut), 'the cut leaves the exhaust quiet, not still firing');
   });
 });
+
+describe('exhaust convolution and pipe delays (engine-sim chain completed)', () => {
+  it('the partitioned convolver matches the direct convolution it replaces, sample for sample', () => {
+    const rng = createMulberry32ForTest(42);
+    const impulse = Array.from({ length: 1000 }, () => rng() * 2 - 1);
+    const signal = Array.from({ length: AUDIO_BLOCK_FRAME_COUNT * 24 }, () => rng() * 2 - 1);
+    const naive = signal.map((_, sampleIndex) => {
+      let sum = 0;
+      for (let tap = 0; tap < impulse.length && tap <= sampleIndex; tap += 1) sum += (impulse[tap] ?? 0) * (signal[sampleIndex - tap] ?? 0);
+      return sum;
+    });
+    const convolver = new PartitionedConvolver(impulse);
+    const partitioned: number[] = [];
+    for (let blockStart = 0; blockStart < signal.length; blockStart += AUDIO_BLOCK_FRAME_COUNT) {
+      partitioned.push(...convolver.processBlock(signal.slice(blockStart, blockStart + AUDIO_BLOCK_FRAME_COUNT)));
+    }
+    let maximumError = 0;
+    naive.forEach((value, index) => {
+      maximumError = Math.max(maximumError, Math.abs((partitioned[index] ?? 0) - value));
+    });
+    assert.ok(maximumError < 1e-4, `erro máximo ${maximumError}`);
+  });
+
+  it('the generated pipe response arrives after L/c, peaks under 1, and decays', () => {
+    const response = generateExhaustImpulseResponse(1.9, 0.4, SAMPLE_RATE);
+    assert.ok(peakOf(response) <= 1, `pico ${peakOf(response)}`);
+    const firstAudible = response.findIndex((value) => Math.abs(value) > 0.01);
+    const directArrival = (1.9 / 343) * SAMPLE_RATE;
+    assert.ok(firstAudible > directArrival * 0.7 && firstAudible < directArrival * 1.6, `chegada em ${firstAudible} amostras (esperado ~${directArrival.toFixed(0)})`);
+    const energyOf = (samples: Float32Array) => samples.reduce((sum, value) => sum + value * value, 0);
+    const half = Math.floor(response.length / 2);
+    assert.ok(energyOf(response.subarray(half)) < energyOf(response.subarray(0, half)), 'a resposta decai');
+  });
+
+  it('a longer pipe answers later, and a farther cylinder blows down later', () => {
+    const shortPipe = generateExhaustImpulseResponse(1.2, 0.4, SAMPLE_RATE);
+    const longPipe = generateExhaustImpulseResponse(2.4, 0.4, SAMPLE_RATE);
+    assert.ok(longPipe.findIndex((v) => Math.abs(v) > 0.01) > shortPipe.findIndex((v) => Math.abs(v) > 0.01));
+    assert.ok(primaryDelaySecondsForRank(0) > 0 && primaryDelaySecondsForRank(3) > primaryDelaySecondsForRank(0));
+  });
+
+  it('keeps idle audible on the big engines instead of the old whisper (ADR-22 measured V8 0.016, V12 0.005)', () => {
+    const rms = (samples: Float32Array) => Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+    for (const layoutId of ['v8-cross-plane', 'v12'] as const) {
+      const profile = profileFor({ 'powertrain.engineLayout': layoutId, 'powertrain.exhaustLayout': 'dual-side' });
+      const idle = settledPart(renderEngineSound(profile, SAMPLE_RATE, SAMPLE_RATE * 2, () => steady(profile.idleRevolutionsPerMinute, 0, 0.9)), 1);
+      assert.ok(rms(idle) >= 0.05, `${layoutId} idle RMS ${rms(idle).toFixed(3)}`);
+    }
+  });
+});
+
+/** Small deterministic generator for test signals (the synthesizer itself uses core/random). */
+function createMulberry32ForTest(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 describe('the electric motor', () => {
   const electric = profileFor({ 'powertrain.type': 'electric' });

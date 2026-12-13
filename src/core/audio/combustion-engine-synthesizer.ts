@@ -5,6 +5,7 @@ import { sanitizeEngineSoundControl, type EngineSoundControl } from './engine-so
 import type { EngineSoundSource } from './engine-sound-source';
 import { ExhaustChannel } from './exhaust-channel';
 import { EXHAUST_PULSE_TABLE, PULSE_TABLE_STEPS_PER_DEGREE } from './exhaust-pulse-table';
+import { OnePoleLowPassFilter } from './filters';
 import { LevelingFilter } from './leveling-filter';
 
 // A combustion engine heard through its exhaust. Every firing event of the layout opens that cylinder's exhaust valve some
@@ -30,6 +31,30 @@ const MAXIMUM_TONE_CUTOFF_FRACTION_OF_SAMPLE_RATE = 0.45;
 
 const SECOND_PIPE_LENGTH_RATIO = 1.04;
 
+/** Speed the blowdown travels down a primary pipe (engine-sim divides its header length by 343 m/s). */
+const SPEED_OF_SOUND_METERS_PER_SECOND = 343;
+/** Header primary of the nearest cylinder to the collector, and the extra length per cylinder further away (`design-range`). */
+const PRIMARY_TUBE_BASE_METERS = 0.4;
+const PRIMARY_TUBE_STEP_METERS = 0.06;
+/** Intake lobe centre sits half a cycle after the exhaust one: the same pulse table turned by 180°. */
+const INTAKE_LOBE_OFFSET_DEGREES = 180;
+const INTAKE_CUTOFF_HERTZ = 1800;
+/** How much of the intake breath reaches the mix at full throttle (it is silent with the pedal up). */
+const INTAKE_GAIN = 0.3;
+/** Valve-event tick: a short noise burst when a lobe starts to lift, decaying in a few milliseconds. */
+const VALVE_TICK_GAIN = 0.035;
+const VALVE_TICK_DECAY_SECONDS = 0.004;
+const VALVE_TICK_LIFT_THRESHOLD = 0.03;
+/** Collector smoothing: the merged flow leaves a volume through the tip, so a longer, tighter pipe smooths more (`design-range`). */
+const COLLECTOR_BASE_HERTZ = 2400;
+const COLLECTOR_MINIMUM_CUTOFF_HERTZ = 280;
+const COLLECTOR_MAXIMUM_CUTOFF_HERTZ = 6000;
+
+/** Seconds the blowdown of the cylinder `rank` places from the collector (0 = nearest) travels to the pipe. */
+export function primaryDelaySecondsForRank(rank: number): number {
+  return (PRIMARY_TUBE_BASE_METERS + Math.max(0, rank) * PRIMARY_TUBE_STEP_METERS) / SPEED_OF_SOUND_METERS_PER_SECOND;
+}
+
 /**
  * An ignition cut mutes the output over this time and leaves the cylinders running underneath. Silencing the pulses instead
  * made the DC filter sag into a long negative thump, and the same again when they came back.
@@ -45,7 +70,7 @@ const LEVELER_MINIMUM_GAIN = 0.1;
 const LEVELER_MAXIMUM_GAIN = 40;
 const LEVELER_RELEASE_SECONDS = 0.35;
 
-const MINIMUM_LOUDNESS = 0.25;
+const MINIMUM_LOUDNESS = 0.3;
 const THROTTLE_SHARE_OF_LOUDNESS = 0.6;
 const BODY_LOUDNESS_FLOOR = 0.7;
 
@@ -58,9 +83,17 @@ export class CombustionEngineSynthesizer implements EngineSoundSource {
   private readonly random: DeterministicRng;
   private readonly events: readonly FiringEvent[];
   private readonly channels: ExhaustChannel[] = [];
+  private readonly collectors: OnePoleLowPassFilter[] = [];
+  private readonly intakeFilters: OnePoleLowPassFilter[] = [];
   private readonly channelPressures: Float64Array;
+  private readonly intakePressures: Float64Array;
   private readonly eventEnergies: Float64Array;
   private readonly eventBiases: Float64Array;
+  private readonly eventDelaySeconds: Float64Array;
+  private readonly previousExhaustLift: Float64Array;
+  private readonly previousIntakeLift: Float64Array;
+  private readonly valveTickLevels: Float64Array;
+  private readonly valveTickDecayPerSample: number;
   private readonly ignitionGateSmoothing: number;
   private leveler: LevelingFilter;
   private ignitionGate = 1;
@@ -75,11 +108,35 @@ export class CombustionEngineSynthesizer implements EngineSoundSource {
     const channelCount = profile.exhaust.channelCount;
     for (let channelIndex = 0; channelIndex < channelCount; channelIndex += 1) {
       const pipeLength = profile.exhaust.pipeLengthMeters * (channelIndex === 0 ? 1 : SECOND_PIPE_LENGTH_RATIO);
-      this.channels.push(new ExhaustChannel(sampleRate, pipeLength, profile.exhaust.opennessFraction));
+      this.channels.push(new ExhaustChannel({ sampleRate, pipeLengthMeters: pipeLength, opennessFraction: profile.exhaust.opennessFraction }));
+      const collectorCutoff = Math.min(
+        COLLECTOR_MAXIMUM_CUTOFF_HERTZ,
+        Math.max(
+          COLLECTOR_MINIMUM_CUTOFF_HERTZ,
+          COLLECTOR_BASE_HERTZ / (pipeLength * (1.3 - 0.6 * profile.exhaust.opennessFraction)),
+        ),
+      );
+      this.collectors.push(new OnePoleLowPassFilter(collectorCutoff, sampleRate));
+      this.intakeFilters.push(new OnePoleLowPassFilter(INTAKE_CUTOFF_HERTZ, sampleRate));
     }
     this.channelPressures = new Float64Array(channelCount);
+    this.intakePressures = new Float64Array(channelCount);
     this.eventEnergies = new Float64Array(this.events.length);
     this.eventBiases = new Float64Array(this.events.length);
+    this.previousExhaustLift = new Float64Array(this.events.length);
+    this.previousIntakeLift = new Float64Array(this.events.length);
+    this.valveTickLevels = new Float64Array(this.events.length);
+    this.valveTickDecayPerSample = Math.exp(-1 / (VALVE_TICK_DECAY_SECONDS * sampleRate));
+    this.eventDelaySeconds = new Float64Array(this.events.length);
+    const ranksByBank = new Map<number, Map<number, number>>();
+    for (const event of this.events) {
+      if (!ranksByBank.has(event.bank)) ranksByBank.set(event.bank, new Map());
+      const bankRanks = ranksByBank.get(event.bank)!;
+      if (!bankRanks.has(event.cylinder)) bankRanks.set(event.cylinder, bankRanks.size);
+    }
+    this.events.forEach((event, eventIndex) => {
+      this.eventDelaySeconds[eventIndex] = primaryDelaySecondsForRank(ranksByBank.get(event.bank)?.get(event.cylinder) ?? 0);
+    });
     for (let eventIndex = 0; eventIndex < this.events.length; eventIndex += 1) {
       this.eventBiases[eventIndex] = 1 + CYLINDER_BIAS_SPREAD * (2 * this.random.nextFloat() - 1);
     }
@@ -140,10 +197,14 @@ export class CombustionEngineSynthesizer implements EngineSoundSource {
     this.ignitionGate += ((isIgnitionCut ? 0 : 1) - this.ignitionGate) * this.ignitionGateSmoothing;
     this.advanceCrank(effectiveRevolutionsPerMinute, throttle);
     this.gatherExhaustPressures(effectiveRevolutionsPerMinute);
+    this.gatherIntakePressures(effectiveRevolutionsPerMinute, throttle);
     let mixed = 0;
     for (let channelIndex = 0; channelIndex < this.channels.length; channelIndex += 1) {
-      mixed += this.channels[channelIndex]?.process(this.channelPressures[channelIndex] ?? 0, this.random.nextFloat(), this.random.nextFloat()) ?? 0;
+      const collected = this.collectors[channelIndex]?.process(this.channelPressures[channelIndex] ?? 0) ?? 0;
+      const intakeBreath = INTAKE_GAIN * throttle * (this.intakeFilters[channelIndex]?.process(this.intakePressures[channelIndex] ?? 0) ?? 0);
+      mixed += this.channels[channelIndex]?.process(collected + intakeBreath, this.random.nextFloat(), this.random.nextFloat()) ?? 0;
     }
+    mixed += VALVE_TICK_GAIN * this.valveTickSignal();
     const leveled = this.leveler.process(mixed / Math.sqrt(this.channels.length));
     return Math.tanh(leveled * this.loudness(revolutionsPerMinute, throttle)) * this.ignitionGate;
   }
@@ -170,6 +231,33 @@ export class CombustionEngineSynthesizer implements EngineSoundSource {
     this.crankDegrees = nextDegrees;
   }
 
+  /** Lift of an event's lobe at the current crank angle, travelled down its primary pipe first. */
+  private liftAt(eventIndex: number, lobeOffsetDegrees: number, revolutionsPerMinute: number): number {
+    const event = this.events[eventIndex];
+    if (!event) return 0;
+    const delayDegrees = (this.eventDelaySeconds[eventIndex] ?? 0) * revolutionsPerMinute * (DEGREES_PER_REVOLUTION / SECONDS_PER_MINUTE);
+    const degreesAfterEvent = (this.crankDegrees - delayDegrees - event.angleDegrees - lobeOffsetDegrees + FOUR_STROKE_CYCLE_DEGREES) % FOUR_STROKE_CYCLE_DEGREES;
+    const tablePosition = degreesAfterEvent * PULSE_TABLE_STEPS_PER_DEGREE;
+    const tableIndex = Math.floor(tablePosition);
+    return interpolate(EXHAUST_PULSE_TABLE.liftFraction[tableIndex] ?? 0, EXHAUST_PULSE_TABLE.liftFraction[tableIndex + 1] ?? 0, tablePosition - tableIndex);
+  }
+
+  private registerValveTick(eventIndex: number, lift: number, previousLift: Float64Array): void {
+    if (lift > VALVE_TICK_LIFT_THRESHOLD && (previousLift[eventIndex] ?? 0) <= VALVE_TICK_LIFT_THRESHOLD) this.valveTickLevels[eventIndex] = 1;
+    previousLift[eventIndex] = lift;
+  }
+
+  /** Decaying noise from every valve that opened recently: the mechanical tick under the exhaust note. */
+  private valveTickSignal(): number {
+    let signal = 0;
+    for (let eventIndex = 0; eventIndex < this.events.length; eventIndex += 1) {
+      const level = (this.valveTickLevels[eventIndex] ?? 0) * this.valveTickDecayPerSample;
+      this.valveTickLevels[eventIndex] = level;
+      signal += level * (2 * this.random.nextFloat() - 1);
+    }
+    return signal / Math.sqrt(this.events.length);
+  }
+
   private gatherExhaustPressures(revolutionsPerMinute: number): void {
     this.channelPressures.fill(0);
     const drainRate = (DRAIN_STRENGTH_AT_IDLE * this.profile.idleRevolutionsPerMinute) / revolutionsPerMinute;
@@ -177,15 +265,36 @@ export class CombustionEngineSynthesizer implements EngineSoundSource {
     for (let eventIndex = 0; eventIndex < this.events.length; eventIndex += 1) {
       const event = this.events[eventIndex];
       if (!event) continue;
-      const degreesAfterFiring = (this.crankDegrees - event.angleDegrees + FOUR_STROKE_CYCLE_DEGREES) % FOUR_STROKE_CYCLE_DEGREES;
+      const lift = this.liftAt(eventIndex, 0, revolutionsPerMinute);
+      this.registerValveTick(eventIndex, lift, this.previousExhaustLift);
+      if (lift <= 0) continue;
+      const delayDegrees = (this.eventDelaySeconds[eventIndex] ?? 0) * revolutionsPerMinute * (DEGREES_PER_REVOLUTION / SECONDS_PER_MINUTE);
+      const degreesAfterFiring = (this.crankDegrees - delayDegrees - event.angleDegrees + FOUR_STROKE_CYCLE_DEGREES) % FOUR_STROKE_CYCLE_DEGREES;
       const tablePosition = degreesAfterFiring * PULSE_TABLE_STEPS_PER_DEGREE;
       const tableIndex = Math.floor(tablePosition);
-      const lift = interpolate(EXHAUST_PULSE_TABLE.liftFraction[tableIndex] ?? 0, EXHAUST_PULSE_TABLE.liftFraction[tableIndex + 1] ?? 0, tablePosition - tableIndex);
-      if (lift <= 0) continue;
       const drained = interpolate(EXHAUST_PULSE_TABLE.drainedFraction[tableIndex] ?? 1, EXHAUST_PULSE_TABLE.drainedFraction[tableIndex + 1] ?? 1, tablePosition - tableIndex);
-      const pressure = (this.eventEnergies[eventIndex] ?? 0) * lift * (RESIDUAL_FLOW_FRACTION + (1 - RESIDUAL_FLOW_FRACTION) * Math.exp(-drainRate * drained));
+      // Blowdown attacks as soon as the valve opens (full cylinder pressure behind a still-small curtain area),
+      // so the flow rises with the square root of lift instead of tracking it: many-cylinder engines keep a
+      // measurable ignition fundamental instead of summing twelve wide lobes into near-silence at that pitch.
+      const pressure = (this.eventEnergies[eventIndex] ?? 0) * Math.sqrt(lift) * (RESIDUAL_FLOW_FRACTION + (1 - RESIDUAL_FLOW_FRACTION) * Math.exp(-drainRate * drained));
       const channelIndex = channelCount === 2 ? event.bank : 0;
       this.channelPressures[channelIndex] = (this.channelPressures[channelIndex] ?? 0) + pressure;
+    }
+  }
+
+  /** Intake breath per bank: the same lobe half a cycle later, already weighted by the load it breathes under. */
+  private gatherIntakePressures(revolutionsPerMinute: number, throttle: number): void {
+    this.intakePressures.fill(0);
+    const channelCount = this.channels.length;
+    for (let eventIndex = 0; eventIndex < this.events.length; eventIndex += 1) {
+      const event = this.events[eventIndex];
+      if (!event) continue;
+      const lift = this.liftAt(eventIndex, INTAKE_LOBE_OFFSET_DEGREES, revolutionsPerMinute);
+      this.registerValveTick(eventIndex, lift, this.previousIntakeLift);
+      if (lift <= 0) continue;
+      const pressure = this.loadEnergy(throttle) * (this.eventBiases[eventIndex] ?? 1) * lift;
+      const channelIndex = channelCount === 2 ? event.bank : 0;
+      this.intakePressures[channelIndex] = (this.intakePressures[channelIndex] ?? 0) + pressure;
     }
   }
 

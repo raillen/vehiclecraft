@@ -4,6 +4,13 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## Não publicada — 12–13/12/2026
 
+### Melhorado — som do motor: porte completo da síntese do engine-sim (ADR-22, 13/12/2026)
+
+- **O que faltava e foi portado** (sobre a base mergeada do PR #9, branch `som/porte-completo`): atraso de primário por cilindro (o blowdown viaja `(0,40 + 0,06·posição)/343` s antes de somar no banco), coletor por banco (passa-baixas do volume comprimento×abertura), **convolução particionada** (FFT 256/partições de 128) com IR modal **gerada da geometria do tubo** em `impulse-response.ts` no lugar do banco de ressonadores (mix 0,85+0,15·abertura, como o `convolution=1.0` padrão do original), admissão por cilindro (lobo rodado 180°, só com acelerador) e ticks de válvula por abertura. O `FeedbackCombFilter` do original é código morto lá — não portado; a simulação termodinâmica inteira segue fora por decisão do ADR-22 (o giro vem da nossa física).
+- **Lenta corrigida:** piso de loudness 0,25→0,30 e ataque do blowdown com `√lift` — doze lobos largos do V12 somavam quase constantes e apagavam a fundamental (o teste por arranjo falhou primeiro assim, 0,7×, e voltou a passar). RMS de lenta medido nos WAVs: Fusca 0,123, Evo 0,146, V8 cross 0,091, V12 0,082 (volume 0,9), contra 0,016/0,005 registrados na primeira rodada.
+- **Evidência:** `tests/engine-sound.test.ts` com 47 testes (equivalência particionado×direta < 1e-4, chegada da IR em `L/c` e decaimento, atraso de primário crescente, piso de lenta V8/V12); WAVs novos em `captures/som-motor-v2/` (fora do commit) com picos ≤ 0,90; navegador na 3020 (Dirigir) sem erros além do favicon pré-existente. O timbre continua sem julgamento de ouvido humano — os WAVs são a conferência.
+- **Não verificado:** custo de CPU do convolutor em hardware fraco (o particionado é ~50× mais barato que a FIR direta deles; sem medição em máquina alvo); partida/backfire/espaço seguem fora de escopo.
+
 ### Adicionado — som do motor por carro: síntese procedural portada do engine-sim (`powertrain` v7, ADR-22, 13/12/2026)
 
 - **Decisão do mantenedor** (briefing da tarefa, branch `som/motor-do-carro` a partir de `c337e6b`): cada carro tem o som do **seu** motor, gerado proceduralmente da receita e guiado pelo giro/acelerador da física — prioridade 1 no Dirigir, 2 no dinamômetro. Portar o método do [engine-sim](https://github.com/ange-yaghi/engine-sim) (MIT, clone somente-leitura `85f7c3b` fora do worktree, nada executado dele); sem WASM, sem amostras. Alternativas, licença e limites no [ADR-22](docs/decisoes/adr-22-som-do-motor.md); atribuição MIT em [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md).
