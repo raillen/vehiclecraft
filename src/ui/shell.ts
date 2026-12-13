@@ -3,7 +3,7 @@
 // "Personalização" panel on the right. Every action is a registry command.
 import {
   Box, ChevronDown, CircleHelp, Download, Eye, EyeOff, FileCode, Focus, FolderOpen, Gamepad2, Grid3x3, Layers, Moon, Pause, Play, Redo2, Repeat, RotateCw, Shuffle, SlidersHorizontal,
-  Sparkles, Sun, Triangle, Undo2, Upload, X, ZoomIn, ZoomOut,
+  ScanSearch, Sparkles, Sun, Triangle, Undo2, Upload, X, ZoomIn, ZoomOut,
 } from 'lucide';
 import type { ExportPayload, PartPreview, SessionSnapshot, StudioAgent } from '../agent/commands';
 import { APP_NAME, APP_VERSION } from '../app-version';
@@ -14,7 +14,9 @@ import { NO_DRIVE_INPUT, type DriveInput } from '../model/play/drive-physics';
 import { createViewport, type ViewportController } from '../rendering/viewport/viewport';
 import { focusTargetForParameter, focusTargetForPivot } from './camera-focus';
 import { createEl, createIcon, downloadBlob, FLOAT_BUTTON, FLOAT_CARD, ICON_BUTTON, MENU_ITEM } from './dom';
+import { deriveInspectionAreas } from '../core/inspection-areas';
 import { createInspector, type InspectorController } from './inspector';
+import { createInspectionOverlay } from './inspection-overlay';
 import { dispatchRandomize } from './random-seed';
 
 function formatBytes(bytes: number): string {
@@ -33,7 +35,7 @@ function createViewportOrFallback(host: HTMLElement, onClipEnd: () => void, onSp
     const message = createEl('div', 'flex h-full items-center justify-center p-6 text-center text-sm text-slate-500 dark:text-slate-300', 'O navegador não liberou WebGL, então a prévia 3D está desligada. Edição, validação e exportação GLB continuam funcionando.');
     message.setAttribute('role', 'status');
     host.append(message);
-    return { setAsset: () => undefined, setPose: () => undefined, applySettings: () => undefined, setVisible: () => undefined, zoomIn: () => undefined, zoomOut: () => undefined, reframe: () => undefined, setCameraPreset: () => undefined, focusRegion: () => undefined, setDriveInput: () => undefined, dispose: () => message.remove() };
+    return { setAsset: () => undefined, onFrame: () => undefined, setHighlightedParts: () => undefined, setPose: () => undefined, applySettings: () => undefined, setVisible: () => undefined, zoomIn: () => undefined, zoomOut: () => undefined, reframe: () => undefined, setCameraPreset: () => undefined, focusRegion: () => undefined, setDriveInput: () => undefined, dispose: () => message.remove() };
   }
 }
 
@@ -258,6 +260,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   const autoRotateButton = toolbarButton('Rotação automática', RotateCw, () => setViewport({ autoRotate: !agent.getSnapshot().viewport.autoRotate }));
   const gridButton = toolbarButton('Alternar grade do piso', Grid3x3, () => setViewport({ showGrid: !agent.getSnapshot().viewport.showGrid }));
   const wireButton = toolbarButton('Alternar wireframe', Layers, () => setViewport({ showWireframe: !agent.getSnapshot().viewport.showWireframe }));
+  const inspectionPointsButton = toolbarButton('Pontos de inspeção', ScanSearch, () => setViewport({ showInspectionPoints: !agent.getSnapshot().viewport.showInspectionPoints }));
   const inspectWrap = createEl('div', 'relative');
   const inspectTrigger = createEl('button', ICON_BUTTON);
   inspectTrigger.type = 'button';
@@ -372,6 +375,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     if (playMode) {
       const shut = Object.fromEntries(agent.getSnapshot().asset.metadata.pivots.filter((pivot) => pivot.role !== 'wheel-spin').map((pivot) => [pivot.id, 0]));
       registry.dispatch('pose.set', { pose: { clip: null, wheelsSpinning: false, pivots: shut } });
+      if (agent.getSnapshot().inspectedAreaId !== null) registry.dispatch('session.inspect', { areaId: null });
     }
     closePopovers();
     registry.dispatch('session.setViewport', { viewport: { playMode } });
@@ -613,6 +617,14 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   );
   thumbnails = createThumbnailsOrNull();
 
+  const exitInspection = (restoreFocus = false): void => {
+    registry.dispatch('session.inspect', { areaId: null });
+    viewport?.reframe();
+    if (restoreFocus) inspectionPointsButton.focus();
+  };
+  const inspectionOverlay = createInspectionOverlay({ registry, getViewport: () => viewport, onExitInspection: exitInspection });
+  viewportMain.appendChild(inspectionOverlay.element);
+
   const presetsRendered = new Set<string>();
   const scheduleThumbnails = (): void => {
     window.clearTimeout(queueTimer);
@@ -668,6 +680,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   let lastPreset: string | null | undefined;
   let lastPoseRef: SessionSnapshot['pose'] | null = null;
   let lastErrorRef: readonly Diagnostic[] | null = null;
+  let lastInspectedAreaId: string | null = null;
   const sync = (snapshot: SessionSnapshot): void => {
     undo.disabled = !snapshot.canUndo;
     redo.disabled = !snapshot.canRedo;
@@ -679,6 +692,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     active(autoRotateButton, snapshot.viewport.autoRotate);
     active(gridButton, snapshot.viewport.showGrid);
     active(wireButton, snapshot.viewport.showWireframe);
+    active(inspectionPointsButton, snapshot.viewport.showInspectionPoints);
     active(inspectTrigger, snapshot.viewport.showBounds || snapshot.viewport.showPivots || snapshot.viewport.showSockets);
     if (showPreview !== snapshot.viewport.showPreviewPane) {
       showPreview = snapshot.viewport.showPreviewPane;
@@ -704,6 +718,28 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       lastPreset = snapshot.recipe.presetId;
       viewport?.setAsset(asset, reframe);
     }
+    const inspectionJustChanged = snapshot.inspectedAreaId !== lastInspectedAreaId;
+    if (inspectionJustChanged || (revisionChanged && snapshot.inspectedAreaId !== null)) {
+      const inspectedArea = snapshot.inspectedAreaId
+        ? deriveInspectionAreas(asset).find((area) => area.id === snapshot.inspectedAreaId)
+        : undefined;
+      if (inspectedArea) {
+        viewport?.setHighlightedParts(inspectedArea.partIds);
+        // A new asset keeps the same inspected area: re-highlight without yanking the camera again.
+        if (inspectionJustChanged) {
+          viewport?.focusRegion({
+            center: inspectedArea.focus.center,
+            radius: inspectedArea.focus.radius,
+            direction: inspectedArea.normal,
+            distanceMultiplier: 1.75,
+          });
+        }
+      } else {
+        viewport?.setHighlightedParts([]);
+      }
+    }
+    lastInspectedAreaId = snapshot.inspectedAreaId;
+    inspectionOverlay.sync(snapshot);
     if (revisionChanged || snapshot.pose !== lastPoseRef || errors !== lastErrorRef) {
       lastPoseRef = snapshot.pose;
       lastErrorRef = errors;
@@ -726,6 +762,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     if (event.key === 'Escape') {
       closePopovers();
       if (agent.getSnapshot().viewport.playMode) setPlayMode(false);
+      else if (agent.getSnapshot().inspectedAreaId !== null) exitInspection();
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -762,6 +799,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     window.removeEventListener('blur', releaseKeys);
     stopObserving();
     unsubscribe();
+    inspectionOverlay.dispose();
     thumbnails?.dispose();
     viewport?.dispose();
   };

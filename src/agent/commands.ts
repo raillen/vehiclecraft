@@ -1,6 +1,7 @@
 // Typed headless command registry (docs/ARCHITECTURE.md §Comandos). The UI and any future MCP/HTTP bridge
 // are thin clients of these commands; every command has a success and an error test (tests/commands.test.ts).
 import { createCommandRegistry, type CommandRegistry, type CommandResult } from '../core/agent-api';
+import { deriveInspectionAreas } from '../core/inspection-areas';
 import { generateNextDeterministicSeed } from '../core/random/prng';
 import { exportAssetToGlb } from '../export/glb';
 import { migrateRecipe } from '../model/assets/migration';
@@ -36,6 +37,8 @@ export interface SessionSnapshot {
   readonly viewport: ViewportSettings;
   /** Session pose (open panels, lights, wheel spin); never part of the recipe (ADR-09). */
   readonly pose: VehiclePose;
+  /** Inspection area currently focused in the viewport, or null outside an inspection. */
+  readonly inspectedAreaId: string | null;
 }
 
 export type SessionListener = (snapshot: SessionSnapshot) => void;
@@ -122,12 +125,13 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
   let revision = 1;
   let viewport: ViewportSettings = DEFAULT_VIEWPORT_SETTINGS;
   let pose: VehiclePose = REST_POSE;
+  let inspectedAreaId: string | null = null;
   let seedCounter = 1;
   const undoStack: AssetRecipe[] = [];
   const redoStack: AssetRecipe[] = [];
   const listeners = new Set<SessionListener>();
 
-  const getSnapshot = (): SessionSnapshot => ({ revision, recipe, asset, diagnostics, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0, viewport, pose });
+  const getSnapshot = (): SessionSnapshot => ({ revision, recipe, asset, diagnostics, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0, viewport, pose, inspectedAreaId });
   const emit = (): void => {
     const snapshot = getSnapshot();
     for (const listener of listeners) listener(snapshot);
@@ -155,6 +159,8 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
     const generated = family.generate(validation.normalizedRecipe, validation.diagnostics);
     if (generated.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) return generated.diagnostics;
     pose = prunePose(pose, generated.metadata);
+    // An inspected area that the new asset no longer has (e.g. switching to 2 doors) ends the inspection.
+    if (inspectedAreaId !== null && !deriveInspectionAreas(generated).some((area) => area.id === inspectedAreaId)) inspectedAreaId = null;
     if (recordUndo) {
       undoStack.push(recipe);
       if (undoStack.length > MAX_HISTORY) undoStack.shift();
@@ -523,6 +529,16 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
   });
 
   registry.register({
+    name: 'asset.getInspectionAreas',
+    summary: 'Áreas de inspeção diegéticas do veículo ativo (âncora, normal, peças, foco e pivô de abertura), derivadas do contrato.',
+    inputSchema: { description: 'Sem entrada.', fields: [] },
+    execute: (raw) => {
+      if (raw !== undefined && !isPlainObject(raw)) return fail('asset.getInspectionAreas', [inputError('$', 'Este comando não recebe entrada.', 'Chame sem argumentos; use session.inspect para focar uma área.')]);
+      return ok('asset.getInspectionAreas', { areas: deriveInspectionAreas(asset) });
+    },
+  });
+
+  registry.register({
     name: 'asset.getSockets',
     summary: 'Sockets oferecidos pela família aos módulos, com ocupação.',
     inputSchema: { description: 'Filtro.', fields: [{ name: 'kind', type: 'string', required: false, description: 'axle, lamp, aperture, exhaust ou charge-port.' }] },
@@ -571,6 +587,33 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
       viewport = merged;
       emit();
       return ok('session.setViewport', { viewport });
+    },
+  });
+
+  registry.register({
+    name: 'session.inspect',
+    summary: 'Foca uma área de inspeção diegética no viewport (ou sai dela com areaId null). Não entra no histórico nem na receita.',
+    inputSchema: { description: 'Área a inspecionar.', fields: [{ name: 'areaId', type: 'string', required: true, description: 'ID de asset.getInspectionAreas, ou null para sair da inspeção.' }] },
+    execute: (raw) => {
+      const areaId = input(raw)['areaId'];
+      if (areaId === null) {
+        inspectedAreaId = null;
+        emit();
+        return ok('session.inspect', { inspectedAreaId });
+      }
+      if (typeof areaId !== 'string') {
+        return fail('session.inspect', [inputError('areaId', '"areaId" precisa ser o ID de uma área ou null para sair.', 'Use asset.getInspectionAreas para ver os IDs disponíveis.')]);
+      }
+      if (!deriveInspectionAreas(asset).some((area) => area.id === areaId)) {
+        return fail('session.inspect', [{
+          code: 'INSPECTION_AREA_NOT_FOUND', severity: 'error', path: 'areaId',
+          message: `A área de inspeção "${areaId}" não existe neste veículo.`,
+          hint: 'Use asset.getInspectionAreas para ver as áreas disponíveis; envie null para sair da inspeção.',
+        }]);
+      }
+      inspectedAreaId = areaId;
+      emit();
+      return ok('session.inspect', { inspectedAreaId });
     },
   });
 
@@ -636,7 +679,7 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
     name: 'session.getState',
     summary: 'Receita ativa, revisão e disponibilidade de undo/redo.',
     inputSchema: { description: 'Sem entrada.', fields: [] },
-    execute: () => ok('session.getState', { revision, recipe, viewport, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 }),
+    execute: () => ok('session.getState', { revision, recipe, viewport, inspectedAreaId, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 }),
   });
 
   const travel = (command: string, from: AssetRecipe[], to: AssetRecipe[]): CommandResult<SessionSnapshot> => {
