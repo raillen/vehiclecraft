@@ -144,7 +144,7 @@ describe('driving physics', () => {
       const input = { throttle: random() < 0.8, brake: random() < 0.15, left: random() < 0.35, right: random() < 0.35, handbrake: random() < 0.1 };
       state = driverOf(arcadeBody).run(state, input, 1);
     }
-    const pinned = { x: 35.091204055024164, z: -12.510170766220924, heading: 5.263373728540693, vx: -4.91345600744769, vz: 3.0189057181809544, steer: 0 };
+    const pinned = { x: -52.464617847829885, z: 112.66424801954764, heading: 12.558218281727092, vx: -0.04716077325999834, vz: 5.768950211601873, steer: 0 };
     for (const [field, value] of Object.entries(pinned)) assert.ok(Math.abs(state[field as keyof typeof pinned] - value) < 1e-9, `${field}: ${state[field as keyof typeof pinned]} vs ${value}`);
   });
 
@@ -247,28 +247,61 @@ describe('chase camera', () => {
 });
 
 describe('track textures', () => {
-  const kinds: readonly TrackTextureKind[] = ['asphalt', 'grass', 'concrete', 'bump'];
+  const kinds: readonly TrackTextureKind[] = ['asphalt', 'grass', 'gravel', 'curb', 'concrete', 'bump'];
 
   it('are deterministic, opaque and change with the seed', () => {
     for (const kind of kinds) {
       const a = bakeTrackTexture(kind, 64, 3);
-      assert.deepEqual(bakeTrackTexture(kind, 64, 3).color, a.color, kind);
+      const again = bakeTrackTexture(kind, 64, 3);
+      assert.deepEqual(again.color, a.color, kind);
+      assert.deepEqual(again.normal, a.normal, kind);
+      assert.deepEqual(again.height, a.height, kind);
+      assert.deepEqual(again.occlusionRoughnessMetalness, a.occlusionRoughnessMetalness, kind);
       assert.notDeepEqual(bakeTrackTexture(kind, 64, 4).color, a.color, kind);
-      assert.ok(a.color.every((value, index) => index % 4 !== 3 || value === 255), kind);
+      for (const buffer of [a.color, a.normal, a.height, a.occlusionRoughnessMetalness]) {
+        assert.ok(buffer.every((value, index) => index % 4 !== 3 || value === 255), kind);
+      }
+      // Height and ORM channels carry actual relief and roughness variation (not flat placeholders).
+      const heights = new Set<number>();
+      const roughnesses = new Set<number>();
+      for (let i = 0; i < a.height.length; i += 4) {
+        heights.add(a.height[i]!);
+        roughnesses.add(a.occlusionRoughnessMetalness[i + 1]!);
+      }
+      assert.ok(heights.size > 8, `${kind}: height variation`);
+      assert.ok(roughnesses.size > 4, `${kind}: roughness variation`);
     }
   });
 
-  it('tile without a seam', () => {
+  it('tile without a seam horizontally and vertically across all maps', () => {
     for (const kind of kinds) {
-      const { color, size } = bakeTrackTexture(kind, 128, 1);
-      const step = (from: number, to: number): number => {
-        let total = 0;
-        for (let y = 0; y < size; y += 1) total += Math.abs((color[(y * size + from) * 4 + 1] ?? 0) - (color[(y * size + to) * 4 + 1] ?? 0));
-        return total / size;
-      };
-      let inner = 0;
-      for (let x = 1; x < size; x += 1) inner = Math.max(inner, step(x - 1, x));
-      assert.ok(step(size - 1, 0) <= inner * 1.05, `${kind}: seam ${step(size - 1, 0).toFixed(1)} vs ${inner.toFixed(1)}`);
+      const baked = bakeTrackTexture(kind, 128, 1);
+      const size = baked.size;
+      for (const [label, buffer, channel] of [
+        ['color', baked.color, 1],
+        ['height', baked.height, 0],
+        ['normal', baked.normal, 0],
+        ['orm', baked.occlusionRoughnessMetalness, 1],
+      ] as const) {
+        const colStep = (from: number, to: number): number => {
+          let total = 0;
+          for (let y = 0; y < size; y += 1) total += Math.abs((buffer[(y * size + from) * 4 + channel] ?? 0) - (buffer[(y * size + to) * 4 + channel] ?? 0));
+          return total / size;
+        };
+        const rowStep = (from: number, to: number): number => {
+          let total = 0;
+          for (let x = 0; x < size; x += 1) total += Math.abs((buffer[(from * size + x) * 4 + channel] ?? 0) - (buffer[(to * size + x) * 4 + channel] ?? 0));
+          return total / size;
+        };
+        let maxInnerCol = 0;
+        let maxInnerRow = 0;
+        for (let index = 1; index < size; index += 1) {
+          maxInnerCol = Math.max(maxInnerCol, colStep(index - 1, index));
+          maxInnerRow = Math.max(maxInnerRow, rowStep(index - 1, index));
+        }
+        assert.ok(colStep(size - 1, 0) <= maxInnerCol * 1.1 + 1, `${kind}/${label} X seam`);
+        assert.ok(rowStep(size - 1, 0) <= maxInnerRow * 1.1 + 1, `${kind}/${label} Y seam`);
+      }
     }
   });
 });

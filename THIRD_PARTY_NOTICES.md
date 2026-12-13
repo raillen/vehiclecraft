@@ -60,7 +60,12 @@ SOFTWARE.
 
 Trechos copiados ou adaptados do PropCraft (PRNG, mesh-math, registro de comandos, diagnósticos, quantizador PS1, validação, randomizador, assembly e escritor GLB) e skills do PolyCraft pertencem ao mesmo autor; o PropCraft declara licença MIT no `package.json`.
 
-Assets de cenário da pista gerados em 13/12/2026 pelos geradores procedurais dos projetos irmãos, a pedido do mantenedor (autor dos três projetos; FloraGen e PolyCraft não registram licença nos repositórios): árvores cipreste/pinheiro/carvalho/jatobá pelos geradores do FloraGen (`src/rendering/play/trackside/tree-*.json`), poste `urban-led` e barril `painted-oil-drum` pelos geradores do PropCraft (`trackside/street-light.json`, `trackside/barrel.json`, MIT) e galpão/torre do PolyCraft exportados em GLB (`public/trackside/paddock.glb`, `tower.glb`). Os geradores em si não foram copiados — só as saídas geradas.
+Assets de cenário da pista gerados em 13/12/2026 pelos geradores procedurais dos projetos irmãos, a pedido do mantenedor (autor dos três projetos; FloraGen e PolyCraft não registram licença nos repositórios), exportados como GLB 2.0 com mapas PBR (cor, normal e ORM) em `public/trackside/`:
+- **FloraGen** (`flora-tree-oak.glb`, `flora-tree-jatoba.glb`, `flora-tree-cypress.glb`, `flora-tree-pine.glb`, `flora-tree-araucaria.glb`, `flora-tree-palm.glb`, `flora-shrub-round.glb`, `flora-shrub-hedge.glb`, `flora-grass-meadow.glb`, `flora-grass-pampas.glb`, `flora-wild-fern.glb`) com mapas PBR de casca, folhagem e flora gerados pelo `pbr-engine` / `prop-pbr` do FloraGen;
+- **PropCraft** (MIT: `prop-street-light.glb`, `prop-floodlight.glb`, `prop-barrel-red.glb`, `prop-barrel-blue.glb`, `prop-barrel-yellow.glb`, `prop-bench.glb`, `prop-bin.glb`, `prop-crate-wood.glb`, `prop-crate-tote.glb`) com mapas PBR assados na CPU pelo baker de materiais do VehicleCraft;
+- **PolyCraft** (`paddock.glb`, `tower.glb`, `hospitality.glb`, `media-center.glb`) com texturas PBR derivadas dos pacotes `src/assets/realistic/` do PolyCraft (reduzidas para 128 px).
+
+Os geradores em si não foram copiados — só as saídas geradas.
 
 ## Dependências npm (runtime)
 

@@ -35,6 +35,8 @@ src/
   agent/commands.ts        handlers dos comandos (sessão transacional, undo/redo)
   rendering/               material-factory, mesh-adapter, viewport, thumbnails, play/ (track-scene, dyno-scene), audio/ (player + AudioWorklet do som do motor)
   ui/                      shell, top-bar, studio-search, compass, inspector, inspection-overlay, camera-focus, part-card-grid, part-icons, tech-sheet, dyno-room, dyno-chart, drive-hud, engine-sound-controls, dom, random-seed (semente nova do "Aleatório")
+  rendering/               material-factory, mesh-adapter, viewport, thumbnails, play/ (track-scene, track-scenery, dyno-scene)
+  ui/                      shell, top-bar, studio-search, compass, inspector, inspection-overlay, camera-focus, part-card-grid, part-icons, tech-sheet, dyno-room, dyno-chart, drive-hud, dom, random-seed (semente nova do "Aleatório")
 tests/                     *.test.ts (node --test via tsx)
 ```
 
