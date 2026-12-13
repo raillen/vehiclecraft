@@ -31,7 +31,7 @@ src/
     registry.ts            único ponto que liga descritor de modelo e gerador
   export/                  glb (com texturas), serialize
   agent/commands.ts        handlers dos comandos (sessão transacional, undo/redo)
-  rendering/               material-factory, mesh-adapter, viewport, thumbnails, play/ (track-scene, dyno-scene)
+  rendering/               material-factory, mesh-adapter, viewport, thumbnails, play/ (track-scene, track-scenery, dyno-scene)
   ui/                      shell, top-bar, studio-search, compass, inspector, inspection-overlay, camera-focus, part-card-grid, part-icons, tech-sheet, dyno-room, dyno-chart, drive-hud, dom, random-seed (semente nova do "Aleatório")
 tests/                     *.test.ts (node --test via tsx)
 ```
