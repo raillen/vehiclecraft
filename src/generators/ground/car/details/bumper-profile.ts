@@ -2,6 +2,7 @@
 import type { CarLayout } from '../../../../model/families/ground/car';
 import type { SweepFrame } from '../../../shared/sweep';
 import { bumperBaseY, bumperHeightFor, halfWidthAt } from '../sections';
+import { isClassicEra } from '../../../../model/families/ground/car/archetypes';
 
 /** Reference bumper height (meters) the sculpted profiles below were drawn for; real heights scale them. */
 export const BUMPER_PROFILE_HEIGHT = 0.18;
@@ -13,7 +14,7 @@ export function bumperProfile(layout: CarLayout, end: 1 | -1): readonly (readonl
 
 function referenceBumperProfile(layout: CarLayout, end: 1 | -1): readonly (readonly [number, number])[] {
   const h = BUMPER_PROFILE_HEIGHT;
-  if (layout.era === 'eighties') {
+  if (isClassicEra(layout.era)) {
     // Classic bold proud impact bumper with broad flat face and crisp top/bottom chamfers
     const p = end === 1 ? 0.024 : 0.022;
     return [

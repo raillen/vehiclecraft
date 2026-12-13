@@ -101,13 +101,15 @@ Implementados em `tests/physics-mass.test.ts` (derivação, aviso, presets) e `t
 
 > **Corrigido na revisão da Fase 1 (12/12/2026):** dois presets saíam da faixa: `car.eletrico-urbano` (1.420 kg contra 850–1.350 kg) e `car.picape-trabalho` (1.269 kg contra 1.600–2.700 kg). O erro era da faixa, não do preset: citadinos elétricos reais pesam de 1,3 a 1,55 t, e a picape compacta (classe Strada/Saveiro) de 1,1 a 1,25 t. As faixas passaram a hatch urbano 850–1.550 kg e picape 1.050–2.700 kg, ainda `design-range` (lacuna 1); os 20 presets cabem na própria classe, sem exceção no teste.
 
+> **Corrigido ao trazer a `main` (13/12/2026):** os presets clássicos do PR #5 trouxeram o Mini clássico (sedã de 3,05 m, ~620 kg no carro real), que caía na classe Sedã (1.150–1.850 kg). Duas mudanças, ainda `design-range`: para a massa, uma sedã com menos de 4 m conta como **Hatch urbano** (mesmo limite de comprimento do classificador de proporções), e o piso do Hatch urbano desce para **550 kg** (citadinos clássicos: Mini 1959 ~620 kg, Fiat 500 1957 ~500 kg). Os 29 presets cabem na própria classe.
+
 ## Decisões da Fase 1
 
 - **Classe de massa = segmento de proporção.** A família reaproveita `classifyProportionSegment` (`ground/car/proportions.ts`, extraído de `index.ts` sem mudar o comportamento); cockpit aberto conta como cupê esportivo (`shortcut: trocar se surgir classe roadster`). Tabela por classe em `ground/car/physics.ts`, tudo `design-range`:
 
 | Classe | Densidade (kg/m³) | Fração da altura do CG | Faixa de massa (kg) |
 | --- | --- | --- | --- |
-| Hatch urbano | 90 | 0,29 | 850–1.550 |
+| Hatch urbano | 90 | 0,29 | 550–1.550 |
 | Hatch | 100 | 0,29 | 1.000–1.650 |
 | Sedã | 103 | 0,29 | 1.150–1.850 |
 | Perua | 104 | 0,29 | 1.250–1.950 |

@@ -1,13 +1,13 @@
 // The typed sockets the car offers to its composed modules (axles, lamps, exhausts, ports, engine bay, seats).
 import type { SocketKind, SocketRecord, VectorTuple } from '../../../model/assets/contract';
-import { CAR_FAMILY_ID as OWNER, CAR_MAX_STEER_DEGREES, FRONT_SEAT_AHEAD_OF_B_PILLAR, SHUT_LINE_GAP_METERS, type CarLayout } from '../../../model/families/ground/car';
+import { CAR_FAMILY_ID as OWNER, CAR_MAX_STEER_DEGREES, FRONT_SEAT_AHEAD_OF_B_PILLAR, rearBenchMeetsWheelArch, SHUT_LINE_GAP_METERS, WHEEL_TUB_CABIN_CLEARANCE, type CarLayout } from '../../../model/families/ground/car';
 import { tailLampProfile, type LampSocket } from '../../../model/modules/lights';
 import type { ChargePortSocket, EngineBaySocket, ExhaustSocket, FuelPortSocket } from '../../../model/modules/powertrain';
 import { seatFloorUnderRoof, type SeatSocket } from '../../../model/modules/seating';
 import type { AxleSocket } from '../../../model/modules/wheel-set';
 import type { ModuleBuildOutput } from '../../shared/build-context';
-import { BUMPER_BOTTOM_OFFSET, bumperHeightFor, BUMPER_PROUD, computeFascia, PLATE_HEIGHT, popupPocketMount, rearPlateY as rearPlateHeight } from './details';
-import { bedWallAt, bumperTopY, greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth, underbodyRiseAt } from './sections';
+import { BUMPER_BOTTOM_OFFSET, bumperHeightFor, BUMPER_PROUD, computeFascia, PLATE_HEIGHT, pontoonLampPose, popupPocketMount, rearPlateY as rearPlateHeight } from './details';
+import { bedWallAt, bumperTopY, cabinTopAt, greenhouseSideX, halfWidthAt, lowerTopAt, rearPortalHalfWidth, rearTaillampMaxWidth, underbodyRiseAt } from './sections';
 
 export interface CarSockets {
   readonly axles: readonly AxleSocket[];
@@ -27,6 +27,12 @@ const REAR_BAR_ZONE_HEIGHT = 0.028;
 const REAR_BAR_PLATE_GAP = 0.03;
 /** The bar stops this far inside the lid's edge so its opening never touches the shut line, meters. */
 const REAR_BAR_EDGE_CLEARANCE = 0.012;
+/** Round headlamp and small upright taillamp that sit on pontoon fenders (Beetle, ADR-20). */
+const PONTOON_HEADLAMP_SIZE = 0.17;
+/** How far behind the bench origin its reclined backrest and headrest reach, meters. */
+const REAR_BACKREST_REACH = 0.32;
+const PONTOON_TAILLAMP_WIDTH = 0.08;
+const PONTOON_TAILLAMP_HEIGHT = 0.13;
 
 interface RearBarPlan {
   /** Height of the bar's center line (also the corner units' center). */
@@ -62,16 +68,25 @@ export function offerSockets(layout: CarLayout, tumblehome: number, roofType = '
   const fogY = layout.yFloor + BUMPER_BOTTOM_OFFSET + bumperHeightFor(layout, 1) * 0.36;
   const lamps: LampSocket[] = [];
   for (const [side, sign] of [['left', 1], ['right', -1]] as const) {
-    lamps.push({
-      id: `lamp.head.${side}`, role: 'headlamp', side,
-      position: [sign * fascia.lampCenterX, fascia.lampCenterY, fascia.lampCenterZ],
-      normal: [sign * fascia.lampNormal[0], 0.02, fascia.lampNormal[1]],
-      up: [0, 1, 0],
-      maxWidth: fascia.lampMaxWidth, maxHeight: fascia.lampMaxHeight,
-      flush: true,
-      ...(layout.noseShape === 'wedge' || layout.noseShape === 'rounded' ? { retract: popupPocketMount(layout, sign) } : {}),
-    });
-    if (layout.bed) {
+    if (layout.fenderStyle === 'pontoon') {
+      // Pontoon fenders carry their lamps proud on top (ADR-20), so neither unit cuts the body.
+      const head = pontoonLampPose(layout, 'front', sign);
+      lamps.push({ id: `lamp.head.${side}`, role: 'headlamp', side, ...head, up: [0, 1, 0], maxWidth: PONTOON_HEADLAMP_SIZE, maxHeight: PONTOON_HEADLAMP_SIZE, flush: false });
+    } else {
+      lamps.push({
+        id: `lamp.head.${side}`, role: 'headlamp', side,
+        position: [sign * fascia.lampCenterX, fascia.lampCenterY, fascia.lampCenterZ],
+        normal: [sign * fascia.lampNormal[0], 0.02, fascia.lampNormal[1]],
+        up: [0, 1, 0],
+        maxWidth: fascia.lampMaxWidth, maxHeight: fascia.lampMaxHeight,
+        flush: true,
+        ...(layout.noseShape === 'wedge' || layout.noseShape === 'rounded' ? { retract: popupPocketMount(layout, sign) } : {}),
+      });
+    }
+    if (layout.fenderStyle === 'pontoon') {
+      const tail = pontoonLampPose(layout, 'rear', sign);
+      lamps.push({ id: `lamp.tail.${side}`, role: 'taillamp', side, ...tail, up: [0, 1, 0], maxWidth: PONTOON_TAILLAMP_WIDTH, maxHeight: PONTOON_TAILLAMP_HEIGHT, flush: false });
+    } else if (layout.bed) {
       const wall = bedWallAt(layout, layout.zTail);
       lamps.push({
         id: `lamp.tail.${side}`, role: 'taillamp', side,
@@ -157,7 +172,12 @@ export function offerSockets(layout: CarLayout, tumblehome: number, roofType = '
   // Open convertibles keep the stowed top behind the front seats (two side doors only, roofAvailable): no rear row.
   const isRoadsterTonneau = roofType === 'convertible-open';
   if (!isMonoposto && !isRoadsterTonneau && rearZ - 0.3 > cabinRear && !(layout.bed && layout.sideDoorCount === 2)) {
-    seats.push({ id: 'seat.rear', row: 'rear', origin: [0, floorY, rearZ], forward: [0, 0, 1], width: (greenhouseSideX(layout, tumblehome, layout.yBelt) - 0.11) * 2, depth: 0.5, maxHeight: seatHeight - 0.03 });
+    const cabinHalf = greenhouseSideX(layout, tumblehome, layout.yBelt) - 0.11;
+    // A bench that leans into the rear arches sits between the wheel tubs, like the rear seat of a real coupé.
+    const benchHalf = rearBenchMeetsWheelArch(layout, floorY, rearZ) ? Math.min(cabinHalf, layout.wheelInnerFaceX - WHEEL_TUB_CABIN_CLEARANCE) : cabinHalf;
+    // A short cabin (Mini, ADR-20) brings the rear glass over the bench: the headrest stays under the roof above the backrest.
+    const roofOverBackrest = cabinTopAt(layout, rearZ - REAR_BACKREST_REACH) - floorY - 0.07;
+    seats.push({ id: 'seat.rear', row: 'rear', origin: [0, floorY, rearZ], forward: [0, 0, 1], width: benchHalf * 2, depth: 0.5, maxHeight: Math.min(seatHeight - 0.03, roofOverBackrest) });
   }
 
   return {

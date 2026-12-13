@@ -32,7 +32,7 @@ import {
   type AxleSuspension,
 } from '../../../physics/suspension';
 import { CAR_MAX_STEER_DEGREES, computeCarLayout, type CarLayout } from './layout';
-import { classifyProportionSegment, type ProportionSegment } from './proportions';
+import { CITY_CAR_MAX_LENGTH_METERS, classifyProportionSegment, type ProportionSegment } from './proportions';
 
 const WHEELS_PER_AXLE = 2;
 
@@ -45,7 +45,7 @@ interface CarMassClass {
 }
 
 export const CAR_MASS_CLASSES: Readonly<Record<ProportionSegment, CarMassClass>> = {
-  'hatch-city': { label: 'Hatch urbano', densityKilogramsPerCubicMeter: 90, centerOfMassHeightFraction: 0.29, massRangeKilograms: [850, 1550] },
+  'hatch-city': { label: 'Hatch urbano', densityKilogramsPerCubicMeter: 90, centerOfMassHeightFraction: 0.29, massRangeKilograms: [550, 1550] },
   hatch: { label: 'Hatch', densityKilogramsPerCubicMeter: 100, centerOfMassHeightFraction: 0.29, massRangeKilograms: [1000, 1650] },
   sedan: { label: 'Sedã', densityKilogramsPerCubicMeter: 103, centerOfMassHeightFraction: 0.29, massRangeKilograms: [1150, 1850] },
   wagon: { label: 'Perua', densityKilogramsPerCubicMeter: 104, centerOfMassHeightFraction: 0.29, massRangeKilograms: [1250, 1950] },
@@ -65,7 +65,9 @@ export interface CarMassProperties {
 
 export function deriveCarMassProperties(parameters: ParameterRecord, layout: CarLayout = computeCarLayout(parameters)): CarMassProperties {
   // shortcut: cockpit aberto conta como cupê esportivo, trocar se surgir classe roadster.
-  const massClass = classifyProportionSegment(parameters) ?? 'coupe-sport';
+  const segment = classifyProportionSegment(parameters) ?? 'coupe-sport';
+  // Uma sedã de menos de 4 m (Mini clássico) pesa como citadino, não como sedã média.
+  const massClass = segment === 'sedan' && readNumber(parameters, 'car.lengthMeters') < CITY_CAR_MAX_LENGTH_METERS ? 'hatch-city' : segment;
   const classTable = CAR_MASS_CLASSES[massClass];
   const heightMeters = readNumber(parameters, 'car.heightMeters');
   const groundClearanceMeters = readNumber(parameters, 'car.groundClearanceMeters');

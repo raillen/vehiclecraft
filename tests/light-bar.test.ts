@@ -422,7 +422,7 @@ describe('light bar — every body, LOD, lamp shape and width', () => {
         const validation = car.validateRecipe(asked);
         if (!validation.normalizedRecipe) {
           assert.ok(validation.diagnostics.some((d) => d.code === 'PARAM_TOGGLE_UNAVAILABLE'), `${preset.id}: refused for the wrong reason`);
-          assert.ok(['car.tuner-rx7', 'car.formula-1', 'car.pioneiro-1900'].includes(preset.id), `${preset.id} should accept the bar`);
+          assert.ok(['car.tuner-rx7', 'car.formula-1', 'car.pioneiro-1900', 'car.fusca'].includes(preset.id), `${preset.id} should accept the bar`);
           continue;
         }
         const asset = car.generate(validation.normalizedRecipe, validation.diagnostics);

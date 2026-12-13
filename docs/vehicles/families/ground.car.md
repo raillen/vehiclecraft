@@ -19,8 +19,19 @@ Fora do escopo do v2: suspensão visível (sem geometria na v1), limpadores, cap
 | Fiat Uno (1ª geração, 1983) | 3645–3689 mm | 1549–1562 mm | 1405–1422 mm | 2362 mm | [Wikipedia: Fiat Uno](https://en.wikipedia.org/wiki/Fiat_Uno) |
 | Renault Kwid | 3679–3740 mm | 1579 mm | 1478 mm | 2422 mm; vão livre 180 mm | [Wikipedia: Renault Kwid](https://en.wikipedia.org/wiki/Renault_Kwid) |
 | Volkswagen Golf Mk7 (hatch) | 4255–4280 mm | 1791–1799 mm | 1435–1514 mm | 2619–2637 mm | [Wikipedia: Golf Mk7](https://en.wikipedia.org/wiki/Volkswagen_Golf_Mk7) |
+| Volkswagen Fusca (Beetle) | 4079–4140 mm | 1539–1585 mm | 1500 mm | 2400–2420 mm | [Wikipedia: Volkswagen Beetle](https://en.wikipedia.org/wiki/Volkswagen_Beetle) |
+| Mini Mk1 (clássico) | 3054 mm | 1410 mm | 1346 mm | 2036 mm | [Wikipedia: Mini](https://en.wikipedia.org/wiki/Mini) |
+| Mini Hatch R50 | 3627 mm | 1689 mm | 1420 mm | 2466 mm | [Wikipedia: Mini Hatch](https://en.wikipedia.org/wiki/Mini_Hatch) |
+| Volkswagen Gol G2 ("bolinha") | 3830 mm | 1640 mm | 1420 mm | 2470 mm | [Wikipedia: Volkswagen Gol](https://en.wikipedia.org/wiki/Volkswagen_Gol) |
+| Ford Ka Mk1 | 3620–3650 mm | 1631–1695 mm | 1368–1409 mm | 2452 mm | [Wikipedia: Ford Ka](https://en.wikipedia.org/wiki/Ford_Ka) |
+| Peugeot 206 | 3835 mm | 1652 mm | 1428 mm | 2442 mm | [Wikipedia: Peugeot 206](https://en.wikipedia.org/wiki/Peugeot_206) |
+| Peugeot 205 | 3705 mm | 1562–1572 mm | 1350–1376 mm | 2420 mm | [Wikipedia: Peugeot 205](https://en.wikipedia.org/wiki/Peugeot_205) |
+| Nissan Skyline R34 GT-R | 4600 mm | 1785 mm | 1360 mm | 2665 mm | [Wikipedia: Nissan Skyline GT-R](https://en.wikipedia.org/wiki/Nissan_Skyline_GT-R) |
+| Chevrolet Opala (cupê) | 4575–4847 mm | 1758–1766 mm | 1384 mm | 2667 mm | [Wikipedia: Chevrolet Opala](https://en.wikipedia.org/wiki/Chevrolet_Opala) |
+| Mazda RX-7 FD | 4285 mm | 1760 mm | 1230 mm | 2446 mm | [Wikipedia: Mazda RX-7](https://en.wikipedia.org/wiki/Mazda_RX-7) |
+| Toyota GR Yaris | 3995 mm | 1805 mm | 1455 mm | 2560 mm | [Wikipedia: Toyota GR Yaris](https://en.wikipedia.org/wiki/Toyota_GR_Yaris) |
 
-Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m, altura 1,35–1,70 m, entre-eixos 2,20–2,75 m, vão livre 0,10–0,25 m. Defaults (3,70 × 1,62 × 1,45 m, entre-eixos 2,40 m) ficam entre Uno e Kwid. Pneus pelo código ISO (ver [wheel-set](../modules/wheel-set.md)). Placa Mercosul 400 × 130 mm (Resolução CONTRAN 780/2019 — **a verificar** no texto oficial). Altura de faróis: ver nota de hipótese em [lights](../modules/lights.md).
+Consequências para os limites: comprimento 2,90–5,20 m, largura 1,38–1,92 m, altura 1,20–1,85 m, entre-eixos 2,00–3,20 m, vão livre 0,10–0,27 m (o Mini Mk1 e o RX-7 FD puxaram os mínimos, [ADR-20](../../decisoes/adr-20-silhuetas-classicas.md)). Defaults (3,70 × 1,62 × 1,45 m, entre-eixos 2,40 m) ficam entre Uno e Kwid. Pneus pelo código ISO (ver [wheel-set](../modules/wheel-set.md)). Placa Mercosul 400 × 130 mm (Resolução CONTRAN 780/2019 — **a verificar** no texto oficial). Altura de faróis: ver nota de hipótese em [lights](../modules/lights.md).
 
 ## 3. Anatomia em partes
 
@@ -40,27 +51,31 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 
 ### 4.1 Próprios (`car.*`)
 
-¹ Disponibilidade depende de outros campos (ADR-11): 2/4 portas só sem tampa traseira (sedã, picape); 3/5 só com tampa (hatch, perua, SUV); `kammback` só em hatch e SUV. Card indisponível aparece desabilitado com a explicação; comandos de edição aplicam `normalizeCarParameters` (2↔3, 4↔5, kammback→upright) antes de validar.
+¹ Disponibilidade depende de outros campos (ADR-11): 2/4 portas só sem tampa traseira (sedã, picape); 3/5 só com tampa (hatch, perua, SUV); `kammback` só em hatch e SUV; `fastback` só em hatch, sedã e SUV (perua e picape → `sloped`); `pontoon` só em hatch e sedã. Card indisponível aparece desabilitado com a explicação; comandos de edição aplicam `normalizeCarParameters` (2↔3, 4↔5, kammback→upright, fastback→sloped, pontoon→integrated) antes de validar.
+
+² Silhuetas clássicas do [ADR-20](../../decisoes/adr-20-silhuetas-classicas.md): fora do sorteio (peso 0 ou `randomPolicy: fixed`); em 0 / `integrated` a geometria é a de antes.
 
 | Chave | Rótulo | Tipo | Valores |
 | --- | --- | --- | --- |
 | `car.bodyStyle` | Carroceria | part | `hatch`, `sedan`, `wagon`, `suv`, `pickup` |
-| `car.era` | Época de design | part | `eighties`, `nineties`, `two-thousands`, `modern` |
+| `car.era` | Época de design | part | `sixties`², `eighties`, `nineties`, `two-thousands`, `modern` |
 | `car.doorCount` | Portas | part | `2`¹, `3`¹, `4`¹, `5`¹ |
-| `car.lengthMeters` | Comprimento | float | 3,3–5,2 m |
-| `car.widthMeters` | Largura | float | 1,5–1,92 m |
-| `car.heightMeters` | Altura | float | 1,32–1,85 m |
-| `car.wheelbaseMeters` | Entre-eixos | float | 2,2–3,2 m |
+| `car.lengthMeters` | Comprimento | float | 2,9–5,2 m |
+| `car.widthMeters` | Largura | float | 1,38–1,92 m |
+| `car.heightMeters` | Altura | float | 1,2–1,85 m |
+| `car.wheelbaseMeters` | Entre-eixos | float | 2,0–3,2 m |
 | `car.frontOverhangRatio` | Balanço dianteiro | float | 0,4–0,65 fração |
 | `car.groundClearanceMeters` | Vão livre | float | 0,1–0,27 m |
 | `car.dashToAxleMeters` | Painel ao eixo (dash-to-axle) | float | 0–0,6 m (padrão 0,32) |
 | `car.beltLineRatio` | Linha de cintura | float | 0,52–0,72 fração |
 | `car.windshieldRakeDegrees` | Inclinação do para-brisa | float | 40–68 ° |
 | `car.tumblehomeRatio` | Afinamento da cabine | float | 0–0,25 fração |
-| `car.rearShape` | Traseira | part | `upright`, `sloped`, `kammback`¹ |
+| `car.rearShape` | Traseira | part | `upright`, `sloped`, `kammback`¹, `fastback`¹ ² |
+| `car.roofArchPct` | Arco do teto | int | 0–100 % (padrão 0; 100 = teto tangente ao para-brisa e ao vidro traseiro)² |
 | `car.deckLengthMeters` | Tampa do porta-malas | float | 0,3–0,95 m |
 | `car.roofType` | Tipo de teto / capota | part | `hardtop`, `convertible-open`¹, `convertible-soft`¹, `targa`¹, `open-cockpit`¹ |
-| `car.noseShape` | Frente | part | `rounded`, `wedge`, `boxy`, `aero-formula`¹, `vintage-brass`¹ |
+| `car.noseShape` | Frente | part | `rounded`, `wedge`, `boxy`, `domed`², `aero-formula`¹, `vintage-brass`¹ |
+| `car.fenderStyle` | Para-lamas | part | `integrated`, `pontoon`¹ ² (separados com estribo, faróis sobre os para-lamas) |
 | `car.hoodStyle` | Capô | part | `stock`, `power-dome`, `twin-scoop`, `vented-tuner`, `carbon-tuner` |
 | `car.characterLine` | Linha de caráter | part | `smooth`, `crease`, `sculpted`, `channel` |
 | `car.grilleStyle` | Grade | part | `slot`, `mesh`, `closed`, `bar`, `twin-kidney`, `vintage-vertical` |
@@ -83,7 +98,7 @@ Consequências para os limites: comprimento 3,30–4,50 m, largura 1,50–1,85 m
 - Base universal: 12 chaves `base.*`, incluindo **acabamento da pintura** (brilhante, metálica, perolizada, acetinada, fosca, cromo, camaleão) e **envelopamento** (liso, faixas, faixa lateral, duas cores, degradê, fibra de carbono, camuflado) — [Fundação §1](../FOUNDATION.md), [materiais](../../materials/README.md).
 - `wheel-set` v7 (pneu fechado com talão no flange do aro; calota sempre dentro do pneu; 10 estilos de aro incluindo raios duplos, borda profunda, turbofan aero, raiados clássicos e 8 raios estilo Minilite; ISO do pneu; offset ET e pneu traseiro mais largo (stagger) com bitola traseira própria; 4 bandas de rodagem incluindo semi-slick; acabamento, profundidade do aro, cor da pinça, faixa branca), `lights` v8 (12 estilos de lanterna traseira, incluindo a barra de ponta a ponta na tampa; barra de luz dianteira `lightBarFront`; largura, altura e altura do centro do farol limitadas pela fáscia; largura da lanterna; DRL `eyebrow`, `four-point` e `light-bar`; LED fino abaixo de 75 mm; 6 formatos de farol incluindo escamoteável `popup` estilo RX-7 com bolsão recortado no bico, tampa rente e pivô `headlamps`; 12 formatos de lanterna traseira, 8 deles novos e com a barra traseira `full-bar` que cruza a tampa e abre com ela — [pesquisa](../../research/lanternas.md); DRL; neblina), `glazing` v4, `powertrain` v5 (5 layouts de escapamento incluindo quádruplo GT e canhão JDM com recessos embutidos no para-choque; posição do motor e eixo de tração, que alimentam a massa e o CG), `chassis` v1 (estrutura e ajuste de massa), `suspension` v1 (tipos dianteiro e traseiro, classe de curso, frequência de rodagem e razão de amortecimento; fonte única de esterço `CAR_MAX_STEER_DEGREES` e aviso `CAR_SUSPENSION_ARCH_CLASH`), `seating` v2 (altura do ponto H com avisos de teto e de faixa por carroceria) e v1 (incluindo banco dianteiro inteiriço `bench` para 6 lugares `3+3` em sedã, perua, SUV e picape).
 
-Total: 108 parâmetros (52 próprios + 56 herdados), medidos por `family.describe`.
+Total: 110 parâmetros (54 próprios + 56 herdados), medidos por `family.describe`.
 
 ### 4.3 Sorteio coerente (ADR-10)
 
@@ -103,6 +118,8 @@ Regras de desenho da v3 (cada uma com a origem no comentário do código):
 | Nariz em planta | quarto de elipse (`noseCornerWidth` até 50 % da meia-largura), curvatura mínima 3 cm | capturas v0.4 |
 | Seção lateral | barril: recolhe 4–5 cm até a soleira e 1,6 cm até o ombro; ombro 3–6,4 cm por época; cabine recuada do ombro (`greenhouseInset`) | capturas v0.4 |
 | Para-choque | altura por época (0,17 m anos 80 → 0,30 m atual) e faróis numa corda da planta | dossiê Apêndice B.2 |
+| Faixa pintada acima do vidro traseiro | 4 cm medidos ao longo do vidro (`REAR_HEADER_BAND`): medida no comprimento do carro, ela comia o vidro quase vertical da picape e da perua | `tests/fitment.test.ts` |
+| Vão dos pés | a caixa de roda dianteira acompanha a cava inteira, mesmo atrás da parede corta-fogo, e desce até o carpete; um painel por lado fecha o espaço entre ela e a porta, com a borda a 14 mm da lataria | `tests/fitment.test.ts` |
 | Vidro traseiro do sedã | 48° (reto) / 58° (inclinado) da vertical | dossiê Apêndice C.2 |
 | Perfil do teto | ápice (`zRoofApex`) a 46–51 % do comprimento ou logo atrás do para-brisa; queda até o vidro traseiro de 2,5–8,5 % da altura da cabine por carroceria × traseira (`ROOF_PROFILE`); filetes de Hermite C¹ | [ADR-13](../../decisoes/adr-13-perfil-lateral.md), dossiê Apêndice C.2 ⚠️ |
 | Faróis e lanternas | embutidos: `body.lower`, `body.front-face`, `body.rear-face` e `body.bumpers` recortados pelo contorno da lâmpada (corte em prisma) | revisão do mantenedor |
@@ -153,6 +170,7 @@ Antes × depois da disponibilidade: antes, conversível, capota de lona e targa 
 Geometria (código = fonte das fórmulas):
 
 - **Atrás do último banco.** Os bancos dianteiros alcançam `FRONT_SEAT_BACK_REACH` (0,47 m) atrás do centro da almofada; `frontSeatBackZ(layout)` dá esse z. A cobertura (`buildRearDeckCover`) vai de 2 cm atrás disso até a linha do porta-malas (`zCabinRearBase`), apoiada nas paredes da cintura; nada da capota recolhida, do airbox ou dos arcos passa dali para a frente. Sem banco traseiro no conversível aberto (a cobertura ocupa o lugar dele).
+- **Banco traseiro entre as caixas de roda.** `rearBenchMeetsWheelArch(layout, floorY, benchZ)` diz se o encosto alcança o arco traseiro visto de lado; se sim, o soquete `seat.rear` para a `WHEEL_TUB_CABIN_CLEARANCE` (34 mm) da face interna do pneu, no mesmo x do carpete (`tests/fitment.test.ts`).
 - **Santantônio** (dois arcos tubulares cromados) com as pernas cravadas na cobertura, 3,5 cm atrás da borda dianteira dela; os calombos (`body.special-paint`) assentam sobre a cobertura logo atrás dos encostos.
 - **Monoposto.** Cobertura do motor da cintura à cauda; airbox alto na frente (boca de admissão voltada para a frente, acima do capacete), nadadeira dorsal que sai do topo do airbox e só desce até a asa traseira (perfil da barbatana de 2008–2010: o airbox é o ponto mais alto, sem vale nem nova subida; `tests/roof-types.test.ts`).
 - **Targa.** `targaArchZ(layout)` = centro do arco, logo atrás dos encostos (e nunca atrás do fim do teto fixo); a borda traseira do painel removido é a borda dianteira do arco (estação própria no loft da cabine).
@@ -164,9 +182,12 @@ Testes: `tests/roof-types.test.ts` (disponibilidade e acoplamento, peça solta, 
 
 ## 5. Presets
 
-20 presets oficiais em `src/model/presets.ts` (o estúdio abre em `car.evo-sedan`, `INITIAL_PRESET_ID`), categorizados em `base`, `urbano`, `esportivo`, `classico`, `utilitario` e `especial`:
+29 presets oficiais em `src/model/presets.ts` (o estúdio abre em `car.evo-sedan`, `INITIAL_PRESET_ID`), categorizados em `base`, `urbano`, `esportivo`, `classico`, `utilitario` e `especial`:
 - `car.base` (Carro base), `car.evo-sedan` (Sedã esportivo, proporções do Mitsubishi Lancer Evolution X, pintura limpa; carro inicial)
 - `car.popular-classico`, `car.compacto-moderno`, `car.hot-hatch`, `car.tuner-rx7` (Tuner Pop-Up RX-7), `car.conversivel-roadster` (Roadster conversível), `car.eletrico-urbano`, `car.aventureiro`, `car.sedan-familiar`, `car.cupe-classico`, `car.perua` (Perua 6 lugares), `car.suv-urbano`, `car.picape-cabine-dupla`, `car.picape-trabalho`, `car.envelopado`, `car.formula-1` (Fórmula 1 Monoposto), `car.pioneiro-1900` (Pioneiro clássico 1900), `car.retro-ps1`, `car.abandonado`.
+- Referências reais do [ADR-20](../../decisoes/adr-20-silhuetas-classicas.md): `car.fusca` (Besouro, anos 60, frente abaulada, fastback, teto em arco 100 %, para-lamas separados), `car.mini-classico` (Mini 1959, aro 10), `car.peugeot-205`, `car.opala` (cupê anos 60), `car.gol-bolinha` (Gol G2), `car.ka-classico` (Ka 1997, arco 70 %), `car.peugeot-206`, `car.mini-moderno` (Mini 2001, teto em duas cores), `car.skyline-r34` (cupê JDM). `car.popular-classico` passou a se chamar "Popular quadrado (Uno Mille)" e `car.hot-hatch` "Hot hatch (GR Yaris)" (1,81 × 1,46 m, entre-eixos 2,56 m, arco 45 %).
+
+**Lacunas conhecidas das referências reais.** O teto do Fusca é arco de cantos, não um domo transversal; a tampa do sedã fastback já desce em domo até a cauda (13/12/2026), mas o vidro traseiro ainda ocupa a rampa inteira (o do Fusca real é uma janela pequena); os para-lamas separados não afinam nas pontas; o Ka não tem o farol oval (usa `swept`); Kombi e vans ficam para a Onda 7 (topologia de cabine avançada). Fusca, Mini clássico e moderno, Ka, 205 e 206 ficam fora das bandas modernas de proporção e são exceções declaradas em `tests/proportions.test.ts`. A carroceria pontão tem limite próprio no encontro da coroa do teto (1,35°, `tests/crown-profile.test.ts`) e a frente abaulada tem piso de 45 % para a borda do capô (`tests/design-and-migration.test.ts`); veja a [ADR-20](../../decisoes/adr-20-silhuetas-classicas.md). A frente abaulada recusa a barra de luz.
 
 **Rodas recalibradas (v16, 12/12/2026).** O validador de proporções (`CAR_PROPORTION_HEIGHT_TIRE`, altura do teto ÷ diâmetro do pneu, banda ±0,05) apontava cinco presets com pneu fora da silhueta. Diâmetro = aro × 25,4 + 2 × largura × perfil; o corpo não mudou.
 
@@ -179,6 +200,8 @@ Testes: `tests/roof-types.test.ts` (disponibilidade e acoplamento, peça solta, 
 | `car.aventureiro` | 15" 205/70 → 15" 175/70 | 668,0 → 626,0 | 2,395 → 2,556 | hatch urbano 2,5–2,6 |
 
 `car.retro-ps1` (13" 155/70, Ø 547,2 mm, 2,668) é a única exceção declarada em `tests/proportions.test.ts`: aro pequeno e carroceria alta são a estética PS1 do preset.
+
+Depois da comparação com fotos (ADR-20), o `car.tuner-rx7` virou fastback com 1,25 m de altura e voltou a 17" 235/40: com 19" a roda passava do arco (`CAR_WHEEL_TOO_TALL`). O aro do carro vai de 10" a 20" (Mini Mk1).
 
 ## 6. Pivôs, canais de luz e sockets
 
@@ -207,7 +230,7 @@ Pintura em três zonas (`lower`, `upper`, `detail`) com o acabamento e o envelop
 | --- | --- |
 | 0 | 80 000 |
 | 1 | 20 000 |
-| 2 | 10 000 |
+| 2 | 11 000 |
 
 O orçamento subiu de 36 000 / 18 000 / 9 000 para 40 000 / 20 000 / 10 000 quando os cantos da planta e a coroa do teto ganharam estações próprias (ADR-08, emenda 4): o `car.tuner-rx7` passou de 35 895 para 36 207 triângulos no LOD 0 e a barra de luz dianteira soma mais ≈ 350. Prioridade: superfície sem facetas; a contagem de polígonos não é mais a restrição. Os LODs 1 e 2 seguem mais leves que o LOD 0 em todos os presets (`tests/car.test.ts`).
 
@@ -216,6 +239,8 @@ O orçamento subiu de 36 000 / 18 000 / 9 000 para 40 000 / 20 000 / 10 000 quan
 A coroa do capô e do teto (ADR-08, emenda 5) soma de 2 550 a 4 560 triângulos no LOD 0 (+250…+540 no LOD 1, ±20 no LOD 2): o `car.tuner-rx7` foi de 36 207 para 39 553 (histórico: na época o LOD 0 era 40 000; o orçamento atual é 80 000). O que mais cresce: `hood.skin` e `hood.inner` (+700 cada no `car.base`), `body.greenhouse` e `interior.headliner` (+430 cada), `body.lower` (+280), `hatch.inner` (+220), `body.front-face` (+140, o contorno plano ganha os pontos colineares do topo).
 
 **Rodas da v16 (12/12/2026):** nenhum orçamento subiu. Triângulos LOD 0 / 1 / 2 antes → depois da recalibração: `car.tuner-rx7` 47 473 / 18 491 / 8 813 → 47 357 / 18 521 / 8 837; `car.conversivel-roadster` 50 876 / 16 416 / 7 955 → 50 810 / 16 370 / 7 937; `car.cupe-classico` 49 645 / 17 172 / 7 344 → 49 731 / 17 216 / 7 291; `car.eletrico-urbano` 44 104 / 16 121 / 8 179 → 43 976 / 16 099 / 8 179; `car.aventureiro` 46 058 / 18 249 / 8 520 → 46 655 / 18 327 / 8 546. O maior uso (menor folga) é o do LOD 1 do `car.tuner-rx7` (18 521 de 20 000, 92,6 %) e o do LOD 2 (8 837 de 10 000, 88,4 %); o maior LOD 0 é o do `car.conversivel-roadster` (50 810 de 80 000).
+
+**Silhuetas clássicas (13/12/2026, ADR-20):** o LOD 2 subiu de 10 000 para 11 000 triângulos. O `car.fusca` passou o limite por 3 triângulos (10 003): os para-lamas separados e os estribos somam peças que um corpo integrado não tem. Triângulos LOD 0 / 1 / 2 do Fusca: 51 491 / 19 395 / 10 003; com a tampa em domo, 50 857 / 19 375 / 9 961. O LOD 1 do Fusca é o de menor folga (19 375 de 20 000, 97 %), e o maior LOD 0 é o do `car.evo-sedan` (55 169 de 80 000).
 
 ## 9. Critérios de aceite
 
@@ -226,7 +251,9 @@ A coroa do capô e do teto (ADR-08, emenda 5) soma de 2 550 a 4 560 triângulos 
 - [x] Pose (`pose.set`) não altera receita nem histórico e descarta pivôs que deixam de existir.
 - [x] Verificação visual WebGL (Chrome + SwiftShader): carrocerias fechadas e abertas sem vãos no cofre ou no porta-malas, conversível, F1, RX-7 pop-up e pioneiro 1900.
 - [x] v0.4: proporções do dossiê testadas em `tests/design-and-migration.test.ts` (cowl, borda do capô, nariz em planta e em perfil) e capturas antes/depois de hatch, sedã, SUV e cabine.
-- [x] Altura/pneu dentro da banda do segmento em todos os presets, exceto `car.retro-ps1` (exceção declarada em `tests/proportions.test.ts`): rodas de cinco presets recalibradas na v16 (12/12/2026). Pendente: conferir o visual em WebGL.
+- [x] Altura/pneu dentro da banda do segmento em todos os presets, exceto `car.retro-ps1` (exceção declarada em `tests/proportions.test.ts`): rodas de cinco presets recalibradas na v16 e conferidas em WebGL (12/12/2026).
+- [x] Do banco do motorista, abaixo da linha de cintura, nenhum preset mostra roda nem fundo (`tests/fitment.test.ts`, "footwell seen from the driver seat").
+- [x] Vidro traseiro com pelo menos metade da altura da cabine acima do painel vertical, em todos os presets com vidro traseiro (`tests/fitment.test.ts`).
 - [ ] Janelas laterais fixas (quarter) ainda ficam sobre pintura, sem furo.
 - [ ] Revisão estética do mantenedor.
 

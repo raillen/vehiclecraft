@@ -24,6 +24,7 @@ Registro canônico das decisões difíceis de reverter. O código e as fichas ci
 | [ADR-17](adr-17-movimento-raiz.md) | Reprodução de clipes com loop, movimento do veículo inteiro (`drive`) e câmera que acompanha | provisória | trajetória não circular, movimento fora do chão ou combinação de clipes |
 | [ADR-18](adr-18-modo-dirigir.md) | Modo Dirigir: circuito traçado do desenho, física arcade pura, lombadas e câmera de perseguição com mola | provisória; estendida pelo [ADR-21](adr-21-fisica-por-carro.md) | várias pistas, adversários, desempenho por carro, toque/gamepad |
 | [ADR-19](adr-19-retrovisores-macanetas.md) | Retrovisores e maçanetas no estilo DrivAerNet (grupos C e F): pose da cabeça e da maçaneta sobre a pele real | aceita | maçaneta embutida ou retrovisor por câmera |
+| [ADR-20](adr-20-silhuetas-classicas.md) | Silhuetas clássicas: arco do teto, fastback, anos 60, frente abaulada e para-lamas separados com estribo | provisória | topologia de van/furgão ou arco por carroceria |
 | [ADR-21](adr-21-fisica-por-carro.md) | Física por carro: peso, suspensão, tração e motor derivados da receita (arcade, sem biblioteca) | provisória (caminho A confirmado pelo mantenedor em 12/12/2026) | o jogo pedir simulação fiel, colisão com massa, ou lacunas de dados sem fonte |
 
 ## Quando criar um ADR

@@ -7,7 +7,7 @@
 //   KHR_materials_ior so a consumer gets the right Fresnel reflectance (no KHR_materials_volume: the panes are
 //   thin-walled and blend, not transmit).
 import { encodePngRgba } from '../core/encoding/png';
-import { bakeMaterialMaps, createTextureBakeInput, textureCacheKey, type TextureImage } from '../core/materials/texture-recipes';
+import { bakeMaterialMaps, createTextureBakeInput, textureCacheKey, type TextureBakeInput, type TextureImage } from '../core/materials/texture-recipes';
 import { getStyleDescriptor, textureIor, type AssetPart, type AssetResult, type NamedPivot, type VectorTuple } from '../model/assets/contract';
 
 const GLB_MAGIC = 0x46546c67;
@@ -15,6 +15,12 @@ const CHUNK_JSON = 0x4e4f534a;
 const CHUNK_BIN = 0x004e4942;
 const ARRAY_BUFFER = 34962;
 const ELEMENT_ARRAY_BUFFER = 34963;
+
+/** glTF texture indices of one baked input; flat materials carry only the color and keep their PBR factors. */
+interface BakedTextures {
+  readonly baseColor: number;
+  readonly surface: { readonly metallicRoughness: number; readonly normal: number } | null;
+}
 
 function srgbToLinear(channel: number): number {
   return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
@@ -54,7 +60,7 @@ export function exportAssetToGlb(asset: AssetResult): Uint8Array {
   const materialIndex = new Map<string, number>();
   const images: Record<string, unknown>[] = [];
   const textures: Record<string, unknown>[] = [];
-  const textureIndex = new Map<string, number>();
+  const bakedTextures = new Map<string, BakedTextures>();
   const meshes: Record<string, unknown>[] = [];
   const nodes: Record<string, unknown>[] = [];
   const extensionsUsed = new Set<string>();
@@ -73,13 +79,24 @@ export function exportAssetToGlb(asset: AssetResult): Uint8Array {
   const appendTyped = (array: Float32Array | Uint32Array, target?: number): number =>
     appendBytes(new Uint8Array(array.buffer, array.byteOffset, array.byteLength), target);
 
-  const imageTexture = (key: string, image: TextureImage): number => {
-    const existing = textureIndex.get(key);
-    if (existing !== undefined) return existing;
+  const addTexture = (image: TextureImage): number => {
     images.push({ bufferView: appendBytes(encodePngRgba(image.width, image.height, image.data)), mimeType: 'image/png' });
     textures.push({ source: images.length - 1, sampler: 0 });
-    textureIndex.set(key, textures.length - 1);
     return textures.length - 1;
+  };
+
+  /** Bakes and embeds each distinct input once; materials that differ only in slot or factors share its textures. */
+  const bakedTexturesFor = (input: TextureBakeInput): BakedTextures => {
+    const key = textureCacheKey(input);
+    const existing = bakedTextures.get(key);
+    if (existing) return existing;
+    const maps = bakeMaterialMaps(input);
+    const baked: BakedTextures = {
+      baseColor: addTexture(maps.baseColor),
+      surface: input.recipe === 'flat' ? null : { metallicRoughness: addTexture(maps.metallicRoughness), normal: addTexture(maps.normal) },
+    };
+    bakedTextures.set(key, baked);
+    return baked;
   };
 
   const materialFor = (part: AssetPart): number => {
@@ -87,20 +104,17 @@ export function exportAssetToGlb(asset: AssetResult): Uint8Array {
     const existing = materialIndex.get(key);
     if (existing !== undefined) return existing;
     const m = part.material;
-    const input = createTextureBakeInput(m, asset.recipe.style);
-    const bakeKey = textureCacheKey(input);
-    const maps = bakeMaterialMaps(input);
-    const detailed = m.texture !== 'flat';
+    const { baseColor, surface } = bakedTexturesFor(createTextureBakeInput(m, asset.recipe.style));
     const entry: Record<string, unknown> = {
       name: `${part.materialSlot}_${m.preset}`,
       pbrMetallicRoughness: {
         baseColorFactor: [1, 1, 1, m.opacity],
-        baseColorTexture: { index: imageTexture(`${bakeKey}:base`, maps.baseColor) },
-        metallicFactor: detailed ? 1 : m.metalness,
-        roughnessFactor: detailed ? 1 : m.roughness,
-        ...(detailed ? { metallicRoughnessTexture: { index: imageTexture(`${bakeKey}:mr`, maps.metallicRoughness) } } : {}),
+        baseColorTexture: { index: baseColor },
+        metallicFactor: surface ? 1 : m.metalness,
+        roughnessFactor: surface ? 1 : m.roughness,
+        ...(surface ? { metallicRoughnessTexture: { index: surface.metallicRoughness } } : {}),
       },
-      ...(detailed ? { normalTexture: { index: imageTexture(`${bakeKey}:normal`, maps.normal), scale: 1 } } : {}),
+      ...(surface ? { normalTexture: { index: surface.normal, scale: 1 } } : {}),
       emissiveFactor: m.emissiveIntensity > 0 ? hexToLinear(m.emissiveColor) : [0, 0, 0],
       extras: { preset: m.preset, texture: m.texture, textureVariant: m.textureVariant, paint: m.paint },
     };

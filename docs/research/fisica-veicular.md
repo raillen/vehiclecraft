@@ -236,7 +236,7 @@ Os [7 repositórios de física avaliados](referencias-fisica-externas.md) **não
 
 | # | Lacuna | Impacto | Como destravar | Dono | Faixa provisória (`design-range`) |
 |---|---|---|---|---|---|
-| 1 | Massa por carro/classe (e por tipo de chassi/powertrain) | rigidez, transferência de carga, aceleração | Tabela de 10–20 carros com massa de fabricante, cruzada com a tabela de âncoras | Mantenedor aprova a fonte | 800–1780 kg (Fase 1: faixas por classe de 850 a 2.700 kg em `CAR_MASS_CLASSES`, ainda `design-range`) |
+| 1 | Massa por carro/classe (e por tipo de chassi/powertrain) | rigidez, transferência de carga, aceleração | Tabela de 10–20 carros com massa de fabricante, cruzada com a tabela de âncoras | Mantenedor aprova a fonte | 800–1780 kg (Fase 1: faixas por classe de 550 a 2.700 kg em `CAR_MASS_CLASSES`, ainda `design-range`) |
 | 2 | Altura do CG por classe | transferência de carga, rolagem | Fonte externa, ou regra derivada de `H` e da altura livre ❓ | Fase 1 + fonte externa | 0,30–0,58 m (Fase 1: fração 0,27–0,31 da altura útil, ainda `design-range`; SUV e picape passam de 0,58 m, ver [PHYSICS_PLAN](../PHYSICS_PLAN.md#fase-1--massa-cg-e-distribuição)) |
 | 3 | μ por padrão de banda e Crr | aderência e resistência | Fonte externa; manter padrão ajustável | Fonte externa; mantenedor aprova | μ 1,0–1,15; Crr 0,012–0,015 (só `street`) |
 | 4 | Potência/torque/rotação por motor | aceleração, velocidade final | Fichas de fabricante por classe de motor | Fichas de fabricante | — |

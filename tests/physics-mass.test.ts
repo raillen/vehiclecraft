@@ -243,7 +243,7 @@ describe('chassis.structure', () => {
 });
 
 describe('CAR_MASS_OUT_OF_CLASS', () => {
-  // A tall hatch-city electric with +15 % trim: about 1576 kg against 850–1550 kg.
+  // A tall hatch-city electric with +15 % trim: about 1576 kg against 550–1550 kg.
   const heavy = { 'powertrain.type': 'electric', 'chassis.massTrimPercent': 15, 'car.heightMeters': 1.6 } as const;
 
   it('warns, with a message, hint, path and related paths in Portuguese, when the mass passes the class range', () => {
@@ -251,7 +251,7 @@ describe('CAR_MASS_OUT_OF_CLASS', () => {
     assert.ok(warning);
     assert.equal(warning.severity, 'warning');
     assert.equal(warning.path, 'parameters.chassis.massTrimPercent');
-    assert.match(warning.message, /^Massa estimada de 1\.\d{3} kg passa da faixa de Hatch urbano \(850–1\.550 kg\)\.$/);
+    assert.match(warning.message, /^Massa estimada de 1\.\d{3} kg passa da faixa de Hatch urbano \(550–1\.550 kg\)\.$/);
     assert.match(warning.hint ?? '', /provisórias/);
     for (const path of ['chassis.massTrimPercent', 'chassis.structure', 'powertrain.type', 'car.lengthMeters', 'car.widthMeters', 'car.heightMeters']) {
       assert.ok(warning.relatedPaths?.includes(path), path);

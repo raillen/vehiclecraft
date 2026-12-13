@@ -5,12 +5,13 @@ import type { AddPartInput } from '../../../shared/assembly';
 import { createMaterial, createPaintMaterial } from '../../../shared/build-context';
 import { buildGrille, computeFascia } from '../details';
 import type { CarFeatureBuilder } from './types';
+import { isClassicEra } from '../../../../model/families/ground/car/archetypes';
 
 export const buildGrilleFeature: CarFeatureBuilder = ({ build: context, layout, materials, seed, paintSeed }) => {
   const { glossBlack, brightChrome } = materials;
   const grilleStyle = readString(context.parameters, 'car.grilleStyle');
   const grille = buildGrille(layout, computeFascia(layout), grilleStyle, context.lod);
-  const grilleFrameMat = grilleStyle === 'vintage-vertical' || layout.era === 'eighties' || layout.era === 'two-thousands' ? brightChrome : glossBlack;
+  const grilleFrameMat = grilleStyle === 'vintage-vertical' || isClassicEra(layout.era) || layout.era === 'two-thousands' ? brightChrome : glossBlack;
   const parts: AddPartInput[] = [];
   parts.push({ partId: 'grille.frame', label: 'Moldura da grade', ownerModule: OWNER, tags: ['grille'], materialSlot: 'grille-frame', material: grilleFrameMat, mesh: grille.frame });
   parts.push({

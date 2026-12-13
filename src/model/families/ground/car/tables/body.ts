@@ -11,6 +11,7 @@ import type { NoseShape, RearShape } from './types';
  */
 export const NOSE_CORNER_RADIUS: Readonly<Record<NoseShape, number>> = {
   rounded: 0.36,
+  domed: 0.42,
   wedge: 0.3,
   boxy: 0.11,
   'aero-formula': 0.19,
@@ -23,6 +24,7 @@ export const NOSE_CORNER_RADIUS: Readonly<Record<NoseShape, number>> = {
  */
 export const NOSE_CORNER_WIDTH_FRACTION: Readonly<Record<NoseShape, number>> = {
   rounded: 0.5,
+  domed: 0.55,
   wedge: 0.46,
   boxy: 0.13,
   'aero-formula': 0.28,
@@ -36,6 +38,7 @@ export const NOSE_CORNER_WIDTH_FRACTION: Readonly<Record<NoseShape, number>> = {
  */
 export const HOOD_DROP_FRACTION: Readonly<Record<NoseShape, number>> = {
   rounded: 0.07,
+  domed: 0.13,
   // Sports wedges still keep the nose top at ≥ 52 % of the height (coupé band of the dossier).
   wedge: 0.085,
   boxy: 0.035,
@@ -50,6 +53,7 @@ export const HOOD_DROP_FRACTION: Readonly<Record<NoseShape, number>> = {
  */
 export const NOSE_ROLL: Readonly<Record<NoseShape, number>> = {
   rounded: 0.2,
+  domed: 0.3,
   wedge: 0.24,
   boxy: 0.05,
   'aero-formula': 0.11,
@@ -59,6 +63,7 @@ export const NOSE_ROLL: Readonly<Record<NoseShape, number>> = {
 /** Vertical drop (meters) of the nose roll, before the era scale and the fascia-height cap. */
 export const NOSE_ROLL_DROP: Readonly<Record<NoseShape, number>> = {
   rounded: 0.15,
+  domed: 0.2,
   wedge: 0.12,
   boxy: 0.045,
   'aero-formula': 0.08,
@@ -68,6 +73,7 @@ export const NOSE_ROLL_DROP: Readonly<Record<NoseShape, number>> = {
 /** Reach (meters, before the era scale) of the roll under the chin of the fascia. */
 export const CHIN_ROLL: Readonly<Record<NoseShape, number>> = {
   rounded: 0.105,
+  domed: 0.11,
   wedge: 0.085,
   boxy: 0.04,
   'aero-formula': 0.06,
@@ -80,6 +86,7 @@ export const CHIN_ROLL: Readonly<Record<NoseShape, number>> = {
  */
 export const NOSE_TAPER: Readonly<Record<NoseShape, number>> = {
   rounded: 0.034,
+  domed: 0.05,
   wedge: 0.052,
   boxy: 0.012,
   'aero-formula': 0.24,
@@ -91,6 +98,7 @@ export const NOSE_TAPER: Readonly<Record<NoseShape, number>> = {
  * crisp 80s edges, soft 90s, taut 2000s/modern shoulders. The greenhouse sits inboard of it (see greenhouseInset).
  */
 export const ERA_SHOULDER_RADIUS: Readonly<Record<CarEra, number>> = {
+  sixties: 0.075,
   eighties: 0.03,
   nineties: 0.052,
   'two-thousands': 0.058,
@@ -99,6 +107,7 @@ export const ERA_SHOULDER_RADIUS: Readonly<Record<CarEra, number>> = {
 
 /** Era multiplier (unitless) of the plan-view nose corner radius and width: 80s noses are nearly square. */
 export const ERA_CORNER_SCALE: Readonly<Record<CarEra, number>> = {
+  sixties: 1.05,
   eighties: 0.45,
   nineties: 0.8,
   'two-thousands': 0.95,
@@ -107,6 +116,7 @@ export const ERA_CORNER_SCALE: Readonly<Record<CarEra, number>> = {
 
 /** Era multiplier (unitless) of the side-view roll of the nose and tail (reach, drop and chin). */
 export const ERA_ROLL_SCALE: Readonly<Record<CarEra, number>> = {
+  sixties: 1.1,
   eighties: 0.62,
   nineties: 1.0,
   'two-thousands': 0.95,
@@ -118,6 +128,7 @@ export const ERA_ROLL_SCALE: Readonly<Record<CarEra, number>> = {
  * the sum is capped by MAX_CREASE_METERS. `null` keeps the crease the parameter asked for (90s surfaces stay as drawn).
  */
 export const ERA_CREASE: Readonly<Record<CarEra, { readonly floor: number; readonly extra: number } | null>> = {
+  sixties: null,
   eighties: { floor: 0.005, extra: 0 },
   nineties: null,
   'two-thousands': { floor: 0.004, extra: 0 },
@@ -129,6 +140,7 @@ export const ERA_CREASE: Readonly<Record<CarEra, { readonly floor: number; reado
  * classics and pickups use BELT_RISE_BOXY instead (the eighties row equals it, since every 80s car is a boxy classic).
  */
 export const ERA_BELT_RISE: Readonly<Record<CarEra, number>> = {
+  sixties: 0,
   eighties: 0.005,
   nineties: 0.024,
   'two-thousands': 0.04,
@@ -144,15 +156,22 @@ export const BELT_RISE_BOXY = 0.005;
  * fastback and stole ~0,2 m of roof (dossier Apêndice C.2).
  */
 export const REAR_ANGLES: Readonly<Record<CarBodyStyle, Readonly<Record<RearShape, readonly [number, number]>>>> = {
-  hatch: { upright: [14, 0], sloped: [46, 0], kammback: [36, 0.28] },
-  wagon: { upright: [9, 0], sloped: [24, 0], kammback: [9, 0] },
-  suv: { upright: [11, 0], sloped: [32, 0], kammback: [26, 0.24] },
-  sedan: { upright: [48, 0], sloped: [58, 0], kammback: [48, 0] },
-  pickup: { upright: [5, 0], sloped: [5, 0], kammback: [5, 0] },
+  hatch: { upright: [14, 0], sloped: [46, 0], kammback: [36, 0.28], fastback: [66, 0] },
+  wagon: { upright: [9, 0], sloped: [24, 0], kammback: [9, 0], fastback: [24, 0] },
+  suv: { upright: [11, 0], sloped: [32, 0], kammback: [26, 0.24], fastback: [52, 0] },
+  sedan: { upright: [48, 0], sloped: [58, 0], kammback: [48, 0], fastback: [64, 0] },
+  pickup: { upright: [5, 0], sloped: [5, 0], kammback: [5, 0], fastback: [5, 0] },
 };
+
+/**
+ * How far a fastback sedan's lid falls by the tail, as a fraction of the belt height above the floor (ADR-20): the lid
+ * continues the rear glass and bends down, so the roof, the glass and the lid read as one dome (the Beetle's engine lid).
+ */
+export const FASTBACK_SEDAN_LID_DROP_RATIO = 0.5;
 
 /** Era multiplier (unitless) of the sill radius: 80s sills are crisp. */
 export const ERA_SILL_RADIUS_SCALE: Readonly<Record<CarEra, number>> = {
+  sixties: 1.1,
   eighties: 0.72,
   nineties: 1,
   'two-thousands': 1,
@@ -161,6 +180,7 @@ export const ERA_SILL_RADIUS_SCALE: Readonly<Record<CarEra, number>> = {
 
 /** Era multiplier (unitless) of the inward tuck of the lower side: boxy 80s sides stay vertical, modern ones tuck more. */
 export const ERA_TUCK_SCALE: Readonly<Record<CarEra, number>> = {
+  sixties: 1.1,
   eighties: 0.55,
   nineties: 1.0,
   'two-thousands': 1.0,

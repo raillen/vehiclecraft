@@ -13,6 +13,10 @@ const PATHS: Readonly<Record<PartIconId, string>> = {
   'rear-upright': `${CAR}M30 10v12`,
   'rear-sloped': 'M4 22h40M44 22v-5l-10-9H20l-8 7H6v7',
   'rear-kamm': 'M4 22h40M44 22v-8l-8-6H20l-8 7H6v7M44 14v8',
+  'rear-fastback': 'M4 22h40M44 22v-4L28 8h-8l-8 7H6v7',
+  'body-domed': 'M4 22h40M5 22c0-5 2-8 6-9 3-4 7-6 13-6s10 3 14 8c3 1 5 3 5 7',
+  'fender-integrated': 'M4 22h40M6 22v-6l8-2 6-6h10l8 6h4v8M10 22a4 4 0 0 1 8 0M30 22a4 4 0 0 1 8 0',
+  'fender-pontoon': 'M4 22h40M14 14h18M8 22c0-5 2-8 6-8s6 3 6 8M28 22c0-5 2-8 6-8s6 3 6 8M20 20h8',
   // Rear opening, side view: the rear face (x 34) is the lid; how it leaves the body is the icon.
   'hatch-liftgate': 'M4 22h40M6 22v-5l6-7h22M34 22v-3M34 10l9-6',
   'hatch-side': 'M4 22h40M6 22v-5l6-7h22M34 10v12M34 10l8 3v9l-8 0',
@@ -92,6 +96,7 @@ const PATHS: Readonly<Record<PartIconId, string>> = {
   'roof-cockpit': 'M4 22h40M6 22v-4l12-2 4-4h6v4l14 2v4',
   'doors-2': `${CAR}M24 10v12`,
   'doors-4': `${CAR}M20 10v12M30 10v12`,
+  'era-60s': 'M4 22h40M7 22c0-4 2-6 5-7 3-5 7-7 12-7s9 2 12 7c3 1 5 3 5 7',
   'era-80s': 'M4 22h40M6 22v-6h8l4-6h14l4 6h6v6',
   'era-90s': 'M4 22h40M6 22c0-5 3-7 8-7l6-6h12c3 0 6 3 8 6 2 1 4 3 4 7',
   'era-00s': 'M4 22h40M6 22l2-6 10-2 6-6h10l7 6 3 8',

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import { describe, it } from 'node:test';
 import { createStudioAgent, type ExportPayload } from '../src/agent/commands';
+import { zlibCompress } from '../src/core/encoding/deflate';
 import { crc32, encodePngRgba } from '../src/core/encoding/png';
+import { createMulberry32 } from '../src/core/random/prng';
 import { voronoi2D } from '../src/core/materials/noise';
 import { bakeMaterialMaps, bakeTexture, type TextureBakeInput } from '../src/core/materials/texture-recipes';
 import { exportAssetToGlb, parseGlb } from '../src/export/glb';
@@ -106,6 +108,37 @@ describe('PNG encoder', () => {
     assert.equal(view.getUint32(41 + idatLength), crc32(png, 37, 41 + idatLength));
     const raw = inflateSync(png.subarray(41, 41 + idatLength));
     assert.deepEqual([...raw.subarray(1, 13)], [...rgba.subarray(0, 12)]);
+  });
+
+  it('drops the alpha channel only when every pixel is opaque', () => {
+    const colorTypeOf = (rgba: Uint8ClampedArray): number | undefined => encodePngRgba(2, 1, rgba)[25];
+    assert.equal(colorTypeOf(Uint8ClampedArray.of(1, 2, 3, 255, 4, 5, 6, 255)), 2);
+    assert.equal(colorTypeOf(Uint8ClampedArray.of(1, 2, 3, 255, 4, 5, 6, 254)), 6);
+  });
+
+  it('compresses into streams zlib accepts, whatever the symbol statistics', () => {
+    const random = createMulberry32(7);
+    const bytes = (length: number, valueAt: (index: number) => number): Uint8Array => Uint8Array.from({ length }, (_, index) => valueAt(index));
+    // Fibonacci-weighted symbols build the deepest possible tree and force the 15-bit limit.
+    const fibonacci = [1, 1];
+    while (fibonacci.length < 26) fibonacci.push((fibonacci.at(-1) ?? 0) + (fibonacci.at(-2) ?? 0));
+    const weighted = fibonacci.flatMap((count, symbol) => new Array<number>(count).fill(symbol));
+    for (let last = weighted.length - 1; last > 0; last -= 1) {
+      const other = random.nextInt(0, last);
+      [weighted[last], weighted[other]] = [weighted[other] ?? 0, weighted[last] ?? 0];
+    }
+    const samples: Record<string, Uint8Array> = {
+      empty: new Uint8Array(0),
+      singleByte: Uint8Array.of(9),
+      noMatch: bytes(256, (index) => index),
+      flat: new Uint8Array(100_000),
+      periodic: bytes(90_000, (index) => (index % 700) % 251),
+      noise: bytes(70_000, () => random.nextInt(0, 255)),
+      deepTree: Uint8Array.from(weighted),
+    };
+    for (const [name, raw] of Object.entries(samples)) {
+      assert.deepEqual(new Uint8Array(inflateSync(zlibCompress(raw))), raw, name);
+    }
   });
 });
 

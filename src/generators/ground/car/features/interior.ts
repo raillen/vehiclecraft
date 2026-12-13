@@ -4,6 +4,7 @@ import type { AddPartInput } from '../../../shared/assembly';
 import { createMaterial, resolveSegments } from '../../../shared/build-context';
 import { buildInterior } from '../interior';
 import type { CarFeatureBuilder } from './types';
+import { isClassicEra } from '../../../../model/families/ground/car/archetypes';
 
 export const buildInteriorFeature: CarFeatureBuilder = ({ build: context, layout, tumblehome, roofType, materials, seed }) => {
   const { brushedAluminum, cabinPlastic } = materials;
@@ -19,8 +20,8 @@ export const buildInteriorFeature: CarFeatureBuilder = ({ build: context, layout
       material: createMaterial(context, {
         preset: 'plastic-trim',
         textureSeed: seed('screens'),
-        color: layout.era === 'eighties' ? '#1a221c' : '#101c2c',
-        emissiveColor: layout.era === 'eighties' ? '#d98a2b' : '#2a78b8',
+        color: isClassicEra(layout.era) ? '#1a221c' : '#101c2c',
+        emissiveColor: isClassicEra(layout.era) ? '#d98a2b' : '#2a78b8',
         emissiveIntensity: 0.42,
         agingScale: 0,
       }),

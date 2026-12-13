@@ -50,7 +50,7 @@ const COMPOSED: ComposedSchema = composeVehicleSchema(
       module: WHEEL_SET_MODULE,
       overrides: {
         'wheels.rimStyle': { randomWeightsWhen: archetypeWeights.rimStyle },
-        'wheels.rimDiameterInches': { min: 12, max: 20, defaultValue: 14, randomRangeWhen: archetypeRange.rim, randomOrder: -10 },
+        'wheels.rimDiameterInches': { min: 10, max: 20, defaultValue: 14, randomRangeWhen: archetypeRange.rim, randomOrder: -10 },
         'wheels.tireWidthMm': { min: 135, max: 275, defaultValue: 175, randomRangeWhen: archetypeRange.tireWidth, randomOrder: -9 },
         'wheels.tireAspectPercent': { min: 30, max: 80, defaultValue: 65, randomRangeWhen: archetypeRange.aspect, randomOrder: -8 },
         'wheels.boltCount': { min: 3, max: 6, defaultValue: 4 },
@@ -86,7 +86,7 @@ const COMPOSED: ComposedSchema = composeVehicleSchema(
         'lights.lightBarFront': {
           toggleAvailability: {
             availableWhen: lightBarAvailable,
-            unavailableHint: 'A barra de luz dianteira não existe com faróis escamoteáveis (o bico guarda os faróis num bolsão) nem com as frentes de Fórmula e Clássica (sem faixa entre os faróis). Escolha outro farol ou outra frente.',
+            unavailableHint: 'A barra de luz dianteira não existe com faróis escamoteáveis (o bico guarda os faróis num bolsão) nem com as frentes de Fórmula, Clássica e Abaulada (sem faixa entre os faróis). Escolha outro farol ou outra frente.',
           },
         },
       },
@@ -173,6 +173,8 @@ export function normalizeCarParameters(parameters: ParameterRecord): ParameterRe
   }
   const style = next['car.bodyStyle'];
   if (next['car.rearShape'] === 'kammback' && style !== 'hatch' && style !== 'suv') next['car.rearShape'] = 'upright';
+  if (next['car.rearShape'] === 'fastback' && style !== 'hatch' && style !== 'sedan' && style !== 'suv') next['car.rearShape'] = 'sloped';
+  if (next['car.fenderStyle'] === 'pontoon' && style !== 'hatch' && style !== 'sedan') next['car.fenderStyle'] = 'integrated';
   // Open tops need two side doors and a body that has them; the cockpit also needs its own nose (roofAvailable).
   const roof = String(next['car.roofType'] ?? 'hardtop');
   if (!roofAvailable(roof, next)) next['car.roofType'] = 'hardtop';
@@ -286,8 +288,10 @@ export function validateCarSemantics(parameters: ParameterRecord): readonly Diag
   const archTop = layout.wheel.tireRadius * 2 + layout.archClearance;
   const hoodAtAxle = computeHoodHeightAt(layout, layout.zFrontAxle);
 
-  // 0.12 m keeps room for the sill corner and shoulder radii of the body section above the arch.
-  if (archTop > Math.min(layout.yBelt, hoodAtAxle) - 0.12) {
+  // 0.12 m keeps room for the sill corner and shoulder radii of the body section above the arch. A pontoon fender rises
+  // above the hood on its own (Beetle, ADR-20), so only the belt line caps it.
+  const archCeiling = layout.fenderStyle === 'pontoon' ? layout.yBelt : Math.min(layout.yBelt, hoodAtAxle);
+  if (archTop > archCeiling - 0.12) {
     diagnostics.push(error('CAR_WHEEL_TOO_TALL', 'parameters.wheels.rimDiameterInches',
       `A roda tem ${fmt(layout.wheel.tireRadius * 2)} m de diâmetro e não cabe sob o capô e a linha de cintura (topo da caixa de roda em ${fmt(archTop)} m).`,
       'Diminua o aro ou o perfil do pneu, ou aumente a altura do carro ou a linha de cintura.',
@@ -312,7 +316,7 @@ export function validateCarSemantics(parameters: ParameterRecord): readonly Diag
   }
 
   // The fender arch offset widens (or tucks) the body right over the wheels.
-  const poke = layout.wheelOuterFaceX - (layout.halfWidth + layout.archFlare);
+  const poke = layout.wheelOuterFaceX - (layout.fenderHalfWidth + layout.archFlare);
   if (poke > 0.003) {
     diagnostics.push({
       code: 'CAR_WHEEL_POKE', severity: 'warning', path: 'parameters.wheels.offsetEtMm',
