@@ -2,6 +2,7 @@
 // Nothing sounds before the user has pressed a key or clicked, because the browser would refuse it and log an error.
 import { EngineSoundController, SILENT_ENGINE_SOUND_CONTROL, type EngineSoundControl, type EngineSoundReading } from '../../core/audio/engine-sound-control';
 import { spatialMixFor, type SpatialMix, type SpatialVector } from '../../core/audio/spatial-mix';
+import { SILENT_TIRE_BRAKE_CONTROL, sanitizeTireBrakeControl, type TireBrakeControl } from '../../core/audio/tire-brake-synthesizer';
 import type { EngineSoundProfile } from '../../model/powertrain/engine-sound-profile';
 import { ENGINE_SOUND_PROCESSOR_NAME, type EngineSoundWorkletMessage } from './engine-sound-messages';
 import engineSoundWorkletUrl from './engine-sound-worklet.ts?worker&url';
@@ -11,6 +12,8 @@ export interface EngineSoundPlayer {
   setProfile(profile: EngineSoundProfile | null): void;
   /** One frame of what the physics reports. The first call after a user gesture starts the audio, if the sound is switched on. */
   update(reading: EngineSoundReading, deltaSeconds: number): void;
+  /** One frame of tire/brake state (rolling speed, slip, brake pressure, surface); rides the same worklet and switch. */
+  updateTireBrake(control: TireBrakeControl): void;
   /** Places the exhaust in space against the listener (pan by side, gain by distance); null source centres it at full gain. */
   setSpatial(source: SpatialVector | null, listener: SpatialVector, right: SpatialVector): void;
   /** Fades the engine out and forgets the pedal and the gear, for when the circuit or the dynamometer room is left. */
@@ -39,6 +42,7 @@ export function createEngineSoundPlayer(): EngineSoundPlayer {
   let spatialGainNode: GainNode | null = null;
   let pannerNode: StereoPannerNode | null = null;
   let pendingSpatialMix: SpatialMix = { pan: 0, gain: 1 };
+  let pendingTireControl: TireBrakeControl = SILENT_TIRE_BRAKE_CONTROL;
 
   const post = (message: EngineSoundWorkletMessage): void => {
     try {
@@ -72,6 +76,7 @@ export function createEngineSoundPlayer(): EngineSoundPlayer {
       node = workletNode;
       if (audioContext.state === 'suspended') await audioContext.resume();
       post({ kind: 'profile', profile });
+      post({ kind: 'tireBrake', control: pendingTireControl });
       status = 'running';
     } catch (error) {
       status = 'failed';
@@ -93,6 +98,10 @@ export function createEngineSoundPlayer(): EngineSoundPlayer {
         pannerNode.pan.setTargetAtTime(pendingSpatialMix.pan, at, 0.05);
       }
     },
+    updateTireBrake(control) {
+      pendingTireControl = sanitizeTireBrakeControl(control);
+      if (status === 'running') post({ kind: 'tireBrake', control: pendingTireControl });
+    },
     update(reading, deltaSeconds) {
       if (!controller || isDisposed) return;
       isSilenced = false;
@@ -107,6 +116,8 @@ export function createEngineSoundPlayer(): EngineSoundPlayer {
       if (profile) controller = new EngineSoundController(profile.redlineRevolutionsPerMinute, profile.idleRevolutionsPerMinute);
       lastControl = { ...lastControl, volume: 0 };
       post({ kind: 'control', control: lastControl });
+      pendingTireControl = SILENT_TIRE_BRAKE_CONTROL;
+      post({ kind: 'tireBrake', control: pendingTireControl });
     },
     dispose() {
       isDisposed = true;

@@ -28,6 +28,7 @@ Registro canônico das decisões difíceis de reverter. O código e as fichas ci
 | [ADR-21](adr-21-fisica-por-carro.md) | Física por carro: peso, suspensão, tração e motor derivados da receita (arcade, sem biblioteca) | aceita | o jogo pedir simulação fiel, colisão com massa, ou lacunas de dados sem fonte |
 | [ADR-22](adr-22-som-do-motor.md) | Som do motor por carro: síntese procedural em TS portada do engine-sim (MIT), sem WASM nem amostras | aceita | o timbre não agradar ao mantenedor, o custo do núcleo estourar o orçamento, ou o motor 3D exigir acústica acoplada à geometria |
 | [ADR-23](adr-23-motor-termodinamico.md) | Núcleo termodinâmico 0-D do motor (ciclo por cilindro) alimentando som, partida/backfire/espacialização e o dyno opcional | aceita | a termodinâmica disputar o giro com a condução, ou o motor 3D exigir a geometria interna real |
+| [ADR-24](adr-24-som-de-pneus-e-freios.md) | Som de pneus e freios: vozes procedurais por velocidade/escorregamento/freio/superfície, sem amostras | aceita | o timbre não agradar ao mantenedor, ou a telemetria ganhar áudio por roda |
 
 ## Quando criar um ADR
 
