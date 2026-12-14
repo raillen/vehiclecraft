@@ -29,6 +29,7 @@ Registro canônico das decisões difíceis de reverter. O código e as fichas ci
 | [ADR-22](adr-22-som-do-motor.md) | Som do motor por carro: síntese procedural em TS portada do engine-sim (MIT), sem WASM nem amostras | aceita | o timbre não agradar ao mantenedor, o custo do núcleo estourar o orçamento, ou o motor 3D exigir acústica acoplada à geometria |
 | [ADR-23](adr-23-motor-termodinamico.md) | Núcleo termodinâmico 0-D do motor (ciclo por cilindro) alimentando som, partida/backfire/espacialização e o dyno opcional | aceita | a termodinâmica disputar o giro com a condução, ou o motor 3D exigir a geometria interna real |
 | [ADR-24](adr-24-freia-e-vira.md) | Frear e virar no Dirigir: o contraesterço automático só segura quem gira demais, o ESC freando redistribui o freio e o ABS traseiro solta mais | provisória | gamepad/gatilho analógico, modo drift ou assistências configuráveis |
+| [ADR-25](adr-25-dirigir-micro-jogo.md) | Dirigir como micro jogo em tela cheia: HUD de corrida sem volta nem placar, pausa e saída por comando (`drive.pause`, `drive.exit`) e telemetria das assistências | provisória | cronômetro de volta, gamepad ou toque, ou voltar ao estúdio sem passar pelo menu |
 
 ## Quando criar um ADR
 

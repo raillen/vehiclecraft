@@ -6,6 +6,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { AssetMetadata, AssetResult, NamedPivot, VectorTuple } from '../../model/assets/contract';
 import { deriveEngineSoundProfile } from '../../model/powertrain/engine-sound-profile';
 import { chaseView, startChase, updateChase, type ChaseCar, type ChaseState } from '../../model/play/chase-camera';
+import type { DriveTelemetry } from '../../model/play/drive-dynamics';
+import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../../model/physics/suspension';
 import {
   AT_REST_DRIVE_TELEMETRY,
   driveBodyOf,
@@ -75,6 +77,17 @@ export interface DriveHudState {
   /** 0 = no grip used, 1 = at the friction limit; may exceed 1 while sliding (the drive model caps it at 4). */
   readonly gripUtilization: number | null;
   readonly slipping: boolean;
+  /** Circuit position (metres) and heading (radians, as in the drive state), for the minimap. */
+  readonly xMeters: number;
+  readonly zMeters: number;
+  readonly headingRadians: number;
+  /** Accelerations of the last step in g: lateral positive to the left, longitudinal positive forward. Null in the arcade model. */
+  readonly lateralAccelerationG: number | null;
+  readonly longitudinalAccelerationG: number | null;
+  /** Angle between where the car points and where it travels, in degrees (0 below walking pace). */
+  readonly sideslipDegrees: number;
+  /** Per-wheel grip, torque split and assists; null in the arcade model. */
+  readonly telemetry: DriveTelemetry | null;
 }
 
 /** One frame of a dynamometer run: the driven wheels turn by `wheelAngleRadians` and the rollers run at `rollerSpeedKilometersPerHour`. */
@@ -343,6 +356,8 @@ const CHASE_LAG_SECONDS = 0.6;
 
 const KILOMETERS_PER_HOUR_PER_METER_PER_SECOND = 3.6;
 const REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND = -0.1;
+/** Below walking pace the direction of travel is noise, so the HUD reads no sideslip. */
+const SIDESLIP_MINIMUM_SPEED_METERS_PER_SECOND = 1;
 /** Dynamometer room camera: direction from the car and how far back, so the rollers under the driven wheels read. */
 const DYNO_CAMERA_DIRECTION: VectorTuple = [0.95, 0.24, 0.46];
 const DYNO_CAMERA_DISTANCE_MULTIPLIER = 1.3;
@@ -354,10 +369,22 @@ function driveHudStateOf(state: DriveState, body: DriveBody, physics: AssetMetad
   const signedSpeed = forwardSpeed(state);
   const speedKilometersPerHour = Math.abs(signedSpeed) * KILOMETERS_PER_HOUR_PER_METER_PER_SECOND;
   const reversing = signedSpeed < REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND;
+  // Left of the car is (cos h, −sin h), the convention of the steering.
+  const sideSpeed = state.vx * Math.cos(state.heading) - state.vz * Math.sin(state.heading);
+  const position = {
+    xMeters: state.x,
+    zMeters: state.z,
+    headingRadians: state.heading,
+    sideslipDegrees: Math.hypot(state.vx, state.vz) < SIDESLIP_MINIMUM_SPEED_METERS_PER_SECOND ? 0 : THREE.MathUtils.radToDeg(Math.atan2(Math.abs(sideSpeed), Math.abs(signedSpeed))),
+  };
   if (!body.dynamics || !physics) {
-    return { speedKilometersPerHour, reversing, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false };
+    return { speedKilometersPerHour, reversing, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false, ...position, lateralAccelerationG: null, longitudinalAccelerationG: null, telemetry: null };
   }
   return {
+    ...position,
+    lateralAccelerationG: state.previousLateralAccelerationMetersPerSecondSquared / GRAVITY_METERS_PER_SECOND_SQUARED,
+    longitudinalAccelerationG: state.previousLongitudinalAccelerationMetersPerSecondSquared / GRAVITY_METERS_PER_SECOND_SQUARED,
+    telemetry: state.telemetry,
     speedKilometersPerHour,
     reversing,
     revolutionsPerMinute: state.engineRevolutionsPerMinute,
@@ -904,6 +931,12 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   /** Runs the physics in fixed steps up to `now` and puts car, wheels, shadows and camera where they belong. */
   const animatePlay = (now: number): boolean => {
     if (!play || !current || !lastAsset) return false;
+    // The pause menu freezes the car where it is; the frame already on screen stays.
+    if (settings.drivePaused) {
+      play.tick = now;
+      engineSound.silence();
+      return false;
+    }
     const body = driveBodyFor(lastAsset.metadata);
     // Up to a quarter second per frame, so slow machines still drive in real time.
     const elapsed = Math.min(0.25, (now - play.tick) / 1000);
@@ -1388,6 +1421,8 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     },
     applySettings(next) {
       const overlaysChanged = next.showBounds !== settings.showBounds || next.showPivots !== settings.showPivots || next.showSockets !== settings.showSockets;
+      // Time spent in the pause menu does not reach the physics.
+      if (play && settings.drivePaused && !next.drivePaused) play.tick = performance.now();
       settings = next;
       controls.autoRotate = next.autoRotate;
       controls.autoRotateSpeed = 1.4;

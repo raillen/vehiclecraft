@@ -3,7 +3,7 @@
 // dynamics refuses, keeps the arcade model below, unchanged (bit for bit) in position, velocity, heading and steering.
 import type { AssetMetadata, AxisConvention } from '../assets/contract';
 import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../physics/suspension';
-import { BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND, driveDynamicsFromPhysicsSummary, TIRE_SLIP_ANGLE_AT_PEAK_RADIANS, type DriveDynamics } from './drive-dynamics';
+import { AT_REST_TELEMETRY, BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND, driveDynamicsFromPhysicsSummary, TIRE_SLIP_ANGLE_AT_PEAK_RADIANS, type DriveDynamics, type DriveTelemetry } from './drive-dynamics';
 import { stepDriveDynamics } from './drive-dynamics-step';
 import { surfaceAt, TRACK_BUMPS, type TrackBump, type TrackPoint, type TrackSurface } from './track';
 
@@ -39,6 +39,8 @@ export interface DriveState {
   /** Largest demanded share of the tire grip over the wheels (above 1 a wheel slides); 0 in the arcade model. */
   readonly gripUtilization: number;
   readonly slipping: boolean;
+  /** HUD-only readings of the last step (per-wheel grip, torque split, assists); at rest in the arcade model. */
+  readonly telemetry: DriveTelemetry;
 }
 
 /** The telemetry fields of a car that stands still (and of every car in the arcade model). */
@@ -50,6 +52,7 @@ export const AT_REST_DRIVE_TELEMETRY = {
   engineRevolutionsPerMinute: 0,
   gripUtilization: 0,
   slipping: false,
+  telemetry: AT_REST_TELEMETRY,
 } as const;
 
 export interface DriveBody {
@@ -428,6 +431,7 @@ function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): 
       engineRevolutionsPerMinute: result.engineRevolutionsPerMinute,
       gripUtilization: result.gripUtilization,
       slipping: result.slipping,
+      telemetry: result.telemetry,
     },
     body,
     walls,

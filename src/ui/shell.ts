@@ -19,6 +19,7 @@ import { deriveInspectionAreas } from '../core/inspection-areas';
 import { createCompassWidget } from './compass';
 import { createEl, createIcon, downloadBlob, FLOAT_BUTTON, FLOAT_CARD, formatBytes, ICON_BUTTON, MENU_ITEM, meshBytes } from './dom';
 import { createDriveHud } from './drive-hud';
+import { createDrivePauseMenu } from './drive-pause-menu';
 import { createDynoRoom } from './dyno-room';
 import { createInspector, type InspectorController } from './inspector';
 import { createInspectionOverlay } from './inspection-overlay';
@@ -553,13 +554,18 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   dock.append(playButton, dynoButton, randomizeButton, fileWrap, customizeButton);
   viewportMain.appendChild(dock);
 
-  // ---- play mode HUD and keys (ADR-18) ----------------------------------------------------------------------
-  const driveHud = createDriveHud(() => setPlayMode(false), {
-    onEnabledChange: (isEnabled) => setViewport({ engineSoundEnabled: isEnabled }),
-    onVolumeChange: (volume) => setViewport({ engineSoundVolume: volume }),
-  });
+  // ---- Dirigir game: HUD, pause menu and keys (ADR-18, ADR-25) -------------------------------------------------
+  const driveHud = createDriveHud();
   const hud = driveHud.element;
   viewportMain.appendChild(hud);
+  const drivePauseMenu = createDrivePauseMenu({
+    onResume: () => registry.dispatch('drive.pause', { paused: false }),
+    onExit: () => registry.dispatch('drive.exit'),
+    onEngineSoundEnabledChange: (isEnabled) => setViewport({ engineSoundEnabled: isEnabled }),
+    onEngineSoundVolumeChange: (volume) => setViewport({ engineSoundVolume: volume }),
+    onCameraFollowsHeadingChange: (follows) => setViewport({ cameraFollowsHeading: follows }),
+  });
+  viewportMain.appendChild(drivePauseMenu.element);
 
   const DRIVE_KEYS: Readonly<Record<string, keyof DriveInput>> = {
     KeyW: 'throttle', ArrowUp: 'throttle', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left',
@@ -620,7 +626,9 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   };
 
   let wasPlaying = false;
-  const syncPlayMode = (playMode: boolean): void => {
+  let wasPaused = false;
+  const syncPlayMode = (playMode: boolean, isPaused: boolean): void => {
+    const playModeChanged = playMode !== wasPlaying;
     paintDockToggle(playButton, playMode);
     const isInDynoRoom = agent.getSnapshot().viewport.dynoMode;
     playButton.disabled = isInDynoRoom;
@@ -628,14 +636,16 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     dynoButton.disabled = playMode;
     dynoButton.title = playMode ? 'Saia do modo Dirigir para abrir o dinamômetro' : 'Medir potência, torque e arrancadas no dinamômetro';
     hud.classList.toggle('hidden', !playMode);
-    hud.classList.toggle('flex', playMode);
-    bottomLeft.classList.toggle('hidden', playMode || isInDynoRoom || !showChrome);
-    compass.setVisible(!playMode && !isInDynoRoom && showChrome);
+    drivePauseMenu.setOpen(playMode && isPaused);
+    if (isPaused && !wasPaused) releaseKeys();
     if (wasPlaying && !playMode) {
       releaseKeys();
       driveHud.reset();
     }
     wasPlaying = playMode;
+    wasPaused = isPaused;
+    // The game hides the whole studio chrome, like the dyno room does.
+    if (playModeChanged) syncLayout();
   };
 
   // ---- dynamometer room (full-screen mode, sibling of Dirigir) -------------------------------------------------
@@ -710,10 +720,11 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     const desktop = window.matchMedia('(min-width: 1024px)').matches;
     const isPlaying = agent.getSnapshot().viewport.playMode;
     const isInDynoRoom = agent.getSnapshot().viewport.dynoMode;
-    const isChromeShown = showChrome && !isInDynoRoom;
+    const isFullScreenMode = isInDynoRoom || isPlaying;
+    const isChromeShown = showChrome && !isFullScreenMode;
     topBar.setVisible(isChromeShown);
-    restoreChromeButton.classList.toggle('hidden', showChrome || isInDynoRoom);
-    restoreChromeButton.classList.toggle('flex', !showChrome && !isInDynoRoom);
+    restoreChromeButton.classList.toggle('hidden', showChrome || isFullScreenMode);
+    restoreChromeButton.classList.toggle('flex', !showChrome && !isFullScreenMode);
     topFloatPill.classList.toggle('hidden', !isChromeShown);
     dock.classList.toggle('hidden', !isChromeShown);
     bottomLeft.classList.toggle('hidden', !isChromeShown || isPlaying);
@@ -1145,9 +1156,9 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
 
     viewport?.applySettings(snapshot.viewport);
     viewport?.setPose(snapshot.pose);
-    syncPlayMode(snapshot.viewport.playMode);
+    syncPlayMode(snapshot.viewport.playMode, snapshot.viewport.drivePaused);
     syncDynoMode(snapshot.viewport.dynoMode);
-    driveHud.setEngineSound(snapshot.viewport.engineSoundEnabled, snapshot.viewport.engineSoundVolume);
+    drivePauseMenu.setSettings(snapshot.viewport);
     syncAnimationButton();
     if (!animationPopover.classList.contains('hidden')) renderAnimationPopover();
     if (!studioPopover.classList.contains('hidden')) renderStudioPopover(snapshot);
@@ -1209,7 +1220,26 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   sync(agent.getSnapshot());
   syncLayout();
 
+  /** Inside the game only Esc (pause / continue) and the drive keys count; studio shortcuts wait for "Sair". */
+  const onGameKeyDown = (event: KeyboardEvent): void => {
+    const viewportSettings = agent.getSnapshot().viewport;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      registry.dispatch('drive.pause', { paused: !viewportSettings.drivePaused });
+      return;
+    }
+    const isDriveKey = DRIVE_KEYS[event.code] !== undefined && !event.metaKey && !event.ctrlKey && !event.altKey;
+    if (!isDriveKey || viewportSettings.drivePaused) return;
+    event.preventDefault();
+    held.add(event.code);
+    sendDriveInput();
+  };
+
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (agent.getSnapshot().viewport.playMode) {
+      onGameKeyDown(event);
+      return;
+    }
     const mod = event.metaKey || event.ctrlKey;
     if (event.key !== 'Escape' && (techSheet.isOpen() || agent.getSnapshot().viewport.dynoMode)) return;
     if (mod && event.key.toLowerCase() === 'k') {
@@ -1232,8 +1262,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
         return;
       }
       if (closePopovers()) return;
-      if (agent.getSnapshot().viewport.playMode) setPlayMode(false);
-      else if (!agent.getSnapshot().viewport.showChrome) setViewport({ showChrome: true });
+      if (!agent.getSnapshot().viewport.showChrome) setViewport({ showChrome: true });
       else if (agent.getSnapshot().inspectedAreaId !== null) exitInspection();
       return;
     }
@@ -1243,12 +1272,6 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
       event.preventDefault();
       if (!agent.getSnapshot().viewport.showChrome) setViewport({ showChrome: true });
       topBar.focusSearch();
-      return;
-    }
-    if (agent.getSnapshot().viewport.playMode && DRIVE_KEYS[event.code] && !mod && !event.altKey) {
-      event.preventDefault();
-      held.add(event.code);
-      sendDriveInput();
       return;
     }
     if (mod && event.key.toLowerCase() === 'z') {

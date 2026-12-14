@@ -225,4 +225,27 @@ export interface DynamicsStepResult {
   /** Largest `|demanded force| / (μ · load)` over the four wheels, before the friction circle clips it; above 1 a wheel slides. */
   readonly gripUtilization: number;
   readonly slipping: boolean;
+  readonly telemetry: DriveTelemetry;
 }
+
+/** What one step did, read for the driving HUD only: nothing in the physics reads it back. */
+export interface DriveTelemetry {
+  /** Grip use of each wheel on the same scale as `gripUtilization`: front-left, front-right, rear-left, rear-right. */
+  readonly wheelGripUtilizations: readonly [number, number, number, number];
+  /** Share of the drive force sent to the front axle: 0 rear-wheel drive, 1 front-wheel drive, the load share in all-wheel drive. */
+  readonly frontDriveShare: number;
+  /** The anti-lock brakes held the brake force below what the pedal asked. */
+  readonly isAntilockActive: boolean;
+  /** The traction control held the drive force below what the engine gave. */
+  readonly isTractionControlActive: boolean;
+  /** The stability control braked a front wheel to stop the tail stepping out. */
+  readonly isStabilityControlActive: boolean;
+}
+
+export const AT_REST_TELEMETRY: DriveTelemetry = {
+  wheelGripUtilizations: [0, 0, 0, 0],
+  frontDriveShare: 0,
+  isAntilockActive: false,
+  isTractionControlActive: false,
+  isStabilityControlActive: false,
+};

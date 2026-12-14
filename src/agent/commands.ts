@@ -1148,6 +1148,39 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
     },
   });
 
+  /** Pause and exit belong to the drive game: outside it there is nothing to pause or leave. */
+  const driveNotActive = <T>(command: string): CommandResult<T> => fail(command, [{
+    code: 'DRIVE_NOT_ACTIVE', severity: 'error', path: 'viewport.playMode',
+    message: 'O modo Dirigir não está ativo.',
+    hint: 'Entre no jogo com session.setViewport { viewport: { playMode: true } } antes de pausar ou sair.',
+  }]);
+
+  registry.register({
+    name: 'drive.pause',
+    summary: 'Abre (paused: true) ou fecha (paused: false) o menu de pausa do jogo Dirigir; a física fica parada enquanto ele está aberto. Só vale dentro do modo Dirigir.',
+    inputSchema: { description: 'Estado da pausa.', fields: [{ name: 'paused', type: 'boolean', required: true, description: 'true abre o menu de pausa; false continua dirigindo.' }] },
+    execute: (raw) => {
+      const paused = input(raw)['paused'];
+      if (typeof paused !== 'boolean') return fail('drive.pause', [inputError('paused', '"paused" precisa ser verdadeiro (pausar) ou falso (continuar).', 'Ex.: { "paused": true }.')]);
+      if (!viewport.playMode) return driveNotActive('drive.pause');
+      viewport = { ...viewport, drivePaused: paused };
+      emit();
+      return ok('drive.pause', { drivePaused: paused });
+    },
+  });
+
+  registry.register({
+    name: 'drive.exit',
+    summary: 'Sai do jogo Dirigir e volta ao estúdio (o menu de pausa fecha junto). Só vale dentro do modo Dirigir.',
+    inputSchema: { description: 'Sem entrada.', fields: [] },
+    execute: () => {
+      if (!viewport.playMode) return driveNotActive('drive.exit');
+      viewport = { ...viewport, playMode: false, drivePaused: false };
+      emit();
+      return ok('drive.exit', { viewport });
+    },
+  });
+
   registry.register({
     name: 'session.inspect',
     summary: 'Foca uma área de inspeção diegética no viewport (ou sai dela com areaId null). Não entra no histórico nem na receita.',

@@ -34,6 +34,8 @@ const SUCCESS: Readonly<Record<string, Case>> = {
   'physics.describe': {},
   'physics.dyno': { input: { mode: 'zero-to-hundred' } },
   'session.setViewport': { input: { viewport: { showGrid: false, background: 'studio-dark', autoRotate: true } } },
+  'drive.pause': { prepare: (agent) => void agent.registry.dispatch('session.setViewport', { viewport: { playMode: true } }), input: { paused: true } },
+  'drive.exit': { prepare: (agent) => void agent.registry.dispatch('session.setViewport', { viewport: { playMode: true } }) },
   'session.resetParameters': { prepare: (agent) => void agent.registry.dispatch('part.select', { key: 'wheels.rimStyle', value: 'mesh' }) },
   'session.undo': { prepare: (agent) => void agent.registry.dispatch('recipe.patch', { seed: 'undo-me' }) },
   'session.redo': {
@@ -61,6 +63,9 @@ const FAILURE: Readonly<Record<string, unknown>> = {
   'physics.describe': { presetId: 'car.nope' },
   'physics.dyno': { mode: 'x' },
   'session.setViewport': { viewport: { showGrid: 'sim' } },
+  // Outside the drive game there is nothing to pause.
+  'drive.pause': { paused: true },
+  'drive.exit': undefined,
   'pose.set': { pose: { pivots: { 'door.front.left': 120 }, lights: { hazard: true } } },
   'asset.getParts': { tag: 42 },
   'asset.getPivots': { role: 7 },

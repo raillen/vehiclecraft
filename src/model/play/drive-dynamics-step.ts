@@ -40,6 +40,8 @@ import {
 
 /** Telemetry cap: a wheel with no load that is still asked for force would otherwise report an infinite use of grip. */
 const MAXIMUM_REPORTED_GRIP_UTILIZATION = 4;
+/** HUD telemetry only: a force held back by less than this is rounding, not an assist acting. */
+const FORCE_TOLERANCE_NEWTONS = 1;
 
 type PedalMode = 'drive' | 'coast' | 'service-brake' | 'reverse';
 type AxlePair = readonly [front: number, rear: number];
@@ -151,6 +153,9 @@ interface LongitudinalDemand {
   readonly isDriveForceApplied: boolean;
   /** Service brake force on the front axle, which the stability control can move from one wheel to the other. */
   readonly frontBrakeNewtons: number;
+  readonly frontDriveShare: number;
+  readonly isAntilockActive: boolean;
+  readonly isTractionControlActive: boolean;
 }
 
 interface DemandInput {
@@ -208,7 +213,9 @@ function longitudinalDemandOf(input: DemandInput): LongitudinalDemand {
   const handbrakeNewtons = controls.handbrake ? HANDBRAKE_REAR_FORCE_FRACTION * axleGripNewtons[1] : 0;
   const front = frontDriveNewtons - travelDirection * frontBrakeNewtons;
   const rear = rearDriveNewtons - travelDirection * rearBrakeNewtons - Math.sign(input.aheadSpeedMetersPerSecond) * handbrakeNewtons;
-  return { axleNewtons: [front, rear], isDriveForceApplied: isPowered && powertrainNewtons !== 0, frontBrakeNewtons };
+  const isAntilockActive = mode === 'service-brake' && frontBrakeNewtons + rearBrakeNewtons < FULL_BRAKE_FRICTION_DEMAND_FRACTION * dynamics.frictionCoefficient * weightNewtonsOf(dynamics) - FORCE_TOLERANCE_NEWTONS;
+  const isTractionControlActive = isPowered && Math.abs(frontDriveNewtons) + Math.abs(rearDriveNewtons) < Math.abs(powertrainNewtons) - FORCE_TOLERANCE_NEWTONS;
+  return { axleNewtons: [front, rear], isDriveForceApplied: isPowered && powertrainNewtons !== 0, frontBrakeNewtons, frontDriveShare: frontShare, isAntilockActive, isTractionControlActive };
 }
 
 interface AxleResult {
@@ -216,6 +223,7 @@ interface AxleResult {
   readonly longitudinalNewtons: number;
   readonly lateralNewtons: number;
   readonly gripUtilization: number;
+  readonly wheelGripUtilizations: WheelPair;
 }
 
 interface AxleInput {
@@ -236,11 +244,13 @@ function axleForcesOf({ wheelLoadsNewtons, longitudinalDemandNewtons, lateral, f
   let longitudinalNewtons = 0;
   let lateralNewtons = 0;
   let gripUtilization = 0;
+  const wheelGripUtilizations: number[] = [];
   for (const loadNewtons of wheelLoadsNewtons) {
     const limitNewtons = frictionCoefficient * loadNewtons;
     const longitudinalDemand = axleLoadNewtons > 0 ? (longitudinalDemandNewtons * loadNewtons) / axleLoadNewtons : longitudinalDemandNewtons / 2;
     if (limitNewtons <= 0) {
       if (longitudinalDemand !== 0 || lateral.use > 0) gripUtilization = MAXIMUM_REPORTED_GRIP_UTILIZATION;
+      wheelGripUtilizations.push(gripUtilization);
       continue;
     }
     const longitudinalUse = longitudinalDemand / limitNewtons;
@@ -248,9 +258,11 @@ function axleForcesOf({ wheelLoadsNewtons, longitudinalDemandNewtons, lateral, f
     const scale = excess > 1 ? 1 / excess : 1;
     longitudinalNewtons += longitudinalDemand * scale;
     lateralNewtons += lateral.share * lateralGripFactor * limitNewtons * scale;
-    gripUtilization = Math.max(gripUtilization, Math.min(Math.hypot(longitudinalUse, lateral.use), MAXIMUM_REPORTED_GRIP_UTILIZATION));
+    const wheelUse = Math.min(Math.hypot(longitudinalUse, lateral.use), MAXIMUM_REPORTED_GRIP_UTILIZATION);
+    wheelGripUtilizations.push(wheelUse);
+    gripUtilization = Math.max(gripUtilization, wheelUse);
   }
-  return { longitudinalNewtons, lateralNewtons, gripUtilization };
+  return { longitudinalNewtons, lateralNewtons, gripUtilization, wheelGripUtilizations: [wheelGripUtilizations[0] ?? 0, wheelGripUtilizations[1] ?? 0] };
 }
 
 /** Air drag on the whole car plus rolling resistance summed per axle, each with its surface multiplier. */
@@ -437,10 +449,11 @@ export function stepDriveDynamics({ dynamics, controls, motion, dtSeconds, surfa
   const laterals = axleLateralsOf(dynamics, controls, motion);
   const demand = longitudinalDemandOf({ dynamics, controls, mode, aheadSpeedMetersPerSecond: ahead, gearIndex, axleLoadsNewtons, axleGripNewtons, laterals });
   const axles = axleSetOf({ dynamics, motion, demand, laterals, axleLoadsNewtons, frictionFactors });
+  const stability = stabilityActionOf(dynamics, controls, motion, { gripNewtons: axleGripNewtons[0], brakeNewtons: demand.frontBrakeNewtons });
   const next = integrateMotion({
     dynamics,
     motion,
-    forces: bodyForcesOf({ dynamics, axles, motion, axleLoadsNewtons, rollingResistanceFactors, stability: stabilityActionOf(dynamics, controls, motion, { gripNewtons: axleGripNewtons[0], brakeNewtons: demand.frontBrakeNewtons }) }),
+    forces: bodyForcesOf({ dynamics, axles, motion, axleLoadsNewtons, rollingResistanceFactors, stability }),
     equivalentMassKilograms: equivalentMassOf(dynamics, mode, gearIndex),
     isDriveForceApplied: demand.isDriveForceApplied,
     dtSeconds,
@@ -452,5 +465,12 @@ export function stepDriveDynamics({ dynamics, controls, motion, dtSeconds, surfa
     engineRevolutionsPerMinute: revolutionsForDisplay(dynamics, mode, gearIndex, speed),
     gripUtilization,
     slipping: gripUtilization > SLIDING_GRIP_UTILIZATION || (controls.handbrake && speed > MINIMUM_SLIP_SPEED_METERS_PER_SECOND),
+    telemetry: {
+      wheelGripUtilizations: [...axles.front.wheelGripUtilizations, ...axles.rear.wheelGripUtilizations],
+      frontDriveShare: demand.frontDriveShare,
+      isAntilockActive: demand.isAntilockActive,
+      isTractionControlActive: demand.isTractionControlActive,
+      isStabilityControlActive: stability.yawMomentNewtonMeters !== 0,
+    },
   };
 }

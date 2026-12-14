@@ -162,6 +162,71 @@ describe('driving physics', () => {
   });
 });
 
+describe('drive game pause and exit', () => {
+  it('pauses and resumes only inside the game, and leaving the game closes the pause menu', () => {
+    const agent = createStudioAgent();
+    assert.equal(agent.registry.dispatch('drive.pause', { paused: true }).diagnostics[0]?.code, 'DRIVE_NOT_ACTIVE');
+    agent.registry.dispatch('session.setViewport', { viewport: { playMode: true } });
+    assert.equal(agent.registry.dispatch('drive.pause', { paused: true }).ok, true);
+    assert.equal(agent.getSnapshot().viewport.drivePaused, true);
+    assert.equal(agent.registry.dispatch('drive.pause', { paused: false }).ok, true);
+    assert.equal(agent.getSnapshot().viewport.drivePaused, false);
+    agent.registry.dispatch('drive.pause', { paused: true });
+    assert.equal(agent.registry.dispatch('drive.exit').ok, true);
+    const { playMode, drivePaused } = agent.getSnapshot().viewport;
+    assert.deepEqual({ playMode, drivePaused }, { playMode: false, drivePaused: false });
+    assert.equal(agent.registry.dispatch('drive.exit').diagnostics[0]?.code, 'DRIVE_NOT_ACTIVE');
+  });
+
+  it('keeps the pause out of session.setViewport, and switching playMode off there clears it too', () => {
+    const agent = createStudioAgent();
+    agent.registry.dispatch('session.setViewport', { viewport: { playMode: true } });
+    assert.equal(agent.registry.dispatch('session.setViewport', { viewport: { drivePaused: true } }).ok, false);
+    agent.registry.dispatch('drive.pause', { paused: true });
+    agent.registry.dispatch('session.setViewport', { viewport: { playMode: false } });
+    assert.equal(agent.getSnapshot().viewport.drivePaused, false);
+  });
+});
+
+describe('drive telemetry for the HUD', () => {
+  const { run, open } = driverOf(body);
+  const countSteps = (start: DriveState, input: Partial<DriveInput>, seconds: number, lit: (state: DriveState) => boolean): number => {
+    let state = start;
+    let count = 0;
+    for (let step = 0; step < seconds * 120; step += 1) {
+      state = stepDrive({ state, input: { ...NO_DRIVE_INPUT, ...input }, body, walls: [] });
+      if (lit(state)) count += 1;
+    }
+    return count;
+  };
+
+  it('stays at rest while parked and in the arcade model', () => {
+    assert.deepEqual({ ...run(parked, {}, 0.5).telemetry, frontDriveShare: 0 }, AT_REST_DRIVE_TELEMETRY.telemetry);
+    assert.deepEqual(driverOf(arcadeBody).open(parked, { throttle: true }, 1).telemetry, AT_REST_DRIVE_TELEMETRY.telemetry);
+  });
+
+  it('lights traction control on a full-throttle launch and anti-lock when braking in a turn', () => {
+    assert.ok(countSteps(parked, { throttle: true }, 1, (state) => state.telemetry.isTractionControlActive) > 0);
+    const moving = open(parked, { throttle: true }, 4);
+    assert.ok(countSteps(moving, { brake: true, left: true }, 1, (state) => state.telemetry.isAntilockActive) > 0);
+    assert.equal(countSteps(moving, {}, 1, (state) => state.telemetry.isAntilockActive || state.telemetry.isTractionControlActive), 0);
+  });
+
+  it('lights stability control when the tail steps out under power in a turn', () => {
+    const moving = open(parked, { throttle: true }, 4);
+    assert.ok(countSteps(moving, { throttle: true, left: true }, 2, (state) => state.telemetry.isStabilityControlActive) > 0);
+  });
+
+  it('reports four wheel grips and the torque split of the driven axles', () => {
+    const moving = open(parked, { throttle: true }, 2);
+    assert.equal(moving.telemetry.wheelGripUtilizations.length, 4);
+    assert.ok(moving.telemetry.wheelGripUtilizations.every((use) => use >= 0));
+    // The studio's initial car drives the front wheels.
+    assert.equal(body.dynamics?.drivenAxles, 'front');
+    assert.equal(moving.telemetry.frontDriveShare, 1);
+  });
+});
+
 describe('speed bumps', () => {
   it('sit on the asphalt and span the whole track', () => {
     assert.ok(TRACK_BUMPS.length >= 3);

@@ -4,6 +4,25 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## Não publicada — 12–14/12/2026
 
+### Adicionado — Dirigir como micro jogo em tela cheia (ADR-25, 14/12/2026)
+
+- **O que mudou** ([ADR-25](docs/decisoes/adr-25-dirigir-micro-jogo.md)):
+  - Clicar em Dirigir esconde toda a interface do estúdio: barra superior, painel, pílula, dock, barra inferior e bússola.
+  - Nova HUD de corrida em `src/ui/drive-hud.ts`, sem volta, posição, setores, placar nem bandeira:
+    - Embaixo à direita: conta-giros circular com 10 luzes de troca, marcha, km/h e as pílulas TCS, ABS e ESC.
+    - Embaixo à esquerda: os quatro pneus com a aderência usada, a linha "Deriva X° | Tração …" e um radar G.
+    - Em cima à direita: minimapa do circuito.
+  - `Esc` abre o menu de pausa (`src/ui/drive-pause-menu.ts`): Continuar, som do motor, "Câmera gira com o carro", controles e "Sair para o estúdio". É o único caminho de volta.
+  - A física e o som param enquanto o menu está aberto.
+  - Comandos novos `drive.pause` e `drive.exit` (`src/agent/commands.ts`); `viewport.drivePaused` só muda por `drive.pause`.
+  - `DriveTelemetry` (`src/model/play/drive-dynamics.ts`) devolve, do passo que já os calculava, a aderência por roda, a divisão de força entre eixos e o estado do ABS, do TCS e do ESC. Nenhuma força mudou.
+  - Tokens `--game-*` em `src/styles.css`.
+- **Evidência:**
+  - Testes novos em `tests/commands.test.ts`, `tests/play.test.ts` e `tests/ui-physics.test.ts`.
+  - `npm test`: **1158 testes, 1156 passam, 0 falham, 2 `todo`**. `npm run build` limpo.
+  - Chrome headless com SwiftShader, com cliques e teclas reais (capturas em `captures/micro-jogo/`): Dirigir → HUD a 43 km/h com o TCS aceso → `Esc` (menu com foco em Continuar, HUD congelada por 1,5 s) → `Esc` retoma → `Sair para o estúdio` devolve a barra e o dock. Console sem erros.
+- **Não verificado:** o visual e a sensação em GPU real, que ficam com o mantenedor.
+
 ### Corrigido — som do motor mudo no navegador (ADR-22/ADR-23, 14/12/2026)
 
 - **Defeito:** desde o núcleo termodinâmico (ADR-23), nenhum carro a combustão tocava som. O `ThermoEngineSpec` levava os lóbulos de came como objetos com método (`liftFractionAt`), e o `postMessage` do perfil para o worklet de áudio falhava com `DataCloneError`, porque funções não são clonáveis. O player caía no `catch`, avisava no console e ficava mudo para sempre.
