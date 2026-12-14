@@ -116,6 +116,16 @@ const STEER_ASSIST_UNWIND_RATE_FACTOR = 3;
 /** `design-range`, no source: share of its peak slip angle at which a rear tire starts to take the front's slip target away, and the share at which none is left. */
 const STEER_ASSIST_REAR_SLIP_START_SHARE = 0.6;
 const STEER_ASSIST_REAR_SLIP_END_SHARE = 1;
+/**
+ * `design-range`, no source (ADR-24): the catch only counter-steers while the car turns faster than its grip carries (`r·u` over `μ·g`), from this
+ * share to the next. A rear stepping out under trail braking then rotates the car into the turn, as in Forza's standard steering, instead of
+ * having its rotation cancelled while the key still asks for the turn.
+ */
+const STEER_ASSIST_YAW_USE_START_SHARE = 0.7;
+const STEER_ASSIST_YAW_USE_END_SHARE = 1;
+/** `design-range`, no source (ADR-24): body sideslip at which the catch counter-steers whatever the rotation, and the one at which it does in full. */
+const STEER_ASSIST_SIDESLIP_START_RADIANS = (10 * Math.PI) / DEGREES_PER_HALF_TURN;
+const STEER_ASSIST_SIDESLIP_END_RADIANS = (18 * Math.PI) / DEGREES_PER_HALF_TURN;
 const BOUNCE = 0.25;
 const SCRAPE = 1.5;
 /** Contacts shallower than this turn the car along the wall (share of the difference per step). */
@@ -254,22 +264,34 @@ interface RearSlipInput {
   readonly referenceSpeed: number;
   readonly key: number;
   readonly handbrake: boolean;
+  /** Friction share of the surface under the car, so the rotation the grip carries is judged on grass as on asphalt. */
+  readonly surfaceFrictionFactor: number;
 }
+
+/** 0 → 1 as `value` goes from `start` to `end`. */
+const rampOf = (value: number, start: number, end: number): number => clamp((value - start) / (end - start), 0, 1);
 
 /**
  * 0 while the rear tires hold, 1 once they are past their peak sliding toward the turn the key asks for. The steering assist then stops
  * asking the front for more yaw, so a car that steps out is caught instead of spun. The handbrake turns it off: that slide is wanted.
+ * It catches only a car that over-rotates or slides deep (ADR-24): a rear that steps out while the car turns no faster than its grip carries
+ * is the rotation of trail braking, and taking the front's slip target away there stopped the car turning while the key still asked for it.
  */
-function oversteerShareOf(state: DriveState, dynamics: DriveDynamics, { sideSpeed, referenceSpeed, key, handbrake }: RearSlipInput): number {
+function oversteerShareOf(state: DriveState, dynamics: DriveDynamics, { sideSpeed, referenceSpeed, key, handbrake, surfaceFrictionFactor }: RearSlipInput): number {
   if (handbrake || key === 0) return 0;
   const rearSlipRadians = -Math.atan((sideSpeed - dynamics.centerOfMassToRearAxleMeters * state.yawRateRadiansPerSecond) / referenceSpeed);
   const towardTurn = (key * rearSlipRadians) / TIRE_SLIP_ANGLE_AT_PEAK_RADIANS;
-  return clamp((towardTurn - STEER_ASSIST_REAR_SLIP_START_SHARE) / (STEER_ASSIST_REAR_SLIP_END_SHARE - STEER_ASSIST_REAR_SLIP_START_SHARE), 0, 1);
+  const rearShare = rampOf(towardTurn, STEER_ASSIST_REAR_SLIP_START_SHARE, STEER_ASSIST_REAR_SLIP_END_SHARE);
+  const yawUse = (key * state.yawRateRadiansPerSecond * referenceSpeed) / (dynamics.frictionCoefficient * surfaceFrictionFactor * GRAVITY_METERS_PER_SECOND_SQUARED);
+  const overRotation = rampOf(yawUse, STEER_ASSIST_YAW_USE_START_SHARE, STEER_ASSIST_YAW_USE_END_SHARE);
+  const deepSlide = rampOf(Math.abs(Math.atan2(sideSpeed, referenceSpeed)), STEER_ASSIST_SIDESLIP_START_RADIANS, STEER_ASSIST_SIDESLIP_END_RADIANS);
+  return rearShare * Math.max(overRotation, deepSlide);
 }
 
 interface AssistedSteerInput extends SteerInput {
   readonly dynamics: DriveDynamics;
   readonly sideSpeed: number;
+  readonly surfaceFrictionFactor: number;
 }
 
 /**
@@ -277,7 +299,7 @@ interface AssistedSteerInput extends SteerInput {
  * measured from where the front axle is really going, and a released key lines them up with it. The wheels never ask for more than the tire
  * gives, and in a slide they counter-steer by themselves. At a crawl the key angle of the arcade takes over (there the slip angle means little).
  */
-function nextAssistedSteer({ state, input, body, dynamics, aheadSpeed, sideSpeed, dtSeconds }: AssistedSteerInput): number {
+function nextAssistedSteer({ state, input, body, dynamics, aheadSpeed, sideSpeed, surfaceFrictionFactor, dtSeconds }: AssistedSteerInput): number {
   const key = Number(input.left) - Number(input.right);
   const keyAngle = key * steerRangeRadians(body, aheadSpeed);
   const referenceSpeed = Math.max(aheadSpeed, STEER_ASSIST_START_SPEED);
@@ -285,7 +307,7 @@ function nextAssistedSteer({ state, input, body, dynamics, aheadSpeed, sideSpeed
   // slip angle, which is the yaw damping of the front tire; aiming at the measured rate would cancel it and let the car swing like a pendulum.
   const pathYawRate = state.previousLateralAccelerationMetersPerSecondSquared / referenceSpeed;
   const frontTravelRadians = Math.atan2(sideSpeed + dynamics.centerOfMassToFrontAxleMeters * pathYawRate, referenceSpeed);
-  const frontSlipTarget = key * TIRE_SLIP_ANGLE_AT_PEAK_RADIANS * (1 - oversteerShareOf(state, dynamics, { sideSpeed, referenceSpeed, key, handbrake: input.handbrake }));
+  const frontSlipTarget = key * TIRE_SLIP_ANGLE_AT_PEAK_RADIANS * (1 - oversteerShareOf(state, dynamics, { sideSpeed, referenceSpeed, key, handbrake: input.handbrake, surfaceFrictionFactor }));
   const assistedAngle = clamp(frontTravelRadians + frontSlipTarget, -body.maxSteerRadians, body.maxSteerRadians);
   const assistWeight = clamp((aheadSpeed - STEER_ASSIST_START_SPEED) / (STEER_ASSIST_FULL_SPEED - STEER_ASSIST_START_SPEED), 0, 1);
   const wanted = keyAngle + (assistedAngle - keyAngle) * assistWeight;
@@ -366,7 +388,8 @@ function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): 
   const sideSpeed = state.vx * lx + state.vz * lz;
   const frontSurface = input.surfaceOf(state.x + fx * dynamics.centerOfMassToFrontAxleMeters, state.z + fz * dynamics.centerOfMassToFrontAxleMeters);
   const rearSurface = input.surfaceOf(state.x - fx * dynamics.centerOfMassToRearAxleMeters, state.z - fz * dynamics.centerOfMassToRearAxleMeters);
-  const steer = nextAssistedSteer({ state, input: input.input, body, dynamics, aheadSpeed, sideSpeed, dtSeconds });
+  const surfaceFrictionFactor = (frontSurface.frictionFactor + rearSurface.frictionFactor) / 2;
+  const steer = nextAssistedSteer({ state, input: input.input, body, dynamics, aheadSpeed, sideSpeed, surfaceFrictionFactor, dtSeconds });
   const result = stepDriveDynamics({
     dynamics,
     controls: input.input,

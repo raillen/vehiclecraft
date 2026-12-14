@@ -8,6 +8,7 @@ import { rotationalMassFactor } from '../physics/rotating-mass';
 import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../physics/suspension';
 import {
   ANTILOCK_MINIMUM_BRAKE_SHARE,
+  ANTILOCK_MINIMUM_REAR_BRAKE_SHARE,
   BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND,
   DEFAULT_BRAKE_FRONT_BIAS_RATIO,
   ENGINE_BRAKING_TORQUE_FRACTION,
@@ -148,6 +149,8 @@ interface LongitudinalDemand {
   /** Force asked of each axle in the car's forward direction (positive pushes forward), before the friction ellipse. */
   readonly axleNewtons: AxlePair;
   readonly isDriveForceApplied: boolean;
+  /** Service brake force on the front axle, which the stability control can move from one wheel to the other. */
+  readonly frontBrakeNewtons: number;
 }
 
 interface DemandInput {
@@ -201,11 +204,11 @@ function longitudinalDemandOf(input: DemandInput): LongitudinalDemand {
   const frontDriveNewtons = isPowered ? tractionCappedNewtons(powertrainNewtons * frontShare, capacityOf(0, TRACTION_CONTROL_MINIMUM_DRIVE_SHARE)) : powertrainNewtons * frontShare;
   const rearDriveNewtons = isPowered ? tractionCappedNewtons(powertrainNewtons * rearShare, capacityOf(1, TRACTION_CONTROL_MINIMUM_DRIVE_SHARE)) : powertrainNewtons * rearShare;
   const [frontBrakeNewtons, rearBrakeNewtons] =
-    mode === 'service-brake' ? brakeSplitNewtons(dynamics, [capacityOf(0, ANTILOCK_MINIMUM_BRAKE_SHARE), capacityOf(1, ANTILOCK_MINIMUM_BRAKE_SHARE)]) : [0, 0];
+    mode === 'service-brake' ? brakeSplitNewtons(dynamics, [capacityOf(0, ANTILOCK_MINIMUM_BRAKE_SHARE), capacityOf(1, ANTILOCK_MINIMUM_REAR_BRAKE_SHARE)]) : [0, 0];
   const handbrakeNewtons = controls.handbrake ? HANDBRAKE_REAR_FORCE_FRACTION * axleGripNewtons[1] : 0;
   const front = frontDriveNewtons - travelDirection * frontBrakeNewtons;
   const rear = rearDriveNewtons - travelDirection * rearBrakeNewtons - Math.sign(input.aheadSpeedMetersPerSecond) * handbrakeNewtons;
-  return { axleNewtons: [front, rear], isDriveForceApplied: isPowered && powertrainNewtons !== 0 };
+  return { axleNewtons: [front, rear], isDriveForceApplied: isPowered && powertrainNewtons !== 0, frontBrakeNewtons };
 }
 
 interface AxleResult {
@@ -321,8 +324,10 @@ const NO_STABILITY_ACTION: StabilityAction = { yawMomentNewtonMeters: 0, dragNew
 /**
  * Stability control: once the body sideslip, judged a moment ahead at its present rate, passes its threshold and keeps growing, brake the outer
  * front wheel to cancel that growth (the sideslip rate is `a_y / u − r`). The cap is what that one wheel can brake. The handbrake switches it off.
+ * Under braking it first moves the brake force already on the front axle from the inner wheel to the outer one (ADR-24): that turns the car
+ * without slowing it more, so only the moment beyond it adds drag and the car never decelerates past what the tires hold.
  */
-function stabilityActionOf(dynamics: DriveDynamics, controls: DynamicsControls, motion: DynamicsMotion, frontGripNewtons: number): StabilityAction {
+function stabilityActionOf(dynamics: DriveDynamics, controls: DynamicsControls, motion: DynamicsMotion, front: { gripNewtons: number; brakeNewtons: number }): StabilityAction {
   const ahead = motion.aheadSpeedMetersPerSecond;
   if (controls.handbrake || ahead < STABILITY_CONTROL_MINIMUM_SPEED_METERS_PER_SECOND) return NO_STABILITY_ACTION;
   const sideslipRadians = Math.atan2(motion.sideSpeedMetersPerSecond, ahead);
@@ -337,10 +342,10 @@ function stabilityActionOf(dynamics: DriveDynamics, controls: DynamicsControls, 
     1,
   );
   const leverMeters = dynamics.averageTrackMeters / 2;
-  const maximumMomentNewtonMeters = (frontGripNewtons / 2) * leverMeters;
+  const maximumMomentNewtonMeters = (front.gripNewtons / 2) * leverMeters;
   const wantedMomentNewtonMeters = weight * dynamics.yawInertiaKilogramSquareMeters * STABILITY_CONTROL_RATE_PER_SECOND * sideslipRate;
   const yawMomentNewtonMeters = clamp(wantedMomentNewtonMeters, -maximumMomentNewtonMeters, maximumMomentNewtonMeters);
-  return { yawMomentNewtonMeters, dragNewtons: Math.abs(yawMomentNewtonMeters) / leverMeters };
+  return { yawMomentNewtonMeters, dragNewtons: Math.max(0, Math.abs(yawMomentNewtonMeters) / leverMeters - front.brakeNewtons) };
 }
 
 interface BodyForces {
@@ -435,7 +440,7 @@ export function stepDriveDynamics({ dynamics, controls, motion, dtSeconds, surfa
   const next = integrateMotion({
     dynamics,
     motion,
-    forces: bodyForcesOf({ dynamics, axles, motion, axleLoadsNewtons, rollingResistanceFactors, stability: stabilityActionOf(dynamics, controls, motion, axleGripNewtons[0]) }),
+    forces: bodyForcesOf({ dynamics, axles, motion, axleLoadsNewtons, rollingResistanceFactors, stability: stabilityActionOf(dynamics, controls, motion, { gripNewtons: axleGripNewtons[0], brakeNewtons: demand.frontBrakeNewtons }) }),
     equivalentMassKilograms: equivalentMassOf(dynamics, mode, gearIndex),
     isDriveForceApplied: demand.isDriveForceApplied,
     dtSeconds,

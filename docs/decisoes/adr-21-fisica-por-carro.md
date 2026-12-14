@@ -3,7 +3,7 @@
 - **Status:** aceita (13/12/2026 — caminho A confirmado pelo mantenedor em 12/12/2026, ver "Resposta do mantenedor"; evidência em "Evidência")
 - **Data:** 12/12/2026
 - **Revisar se:** o jogo pedir simulação fiel (Pacejka, diferencial, fluxo de ar), colisão entre carros com resposta de massa, ou se as lacunas de dados do [dossiê](../research/fisica-veicular.md) não puderem ser fechadas por fonte externa.
-- **Relaciona-se com:** [ADR-18](adr-18-modo-dirigir.md) (estende; o limite "desempenho igual para todos os carros" deixa de valer quando este ADR for aceito) · [ADR-01](adr-01-parametros-em-camadas.md) (camadas de parâmetros) · [ADR-03](adr-03-eletrico-variante.md).
+- **Relaciona-se com:** [ADR-24](adr-24-freia-e-vira.md) (complementa: frear e virar na calibração sim-cade) · [ADR-18](adr-18-modo-dirigir.md) (estende; o limite "desempenho igual para todos os carros" deixa de valer quando este ADR for aceito) · [ADR-01](adr-01-parametros-em-camadas.md) (camadas de parâmetros) · [ADR-03](adr-03-eletrico-variante.md).
 
 ## Contexto
 

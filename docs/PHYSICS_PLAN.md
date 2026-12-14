@@ -239,9 +239,13 @@ Cada fase termina com `npm test` e `npm run build` verdes e docs no mesmo trabal
 | `STABILITY_CONTROL_LOOKAHEAD_SECONDS` / `…_RATE_PER_SECOND` / `…_MINIMUM_SPEED_…` | 0,3 s / 8 / 5 m/s | `design-range` |
 | `STEER_ASSIST_START_SPEED` / `…_FULL_SPEED` / `…_RAMP_SECONDS` / `…_UNWIND_RATE_FACTOR` | 3 m/s / 8 m/s / 0,2 s / 3 | `design-range` |
 | `STEER_ASSIST_REAR_SLIP_START_SHARE` / `…_END_SHARE` | 0,6 / 1,0 | `design-range` |
+| `STEER_ASSIST_YAW_USE_START_SHARE` / `…_END_SHARE` | 0,7 / 1,0 de `r·u/μg` | `design-range` ([ADR-24](decisoes/adr-24-freia-e-vira.md)) |
+| `STEER_ASSIST_SIDESLIP_START_RADIANS` / `…_END_…` | 10° / 18° | `design-range` ([ADR-24](decisoes/adr-24-freia-e-vira.md)) |
+| `ANTILOCK_MINIMUM_REAR_BRAKE_SHARE` | 0,1 | `design-range` ([ADR-24](decisoes/adr-24-freia-e-vira.md)) |
 | `SLIDING_GRIP_UTILIZATION` | 1,1 | `design-range` |
 
   - **Medido** (teclas binárias, asfalto; padrão FWD / `car.evo-sedan` AWD / `car.fusca` RWD): deriva máxima com acelerador cheio em curva a 80 km/h 4,9° / 2,4° / 3,6° a 0,92 / 0,88 / 0,90 g; tirando o pé 6,9° / 6,8° / 7,2°; freando em curva a 100 km/h 16,6° / 11,3° / 12,5°, ainda virando 42° / 49° / 55°; slalom a 80 km/h 6,0° / 6,3° / 7,1°; freio de mão a 60 km/h 23,6° / 22,1° / 31,3° e reto de novo em ~1 s após soltar. Antes (commit `10e0b0a`), frear em curva e largar virando rodavam os três tipos de tração.
+  - **Frear e virar ([ADR-24](decisoes/adr-24-freia-e-vira.md), 14/12/2026):** o contraesterço automático travava a guinada no trail braking. A rotação mais lenta caía para −0,05 a 0,38 do limite do pneu, e o ESC somava arrasto ao freio do ABS (até 1,3 g com μ 0,9). Agora a parcela de sobre-esterço só age com giro acima de 0,7–1,0 de `r·u/μg` ou deriva de 10–18°. Freando, o ESC passa o freio dianteiro da roda interna para a externa antes de somar arrasto, e o ABS traseiro mantém só 10 %. Freando em curva a 100 km/h, o carro gira 57° / 63° / 61°, com deriva de 19,9° / 13,6° / 9,0°. A rotação mínima fica em 0,33–0,66 do limite, com no máximo 0,80 g.
   - **Testes:** suíte "handling: assisted and recoverable on the keyboard" em `tests/drive-physics.test.ts` (6 manobras × 3 trações); a Camada A troca o teste de alcance por tempo de resposta (taxa do arcade parado, pico em ≤ 0,2 s a 60 e 120 km/h) e por "a mesma tecla faz curva mais aberta na grama"; o teste do limite do pneu passa a medir na velocidade que o carro de fato manteve (o FWD no limite não sustenta 60 km/h) e com o viés traseiro.
 
 ## 3. Riscos

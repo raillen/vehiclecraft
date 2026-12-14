@@ -430,6 +430,29 @@ function driveKeys(
 
 const degreesOf = (radians: number): number => (radians * 180) / Math.PI;
 
+/** The wheels need this long to reach their peak slip angle; the car is judged once the turn is asked for in full. */
+const TURN_ASKED_FROM_SECONDS = 0.3;
+/** Below this the stability control and the slip-angle steering hand over to the crawl model. */
+const TRAIL_BRAKE_MEASURED_ABOVE_METERS_PER_SECOND = 5;
+
+/**
+ * Brake and left held together from `kilometersPerHour` (ADR-24). `lowestYawUse` is the slowest rotation over the rotation the grip carries
+ * (`r·u / μg`, 1 is a turn at the tire limit); `peakDecelerationG` is the hardest the car slowed, in g.
+ */
+function trailBrake(driven: DriveBody, kilometersPerHour: number): { lowestYawUse: number; peakDecelerationG: number } {
+  const grip = dynamicsOf(driven).frictionCoefficient * GRAVITY;
+  let state = atRest(kilometersPerHour / KILOMETERS_PER_HOUR);
+  let lowestYawUse = Number.POSITIVE_INFINITY;
+  let peakDecelerationG = 0;
+  for (let count = 1; forwardSpeed(state) > TRAIL_BRAKE_MEASURED_ABOVE_METERS_PER_SECOND; count += 1) {
+    state = step(state, { brake: true, left: true }, driven);
+    if (count * PHYSICS_STEP < TURN_ASKED_FROM_SECONDS) continue;
+    lowestYawUse = Math.min(lowestYawUse, (state.yawRateRadiansPerSecond * forwardSpeed(state)) / grip);
+    peakDecelerationG = Math.max(peakDecelerationG, -state.previousLongitudinalAccelerationMetersPerSecondSquared / GRAVITY);
+  }
+  return { lowestYawUse, peakDecelerationG };
+}
+
 describe('handling: assisted and recoverable on the keyboard', () => {
   for (const { name, driven } of HANDLING_CARS) {
     it(`${name}: full throttle in a turn at 80 km/h pulls more than 0.8 g without sliding`, () => {
@@ -448,6 +471,14 @@ describe('handling: assisted and recoverable on the keyboard', () => {
       assert.ok(degreesOf(run.peakSideslipRadians) < 20, `${degreesOf(run.peakSideslipRadians)}°`);
       assert.ok(degreesOf(run.turnedRadians) > 20, `turned ${degreesOf(run.turnedRadians)}°`);
     });
+
+    for (const kilometersPerHour of [70, 100]) {
+      it(`${name}: braking and turning at ${kilometersPerHour} km/h keeps rotating into the turn, never past what the tires hold`, () => {
+        const run = trailBrake(driven, kilometersPerHour);
+        assert.ok(run.lowestYawUse > 0.3, `slowest rotation ${run.lowestYawUse.toFixed(2)} of the grip`);
+        assert.ok(run.peakDecelerationG < dynamicsOf(driven).frictionCoefficient, `${run.peakDecelerationG.toFixed(2)} g`);
+      });
+    }
 
     it(`${name}: a slalom at 80 km/h stays under 10° of slide`, () => {
       const target = 80 / KILOMETERS_PER_HOUR;
