@@ -557,6 +557,40 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   let dynoFrame: DynoPlaybackFrame | null = null;
   /** The engine sound of the circuit and of the dynamometer room; silent anywhere else. */
   const engineSound = createEngineSoundPlayer();
+  const previousSoundCameraPosition = new THREE.Vector3();
+  let hasPreviousSoundCameraPosition = false;
+  /** World position of the car's exhaust tip (its `exhaust` socket), or null when the asset has none mounted. */
+  const exhaustSocketWorldPosition = (): THREE.Vector3 | null => {
+    const socket = lastAsset?.metadata.sockets.find((candidate) => candidate.kind === 'exhaust');
+    if (!socket || !current) return null;
+    current.root.updateWorldMatrix(true, false);
+    return current.root.localToWorld(new THREE.Vector3(socket.position[0], socket.position[1], socket.position[2]));
+  };
+  /**
+   * Places the exhaust against the camera and returns the Doppler pitch factor for this frame's rpm reading:
+   * the source approaching the listener raises the pitch, receding lowers it (ADR-23 spatialisation).
+   */
+  const applyEngineSoundSpatial = (sourceVelocityX: number, sourceVelocityZ: number, deltaSeconds: number): number => {
+    const cameraVelocity = hasPreviousSoundCameraPosition && deltaSeconds > 0
+      ? camera.position.clone().sub(previousSoundCameraPosition).divideScalar(deltaSeconds)
+      : new THREE.Vector3();
+    previousSoundCameraPosition.copy(camera.position);
+    hasPreviousSoundCameraPosition = true;
+    const socketPosition = exhaustSocketWorldPosition();
+    const cameraRight = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    engineSound.setSpatial(
+      socketPosition ? { x: socketPosition.x, y: socketPosition.y, z: socketPosition.z } : null,
+      { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+      { x: cameraRight.x, y: cameraRight.y, z: cameraRight.z },
+    );
+    if (!socketPosition) return 1;
+    const toListener = camera.position.clone().sub(socketPosition);
+    const distance = toListener.length();
+    if (distance < 0.01) return 1;
+    toListener.divideScalar(distance);
+    const closingSpeed = (sourceVelocityX - cameraVelocity.x) * toListener.x + (sourceVelocityZ - cameraVelocity.z) * toListener.z;
+    return Math.min(1.13, Math.max(0.88, (343 + closingSpeed) / 343));
+  };
   /** Mouse look while driving: drag to look around, it recentres by itself. */
   const look = { yaw: 0, pitch: 0, dragging: false };
   let driveInput: DriveInput = NO_DRIVE_INPUT;
@@ -881,9 +915,10 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     }
     // Cars on the arcade model have no engine speed to follow, so they stay silent.
     if (body.dynamics) {
+      const dopplerFactor = applyEngineSoundSpatial(play.state.vx, play.state.vz, elapsed);
       engineSound.update(
         {
-          revolutionsPerMinute: play.state.engineRevolutionsPerMinute,
+          revolutionsPerMinute: play.state.engineRevolutionsPerMinute * dopplerFactor,
           isThrottlePressed: driveInput.throttle,
           gearIndex: play.state.gearIndex,
           isEnabled: settings.engineSoundEnabled,
@@ -949,8 +984,9 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     if (!dyno || !current || !lastAsset) return;
     if (dynoFrame) {
       // A pull and a run are made with the pedal to the floor.
+      const dopplerFactor = applyEngineSoundSpatial(0, 0, seconds);
       engineSound.update(
-        { revolutionsPerMinute: dynoFrame.revolutionsPerMinute, isThrottlePressed: true, gearIndex: dynoFrame.gearNumber, isEnabled: settings.engineSoundEnabled, volume: settings.engineSoundVolume },
+        { revolutionsPerMinute: dynoFrame.revolutionsPerMinute * dopplerFactor, isThrottlePressed: true, gearIndex: dynoFrame.gearNumber, isEnabled: settings.engineSoundEnabled, volume: settings.engineSoundVolume },
         seconds,
       );
     } else {

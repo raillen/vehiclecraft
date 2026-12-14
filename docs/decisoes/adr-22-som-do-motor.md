@@ -3,7 +3,7 @@
 - **Status:** aceita (13/12/2026 — decisão do mantenedor registrada no briefing da tarefa; evidência em "Evidência")
 - **Data:** 13/12/2026
 - **Revisar se:** o timbre sintetizado não agradar ao ouvido do mantenedor (avaliação que só ele pode fazer, ver "Não verificado"), se o custo do núcleo no worklet passar de ~50 ms por segundo de áudio no hardware alvo, ou se o motor 3D exigir acústica acoplada à geometria real (cofre, posição dos escapamentos).
-- **Relaciona-se com:** [ADR-01](adr-01-parametros-em-camadas.md) (o arranjo é chave do módulo `powertrain`) · [ADR-02](adr-02-materiais-cpu.md) (mesma filosofia: algoritmo de referência reescrito em TS, sem dependência em tempo de execução) · [ADR-21](adr-21-fisica-por-carro.md) (giro, acelerador e corte vêm da física que este ADR estende) · [ADR-18](adr-18-modo-dirigir.md) (Modo Dirigir).
+- **Relaciona-se com:** [ADR-01](adr-01-parametros-em-camadas.md) (o arranjo é chave do módulo `powertrain`) · [ADR-02](adr-02-materiais-cpu.md) (mesma filosofia: algoritmo de referência reescrito em TS, sem dependência em tempo de execução) · [ADR-21](adr-21-fisica-por-carro.md) (giro, acelerador e corte vêm da física que este ADR estende) · [ADR-18](adr-18-modo-dirigir.md) (Modo Dirigir) · [ADR-23](adr-23-motor-termodinamico.md) (o núcleo termodinâmico que alimenta esta síntese, com partida/backfire/espacialização).
 
 ## Contexto
 
@@ -65,10 +65,22 @@ O método, as fórmulas e os parâmetros portados vêm do [engine-sim](https://g
 
 - **`core` ganhou um subdomínio** (`core/audio/`): continua headless (sem DOM, sem Web Audio, sem relógio) e é testado em Node; a fronteira nova (`rendering/audio/` → `core/audio` → `model/powertrain`) está pinada em `tests/architecture.test.ts` (direção de camadas e ausência de ciclos — a interface `EngineSoundSource` vive sem importar os sintetizadores justamente para isso).
 - **O som não entra no GLB nem na receita**: é sessão (viewport), como grade e wireframe. Exportar o carro não exporta o ronco — se um dia o produto quiser "som na exportação", é ADR novo.
-- **O escape é uma cadeia de ressonadores, não a linha de atraso com reflexão do engine-sim**: o método (pulso → coletor → ressonância → filtros) é o mesmo, a física de ondas no tubo é encurtada. O comprimento do tubo por `exhaustLayout` é dado de tabela (`design-range`), não medição. Intake e ruído mecânico são aproximações por ruído filtrado, não modelos.
+- **O escape era uma cadeia de ressonadores**: substituída na segunda rodada (ver "Completude do porte") pela linha de atraso + convolução com a resposta do tubo. O comprimento do tubo por `exhaustLayout` segue dado de tabela (`design-range`), não medição. Intake e ruído mecânico são aproximações por ruído filtrado, não modelos.
 - **Limites medidos, não ouvidos**: em marcha lenta com o pé fora, V8 e V12 saem muito baixos (RMS 0,016 e 0,005 a volume 0,9 nos WAVs de medição) — o leveler segura os picos da varredura, não o sussurro da lenta. Se o mantenedor achar a lenta magra demais, o ajuste é de parâmetro no sintetizador/perfil, não de arquitetura.
 - **O rotativo é simplificado**: dois rotores, quatro pulsos por ciclo do eixo excêntrico, sem a geometria de faces do Wankel real. Basta para o RX-7 do preset soar rotativo e não-pistão.
 - **Fora do escopo**: som de partida, backfire/afterfire, pneu e vento, skid, buzina; espacialização/posição do escape no carro; ganho por distância de câmera. Tudo isso é evolução natural sobre o mesmo núcleo (o controle já é um objeto nomeado).
+
+## Completude do porte (13/12/2026, segunda rodada)
+
+A pedido do mantenedor ("porte tudo que ainda falta"), a cadeia de síntese foi completada no método do engine-sim, sobre a base já mergeada:
+
+- **Atraso de primário por cilindro** (`primaryDelaySecondsForRank`): cada evento atrasa `(0,40 m + 0,06 m × posição no banco)/343` antes de somar no banco — o blowdown viaja o tubo do cabeçote, como o `DelayFilter` por cilindro do simulador de pistões deles.
+- **Coletor por banco**: a soma passa por um passa-baixas unipolar com corte do volume (comprimento × abertura), o papel do volume do coletor do `ExhaustSystem`.
+- **Convolução com a resposta do tubo**: o banco de ressonadores vira convolução particionada (FFT de 256, partições de 128 — a forma direta deles custaria ~200 M MAC/s num worklet) com IR **gerada da geometria** (chegada direta em `L/c` + modos de quarto de onda `f(n)=(2n−1)c/4L` com decaimento `Q≈2,5+4·abertura`), mix `0,85+0,15·abertura` (≈ o `convolution = 1.0` padrão deles, cuja IR vem de WAV). O particionado foi verificado contra a convolução direta nos testes (erro < 1e-4).
+- **Admissão por cilindro**: o mesmo lobo rodado 180° (centro em +450°), passa-baixas, ganho só com o acelerador — a respiração que no original entra pela mistura de derivada.
+- **Ticks de válvula**: rajada curta de ruído a cada início de abertura (escape e admissão), decaindo em ~4 ms.
+- **Lenta audível**: piso de loudness 0,25→0,30 e ataque do blowdown com `√lift` (doze lobos largos somavam quase constante e apagavam a fundamental do V12; o teste de fundamental por arranjo voltou a passar nos 11). RMS de lenta medido: V8 cross-plane 0,091 e V12 0,082 a volume 0,9, contra 0,016/0,005 da primeira rodada.
+- **Não portado, por decisão registrada**: a simulação termodinâmica inteira (pistões/gases) — o giro e a carga já vêm da nossa física, e a alternativa foi rejeitada acima; o som de partida (não há evento de partida na UX); o `FeedbackCombFilter` deles é código morto no original (sem nenhum uso), então não entrou. Espacialização pelo escape segue fora de escopo.
 
 ## Evidência
 
@@ -76,6 +88,7 @@ O método, as fórmulas e os parâmetros portados vêm do [engine-sim](https://g
 - **Build**: `npm run build` verde e o worklet empacotado como chunk próprio (`dist/assets/engine-sound-worklet-*.js`, ~12 kB) — o `?worker&url` passa no Vite.
 - **Navegador** (Chrome headless + SwiftShader, Vite na porta 3060, entrada confiável via CDP): entrar no Dirigir cria um `AudioContext` em estado `running` com um nó de worklet; acelerar leva o HUD a 46 km/h e 6.261 rpm com o som seguindo; o switch desliga (slider desabilita) e religa; na sala do dinamômetro os mesmos controles aparecem no cabeçalho e o contexto segue `running` durante a puxada; nenhum erro de página no console além do `404 /favicon.ico` pré-existente. Capturas em `captures/` fora do commit (ver CHANGELOG).
 - **WAVs de medição** (`captures/som-motor/`, fora do commit): Fusca (boxer-4), `car.evo-sedan` (i4), um V8 (`car.cupe-classico`, cross-plane) e um V12 sintetizado por receita (não há preset V12) em marcha lenta, 3.000 rpm e varredura até o corte com limitador — fundamental de ignição conferida, picos e maior passo entre amostras reportados no CHANGELOG.
+- **Segunda rodada (13/12/2026):** `tests/engine-sound.test.ts` com 47 testes (equivalência do convolutor particionado vs. direta, chegada/decaimento da IR gerada, atraso de primário, piso de lenta nos V8/V12); WAVs novos em `captures/som-motor-v2/` (lenta RMS 0,082–0,146; picos de varredura ≤ 0,90); navegador na 3020 sem erros além do favicon pré-existente. O timbre segue sem julgamento de ouvido humano além da escuta do mantenedor.
 
 ## Não verificado
 

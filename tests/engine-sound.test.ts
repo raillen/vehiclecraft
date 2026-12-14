@@ -9,7 +9,11 @@ import {
   type EngineSoundControl,
   type EngineSoundReading,
 } from '../src/core/audio/engine-sound-control';
+import { primaryDelaySecondsForRank } from '../src/core/audio/combustion-engine-synthesizer';
+import { generateExhaustImpulseResponse } from '../src/core/audio/impulse-response';
+import { PartitionedConvolver } from '../src/core/audio/partitioned-convolution';
 import { AUDIO_BLOCK_FRAME_COUNT, renderEngineSound } from '../src/core/audio/render-engine-sound';
+import { spatialMixFor } from '../src/core/audio/spatial-mix';
 import { BandPassResonator, ButterworthLowPassFilter, OnePoleLowPassFilter } from '../src/core/audio/filters';
 import { deriveCarPhysicsSummary } from '../src/model/families/ground/car/physics-summary';
 import { ENGINE_LAYOUT_IDS, ignitionFrequencyHertz, type EngineLayoutId } from '../src/model/powertrain/engine-layouts';
@@ -208,8 +212,11 @@ describe('the combustion synthesizer', () => {
   it('moves the fundamental with the rpm: the ignition tone of 3000 rpm is twice that of 1500 rpm', () => {
     const profile = profileFor({ 'powertrain.engineLayout': 'i4' });
     const at = (revolutionsPerMinute: number) => settledPart(renderEngineSound(profile, SAMPLE_RATE, SAMPLE_RATE * 2, () => steady(revolutionsPerMinute)), 0.5);
-    assert.ok(toneAmplitude(at(1500), 50) > 5 * toneAmplitude(at(1500), 100));
-    assert.ok(toneAmplitude(at(3000), 100) > 5 * toneAmplitude(at(3000), 50));
+    // Thermodynamic blowdown pulses are sharp, so harmonics are strong (that is the timbre); what must track the
+    // rpm is the fundamental itself: it stays the strongest single tone and its subharmonic slot stays empty.
+    assert.ok(toneAmplitude(at(1500), 50) > toneAmplitude(at(1500), 100), '50 Hz is the strongest tone at 1500 rpm');
+    assert.ok(toneAmplitude(at(3000), 100) > toneAmplitude(at(3000), 200), '100 Hz is the strongest tone at 3000 rpm');
+    assert.ok(toneAmplitude(at(1500), 50) > 5 * toneAmplitude(at(3000), 50), '50 Hz leaves at 3000 rpm');
   });
 
   it('renders the same buffer for the same input, and a different one for another engine', () => {
@@ -256,6 +263,7 @@ describe('the combustion synthesizer', () => {
       revolutionsPerMinute: 0,
       throttle: 1,
       isIgnitionCut: false,
+      isCranking: false,
       volume: 0,
     });
   });
@@ -299,7 +307,112 @@ describe('the combustion synthesizer', () => {
     const insideCut = rendered.subarray(Math.floor((cutStart + 0.08) * SAMPLE_RATE), Math.floor((cutStart + cutSeconds) * SAMPLE_RATE));
     assert.ok(peakOf(insideCut) < 0.5 * peakOf(beforeCut), 'the cut leaves the exhaust quiet, not still firing');
   });
+
+  it('pops through the exhaust when a long ignition cut ends with fuel pooled', () => {
+    const profile = profileFor({ 'powertrain.engineLayout': 'v8-cross-plane', 'powertrain.exhaustLayout': 'dual-side' });
+    const cutStart = 1;
+    const cutSeconds = 0.5;
+    const rendered = renderEngineSound(profile, SAMPLE_RATE, SAMPLE_RATE * 3, (time) => ({
+      revolutionsPerMinute: 4000,
+      throttle: 1,
+      isIgnitionCut: time >= cutStart && time < cutStart + cutSeconds,
+      volume: 1,
+    }));
+    const insideCut = rendered.subarray(Math.floor((cutStart + cutSeconds - 0.06) * SAMPLE_RATE), Math.floor((cutStart + cutSeconds) * SAMPLE_RATE));
+    const afterCut = rendered.subarray(Math.floor((cutStart + cutSeconds) * SAMPLE_RATE), Math.floor((cutStart + cutSeconds + 0.15) * SAMPLE_RATE));
+    assert.ok(peakOf(afterCut) > 3 * peakOf(insideCut), `${peakOf(afterCut).toFixed(3)} vs ${peakOf(insideCut).toFixed(3)}`);
+  });
+
+  it('sounds the starter while cranking, finite and audible', () => {
+    const profile = profileFor({ 'powertrain.engineLayout': 'i4' });
+    const rendered = renderEngineSound(profile, SAMPLE_RATE, SAMPLE_RATE, () => ({
+      revolutionsPerMinute: 300,
+      throttle: 0,
+      isIgnitionCut: false,
+      isCranking: true,
+      volume: 1,
+    }));
+    assert.ok(rendered.every((value) => Number.isFinite(value) && Math.abs(value) <= 1));
+    const settled = settledPart(rendered, 0.3);
+    const rms = Math.sqrt(settled.reduce((sum, value) => sum + value * value, 0) / settled.length);
+    assert.ok(rms > 0.005, `cranking RMS ${rms.toFixed(4)}`);
+  });
 });
+
+describe('exhaust spatialisation math', () => {
+  const listener = { x: 0, y: 0, z: 0 };
+  const right = { x: 1, y: 0, z: 0 };
+
+  it('pans toward the side the exhaust is on and quiets with distance', () => {
+    assert.ok(spatialMixFor({ x: 10, y: 0, z: 0 }, listener, right).pan > 0.5);
+    assert.ok(spatialMixFor({ x: -10, y: 0, z: 0 }, listener, right).pan < -0.5);
+    assert.ok(spatialMixFor({ x: 100, y: 0, z: 0 }, listener, right).gain <= 0.31);
+    assert.deepEqual(spatialMixFor(null, listener, right), { pan: 0, gain: 1 });
+    assert.deepEqual(spatialMixFor(listener, listener, right), { pan: 0, gain: 1 });
+  });
+});
+
+describe('exhaust convolution and pipe delays (engine-sim chain completed)', () => {
+  it('the partitioned convolver matches the direct convolution it replaces, sample for sample', () => {
+    const rng = createMulberry32ForTest(42);
+    const impulse = Array.from({ length: 1000 }, () => rng() * 2 - 1);
+    const signal = Array.from({ length: AUDIO_BLOCK_FRAME_COUNT * 24 }, () => rng() * 2 - 1);
+    const naive = signal.map((_, sampleIndex) => {
+      let sum = 0;
+      for (let tap = 0; tap < impulse.length && tap <= sampleIndex; tap += 1) sum += (impulse[tap] ?? 0) * (signal[sampleIndex - tap] ?? 0);
+      return sum;
+    });
+    const convolver = new PartitionedConvolver(impulse);
+    const partitioned: number[] = [];
+    for (let blockStart = 0; blockStart < signal.length; blockStart += AUDIO_BLOCK_FRAME_COUNT) {
+      partitioned.push(...convolver.processBlock(signal.slice(blockStart, blockStart + AUDIO_BLOCK_FRAME_COUNT)));
+    }
+    let maximumError = 0;
+    naive.forEach((value, index) => {
+      maximumError = Math.max(maximumError, Math.abs((partitioned[index] ?? 0) - value));
+    });
+    assert.ok(maximumError < 1e-4, `erro máximo ${maximumError}`);
+  });
+
+  it('the generated pipe response arrives after L/c, peaks under 1, and decays', () => {
+    const response = generateExhaustImpulseResponse(1.9, 0.4, SAMPLE_RATE);
+    assert.ok(peakOf(response) <= 1, `pico ${peakOf(response)}`);
+    const firstAudible = response.findIndex((value) => Math.abs(value) > 0.01);
+    const directArrival = (1.9 / 343) * SAMPLE_RATE;
+    assert.ok(firstAudible > directArrival * 0.7 && firstAudible < directArrival * 1.6, `chegada em ${firstAudible} amostras (esperado ~${directArrival.toFixed(0)})`);
+    const energyOf = (samples: Float32Array) => samples.reduce((sum, value) => sum + value * value, 0);
+    const half = Math.floor(response.length / 2);
+    assert.ok(energyOf(response.subarray(half)) < energyOf(response.subarray(0, half)), 'a resposta decai');
+  });
+
+  it('a longer pipe answers later, and a farther cylinder blows down later', () => {
+    const shortPipe = generateExhaustImpulseResponse(1.2, 0.4, SAMPLE_RATE);
+    const longPipe = generateExhaustImpulseResponse(2.4, 0.4, SAMPLE_RATE);
+    assert.ok(longPipe.findIndex((v) => Math.abs(v) > 0.01) > shortPipe.findIndex((v) => Math.abs(v) > 0.01));
+    assert.ok(primaryDelaySecondsForRank(0) > 0 && primaryDelaySecondsForRank(3) > primaryDelaySecondsForRank(0));
+  });
+
+  it('keeps idle audible on the big engines instead of the old whisper (ADR-22 measured V8 0.016, V12 0.005)', () => {
+    const rms = (samples: Float32Array) => Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+    for (const layoutId of ['v8-cross-plane', 'v12'] as const) {
+      const profile = profileFor({ 'powertrain.engineLayout': layoutId, 'powertrain.exhaustLayout': 'dual-side' });
+      const idle = settledPart(renderEngineSound(profile, SAMPLE_RATE, SAMPLE_RATE * 2, () => steady(profile.idleRevolutionsPerMinute, 0, 0.9)), 1);
+      assert.ok(rms(idle) >= 0.05, `${layoutId} idle RMS ${rms(idle).toFixed(3)}`);
+    }
+  });
+});
+
+/** Small deterministic generator for test signals (the synthesizer itself uses core/random). */
+function createMulberry32ForTest(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 describe('the electric motor', () => {
   const electric = profileFor({ 'powertrain.type': 'electric' });
@@ -375,6 +488,20 @@ describe('the controller that turns what the physics reports into a control', ()
     assert.ok(Array.from({ length: 30 }, () => below.update({ ...atLimit, revolutionsPerMinute: 5000 }, 0.01).isIgnitionCut).every((cut) => !cut));
     const lifted = new EngineSoundController(6500);
     assert.ok(Array.from({ length: 30 }, () => lifted.update({ ...atLimit, isThrottlePressed: false }, 0.01).isIgnitionCut).every((cut) => !cut));
+  });
+
+  it('cranks first and then flares to idle, when built with an idle speed', () => {
+    const controller = new EngineSoundController(6500, 800);
+    const reading = { ...READING, revolutionsPerMinute: 800 };
+    const first = controller.update(reading, 1 / 60);
+    assert.equal(first.isCranking, true);
+    assert.ok((first.revolutionsPerMinute ?? 0) < 500, `${first.revolutionsPerMinute}`);
+    let control = first;
+    for (let frame = 0; frame < 120; frame += 1) control = controller.update(reading, 1 / 60);
+    assert.equal(control.isCranking, false);
+    assert.equal(control.revolutionsPerMinute, 800);
+    const noIdle = new EngineSoundController(6500);
+    assert.equal(noIdle.update(reading, 1 / 60).isCranking, false);
   });
 
   it('passes the volume through, clamped, and mutes it when the sound is switched off', () => {
