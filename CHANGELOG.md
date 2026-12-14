@@ -2,7 +2,22 @@
 
 Histórico factual. Formato: data, o que mudou, evidência.
 
-## Não publicada — 12–13/12/2026
+## Não publicada — 12–14/12/2026
+
+### Corrigido — frear e virar no modo Dirigir (ADR-24, 14/12/2026)
+
+- **Defeito:** freando e virando, a traseira escapava (trail braking), o volante assistido zerava o pedido de deriva da frente e as rodas apontavam para fora com a tecla ainda apertada. A guinada caía a 0,11 rad/s e o carro parava de girar por ~0,5 s. O ESC também somava o arrasto da roda freada ao freio do ABS, e a desaceleração chegava a 1,3 g com pneu de μ 0,9.
+- **O que mudou** ([ADR-24](docs/decisoes/adr-24-freia-e-vira.md), com a pesquisa de Forza Horizon 4 e NFS Payback):
+  - `oversteerShareOf` (`src/model/play/drive-physics.ts`) só contraesterça quando o carro gira acima de 0,7–1,0 do que o pneu sustenta (`r·u/μg`, com o fator da superfície) ou desliza de 10° a 18°.
+  - Sob freio, o ESC (`src/model/play/drive-dynamics-step.ts`) passa o freio dianteiro da roda interna para a externa e só soma arrasto além disso.
+  - O piso do ABS na traseira saturada caiu de 30 % para 10 % (`ANTILOCK_MINIMUM_REAR_BRAKE_SHARE`).
+  - O carro arcade não muda.
+- **Medido** (padrão FWD / Evo AWD / Fusca RWD, freando em curva a 100 km/h por 2,5 s): giro 42° / 49° / 55° → 57° / 63° / 61°; deriva 16,6° / 11,3° / 12,5° → 19,9° / 13,6° / 9,0°. Rotação mais lenta, a 70 e 100 km/h: −0,05–0,38 → 0,33–0,66 do limite. Desaceleração máxima: 0,88–1,30 g → 0,59–0,80 g.
+- **Evidência:**
+  - Teste novo "braking and turning at 70/100 km/h keeps rotating into the turn, never past what the tires hold" em `tests/drive-physics.test.ts`: na `main` falha nos 6 casos, aqui passa.
+  - `npm test`: **1143 testes, 1141 passam, 0 falham, 2 `todo`**. `npm run build` limpo.
+  - Chrome headless com SwiftShader e teclas reais: S + A a partir de 60 km/h gira o carro para a esquerda até 17 km/h, com "perto do limite" no HUD. Console sem erros.
+- **Não verificado:** a sensação em GPU real, que fica com o mantenedor.
 
 ### Adicionado — núcleo termodinâmico do motor e partida/backfire/espacialização do som (ADR-23, 13/12/2026)
 

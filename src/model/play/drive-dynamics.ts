@@ -23,6 +23,11 @@ export const TIRE_SHAPE_FACTOR = 1.3;
 export const REAR_LATERAL_GRIP_FACTOR = 1.08;
 /** `design-range`, no source: the anti-lock brakes keep this share of the brake force even when the tire is at its lateral limit, so the car still slows. */
 export const ANTILOCK_MINIMUM_BRAKE_SHARE = 0.3;
+/**
+ * `design-range`, no source (ADR-24): the rear axle keeps only this share, as the brake-force distribution of a road car does. A rear tire saturated
+ * sideways under trail braking then gets its grip back instead of holding the car in a slide; the front axle takes the brake force it leaves.
+ */
+export const ANTILOCK_MINIMUM_REAR_BRAKE_SHARE = 0.1;
 /** `design-range`, no source: the traction control keeps this share of the drive force at the lateral limit, so the car still pulls out of a corner. */
 export const TRACTION_CONTROL_MINIMUM_DRIVE_SHARE = 0.2;
 /** `design-range`, no source: body sideslip (rad) at which the stability control starts to brake a growing slide, and the one at which it acts in full. */
