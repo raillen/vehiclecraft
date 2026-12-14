@@ -2,7 +2,9 @@
 // - `owner`: the layer that declares the key (`base`, a capability module id, or a family id);
 // - the `part` kind: a choice of vehicle part rendered as a card grid, never as a dropdown.
 // See docs/decisoes/adr-01-parametros-em-camadas.md.
-import type { ParameterRecord, ParameterValue } from './contract';
+import type { ParameterRecord, ParameterValue, PhysicsProvenanceLabel } from './contract';
+
+export type { PhysicsProvenanceLabel };
 
 export type ParameterKind = 'float' | 'int' | 'enum' | 'bool' | 'color' | 'part';
 
@@ -14,6 +16,7 @@ export type ParameterGroupId =
   | 'lights'
   | 'glazing'
   | 'powertrain'
+  | 'chassis'
   | 'details'
   | 'materials'
   | 'wear'
@@ -191,7 +194,47 @@ export type PartIconId =
   | 'seat-sport'
   | 'upholstery-fabric'
   | 'upholstery-leather'
-  | 'upholstery-vinyl';
+  | 'upholstery-vinyl'
+  | 'structure-unibody'
+  | 'structure-frame'
+  | 'structure-space-frame'
+  | 'structure-carbon'
+  | 'structure-skateboard'
+  | 'engine-front'
+  | 'engine-front-mid'
+  | 'engine-mid'
+  | 'engine-rear'
+  | 'drive-front'
+  | 'drive-rear'
+  | 'drive-all'
+  | 'suspension-macpherson'
+  | 'suspension-double-wishbone'
+  | 'suspension-multi-link'
+  | 'suspension-solid-axle'
+  | 'suspension-torsion-beam'
+  | 'travel-sport'
+  | 'travel-hatch-sedan'
+  | 'travel-suv'
+  | 'travel-pickup'
+  | 'output-economy'
+  | 'output-standard'
+  | 'output-performance'
+  | 'output-high-performance'
+  | 'output-work'
+  | 'gearing-short'
+  | 'gearing-medium'
+  | 'engine-layout-i3'
+  | 'engine-layout-i4'
+  | 'engine-layout-i6'
+  | 'engine-layout-boxer-4'
+  | 'engine-layout-boxer-6'
+  | 'engine-layout-v6'
+  | 'engine-layout-v8-cross-plane'
+  | 'engine-layout-v8-flat-plane'
+  | 'engine-layout-v10'
+  | 'engine-layout-v12'
+  | 'engine-layout-rotary-2'
+  | 'gearing-long';
 
 export interface PartChoice extends ParameterChoice {
   readonly description: string;
@@ -280,11 +323,25 @@ export const PARAMETER_GROUPS: readonly ParameterGroupMeta[] = [
   { id: 'lights', label: 'Faróis e Iluminação' },
   { id: 'glazing', label: 'Vidros e Molduras' },
   { id: 'powertrain', label: 'Motorização e Escapamentos' },
+  { id: 'chassis', label: 'Chassi e Suspensão' },
   { id: 'details', label: 'Cabine, Assentos e Acabamentos' },
   { id: 'materials', label: 'Pintura e Adesivos' },
   { id: 'wear', label: 'Envelhecimento e Clima' },
   { id: 'export', label: 'Pivô e Eixos' },
 ] as const;
+
+/** Keys of `ground.car` whose slider carries a recommended band that depends on the body style (the module cannot know it: ADR-01). */
+export type RecommendedRangeKey = 'chassis.massTrimPercent' | 'suspension.rideFrequencyHertz' | 'suspension.dampingRatio';
+
+export interface RecommendedRange {
+  readonly min: number;
+  readonly max: number;
+  /** Portuguese name of the style the band was taken from, e.g. "Cupê esportivo". */
+  readonly label: string;
+  readonly provenance: PhysicsProvenanceLabel;
+  /** Where the band comes from: the mass class table of the family, or a design table per style. */
+  readonly source: 'CAR_MASS_CLASSES' | 'design-range';
+}
 
 export function namespaceOf(key: string): string {
   const dot = key.indexOf('.');

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // WebGL verification captures (AGENTS.md "Verificação"): drives tools/capture/capture.html in headless Chrome
 // with SwiftShader through the DevTools protocol. No dependency: Node's global WebSocket + fetch.
-// Usage: node scripts/capture.mjs --out <dir> [--base http://127.0.0.1:3010] [--chrome <bin>]
+// Usage: node scripts/capture.mjs --out <dir> [--base http://127.0.0.1:3020] [--chrome <bin>]
 //          [--style <artistic style>] --shot "<preset>:<view>[:lod[:open]]" ... (default: a small set over every body style)
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -15,7 +15,7 @@ const option = (name, fallback) => {
 };
 const shots = args.flatMap((arg, i) => (args[i - 1] === '--shot' ? [arg] : []));
 const outDir = option('out', 'captures');
-const base = option('base', 'http://127.0.0.1:3010');
+const base = option('base', 'http://127.0.0.1:3020');
 const chromeBin = option('chrome', process.env.CHROME_BIN ?? 'google-chrome');
 const width = Number(option('w', '1200'));
 const height = Number(option('h', '700'));

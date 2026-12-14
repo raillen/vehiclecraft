@@ -34,3 +34,10 @@ O mantenedor pediu um modo "play": dirigir com WASD e setas (S freia), freio de 
 - Texturas levam ~0,2 s para assar ao entrar (38–79 ms cada a 256 px, acima da meta de 10 ms da skill de porte).
 - Sem toque/gamepad, som, voltas cronometradas ou animação de suspensão.
 - O modo não entra na receita nem no GLB.
+
+## Adendo — traçado B-spline/arcos, mapas PBR completos e cenário GLB (13/12/2026)
+
+- **Curvas do circuito:** o gerador versionado `scripts/generate-track.ts` constrói a linha central por B-spline cúbica uniforme fechada com arcos explícitos no miolo (Ferradura, Laranjinha, Pinheirinho, Bico de Pato, Mergulho), relaxamento de curvas apertadas, reamostragem por curvatura e suavização da largura de cascalho, emitindo `src/model/play/track-layout.ts` (442 amostras, volta de 1.007 m, faixa de asfalto de 18 m, raio mínimo de 10,8 m, sem dobras nem cruzamentos).
+- **Texturas PBR completas na CPU (`src/core/materials/track-textures.ts`):** 6 superfícies (`asphalt`, `grass`, `gravel`, `curb`, `concrete`, `bump`), cada uma produzindo `color` (sRGB), `normal` (espaço tangente OpenGL +Y), `height` (mapa de altura linear para deslocamento) e `occlusionRoughnessMetalness` (R = oclusão ambiente por cavidade, G = rugosidade, B = metalicidade), todas determinísticas e sem costura em U e V.
+- **Zebras e muros:** curvas ganham faixas de zebra pintadas (`curb`, 1,2 m de largura correspondente ao `surfaceAt`), linhas de borda e grade de largada; barreiras usam concreto com normal, AO e rugosidade em tons alternados de concreto para destacar as zebras.
+- **Cenário dos projetos irmãos (`public/trackside/*.glb` + `src/rendering/play/track-scenery.ts`):** 24 GLBs com mapas PBR embutidos (11 do FloraGen, 9 do PropCraft, 4 do PolyCraft), instanciados via `THREE.InstancedMesh` em torno de todo o circuito sem invadir asfalto, cascalho ou edificações.

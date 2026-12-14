@@ -22,6 +22,7 @@ import type {
   PartMaterialSpec,
   SocketRecord,
   VectorTuple,
+  VehiclePhysicsSummary,
 } from '../../model/assets/contract';
 import { readNumber, readString } from '../../model/assets/parameter-schema';
 import { buildStandardAnimations } from './animation';
@@ -47,6 +48,11 @@ export interface FinalizeOptions {
   readonly triangleBudget: number;
   /** Named anchors (vehicle frame, before scale) offered for base.pivotMode; `bounds-center` is automatic. */
   readonly pivotAnchors: Readonly<Record<string, VectorTuple>>;
+  /**
+   * Physics of the vehicle in the vehicle frame, at scale 1 and without driver (a family without physics leaves it out).
+   * The assembly only moves the center of mass into the asset frame (pivot and forward axis, not scale); it reads nothing else.
+   */
+  readonly physics?: VehiclePhysicsSummary;
 }
 
 export interface AssemblyBuilder {
@@ -108,12 +114,13 @@ export function createAssemblyBuilder(): AssemblyBuilder {
             ]
           : options.pivotAnchors[pivotMode] ?? [0, 0, 0];
 
-      const transformPoint = (p: VectorTuple): VectorTuple => {
-        const x = (p[0] - anchor[0]) * scale;
-        const y = (p[1] - anchor[1]) * scale;
-        const z = (p[2] - anchor[2]) * scale;
+      const transformPointAtScale = (p: VectorTuple, pointScale: number): VectorTuple => {
+        const x = (p[0] - anchor[0]) * pointScale;
+        const y = (p[1] - anchor[1]) * pointScale;
+        const z = (p[2] - anchor[2]) * pointScale;
         return [x * cos + z * sin, y, -x * sin + z * cos];
       };
+      const transformPoint = (p: VectorTuple): VectorTuple => transformPointAtScale(p, scale);
       const transformDirection = (d: VectorTuple): VectorTuple => [d[0] * cos + d[2] * sin, d[1], -d[0] * sin + d[2] * cos];
 
       const finalParts: AssetPart[] = parts.map((part) => {
@@ -185,6 +192,7 @@ export function createAssemblyBuilder(): AssemblyBuilder {
         lod: options.recipe.lod,
         triangleBudget: options.triangleBudget,
         styleTags: [options.recipe.style],
+        ...(options.physics ? { physics: { ...options.physics, centerOfMassMeters: transformPointAtScale(options.physics.centerOfMassMeters, 1) } } : {}),
       };
 
       return {

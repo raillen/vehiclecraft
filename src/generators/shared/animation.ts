@@ -1,7 +1,7 @@
 // Standard animation clips derived from pivots and light channels (ADR-09). Every family gets the same
 // vocabulary for free: open/close per opening type, wheels spinning, steering sweep and light functions.
 import type { AnimationClip, AnimationTrack, LightChannel, NamedPivot, PivotRole, VectorTuple } from '../../model/assets/contract';
-import { DRIVE_PLAN, DRIVE_REFERENCE_WHEELBASE, DRIVE_KEY_RATE } from './drive-motion';
+import { clampSteerDegrees, DRIVE_PLAN, DRIVE_REFERENCE_WHEELBASE, DRIVE_KEY_RATE } from './drive-motion';
 
 /** Where the vehicle faces and where the ground is, both already in asset space. */
 export interface DriveFrame {
@@ -42,7 +42,9 @@ function driveClip(pivots: readonly NamedPivot[], frame: DriveFrame): AnimationC
     const roll = along(pivot) > midAlong ? 'rollFront' : 'rollRear';
     return track({ kind: 'pivot', id: pivot.id }, samples.map((sample) => degrees((sample[roll] * scale) / (pivot.origin[1] - frame.groundY))));
   });
-  const steering = pivots.filter((pivot) => pivot.role === 'wheel-steer').map((pivot) => track({ kind: 'pivot', id: pivot.id }, samples.map((sample) => degrees(sample.steer))));
+  const steering = pivots
+    .filter((pivot) => pivot.role === 'wheel-steer')
+    .map((pivot) => track({ kind: 'pivot', id: pivot.id }, samples.map((sample) => clampSteerDegrees(degrees(sample.steer), pivot.limits))));
   const body = [track({ kind: 'root', path: 'translation' }, translation), track({ kind: 'root', path: 'yaw' }, samples.map((sample) => degrees(sample.yaw)))];
   return { name: 'drive', label: 'Dar uma volta', loop: false, featured: true, tracks: [...body, ...wheels, ...steering] };
 }

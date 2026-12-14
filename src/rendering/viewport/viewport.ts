@@ -3,14 +3,37 @@
 // smooth damped camera focusing on edited regions, contact shadow, and 3-point rig.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { AssetResult, NamedPivot, VectorTuple } from '../../model/assets/contract';
+import type { AssetMetadata, AssetResult, NamedPivot, VectorTuple } from '../../model/assets/contract';
+import { deriveEngineSoundProfile } from '../../model/powertrain/engine-sound-profile';
 import { chaseView, startChase, updateChase, type ChaseCar, type ChaseState } from '../../model/play/chase-camera';
-import { driveBodyOf, FORWARD_VECTORS, forwardSpeed, NO_DRIVE_INPUT, PHYSICS_STEP, rideHeight, stepDrive, type DriveInput, type DriveState } from '../../model/play/drive-physics';
+import {
+  AT_REST_DRIVE_TELEMETRY,
+  driveBodyOf,
+  FORWARD_VECTORS,
+  forwardSpeed,
+  groundHeightAtAxles,
+  NO_DRIVE_INPUT,
+  PHYSICS_STEP,
+  stepDrive,
+  type DriveBody,
+  type DriveInput,
+  type DriveState,
+} from '../../model/play/drive-physics';
 import { TRACK_START, TRACK_WALLS } from '../../model/play/track';
 import { clipTime, isLightOn, REST_POSE, sampleTrack, type VehiclePose } from '../../model/pose';
-import { CAMERA_PRESETS, DEFAULT_VIEWPORT_SETTINGS, VIEWPORT_BACKGROUNDS, type CameraPresetId, type ViewportSettings } from '../../model/settings';
+import {
+  CAMERA_PRESETS,
+  DEFAULT_VIEWPORT_SETTINGS,
+  VIEWPORT_BACKGROUNDS,
+  type CameraPresetId,
+  type CameraProjectionMode,
+  type NavigationToolMode,
+  type ViewportSettings,
+} from '../../model/settings';
 import { buildPartsGroup, disposeGroupGeometry, type PartsGroup } from '../adapters/mesh-adapter';
+import { createEngineSoundPlayer } from '../audio/engine-sound-player';
 import { createMaterialFactory } from '../materials/material-factory';
+import { buildDynoScene, type DynoScene } from '../play/dyno-scene';
 import { buildTrackScene, type TrackScene } from '../play/track-scene';
 
 export interface CameraFocusTarget {
@@ -20,8 +43,56 @@ export interface CameraFocusTarget {
   readonly distanceMultiplier?: number;
 }
 
+export type CompassCardinal = 'N' | 'E' | 'S' | 'W';
+
+export interface ScreenProjection {
+  /** Pixel position relative to the canvas container's top-left corner. */
+  readonly x: number;
+  readonly y: number;
+  /** In front of the camera, on screen, with the normal facing the camera. */
+  readonly isVisible: boolean;
+}
+
+export type ProjectAnchor = (anchor: VectorTuple, normal: VectorTuple) => ScreenProjection;
+
+export interface ViewportFrameSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Called after a render in which the camera (or its speed) changed, with a projector for world anchors. */
+export type ViewportFrameCallback = (projectAnchor: ProjectAnchor, viewportSize: ViewportFrameSize, isCameraMovingFast: boolean) => void;
+
+/** What the driving HUD shows, read from the real drive state; a field is null when the car has no dynamics to report it. */
+export interface DriveHudState {
+  readonly speedKilometersPerHour: number;
+  readonly reversing: boolean;
+  readonly revolutionsPerMinute: number | null;
+  readonly redlineRevolutionsPerMinute: number | null;
+  /** 0-based, as in the drive state; the HUD shows it plus one. */
+  readonly gearIndex: number | null;
+  readonly gearCount: number | null;
+  /** 0 = no grip used, 1 = at the friction limit; may exceed 1 while sliding (the drive model caps it at 4). */
+  readonly gripUtilization: number | null;
+  readonly slipping: boolean;
+}
+
+/** One frame of a dynamometer run: the driven wheels turn by `wheelAngleRadians` and the rollers run at `rollerSpeedKilometersPerHour`. */
+export interface DynoPlaybackFrame {
+  readonly wheelAngleRadians: number;
+  readonly rollerSpeedKilometersPerHour: number;
+  /** The engine speed of the run at this frame; the engine sound follows it with the pedal to the floor. */
+  readonly revolutionsPerMinute: number;
+  /** 1-based; a change of it is a gear change and cuts the ignition for a moment in the sound. */
+  readonly gearNumber: number;
+}
+
 export interface ViewportController {
   setAsset(asset: AssetResult, reframe: boolean): void;
+  /** Registers the per-frame projection callback (null clears it); fires only when the camera moved. */
+  onFrame(callback: ViewportFrameCallback | null): void;
+  /** Subtle accent tint on the given parts; an empty list restores every material. */
+  setHighlightedParts(partIds: readonly string[]): void;
   /** Moves panels and wheels toward the pose and switches light emitters (ADR-09). */
   setPose(pose: VehiclePose): void;
   applySettings(settings: ViewportSettings): void;
@@ -30,10 +101,17 @@ export interface ViewportController {
   zoomOut(): void;
   reframe(): void;
   setCameraPreset(preset: CameraPresetId): void;
+  focusCardinal(cardinal: CompassCardinal): void;
+  /** Notifies camera azimuth in radians whenever the camera moves. */
+  onAzimuthChange(listener: (radians: number) => void): () => void;
+  /** Renders and captures a PNG blob in the same turn without global preserveDrawingBuffer. */
+  captureSnapshot(): Promise<Blob | null>;
   /** Smoothly glides and zooms the camera toward the edited vehicle region. */
   focusRegion(target: CameraFocusTarget): void;
   /** Keys held while driving on the circuit. */
   setDriveInput(input: DriveInput): void;
+  /** Spins the driven wheels and rollers of the dynamometer room; null puts everything back at rest. No effect outside the room. */
+  setDynoPlayback(frame: DynoPlaybackFrame | null): void;
   dispose(): void;
 }
 
@@ -249,6 +327,12 @@ function buildOverlays(asset: AssetResult, settings: ViewportSettings): THREE.Gr
 
 /** Seconds a panel takes to travel its whole range; wheels spin at roughly 25 km/h on a 0.6 m tire. */
 const PANEL_TRAVEL_SECONDS = 0.9;
+/** Camera speed above which overlay points hide while the user orbits fast, in meters per second. */
+const FAST_CAMERA_METERS_PER_SECOND = 3.5;
+/** Inspection highlight: the studio accent (#14b8a6 in the dark theme) mixed into each part's emissive. */
+const HIGHLIGHT_EMISSIVE_COLOR = 0x14b8a6;
+const HIGHLIGHT_EMISSIVE_MIX = 0.32;
+const HIGHLIGHT_MINIMUM_EMISSIVE_INTENSITY = 0.2;
 const WHEEL_DEGREES_PER_SECOND = 720;
 const BLINK_PERIOD_MS = 800;
 const CAMERA_DAMP_LAMBDA = 7.4;
@@ -256,6 +340,47 @@ const CAMERA_DAMP_LAMBDA = 7.4;
 const CHASE_VIEW: VectorTuple = [0.38, 0.5, -0.78];
 /** The camera turns this much later than the car, so the flank shows and the curve reads. */
 const CHASE_LAG_SECONDS = 0.6;
+
+const KILOMETERS_PER_HOUR_PER_METER_PER_SECOND = 3.6;
+const REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND = -0.1;
+/** Dynamometer room camera: direction from the car and how far back, so the rollers under the driven wheels read. */
+const DYNO_CAMERA_DIRECTION: VectorTuple = [0.95, 0.24, 0.46];
+const DYNO_CAMERA_DISTANCE_MULTIPLIER = 1.3;
+/** The car sits above the middle of the screen: the results chart takes the bottom, so the camera looks this share of the radius lower. */
+const DYNO_CAMERA_LOOK_DROP_RADIUS_FRACTION = 0.34;
+
+/** Everything the HUD needs from one drive step; cars without dynamics (arcade model) report only the speed. */
+function driveHudStateOf(state: DriveState, body: DriveBody, physics: AssetMetadata['physics']): DriveHudState {
+  const signedSpeed = forwardSpeed(state);
+  const speedKilometersPerHour = Math.abs(signedSpeed) * KILOMETERS_PER_HOUR_PER_METER_PER_SECOND;
+  const reversing = signedSpeed < REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND;
+  if (!body.dynamics || !physics) {
+    return { speedKilometersPerHour, reversing, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false };
+  }
+  return {
+    speedKilometersPerHour,
+    reversing,
+    revolutionsPerMinute: state.engineRevolutionsPerMinute,
+    redlineRevolutionsPerMinute: physics.engine.redlineRevolutionsPerMinute,
+    gearIndex: state.gearIndex,
+    gearCount: physics.gearing.gearRatios.length,
+    gripUtilization: state.gripUtilization,
+    slipping: state.slipping,
+  };
+}
+
+/** The `wheel-spin` pivots of the axle(s) the engine drives: the ones that turn on the rollers. Front is the end towards the forward axis. */
+function drivenWheelPivotIdentifiers(metadata: AssetMetadata): ReadonlySet<string> {
+  const wheels = metadata.pivots.filter((pivot) => pivot.role === 'wheel-spin');
+  const drivenAxles = metadata.physics?.drivenAxles ?? 'rear';
+  if (drivenAxles === 'all') return new Set(wheels.map((pivot) => pivot.id));
+  const [forwardX, forwardZ] = FORWARD_VECTORS[metadata.axes.forward];
+  const longitudinalOf = (pivot: NamedPivot): number => pivot.origin[0] * forwardX + pivot.origin[2] * forwardZ;
+  const positions = wheels.map(longitudinalOf);
+  const middle = (Math.min(...positions) + Math.max(...positions)) / 2;
+  const wantsFront = drivenAxles === 'front';
+  return new Set(wheels.filter((pivot) => longitudinalOf(pivot) > middle === wantsFront).map((pivot) => pivot.id));
+}
 
 function applyPivot(node: THREE.Object3D, pivot: NamedPivot, value: number, rest: THREE.Vector3): void {
   const axis = new THREE.Vector3(...pivot.axis).normalize();
@@ -272,7 +397,7 @@ function disposeOverlays(group: THREE.Group): void {
   });
 }
 
-export function createViewport(container: HTMLElement, onClipEnd: () => void = () => undefined, onSpeed: (metersPerSecond: number) => void = () => undefined): ViewportController {
+export function createViewport(container: HTMLElement, onClipEnd: () => void = () => undefined, onDriveHud: (state: DriveHudState) => void = () => undefined): ViewportController {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   const isSoftwareGl = detectSoftwareGl(renderer);
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
@@ -336,13 +461,85 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
 
   const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 200);
   camera.position.set(5, 2.6, 5.5);
-  const controls = new OrbitControls(camera, renderer.domElement);
+  const orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -50, 200);
+  let activeCamera: THREE.PerspectiveCamera | THREE.OrthographicCamera = camera;
+  const controls = new OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>(camera, renderer.domElement);
   controls.enableDamping = !isSoftwareGl;
   controls.dampingFactor = 0.08;
   controls.minDistance = 0.55;
   controls.maxDistance = 30;
+  controls.minZoom = 0.08;
+  controls.maxZoom = 8;
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.target.set(0, 0.7, 0);
+
+  const CARDINAL_DIRECTIONS: Readonly<Record<CompassCardinal, readonly [number, number, number]>> = {
+    N: [0, 0.12, 1],
+    E: [1, 0.1, 0],
+    S: [0, 0.15, -1],
+    W: [-1, 0.1, 0],
+  };
+
+  const azimuthListeners = new Set<(radians: number) => void>();
+  let lastAzimuth = Number.NaN;
+  const currentAzimuth = (): number =>
+    Math.atan2(activeCamera.position.x - controls.target.x, activeCamera.position.z - controls.target.z);
+  const emitAzimuth = (): void => {
+    const next = currentAzimuth();
+    if (!Number.isFinite(next)) return;
+    if (!Number.isNaN(lastAzimuth) && Math.abs(next - lastAzimuth) < 1e-4) return;
+    lastAzimuth = next;
+    for (const listener of azimuthListeners) listener(next);
+  };
+
+  const applyNavigationTool = (tool: NavigationToolMode): void => {
+    if (tool === 'pan') {
+      controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+      controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
+      renderer.domElement.setAttribute(
+        'aria-label',
+        'Visualização 3D do veículo. Arraste para mover, role para aproximar, botão direito para orbitar.',
+      );
+    } else {
+      controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+      controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+      renderer.domElement.setAttribute(
+        'aria-label',
+        'Visualização 3D do veículo. Arraste para orbitar, role para aproximar, botão direito para mover.',
+      );
+    }
+  };
+
+  const applyProjection = (projection: CameraProjectionMode, forcePerspective = false): void => {
+    const desired = forcePerspective || projection === 'perspective' ? camera : orthoCamera;
+    if (desired === activeCamera) return;
+    cameraGoal = null;
+    if (desired === orthoCamera) {
+      const distance = Math.max(controls.minDistance, camera.position.distanceTo(controls.target));
+      const halfHeight = Math.max(0.05, distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+      orthoCamera.position.copy(camera.position);
+      orthoCamera.quaternion.copy(camera.quaternion);
+      orthoCamera.zoom = THREE.MathUtils.clamp(1 / halfHeight, controls.minZoom, controls.maxZoom);
+      orthoCamera.updateProjectionMatrix();
+    } else {
+      const halfHeight = 1 / Math.max(controls.minZoom, orthoCamera.zoom);
+      const distance = THREE.MathUtils.clamp(
+        halfHeight / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)),
+        controls.minDistance,
+        controls.maxDistance,
+      );
+      const dir = orthoCamera.position.clone().sub(controls.target);
+      if (dir.lengthSq() < 1e-6) dir.set(0.62, 0.32, 0.72);
+      else dir.normalize();
+      camera.position.copy(controls.target).addScaledVector(dir, distance);
+      camera.updateProjectionMatrix();
+    }
+    activeCamera = desired;
+    controls.object = activeCamera;
+    controls.update();
+    forceFrameNotification = true;
+    emitAzimuth();
+  };
 
   const maxAnisotropy = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const materials = createMaterialFactory({ maxAnisotropy });
@@ -352,9 +549,48 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   let clipSeconds: number | null = null;
   let clipTick = 0;
   /** Camera following a clip that moves the vehicle: where the car was last frame and the view to give back. */
-  let follow: { center: THREE.Vector3; heading: number; from: { position: THREE.Vector3; target: THREE.Vector3 }; userMoved: boolean } | null = null;
+  let follow: { center: THREE.Vector3; heading: number; from: { position: THREE.Vector3; target: THREE.Vector3; zoom?: number }; userMoved: boolean } | null = null;
   /** Driving on the circuit; null in the studio. */
   let play: { scene: TrackScene; state: DriveState; chase: ChaseState; tick: number; pending: number; wheelAngle: number; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
+  /** In the dynamometer room; null in the studio and on the circuit. `drivenWheels` are the wheel-spin pivots the playback turns. */
+  let dyno: { scene: DynoScene; drivenWheels: ReadonlySet<string>; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
+  let dynoFrame: DynoPlaybackFrame | null = null;
+  /** The engine sound of the circuit and of the dynamometer room; silent anywhere else. */
+  const engineSound = createEngineSoundPlayer();
+  const previousSoundCameraPosition = new THREE.Vector3();
+  let hasPreviousSoundCameraPosition = false;
+  /** World position of the car's exhaust tip (its `exhaust` socket), or null when the asset has none mounted. */
+  const exhaustSocketWorldPosition = (): THREE.Vector3 | null => {
+    const socket = lastAsset?.metadata.sockets.find((candidate) => candidate.kind === 'exhaust');
+    if (!socket || !current) return null;
+    current.root.updateWorldMatrix(true, false);
+    return current.root.localToWorld(new THREE.Vector3(socket.position[0], socket.position[1], socket.position[2]));
+  };
+  /**
+   * Places the exhaust against the camera and returns the Doppler pitch factor for this frame's rpm reading:
+   * the source approaching the listener raises the pitch, receding lowers it (ADR-23 spatialisation).
+   */
+  const applyEngineSoundSpatial = (sourceVelocityX: number, sourceVelocityZ: number, deltaSeconds: number): number => {
+    const cameraVelocity = hasPreviousSoundCameraPosition && deltaSeconds > 0
+      ? camera.position.clone().sub(previousSoundCameraPosition).divideScalar(deltaSeconds)
+      : new THREE.Vector3();
+    previousSoundCameraPosition.copy(camera.position);
+    hasPreviousSoundCameraPosition = true;
+    const socketPosition = exhaustSocketWorldPosition();
+    const cameraRight = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    engineSound.setSpatial(
+      socketPosition ? { x: socketPosition.x, y: socketPosition.y, z: socketPosition.z } : null,
+      { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+      { x: cameraRight.x, y: cameraRight.y, z: cameraRight.z },
+    );
+    if (!socketPosition) return 1;
+    const toListener = camera.position.clone().sub(socketPosition);
+    const distance = toListener.length();
+    if (distance < 0.01) return 1;
+    toListener.divideScalar(distance);
+    const closingSpeed = (sourceVelocityX - cameraVelocity.x) * toListener.x + (sourceVelocityZ - cameraVelocity.z) * toListener.z;
+    return Math.min(1.13, Math.max(0.88, (343 + closingSpeed) / 343));
+  };
   /** Mouse look while driving: drag to look around, it recentres by itself. */
   const look = { yaw: 0, pitch: 0, dragging: false };
   let driveInput: DriveInput = NO_DRIVE_INPUT;
@@ -374,7 +610,15 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   let disposed = false;
 
   // Smooth damped camera transition goal — cleared on arrival or whenever the user grabs OrbitControls.
-  let cameraGoal: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  let cameraGoal: { position: THREE.Vector3; target: THREE.Vector3; zoom?: number } | null = null;
+  let frameCallback: ViewportFrameCallback | null = null;
+  let forceFrameNotification = true;
+  let lastNotifiedCameraSignature = '';
+  let previousCameraPosition: THREE.Vector3 | null = null;
+  let previousCameraSampleMs = 0;
+  let cameraIsMovingFast = false;
+  /** Cloned highlight materials need the originals back and a dispose; shared factory materials stay untouched. */
+  let highlightedParts: { readonly mesh: THREE.Mesh; readonly originalMaterial: THREE.MeshPhysicalMaterial; readonly highlightedMaterial: THREE.MeshPhysicalMaterial }[] = [];
   controls.addEventListener('start', () => {
     cameraGoal = null;
     if (follow) follow.userMoved = true;
@@ -383,31 +627,123 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   const animateCamera = (seconds: number): boolean => {
     if (!cameraGoal) return false;
     if (reducedMotion.matches) {
-      camera.position.copy(cameraGoal.position);
+      activeCamera.position.copy(cameraGoal.position);
       controls.target.copy(cameraGoal.target);
+      if (activeCamera === orthoCamera && cameraGoal.zoom !== undefined) {
+        orthoCamera.zoom = cameraGoal.zoom;
+        orthoCamera.updateProjectionMatrix();
+      }
       cameraGoal = null;
       return false;
     }
     const dt = isSoftwareGl ? Math.max(seconds, 0.16) : seconds;
-    camera.position.set(
-      THREE.MathUtils.damp(camera.position.x, cameraGoal.position.x, CAMERA_DAMP_LAMBDA, dt),
-      THREE.MathUtils.damp(camera.position.y, cameraGoal.position.y, CAMERA_DAMP_LAMBDA, dt),
-      THREE.MathUtils.damp(camera.position.z, cameraGoal.position.z, CAMERA_DAMP_LAMBDA, dt),
+    activeCamera.position.set(
+      THREE.MathUtils.damp(activeCamera.position.x, cameraGoal.position.x, CAMERA_DAMP_LAMBDA, dt),
+      THREE.MathUtils.damp(activeCamera.position.y, cameraGoal.position.y, CAMERA_DAMP_LAMBDA, dt),
+      THREE.MathUtils.damp(activeCamera.position.z, cameraGoal.position.z, CAMERA_DAMP_LAMBDA, dt),
     );
     controls.target.set(
       THREE.MathUtils.damp(controls.target.x, cameraGoal.target.x, CAMERA_DAMP_LAMBDA, dt),
       THREE.MathUtils.damp(controls.target.y, cameraGoal.target.y, CAMERA_DAMP_LAMBDA, dt),
       THREE.MathUtils.damp(controls.target.z, cameraGoal.target.z, CAMERA_DAMP_LAMBDA, dt),
     );
-    const posError = camera.position.distanceTo(cameraGoal.position);
+    if (activeCamera === orthoCamera && cameraGoal.zoom !== undefined) {
+      orthoCamera.zoom = THREE.MathUtils.damp(orthoCamera.zoom, cameraGoal.zoom, CAMERA_DAMP_LAMBDA, dt);
+      orthoCamera.updateProjectionMatrix();
+    }
+    const posError = activeCamera.position.distanceTo(cameraGoal.position);
     const targetError = controls.target.distanceTo(cameraGoal.target);
-    if (posError < 0.008 && targetError < 0.006) {
-      camera.position.copy(cameraGoal.position);
+    const zoomError = activeCamera === orthoCamera && cameraGoal.zoom !== undefined ? Math.abs(orthoCamera.zoom - cameraGoal.zoom) : 0;
+    if (posError < 0.008 && targetError < 0.006 && zoomError < 0.004) {
+      activeCamera.position.copy(cameraGoal.position);
       controls.target.copy(cameraGoal.target);
+      if (activeCamera === orthoCamera && cameraGoal.zoom !== undefined) {
+        orthoCamera.zoom = cameraGoal.zoom;
+        orthoCamera.updateProjectionMatrix();
+      }
       cameraGoal = null;
       return false;
     }
     return true;
+  };
+
+  const clearHighlightedParts = (): void => {
+    for (const highlighted of highlightedParts) {
+      highlighted.originalMaterial.wireframe = highlighted.highlightedMaterial.wireframe;
+      highlighted.mesh.material = highlighted.originalMaterial;
+      highlighted.highlightedMaterial.dispose();
+    }
+    highlightedParts = [];
+  };
+
+  const setHighlightedParts = (partIds: readonly string[]): void => {
+    const hadHighlighted = highlightedParts.length > 0;
+    clearHighlightedParts();
+    if (!current || partIds.length === 0) {
+      if (hadHighlighted) requestRender();
+      return;
+    }
+    for (const partId of new Set(partIds)) {
+      const mesh = current.parts.get(partId);
+      if (!mesh) continue;
+      const originalMaterial = mesh.material as THREE.MeshPhysicalMaterial;
+      const highlightedMaterial = originalMaterial.clone();
+      highlightedMaterial.onBeforeCompile = originalMaterial.onBeforeCompile;
+      highlightedMaterial.customProgramCacheKey = originalMaterial.customProgramCacheKey;
+      highlightedMaterial.emissive = originalMaterial.emissive.clone().lerp(new THREE.Color(HIGHLIGHT_EMISSIVE_COLOR), HIGHLIGHT_EMISSIVE_MIX);
+      highlightedMaterial.emissiveIntensity = Math.max(originalMaterial.emissiveIntensity, HIGHLIGHT_MINIMUM_EMISSIVE_INTENSITY);
+      mesh.material = highlightedMaterial;
+      highlightedParts.push({ mesh, originalMaterial, highlightedMaterial });
+    }
+    requestRender();
+  };
+
+  const scratchAnchor = new THREE.Vector3();
+  const scratchNormal = new THREE.Vector3();
+  const scratchCameraDirection = new THREE.Vector3();
+  const scratchToAnchor = new THREE.Vector3();
+  const scratchProjected = new THREE.Vector3();
+  const projectAnchor: ProjectAnchor = (anchor, normal) => {
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+    scratchAnchor.set(anchor[0], anchor[1], anchor[2]);
+    scratchNormal.set(normal[0], normal[1], normal[2]);
+    // Clips and play mode move the whole car root; anchors live in asset space.
+    if (current) {
+      scratchAnchor.applyMatrix4(current.root.matrixWorld);
+      scratchNormal.transformDirection(current.root.matrixWorld);
+    }
+    scratchToAnchor.copy(scratchAnchor).sub(activeCamera.position);
+    activeCamera.getWorldDirection(scratchCameraDirection);
+    scratchProjected.copy(scratchAnchor).project(activeCamera);
+    const isBehindCamera =
+      activeCamera === orthoCamera ? (scratchProjected.z < -1 || scratchProjected.z > 1) : scratchToAnchor.dot(scratchCameraDirection) <= 0;
+    const isFacingAway =
+      (activeCamera === orthoCamera ? scratchNormal.dot(scratchCameraDirection) : scratchNormal.dot(scratchToAnchor.normalize())) >= 0;
+    const isOnScreen = scratchProjected.x >= -1 && scratchProjected.x <= 1 && scratchProjected.y >= -1 && scratchProjected.y <= 1;
+    return {
+      x: (scratchProjected.x * 0.5 + 0.5) * width,
+      y: (-scratchProjected.y * 0.5 + 0.5) * height,
+      isVisible: !isBehindCamera && !isFacingAway && isOnScreen,
+    };
+  };
+
+  const cameraSignature = (): string =>
+    [
+      activeCamera === orthoCamera ? `ortho:${orthoCamera.zoom.toFixed(4)}` : `persp:${camera.fov.toFixed(3)}:${camera.aspect.toFixed(5)}`,
+      activeCamera.position.x.toFixed(5), activeCamera.position.y.toFixed(5), activeCamera.position.z.toFixed(5),
+      activeCamera.quaternion.x.toFixed(5), activeCamera.quaternion.y.toFixed(5), activeCamera.quaternion.z.toFixed(5), activeCamera.quaternion.w.toFixed(5),
+      container.clientWidth, container.clientHeight,
+      cameraIsMovingFast ? 'fast' : 'steady', current?.root.matrixWorld.elements.map((value) => value.toFixed(4)).join(',') ?? '',
+    ].join('|');
+
+  const notifyFrameCallback = (): void => {
+    if (!frameCallback) return;
+    const signature = cameraSignature();
+    if (!forceFrameNotification && signature === lastNotifiedCameraSignature) return;
+    forceFrameNotification = false;
+    lastNotifiedCameraSignature = signature;
+    frameCallback(projectAnchor, { width: Math.max(1, container.clientWidth), height: Math.max(1, container.clientHeight) }, cameraIsMovingFast);
   };
 
   const activeClip = () => lastAsset?.metadata.animations.find((candidate) => candidate.name === pose.clip);
@@ -421,6 +757,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     for (const pivot of lastAsset.metadata.pivots) {
       const node = current.pivots.get(pivot.id);
       if (!node || driven.has(pivot.id) || (play && (pivot.role === 'wheel-spin' || pivot.role === 'wheel-steer'))) continue;
+      if (dynoFrame && dyno?.drivenWheels.has(pivot.id)) continue;
       const from = pivotValues.get(pivot.id) ?? 0;
       let value = from;
       if (pivot.role === 'wheel-spin') {
@@ -452,7 +789,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     if (!follow) return;
     const turn = settings.cameraFollowsHeading ? Math.atan2(Math.sin(heading - follow.heading), Math.cos(heading - follow.heading)) : 0;
     const delta = center.clone().sub(follow.center);
-    for (const view of [{ position: camera.position, target: controls.target }, ...(cameraGoal ? [cameraGoal] : [])]) {
+    for (const view of [{ position: activeCamera.position, target: controls.target }, ...(cameraGoal ? [cameraGoal] : [])]) {
       const offset = view.position.clone().sub(view.target).applyAxisAngle(THREE.Object3D.DEFAULT_UP, turn);
       view.target.add(delta);
       view.position.copy(view.target).add(offset);
@@ -464,7 +801,16 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   const startFollow = (): void => {
     const { center, radius } = boundsCenterAndRadius();
     cameraGoal = null;
-    follow = { center, heading: 0, from: { position: camera.position.clone(), target: controls.target.clone() }, userMoved: false };
+    follow = {
+      center,
+      heading: 0,
+      from: {
+        position: activeCamera.position.clone(),
+        target: controls.target.clone(),
+        ...(activeCamera === orthoCamera ? { zoom: orthoCamera.zoom } : {}),
+      },
+      userMoved: false,
+    };
     if (!settings.cameraFollowsHeading || !lastAsset) return;
     const [x, z] = FORWARD_VECTORS[lastAsset.metadata.axes.forward];
     const [left, up, ahead] = CHASE_VIEW;
@@ -545,30 +891,54 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     return true;
   };
 
+  // The body is rebuilt only when the asset changes: the dynamics validate the whole physics summary, too much for every frame.
+  const driveBodies = new WeakMap<AssetMetadata, DriveBody>();
+  const driveBodyFor = (metadata: AssetMetadata): DriveBody => {
+    const known = driveBodies.get(metadata);
+    if (known) return known;
+    const created = driveBodyOf(metadata);
+    driveBodies.set(metadata, created);
+    return created;
+  };
+
   /** Runs the physics in fixed steps up to `now` and puts car, wheels, shadows and camera where they belong. */
   const animatePlay = (now: number): boolean => {
     if (!play || !current || !lastAsset) return false;
-    const body = driveBodyOf(lastAsset.metadata);
+    const body = driveBodyFor(lastAsset.metadata);
     // Up to a quarter second per frame, so slow machines still drive in real time.
     const elapsed = Math.min(0.25, (now - play.tick) / 1000);
     play.pending += elapsed;
     play.tick = now;
     for (; play.pending >= PHYSICS_STEP; play.pending -= PHYSICS_STEP) {
-      play.state = stepDrive(play.state, driveInput, body, TRACK_WALLS);
+      play.state = stepDrive({ state: play.state, input: driveInput, body, walls: TRACK_WALLS });
       play.wheelAngle += forwardSpeed(play.state) * PHYSICS_STEP;
     }
+    // Cars on the arcade model have no engine speed to follow, so they stay silent.
+    if (body.dynamics) {
+      const dopplerFactor = applyEngineSoundSpatial(play.state.vx, play.state.vz, elapsed);
+      engineSound.update(
+        {
+          revolutionsPerMinute: play.state.engineRevolutionsPerMinute * dopplerFactor,
+          isThrottlePressed: driveInput.throttle,
+          gearIndex: play.state.gearIndex,
+          isEnabled: settings.engineSoundEnabled,
+          volume: settings.engineSoundVolume,
+        },
+        elapsed,
+      );
+    }
     const { x, z, heading, steer } = play.state;
-    const ride = rideHeight(x, z, heading, body.wheelbase);
+    const ground = groundHeightAtAxles(x, z, heading, body.wheelbase);
     const [fx, fz] = FORWARD_VECTORS[lastAsset.metadata.axes.forward];
     const yaw = heading - Math.atan2(fx, fz);
     const { min, max } = lastAsset.metadata.bounds;
     // Yaw, then pitch about the car's own left axis: nose up on the way onto a bump.
     current.root.quaternion
       .setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw)
-      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(fz, 0, -fx), -Math.atan(ride.slope)));
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(fz, 0, -fx), -Math.atan(ground.slope)));
     // The physics tracks the middle of the car; the asset origin may be elsewhere (pivot modes).
     const middle = new THREE.Vector3((min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2).applyQuaternion(current.root.quaternion);
-    current.root.position.set(x - middle.x, ride.height - middle.y, z - middle.z);
+    current.root.position.set(x - middle.x, ground.heightMeters - middle.y, z - middle.z);
     for (const pivot of lastAsset.metadata.pivots) {
       const node = current.pivots.get(pivot.id);
       if (!node || (pivot.role !== 'wheel-spin' && pivot.role !== 'wheel-steer')) continue;
@@ -578,12 +948,12 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       pivotValues.set(pivot.id, degrees);
       applyPivot(node, pivot, degrees, restPositions.get(pivot.id) ?? node.position);
     }
-    contactShadow.position.set(x, ride.height + 0.0015, z);
+    contactShadow.position.set(x, ground.heightMeters + 0.0015, z);
     contactShadow.rotation.z = yaw;
     keyLight.position.copy(keyHome).add(current.root.position);
     keyLight.target.position.copy(current.root.position);
 
-    const car: ChaseCar = { x, y: ride.height, z, heading, vx: play.state.vx, vz: play.state.vz };
+    const car: ChaseCar = { x, y: ground.heightMeters, z, heading, vx: play.state.vx, vz: play.state.vz };
     play.chase = updateChase(play.chase, car, look, Math.max(elapsed, 1e-3), settings.cameraFollowsHeading);
     if (!look.dragging) {
       look.yaw = play.chase.look.yaw;
@@ -595,8 +965,49 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     camera.fov = view.fov;
     camera.updateProjectionMatrix();
     camera.lookAt(controls.target);
-    onSpeed(forwardSpeed(play.state));
+    onDriveHud(driveHudStateOf(play.state, body, lastAsset.metadata.physics));
     return true;
+  };
+
+  const resetDynoDrivenWheels = (wheelIds: ReadonlySet<string>): void => {
+    if (!current || !lastAsset) return;
+    for (const pivot of lastAsset.metadata.pivots) {
+      const node = current.pivots.get(pivot.id);
+      if (!node || !wheelIds.has(pivot.id)) continue;
+      pivotValues.delete(pivot.id);
+      applyPivot(node, pivot, 0, restPositions.get(pivot.id) ?? node.position);
+    }
+  };
+
+  /** Turns the rollers and the driven wheels to the frame the room sent; nothing here moves on its own. */
+  const animateDyno = (seconds: number): void => {
+    if (!dyno || !current || !lastAsset) return;
+    if (dynoFrame) {
+      // A pull and a run are made with the pedal to the floor.
+      const dopplerFactor = applyEngineSoundSpatial(0, 0, seconds);
+      engineSound.update(
+        { revolutionsPerMinute: dynoFrame.revolutionsPerMinute * dopplerFactor, isThrottlePressed: true, gearIndex: dynoFrame.gearNumber, isEnabled: settings.engineSoundEnabled, volume: settings.engineSoundVolume },
+        seconds,
+      );
+    } else {
+      engineSound.silence();
+    }
+    dyno.scene.setDriveState({
+      wheelAngleRadians: dynoFrame?.wheelAngleRadians ?? 0,
+      speedMetersPerSecond: (dynoFrame?.rollerSpeedKilometersPerHour ?? 0) / KILOMETERS_PER_HOUR_PER_METER_PER_SECOND,
+      reducedMotion: reducedMotion.matches,
+    });
+    if (!dynoFrame) {
+      resetDynoDrivenWheels(dyno.drivenWheels);
+      return;
+    }
+    const degrees = THREE.MathUtils.radToDeg(dynoFrame.wheelAngleRadians) % 360;
+    for (const pivot of lastAsset.metadata.pivots) {
+      const node = current.pivots.get(pivot.id);
+      if (!node || !dyno.drivenWheels.has(pivot.id)) continue;
+      pivotValues.set(pivot.id, degrees);
+      applyPivot(node, pivot, degrees, restPositions.get(pivot.id) ?? node.position);
+    }
   };
 
   // Free look: horizontal drag orbits, vertical drag tilts.
@@ -621,9 +1032,10 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     cameraGoal = null;
     if (on) {
       stopFollow();
+      applyProjection('perspective', true);
       const track = buildTrackScene(maxAnisotropy);
       scene.add(track.group);
-      const state: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0 };
+      const state: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0, ...AT_REST_DRIVE_TELEMETRY };
       play = {
         scene: track,
         state,
@@ -636,6 +1048,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       Object.assign(look, { yaw: 0, pitch: 0, dragging: false });
       scene.background = new THREE.Color(0x9fc3e6);
     } else if (play) {
+      engineSound.silence();
       scene.remove(play.scene.group);
       play.scene.dispose();
       camera.position.copy(play.from.position);
@@ -664,6 +1077,65 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     const sky = (scene.background as THREE.Color).getHex();
     scene.fog = new THREE.Fog(sky, on ? 110 : 14, on ? 360 : 38);
     controls.update();
+    if (!on) applyProjection(settings.cameraProjection, false);
+    emitAzimuth();
+  };
+
+  const buildDynoRoom = (asset: AssetResult): DynoScene =>
+    buildDynoScene({
+      bounds: asset.metadata.bounds,
+      pivots: asset.metadata.pivots,
+      drivenAxles: asset.metadata.physics?.drivenAxles ?? 'rear',
+      forwardAxis: asset.metadata.axes.forward,
+      maxAnisotropy,
+    });
+
+  const frameDynoRoom = (): void => {
+    const { center, radius } = boundsCenterAndRadius();
+    const goal = computeCameraGoal(center, radius, DYNO_CAMERA_DIRECTION, DYNO_CAMERA_DISTANCE_MULTIPLIER);
+    const drop = new THREE.Vector3(0, radius * DYNO_CAMERA_LOOK_DROP_RADIUS_FRACTION, 0);
+    goal.position.sub(drop);
+    goal.target.sub(drop);
+    moveCameraToGoal(goal, true);
+  };
+
+  /** Swaps the studio for the dynamometer room, as `setPlaying` does for the circuit; the camera and projection come back on exit. */
+  const setDynoRoom = (on: boolean): void => {
+    if (on === (dyno !== null) || (on && !lastAsset)) return;
+    cameraGoal = null;
+    if (on && lastAsset) {
+      stopFollow();
+      applyProjection('perspective', true);
+      const room = buildDynoRoom(lastAsset);
+      scene.add(room.group);
+      dyno = { scene: room, drivenWheels: drivenWheelPivotIdentifiers(lastAsset.metadata), from: { position: camera.position.clone(), target: controls.target.clone() } };
+      frameDynoRoom();
+    } else if (dyno) {
+      engineSound.silence();
+      resetDynoDrivenWheels(dyno.drivenWheels);
+      scene.remove(dyno.scene.group);
+      dyno.scene.dispose();
+      camera.position.copy(dyno.from.position);
+      controls.target.copy(dyno.from.target);
+      dyno = null;
+      dynoFrame = null;
+      controls.update();
+      if (!play) applyProjection(settings.cameraProjection, false);
+    }
+    emitAzimuth();
+    requestRender();
+  };
+
+  /** A regenerated car keeps the room open: the rollers follow its new wheels and the playback restarts from rest. */
+  const rebuildDynoRoom = (asset: AssetResult): void => {
+    if (!dyno) return;
+    resetDynoDrivenWheels(dyno.drivenWheels);
+    scene.remove(dyno.scene.group);
+    dyno.scene.dispose();
+    const room = buildDynoRoom(asset);
+    scene.add(room.group);
+    dyno = { ...dyno, scene: room, drivenWheels: drivenWheelPivotIdentifiers(asset.metadata) };
+    dynoFrame = null;
   };
 
   const scheduleNext = (delayMs: number): void => {
@@ -686,17 +1158,28 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     const now = performance.now();
     const seconds = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
+    if (previousCameraPosition && now > previousCameraSampleMs) {
+      const cameraSpeed = activeCamera.position.distanceTo(previousCameraPosition) / ((now - previousCameraSampleMs) / 1000);
+      cameraIsMovingFast = cameraSpeed > FAST_CAMERA_METERS_PER_SECOND;
+    } else if (previousCameraPosition && activeCamera.position.distanceToSquared(previousCameraPosition) === 0) {
+      cameraIsMovingFast = false;
+    }
+    previousCameraPosition = activeCamera.position.clone();
+    previousCameraSampleMs = now;
     const gliding = animateCamera(seconds);
     const posing = animatePose(seconds, now);
     // After the pose, so the playing clip wins over it.
     const playing = animateClip(now);
     // After the clip step, which parks the car at the studio origin.
     const driving = animatePlay(now);
+    animateDyno(seconds);
     // Orbit controls would fight the chase camera.
     const moving = play ? false : controls.update();
-    renderer.render(scene, camera);
+    renderer.render(scene, activeCamera);
+    emitAzimuth();
+    notifyFrameCallback();
     inRender = false;
-    if (gliding || moving || posing || playing || driving || settings.autoRotate) {
+    if (gliding || moving || posing || playing || driving || settings.autoRotate || cameraIsMovingFast) {
       scheduleNext(isSoftwareGl ? 60 : 0);
     }
   };
@@ -707,14 +1190,23 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       frameRequest = requestAnimationFrame(render);
     }
   };
-  controls.addEventListener('change', requestRender);
+  controls.addEventListener('change', () => {
+    emitAzimuth();
+    requestRender();
+  });
 
   const resize = (): void => {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
+    const aspect = width / height;
     renderer.setSize(width, height, false);
-    camera.aspect = width / height;
+    camera.aspect = aspect;
     camera.updateProjectionMatrix();
+    orthoCamera.left = -aspect;
+    orthoCamera.right = aspect;
+    orthoCamera.top = 1;
+    orthoCamera.bottom = -1;
+    orthoCamera.updateProjectionMatrix();
     requestRender();
   };
   const observer = new ResizeObserver(resize);
@@ -734,7 +1226,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     radius: number,
     direction: readonly [number, number, number],
     distanceMultiplier: number,
-  ): { position: THREE.Vector3; target: THREE.Vector3 } => {
+  ): { position: THREE.Vector3; target: THREE.Vector3; zoom: number } => {
     const halfVerticalFov = THREE.MathUtils.degToRad(camera.fov / 2);
     const halfHorizontalFov = Math.atan(Math.tan(halfVerticalFov) * Math.max(0.5, camera.aspect));
     const limitingFov = Math.min(halfVerticalFov, halfHorizontalFov);
@@ -746,15 +1238,22 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     const position = center.clone().addScaledVector(dir, distance);
     // Keep camera smoothly above the studio floor plane.
     position.y = Math.max(0.24, position.y);
-    return { position, target: center.clone() };
+    const halfHeight = Math.max(0.05, distance * Math.tan(halfVerticalFov));
+    const zoom = THREE.MathUtils.clamp(1 / halfHeight, controls.minZoom, controls.maxZoom);
+    return { position, target: center.clone(), zoom };
   };
 
-  const moveCameraToGoal = (goal: { position: THREE.Vector3; target: THREE.Vector3 }, instant: boolean): void => {
+  const moveCameraToGoal = (goal: { position: THREE.Vector3; target: THREE.Vector3; zoom?: number }, instant: boolean): void => {
     if (instant || reducedMotion.matches) {
       cameraGoal = null;
-      camera.position.copy(goal.position);
+      activeCamera.position.copy(goal.position);
       controls.target.copy(goal.target);
+      if (activeCamera === orthoCamera && goal.zoom !== undefined) {
+        orthoCamera.zoom = goal.zoom;
+        orthoCamera.updateProjectionMatrix();
+      }
       controls.update();
+      emitAzimuth();
     } else {
       cameraGoal = goal;
     }
@@ -768,6 +1267,13 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
 
   const zoomBy = (factor: number): void => {
     cameraGoal = null;
+    if (activeCamera === orthoCamera) {
+      orthoCamera.zoom = THREE.MathUtils.clamp(orthoCamera.zoom / factor, controls.minZoom, controls.maxZoom);
+      orthoCamera.updateProjectionMatrix();
+      controls.update();
+      requestRender();
+      return;
+    }
     const offset = camera.position.clone().sub(controls.target).multiplyScalar(factor);
     const clampedLength = THREE.MathUtils.clamp(offset.length(), controls.minDistance, controls.maxDistance);
     offset.setLength(clampedLength);
@@ -818,6 +1324,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
 
   resize();
   applyBackground();
+  applyNavigationTool(settings.navigationTool);
   return {
     setAsset(asset, shouldReframe) {
       const next = buildPartsGroup(asset.parts, asset.recipe.style, materials, asset.metadata.pivots);
@@ -830,6 +1337,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
           }
         });
       }
+      clearHighlightedParts();
       if (current) {
         scene.remove(current.root);
         disposeGroupGeometry(current.root);
@@ -838,6 +1346,8 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       current = next;
       scene.add(next.root);
       lastAsset = asset;
+      engineSound.setProfile(deriveEngineSoundProfile(asset.recipe.parameters, asset.metadata.physics));
+      rebuildDynoRoom(asset);
       // A regenerated car keeps the pose it had: pivots that survive start where they were, new ones at target.
       restPositions.clear();
       for (const [id, node] of next.pivots) restPositions.set(id, node.position.clone());
@@ -850,8 +1360,17 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       contactShadow.position.copy(shadowHome);
       applyWireframe();
       rebuildOverlays();
-      if (shouldReframe && !play) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], isInitialAsset);
+      if (shouldReframe && !play && !dyno) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], isInitialAsset);
+      forceFrameNotification = true;
       requestRender();
+    },
+    onFrame(callback) {
+      frameCallback = callback;
+      forceFrameNotification = true;
+      if (callback) requestRender();
+    },
+    setHighlightedParts(partIds) {
+      setHighlightedParts(partIds);
     },
     setPose(next) {
       if (next === pose) return;
@@ -872,10 +1391,16 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       settings = next;
       controls.autoRotate = next.autoRotate;
       controls.autoRotateSpeed = 1.4;
-      grid.visible = next.showGrid && !next.playMode;
+      grid.visible = next.showGrid && !next.playMode && !next.dynoMode;
       applyBackground();
+      applyNavigationTool(next.navigationTool);
       // After the background, whose fog the circuit stretches.
+      // Exit the old exclusive mode before entering the new one so camera save/restore never crosses.
+      if (!next.dynoMode) setDynoRoom(false);
       setPlaying(next.playMode);
+      if (next.dynoMode) setDynoRoom(true);
+      grid.visible = next.showGrid && !next.playMode && !next.dynoMode;
+      if (!next.playMode && !next.dynoMode) applyProjection(next.cameraProjection, false);
       applyWireframe();
       if (overlaysChanged) rebuildOverlays();
       requestRender();
@@ -888,16 +1413,40 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     zoomOut: () => zoomBy(1.25),
     // Studio framing looks at the origin, where the car is not while driving.
     reframe: () => {
-      if (!play) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], false);
+      if (dyno) frameDynoRoom();
+      else if (!play) placeCamera(CAMERA_PRESETS[0]?.direction ?? [0.62, 0.32, 0.72], false);
     },
     setDriveInput(next) {
       driveInput = next;
+      requestRender();
+    },
+    setDynoPlayback(frame) {
+      if (!dyno) return;
+      dynoFrame = frame;
       requestRender();
     },
     setCameraPreset(preset) {
       if (play) return;
       const entry = CAMERA_PRESETS.find((candidate) => candidate.id === preset);
       if (entry) placeCamera(entry.direction, false);
+    },
+    focusCardinal(cardinal) {
+      if (play) return;
+      placeCamera(CARDINAL_DIRECTIONS[cardinal], false);
+    },
+    onAzimuthChange(listener) {
+      azimuthListeners.add(listener);
+      listener(currentAzimuth());
+      return () => {
+        azimuthListeners.delete(listener);
+      };
+    },
+    captureSnapshot() {
+      if (disposed) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        renderer.render(scene, activeCamera);
+        renderer.domElement.toBlob((blob) => resolve(blob), 'image/png');
+      });
     },
     focusRegion(target) {
       if (play) return;
@@ -910,13 +1459,18 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       moveCameraToGoal(goal, false);
     },
     dispose() {
+      clearHighlightedParts();
+      frameCallback = null;
       disposed = true;
+      azimuthListeners.clear();
       cancelAnimationFrame(frameRequest);
       window.clearTimeout(softPaceTimer);
       observer.disconnect();
       controls.dispose();
       if (current) disposeGroupGeometry(current.root);
+      engineSound.dispose();
       play?.scene.dispose();
+      dyno?.scene.dispose();
       if (overlays) disposeOverlays(overlays);
       materials.dispose();
       shadowTexture.dispose();

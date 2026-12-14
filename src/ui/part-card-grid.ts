@@ -54,7 +54,7 @@ export function createPartCardGrid(options: PartCardGridOptions, labelId: string
       card.stage.className = `relative w-full aspect-[4/3] overflow-hidden flex items-center justify-center p-1.5 text-slate-400 ${selected ? STAGE_ACTIVE : STAGE_IDLE}`;
       card.badge.classList.toggle('hidden', !selected);
       card.badge.classList.toggle('flex', selected);
-      card.name.className = `px-2 py-1.5 text-[11px] font-semibold leading-snug line-clamp-1 ${selected ? 'text-[#0b4f43] dark:text-teal-200' : 'text-slate-800 dark:text-slate-100'}`;
+      card.name.className = `px-2 py-1.5 text-[11px] font-semibold leading-snug truncate ${selected ? 'text-[#0b4f43] dark:text-teal-200' : 'text-slate-800 dark:text-slate-100'}`;
     }
   };
 
@@ -87,7 +87,7 @@ export function createPartCardGrid(options: PartCardGridOptions, labelId: string
     const badge = createEl('span', 'hidden absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-[#0f6858] dark:bg-teal-500 text-white items-center justify-center shadow-xs');
     badge.appendChild(createIcon(Check, 10));
     stage.appendChild(badge);
-    const name = createEl('div', 'px-2 py-1.5 text-[11px] font-semibold leading-snug line-clamp-1 text-slate-800 dark:text-slate-100', choice.label);
+    const name = createEl('div', 'px-2 py-1.5 text-[11px] font-semibold leading-snug truncate text-slate-800 dark:text-slate-100', choice.label);
     button.append(stage, name);
 
     button.addEventListener('click', () => select(choice.value));

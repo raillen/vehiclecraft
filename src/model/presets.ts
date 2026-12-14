@@ -1,5 +1,5 @@
 // Official presets. Each preset stores only the keys it changes; everything else uses schema defaults.
-// Proportions come from the references in docs/vehicles/families/ground.car.md §2.
+// Proportions come from the references in docs/vehicles/families/ground.car.md §2; the powertrain choices of each preset (engine position, driven axles, class, gearing) follow its real car (§ "Motorização dos presets").
 import type { ArtisticStyleId, ParameterRecord } from './assets/contract';
 import { CAR_FAMILY_ID } from './families/ground/car';
 
@@ -44,6 +44,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
   // Initial car of the studio (INITIAL_PRESET_ID). Proportions of the Mitsubishi Lancer Evolution X (4.51 × 1.81 × 1.48 m,
   // wheelbase 2.65 m); clean paint: no wear, dirt or rust.
   car('evo-sedan', 'Sedã esportivo (Lancer Evolution)', 'Sedã 4 portas esportivo de tração integral: capô ventilado, saias, asa alta, aro 18 de raios duplos e pinças vermelhas, pintura limpa.', 'realistic-pbr', {
+    'powertrain.drivenAxles': 'all', 'powertrain.outputClass': 'performance', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'sedan', 'car.era': 'modern', 'car.doorCount': '4',
     'car.lengthMeters': 4.51, 'car.widthMeters': 1.81, 'car.heightMeters': 1.48, 'car.wheelbaseMeters': 2.65,
     'car.frontOverhangRatio': 0.5, 'car.groundClearanceMeters': 0.13, 'car.deckLengthMeters': 0.7, 'car.dashToAxleMeters': 0.42,
@@ -59,6 +60,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.paintFinish': 'metallic', 'base.wear': 0, 'base.dirt': 0, 'base.rust': 0,
   }, 'esportivo'),
   car('popular-classico', 'Popular quadrado (Uno Mille)', 'Hatch quadrado dos anos 80, 3 portas, calotas e aro 13 (proporções do Fiat Uno Mille).', 'realistic-pbr', {
+    'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'hatch', 'car.era': 'eighties', 'car.doorCount': '3',
     'car.lengthMeters': 3.65, 'car.widthMeters': 1.55, 'car.heightMeters': 1.42, 'car.wheelbaseMeters': 2.36,
     'car.noseShape': 'boxy', 'car.rearShape': 'upright', 'car.windshieldRakeDegrees': 52, 'car.tumblehomeRatio': 0.06, 'car.beltLineRatio': 0.6,
@@ -69,6 +71,8 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
   }, 'classico'),
   // ADR-20 classics: real dimensions from the family sheet §2 (length × width × height, wheelbase).
   calibrating(car('fusca', 'Besouro (Fusca)', 'Sedã 2 portas dos anos 60: teto em arco, frente abaulada, traseira fastback, para-lamas separados com estribo e faróis redondos sobre eles.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'boxer-4',
+    'powertrain.enginePosition': 'rear', 'powertrain.drivenAxles': 'rear', 'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'sedan', 'car.era': 'sixties', 'car.doorCount': '2',
     'car.lengthMeters': 3.93, 'car.widthMeters': 1.45, 'car.heightMeters': 1.5, 'car.wheelbaseMeters': 2.4,
     'car.frontOverhangRatio': 0.43, 'car.groundClearanceMeters': 0.15, 'car.deckLengthMeters': 0.55, 'car.dashToAxleMeters': 0.4,
@@ -81,11 +85,12 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.paintFinish': 'gloss', 'base.wear': 0.15,
   }, 'classico')),
   calibrating(car('mini-classico', 'Mini clássico (Mini 1959)', 'Sedã minúsculo de 2 portas dos anos 60: rodas aro 10 nos cantos, grade de barras, faróis redondos e para-choques cromados finos.', 'realistic-pbr', {
+    'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'sedan', 'car.era': 'sixties', 'car.doorCount': '2',
     'car.lengthMeters': 3.05, 'car.widthMeters': 1.41, 'car.heightMeters': 1.35, 'car.wheelbaseMeters': 2.04,
     'car.frontOverhangRatio': 0.5, 'car.groundClearanceMeters': 0.15, 'car.deckLengthMeters': 0.34, 'car.dashToAxleMeters': 0.28,
     'car.noseShape': 'boxy', 'car.rearShape': 'upright', 'car.roofArchPct': 5, 'car.rearWindowLengthMm': -95, 'car.twoToneRoof': true,
-    'car.windshieldRakeDegrees': 36, 'car.beltLineRatio': 0.63, 'car.tumblehomeRatio': 0.09, 'car.archClearanceMm': 20,
+    'car.windshieldRakeDegrees': 36, 'car.beltLineRatio': 0.63, 'car.tumblehomeRatio': 0.09, 'car.archClearanceMm': 20, 'suspension.travelClass': 'sport',
     'car.grilleStyle': 'vintage-vertical', 'car.bumperStyle': 'chrome', 'car.moldingStyle': 'none', 'car.mirrors': false, 'car.handleStyle': 'pull',
     'wheels.rimStyle': 'steel-hubcap', 'wheels.rimDiameterInches': 10, 'wheels.tireWidthMm': 145, 'wheels.tireAspectPercent': 80, 'wheels.boltCount': 4,
     'lights.headlampShape': 'round', 'lights.bezelFinish': 'chrome', 'lights.taillampShape': 'vertical-strip', 'lights.taillampWidthFrac': 0.7, 'lights.drlStyle': 'none',
@@ -93,9 +98,10 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.paintFinish': 'gloss', 'base.wear': 0.1,
   }, 'classico')),
   calibrating(car('peugeot-205', 'Hatch francês (Peugeot 205)', 'Hatch 3 portas dos anos 80: faróis retangulares, grade de fendas, para-choques e friso pretos, traseira reta.', 'realistic-pbr', {
+    'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'hatch', 'car.era': 'eighties', 'car.doorCount': '3',
     'car.lengthMeters': 3.71, 'car.widthMeters': 1.57, 'car.heightMeters': 1.36, 'car.wheelbaseMeters': 2.42,
-    'car.noseShape': 'rounded', 'car.rearShape': 'sloped', 'car.roofArchPct': 15, 'car.rearWindowLengthMm': -60, 'car.archClearanceMm': 25,
+    'car.noseShape': 'rounded', 'car.rearShape': 'sloped', 'car.roofArchPct': 15, 'car.rearWindowLengthMm': -60, 'car.archClearanceMm': 30,
     'car.windshieldRakeDegrees': 56, 'car.beltLineRatio': 0.65, 'car.tumblehomeRatio': 0.12,
     'car.grilleStyle': 'slot', 'car.bumperStyle': 'black-plastic', 'car.moldingStyle': 'black-rub', 'car.mirrorStyle': 'classic',
     'wheels.rimStyle': 'steel-hubcap', 'wheels.rimDiameterInches': 13, 'wheels.tireWidthMm': 155, 'wheels.tireAspectPercent': 70,
@@ -104,10 +110,12 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.paintFinish': 'gloss', 'base.wear': 0.1,
   }, 'classico')),
   car('opala', 'Sedã clássico (Opala cupê)', 'Cupê 2 portas de capô longo: teto levemente caído, para-choques cromados, frisos e faróis redondos.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'i6',
+    'powertrain.drivenAxles': 'rear',
     'car.bodyStyle': 'sedan', 'car.era': 'sixties', 'car.doorCount': '2',
     'car.lengthMeters': 4.6, 'car.widthMeters': 1.76, 'car.heightMeters': 1.4, 'car.wheelbaseMeters': 2.67,
     'car.frontOverhangRatio': 0.47, 'car.groundClearanceMeters': 0.14, 'car.deckLengthMeters': 0.88, 'car.dashToAxleMeters': 0.42,
-    'car.noseShape': 'boxy', 'car.rearShape': 'sloped', 'car.roofArchPct': 10, 'car.rearWindowLengthMm': 60, 'car.archClearanceMm': 24,
+    'car.noseShape': 'boxy', 'car.rearShape': 'sloped', 'car.roofArchPct': 10, 'car.rearWindowLengthMm': 60, 'car.archClearanceMm': 30,
     'car.windshieldRakeDegrees': 55, 'car.beltLineRatio': 0.65, 'car.tumblehomeRatio': 0.14, 'car.pillarThicknessPct': -8,
     'car.grilleStyle': 'bar', 'car.bumperStyle': 'chrome', 'car.mirrorStyle': 'classic', 'car.handleStyle': 'pull',
     'wheels.rimStyle': 'steel-hubcap', 'wheels.rimDiameterInches': 14, 'wheels.tireWidthMm': 175, 'wheels.tireAspectPercent': 70, 'wheels.boltCount': 5,
@@ -116,6 +124,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.paintFinish': 'gloss', 'base.wear': 0.12,
   }, 'classico'),
   calibrating(car('gol-bolinha', 'Popular arredondado (Gol \'bolinha\')', 'Hatch 3 portas dos anos 90 de linhas arredondadas: teto em arco suave, para-choques e friso pretos, calotas aro 13.', 'realistic-pbr', {
+    'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'hatch', 'car.era': 'nineties', 'car.doorCount': '3',
     'car.lengthMeters': 3.83, 'car.widthMeters': 1.64, 'car.heightMeters': 1.42, 'car.wheelbaseMeters': 2.47,
     'car.noseShape': 'rounded', 'car.noseTaperPct': -2, 'car.rearShape': 'sloped', 'car.roofArchPct': 20, 'car.rearWindowLengthMm': -60,
@@ -127,6 +136,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.paintFinish': 'metallic', 'base.wear': 0.08,
   }, 'urbano')),
   calibrating(car('ka-classico', 'Compacto em arco (Ka 1997)', 'Hatch 3 portas curto dos anos 90: teto em arco, para-choques largos de plástico cinza e lanternas verticais.', 'realistic-pbr', {
+    'powertrain.outputClass': 'economy',
     'car.bodyStyle': 'hatch', 'car.era': 'nineties', 'car.doorCount': '3',
     'car.lengthMeters': 3.62, 'car.widthMeters': 1.65, 'car.heightMeters': 1.38, 'car.wheelbaseMeters': 2.45,
     'car.frontOverhangRatio': 0.58, 'car.dashToAxleMeters': 0.28, 'car.noseShape': 'rounded', 'car.rearShape': 'sloped', 'car.roofArchPct': 70,
@@ -149,6 +159,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.paintFinish': 'metallic', 'base.wear': 0,
   }, 'urbano')),
   car('mini-moderno', 'Mini moderno (Mini 2001)', 'Hatch 3 portas retrô: teto de outra cor, faróis redondos, rodas nos cantos e lanternas verticais.', 'realistic-pbr', {
+    'powertrain.outputClass': 'economy',
     'car.bodyStyle': 'hatch', 'car.era': 'two-thousands', 'car.doorCount': '3',
     'car.lengthMeters': 3.63, 'car.widthMeters': 1.69, 'car.heightMeters': 1.42, 'car.wheelbaseMeters': 2.47,
     'car.frontOverhangRatio': 0.5, 'car.noseShape': 'rounded', 'car.rearShape': 'upright', 'car.roofArchPct': 10, 'car.twoToneRoof': true,
@@ -169,6 +180,8 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'midnight', 'base.paintFinish': 'metallic', 'base.wear': 0, 'base.dirt': 0.05,
   }, 'urbano'),
   car('hot-hatch', 'Hot hatch (GR Yaris)', 'Esportivo de 3 portas: teto que cai para trás, frente em cunha, asa, escape central duplo e perfil baixo.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'i3',
+    'powertrain.drivenAxles': 'all', 'powertrain.outputClass': 'performance', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'hatch', 'car.era': 'two-thousands', 'car.doorCount': '3',
     'car.lengthMeters': 4.0, 'car.widthMeters': 1.81, 'car.heightMeters': 1.46, 'car.wheelbaseMeters': 2.56, 'car.roofArchPct': 45,
     'car.groundClearanceMeters': 0.12, 'car.noseShape': 'wedge', 'car.rearShape': 'sloped', 'car.windshieldRakeDegrees': 62,
@@ -180,6 +193,8 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'racing', 'base.wrapPattern': 'racing-stripes', 'base.wear': 0.05,
   }, 'esportivo'),
   car('tuner-rx7', 'Tuner Pop-Up (RX-7)', 'Cupê JDM dos anos 90 com faróis escamoteáveis, capô ventilado, saias, asa GT e escape canhão.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'rotary-2',
+    'powertrain.enginePosition': 'front-mid', 'powertrain.drivenAxles': 'rear', 'powertrain.outputClass': 'performance',
     'car.bodyStyle': 'hatch', 'car.era': 'nineties', 'car.doorCount': '3',
     'car.lengthMeters': 4.29, 'car.widthMeters': 1.76, 'car.heightMeters': 1.25, 'car.wheelbaseMeters': 2.43,
     'car.groundClearanceMeters': 0.11, 'car.beltLineRatio': 0.65, 'car.noseShape': 'wedge', 'car.rearShape': 'fastback', 'car.roofArchPct': 70, 'car.windshieldRakeDegrees': 64,
@@ -192,6 +207,8 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'racing', 'base.primaryColor': '#d62828', 'base.secondaryColor': '#111214', 'base.paintFinish': 'gloss',
   }, 'esportivo'),
   car('skyline-r34', 'Cupê JDM (Skyline R34)', 'Cupê 2 portas de traseira inclinada: lanternas redondas duplas, asa, saias, para-choque com splitter e capô ventilado.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'i6',
+    'powertrain.enginePosition': 'front-mid', 'powertrain.drivenAxles': 'all', 'powertrain.outputClass': 'performance',
     'car.bodyStyle': 'sedan', 'car.era': 'nineties', 'car.doorCount': '2',
     'car.lengthMeters': 4.6, 'car.widthMeters': 1.79, 'car.heightMeters': 1.36, 'car.wheelbaseMeters': 2.67,
     'car.frontOverhangRatio': 0.5, 'car.groundClearanceMeters': 0.12, 'car.deckLengthMeters': 0.62, 'car.dashToAxleMeters': 0.36,
@@ -205,6 +222,8 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.paintFinish': 'metallic', 'base.wear': 0,
   }, 'esportivo'),
   car('conversivel-roadster', 'Roadster conversível', 'Conversível 2 portas de capota aberta, santantônio duplo cromado, escape quádruplo e rodas raios duplos.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'i6',
+    'powertrain.enginePosition': 'front-mid', 'powertrain.drivenAxles': 'rear', 'powertrain.outputClass': 'performance',
     'car.bodyStyle': 'sedan', 'car.era': 'modern', 'car.doorCount': '2', 'car.roofType': 'convertible-open',
     'car.lengthMeters': 4.32, 'car.widthMeters': 1.82, 'car.heightMeters': 1.38, 'car.wheelbaseMeters': 2.52,
     'car.groundClearanceMeters': 0.12, 'car.beltLineRatio': 0.65, 'car.frontOverhangRatio': 0.46, 'car.deckLengthMeters': 0.64,
@@ -229,6 +248,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'urban-pastel', 'base.paintFinish': 'pearl', 'base.dirt': 0,
   }, 'urbano'),
   car('aventureiro', 'Aventureiro rural', 'Hatch elevado com pneus de uso misto, rack, molduras plásticas e muita sujeira.', 'realistic-pbr', {
+    'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'hatch', 'car.era': 'nineties', 'car.doorCount': '5',
     'car.lengthMeters': 3.9, 'car.widthMeters': 1.72, 'car.heightMeters': 1.6, 'car.wheelbaseMeters': 2.5,
     'car.groundClearanceMeters': 0.21, 'car.noseShape': 'boxy', 'car.rearShape': 'upright', 'car.archFlareMeters': 0.03, 'car.cladding': 'full',
@@ -249,6 +269,8 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'custom', 'base.primaryColor': '#5d6b78', 'base.secondaryColor': '#f2f2ee', 'base.paintFinish': 'metallic', 'base.wear': 0.05,
   }, 'urbano'),
   car('cupe-classico', 'Cupê clássico', 'Sedã de 2 portas dos anos 80 com cromados, faixa branca nos pneus e banco dianteiro inteiriço (6 lugares).', 'realistic-pbr', {
+    'powertrain.engineLayout': 'v8-cross-plane',
+    'powertrain.drivenAxles': 'rear', 'powertrain.gearingProfile': 'long',
     'car.bodyStyle': 'sedan', 'car.era': 'eighties', 'car.doorCount': '2',
     'car.lengthMeters': 4.5, 'car.widthMeters': 1.72, 'car.heightMeters': 1.38, 'car.wheelbaseMeters': 2.6,
     'car.frontOverhangRatio': 0.47, 'car.deckLengthMeters': 0.62, 'car.noseShape': 'boxy', 'car.rearShape': 'upright',
@@ -259,6 +281,8 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'custom', 'base.primaryColor': '#1f2a44', 'base.secondaryColor': '#f2f2ee', 'base.wrapPattern': 'two-tone',
   }, 'classico'),
   car('perua', 'Perua (6 lugares)', 'Teto longo até a traseira, banco dianteiro inteiriço de 3 lugares (3+3 = 6 lugares), rack e amplo porta-malas.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'v8-cross-plane',
+    'powertrain.drivenAxles': 'rear', 'powertrain.gearingProfile': 'long',
     'car.bodyStyle': 'wagon', 'car.era': 'nineties', 'car.doorCount': '5',
     'car.lengthMeters': 4.45, 'car.widthMeters': 1.72, 'car.heightMeters': 1.5, 'car.wheelbaseMeters': 2.6,
     'car.frontOverhangRatio': 0.48, 'car.noseShape': 'rounded', 'car.rearShape': 'upright', 'car.roofRails': true,
@@ -269,6 +293,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'custom', 'base.primaryColor': '#2f4a3a', 'base.secondaryColor': '#d8d2c6', 'base.paintFinish': 'metallic', 'base.wear': 0.15,
   }, 'urbano'),
   car('suv-urbano', 'SUV urbano', 'Crossover alto, molduras pretas, teto solar deslizante e rodas aro 18.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'i3',
     'car.bodyStyle': 'suv', 'car.era': 'modern', 'car.doorCount': '5',
     'car.lengthMeters': 4.4, 'car.widthMeters': 1.82, 'car.heightMeters': 1.66, 'car.wheelbaseMeters': 2.65,
     'car.groundClearanceMeters': 0.2, 'car.noseShape': 'wedge', 'car.rearShape': 'sloped', 'car.cladding': 'full', 'car.roofRails': true,
@@ -278,6 +303,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'custom', 'base.primaryColor': '#c8c9c4', 'base.secondaryColor': '#111214', 'base.paintFinish': 'pearl',
   }, 'utilitario'),
   car('picape-cabine-dupla', 'Picape cabine dupla', 'Picape média de 4 portas, caçamba com tampa basculante e pneus de uso misto.', 'realistic-pbr', {
+    'powertrain.drivenAxles': 'all', 'powertrain.outputClass': 'work',
     'car.bodyStyle': 'pickup', 'car.era': 'modern', 'car.doorCount': '4',
     'car.lengthMeters': 5.1, 'car.widthMeters': 1.85, 'car.heightMeters': 1.78, 'car.wheelbaseMeters': 3.05,
     'car.groundClearanceMeters': 0.23, 'car.frontOverhangRatio': 0.45, 'car.noseShape': 'boxy', 'car.cladding': 'full', 'car.dashToAxleMeters': 0.38,
@@ -287,6 +313,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'custom', 'base.primaryColor': '#7a1f1f', 'base.secondaryColor': '#111214', 'base.paintFinish': 'metallic', 'base.dirt': 0.35,
   }, 'utilitario'),
   car('picape-trabalho', 'Picape de trabalho', 'Picape compacta de cabine simples, rodas de aço e caçamba longa (proporções da Strada).', 'realistic-pbr', {
+    'powertrain.outputClass': 'work',
     'car.bodyStyle': 'pickup', 'car.era': 'nineties', 'car.doorCount': '2',
     'car.lengthMeters': 4.45, 'car.widthMeters': 1.7, 'car.heightMeters': 1.6, 'car.wheelbaseMeters': 2.7,
     'car.groundClearanceMeters': 0.2, 'car.frontOverhangRatio': 0.47, 'car.noseShape': 'boxy',
@@ -296,6 +323,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'utility', 'base.wear': 0.45, 'base.dirt': 0.45,
   }, 'utilitario'),
   car('envelopado', 'Esportivo envelopado', 'Hatch de 3 portas envelopado em fibra de carbono, rodas colmeia e pinças amarelas.', 'realistic-pbr', {
+    'powertrain.outputClass': 'performance', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'hatch', 'car.era': 'modern', 'car.doorCount': '3',
     'car.lengthMeters': 4.05, 'car.widthMeters': 1.8, 'car.heightMeters': 1.43, 'car.wheelbaseMeters': 2.56,
     'car.groundClearanceMeters': 0.11, 'car.noseShape': 'wedge', 'car.rearShape': 'sloped', 'car.spoiler': 'roof-lip', 'car.archFlareMeters': 0.025,
@@ -307,6 +335,8 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'racing', 'base.wrapPattern': 'carbon', 'base.paintFinish': 'satin',
   }, 'esportivo'),
   car('formula-1', 'Fórmula 1 (Monoposto)', 'Monoposto de pista com bico cônico, asa dianteira multi-elemento, cockpit aberto, airbox superior, braços de suspensão e asa F1.', 'realistic-pbr', {
+    'powertrain.engineLayout': 'v6',
+    'powertrain.enginePosition': 'mid', 'powertrain.drivenAxles': 'rear', 'powertrain.outputClass': 'high-performance', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'sedan', 'car.era': 'modern', 'car.doorCount': '2', 'car.roofType': 'open-cockpit',
     'car.lengthMeters': 4.65, 'car.widthMeters': 1.88, 'car.heightMeters': 1.36, 'car.wheelbaseMeters': 2.95,
     'car.groundClearanceMeters': 0.10, 'car.beltLineRatio': 0.68, 'car.frontOverhangRatio': 0.52, 'car.deckLengthMeters': 0.58,
@@ -319,6 +349,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'racing', 'base.primaryColor': '#c8102e', 'base.secondaryColor': '#111214', 'base.wrapPattern': 'racing-stripes', 'base.paintFinish': 'gloss',
   }, 'especial'),
   car('pioneiro-1900', 'Pioneiro clássico (1900)', 'Réplica dos primeiros automóveis: cabine aberta tipo carruagem, radiador vertical em latão, estribos laterais e rodas raiadas.', 'realistic-pbr', {
+    'powertrain.drivenAxles': 'rear', 'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'sedan', 'car.era': 'eighties', 'car.doorCount': '2', 'car.roofType': 'open-cockpit',
     'car.lengthMeters': 3.65, 'car.widthMeters': 1.56, 'car.heightMeters': 1.52, 'car.wheelbaseMeters': 2.36,
     'car.groundClearanceMeters': 0.22, 'car.beltLineRatio': 0.66, 'car.frontOverhangRatio': 0.45, 'car.deckLengthMeters': 0.52,
@@ -332,12 +363,14 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'custom', 'base.primaryColor': '#183626', 'base.secondaryColor': '#c89d3e', 'base.paintFinish': 'gloss', 'base.wear': 0.15,
   }, 'classico'),
   car('retro-ps1', 'Hatch retrô PS1', 'Popular facetado em estilo PlayStation 1, texturas de 64 px em RGB555.', 'retro-ps1', {
+    'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'hatch', 'car.era': 'nineties', 'car.doorCount': '3', 'car.noseShape': 'boxy', 'car.rearShape': 'upright',
     'wheels.rimStyle': 'steel-plain', 'wheels.rimDiameterInches': 13, 'wheels.tireWidthMm': 155, 'wheels.tireAspectPercent': 70,
     'lights.headlampShape': 'round', 'lights.taillampShape': 'round',
     'base.palette': 'urban-pastel', 'base.wear': 0.3, 'base.dirt': 0.3,
   }, 'especial'),
   car('abandonado', 'Popular abandonado', 'Hatch antigo com ferrugem avançada, pintura fosca gasta, cromados e luzes apagadas.', 'realistic-pbr', {
+    'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'hatch', 'car.era': 'eighties', 'car.doorCount': '3', 'car.noseShape': 'boxy', 'car.rearShape': 'upright',
     'car.bumperStyle': 'chrome', 'car.grilleStyle': 'bar', 'car.licensePlates': false, 'car.mirrorStyle': 'classic',
     'wheels.rimStyle': 'steel-plain', 'wheels.rimDiameterInches': 13, 'wheels.tireWidthMm': 145, 'wheels.tireAspectPercent': 80,

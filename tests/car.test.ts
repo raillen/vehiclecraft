@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CAR_TRIANGLE_BUDGET } from '../src/generators/ground/car/generate';
-import { computeCarLayout, SHUT_LINE_GAP_METERS } from '../src/model/families/ground/car';
+import { CAR_MAX_STEER_DEGREES, computeCarLayout, SHUT_LINE_GAP_METERS } from '../src/model/families/ground/car';
 import { car, errorsOf, generateValid, hashParts, PRESETS, presetRecipe, recipeWith } from './helpers';
 
 const close = (a: number, b: number, tolerance: number): boolean => Math.abs(a - b) <= tolerance;
@@ -27,7 +27,7 @@ describe('ground.car presets and LODs', () => {
     for (const owner of ['wheel-set', 'lights', 'glazing', 'powertrain', 'seating', 'ground.car']) {
       assert.ok(result.parts.some((part) => part.ownerModule === owner), owner);
     }
-    assert.deepEqual(result.metadata.modules.map((module) => module.id), ['base', 'wheel-set', 'lights', 'glazing', 'powertrain', 'seating', 'ground.car']);
+    assert.deepEqual(result.metadata.modules.map((module) => module.id), ['base', 'wheel-set', 'lights', 'glazing', 'powertrain', 'chassis', 'suspension', 'seating', 'ground.car']);
   });
 });
 
@@ -55,7 +55,7 @@ describe('ground.car geometry contracts', () => {
     assert.equal(pivots.filter((pivot) => pivot.role === 'wheel-spin').length, 4);
     const steer = pivots.filter((pivot) => pivot.role === 'wheel-steer');
     assert.equal(steer.length, 2);
-    assert.ok(steer.every((pivot) => pivot.id.startsWith('wheel.front.') && pivot.limits[1] === 35));
+    assert.ok(steer.every((pivot) => pivot.id.startsWith('wheel.front.') && pivot.limits[1] === CAR_MAX_STEER_DEGREES));
     // The RX-7 adds the pop-up pivot, whose beam emitters keep their own center (contract: NamedPivot).
     const popup = generateValid(recipeWith({ 'car.noseShape': 'wedge', 'lights.headlampShape': 'popup' }));
     for (const asset of [result, popup]) {

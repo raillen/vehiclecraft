@@ -45,3 +45,7 @@ Leitura feita em 03/12/2026 (clone raso de `main`). PropCraft, PolyCraft e Retro
 | --- | --- | --- |
 | `wear/01`, `wear/12`, `metals/03` | **Algoritmos portados** para TS | Ver [porting-log](materials/porting-log.md) e ADR-02. |
 | Demais coleções | **Referência futura** | São cenas completas; só algoritmos isolados são portáveis. |
+
+## Física veicular (12/12/2026)
+
+Sete repositórios externos avaliados para o [plano de física](PHYSICS_PLAN.md). **Nada portado ainda.** A decisão por item (reescrever, traduzir com aviso, ou só ideia) fica no [mapa por fase](research/referencias-fisica-externas.md#4-mapa-por-fase-do-plano). Código traduzido entra em [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md) no mesmo commit.

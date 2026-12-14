@@ -13,8 +13,8 @@ const WEAVE_LENGTH = 36;
 const WEAVE_REACH = 2;
 const STRAIGHT_LENGTH = 8;
 const TURN_RADIUS = 7;
-const DRIFT_SLIP = (38 * Math.PI) / 180;
-const MAX_STEER = (34 * Math.PI) / 180;
+const DEGREES_PER_HALF_TURN = 180;
+const DRIFT_SLIP = (38 * Math.PI) / DEGREES_PER_HALF_TURN;
 /** Target speeds (m/s) on each part of the route, and the push of the engine and brakes (m/s²). */
 const SPEEDS = { weave: 8, straight: 12, drift: 10, back: 13, park: 8 } as const;
 const ACCELERATE = 4;
@@ -79,7 +79,11 @@ function buildRoute(): { points: Point[]; starts: Record<'weave' | 'straight' | 
   return { points, starts: { weave: 0, straight, drift, back, park } };
 }
 
-export function planDrive(): DrivePlan {
+export function clampSteerDegrees(degrees: number, limits: readonly [number, number]): number {
+  return Math.max(limits[0], Math.min(limits[1], degrees));
+}
+
+export function planDrive(maxSteerDegrees?: number): DrivePlan {
   const { points, starts } = buildRoute();
   const along: number[] = [0];
   for (let index = 1; index < points.length; index += 1) {
@@ -119,6 +123,7 @@ export function planDrive(): DrivePlan {
     return sigma <= 0 || sigma >= 1 ? 0 : DRIFT_SLIP * smoothstep(0, 0.18, sigma) * smoothstep(0, 0.25, 1 - sigma);
   };
 
+  const maxSteerRadians = maxSteerDegrees === undefined ? Infinity : (Math.max(0, maxSteerDegrees) * Math.PI) / DEGREES_PER_HALF_TURN;
   const samples: DriveSample[] = [];
   const dt = 1 / 240;
   let s = 0;
@@ -134,7 +139,7 @@ export function planDrive(): DrivePlan {
       const lock = Math.atan(DRIVE_REFERENCE_WHEELBASE * curvature(index)) - 1.1 * slip;
       samples.push({
         x, y, heading: heading[index] ?? 0, yaw: (heading[index] ?? 0) + slip, slip,
-        steer: Math.max(-MAX_STEER, Math.min(MAX_STEER, lock)), speed, rollFront, rollRear,
+        steer: Math.max(-maxSteerRadians, Math.min(maxSteerRadians, lock)), speed, rollFront, rollRear,
       });
     }
     const wanted = targetSpeed(s);

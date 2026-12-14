@@ -114,6 +114,18 @@ describe('architecture gates', () => {
     }
   });
 
+  // `metadata.physics` is plain data in the contract (VehiclePhysicsSummary); the family fills it through the assembly options.
+  it('keeps the asset contract free of physics and families, and the physics free of families', () => {
+    const importsFrom = (layerPrefix: string, forbidden: (target: string) => boolean): string[] =>
+      edges
+        .filter(({ file }) => rel(file).startsWith(layerPrefix))
+        .flatMap(({ file, targets }) => targets.filter(forbidden).map((target) => `${rel(file)} -> ${rel(target)}`));
+    const isPhysics = (target: string): boolean => rel(target).startsWith('model/physics/');
+    const isFamily = (target: string): boolean => familyOf(target) !== null;
+    assert.deepEqual(importsFrom('model/assets/', (target) => isPhysics(target) || isFamily(target)), []);
+    assert.deepEqual(importsFrom('model/physics/', isFamily), []);
+  });
+
   it('keeps generators headless (no DOM, three, Math.random or clock)', () => {
     for (const file of files.filter((candidate) => ['generators', 'model', 'core', 'export'].includes(layerOf(candidate)))) {
       const source = fs.readFileSync(file, 'utf8');

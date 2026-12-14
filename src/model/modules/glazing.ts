@@ -5,7 +5,7 @@ import type { VectorTuple } from '../assets/contract';
 import type { ParameterDefinition } from '../assets/parameter-schema';
 
 export const GLAZING_MODULE_ID = 'glazing';
-export const GLAZING_MODULE_VERSION = 4;
+export const GLAZING_MODULE_VERSION = 5;
 
 export type ApertureRole = 'windshield' | 'side' | 'rear' | 'canopy';
 

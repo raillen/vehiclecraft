@@ -24,11 +24,15 @@ const SUCCESS: Readonly<Record<string, Case>> = {
   'asset.getParts': { input: { tag: 'wheel' } },
   'asset.getPivots': { input: { role: 'wheel-steer' } },
   'asset.getSockets': { input: { kind: 'lamp' } },
+  'asset.getInspectionAreas': {},
+  'session.inspect': { input: { areaId: 'hood' } },
   'asset.export': { input: { format: 'glb' } },
   'session.getState': {},
   'pose.get': {},
   'pose.set': { input: { pose: { pivots: { 'door.front.left': 60, 'wheel.front.left.steer': -20 }, lights: { 'high-beam': true }, wheelsSpinning: true } } },
   'pose.reset': {},
+  'physics.describe': {},
+  'physics.dyno': { input: { mode: 'zero-to-hundred' } },
   'session.setViewport': { input: { viewport: { showGrid: false, background: 'studio-dark', autoRotate: true } } },
   'session.resetParameters': { prepare: (agent) => void agent.registry.dispatch('part.select', { key: 'wheels.rimStyle', value: 'mesh' }) },
   'session.undo': { prepare: (agent) => void agent.registry.dispatch('recipe.patch', { seed: 'undo-me' }) },
@@ -54,11 +58,15 @@ const FAILURE: Readonly<Record<string, unknown>> = {
   'preset.list': { familyId: 'space.starship' },
   'preset.apply': { presetId: 'car.nope' },
   'preset.preview': { presetId: 'car.nope' },
+  'physics.describe': { presetId: 'car.nope' },
+  'physics.dyno': { mode: 'x' },
   'session.setViewport': { viewport: { showGrid: 'sim' } },
   'pose.set': { pose: { pivots: { 'door.front.left': 120 }, lights: { hazard: true } } },
   'asset.getParts': { tag: 42 },
   'asset.getPivots': { role: 7 },
   'asset.getSockets': { kind: false },
+  'asset.getInspectionAreas': 42,
+  'session.inspect': { areaId: 'area-que-nao-existe' },
   'asset.export': { format: 'fbx' },
   'session.undo': undefined,
   'session.redo': undefined,
@@ -127,15 +135,84 @@ describe('command registry', () => {
   it('session.setViewport never touches the recipe or the undo history, and rejects unknown settings', () => {
     const agent = createStudioAgent();
     const before = agent.getSnapshot();
-    assert.ok(agent.registry.dispatch('session.setViewport', { viewport: { showWireframe: true, background: 'warm-atelier' } }).ok);
+    assert.deepEqual(
+      [before.viewport.cameraProjection, before.viewport.navigationTool, before.viewport.showChrome, before.viewport.theme, before.viewport.showPreviewPane],
+      ['perspective', 'orbit', true, 'light', true],
+    );
+    assert.ok(
+      agent.registry.dispatch('session.setViewport', {
+        viewport: {
+          showWireframe: true,
+          background: 'warm-atelier',
+          cameraProjection: 'orthographic',
+          navigationTool: 'pan',
+          showChrome: false,
+          theme: 'dark',
+        },
+      }).ok,
+    );
     const after = agent.getSnapshot();
     assert.equal(after.viewport.showWireframe, true);
     assert.equal(after.viewport.background, 'warm-atelier');
+    assert.equal(after.viewport.cameraProjection, 'orthographic');
+    assert.equal(after.viewport.navigationTool, 'pan');
+    assert.equal(after.viewport.showChrome, false);
+    assert.equal(after.viewport.theme, 'dark');
     assert.equal(after.recipe, before.recipe);
     assert.equal(after.canUndo, false);
-    for (const bad of [{ viewport: { nope: true } }, { viewport: { background: 'neon' } }, { viewport: 'x' }]) {
-      assert.equal(agent.registry.dispatch('session.setViewport', bad).ok, false);
+    for (const bad of [
+      { viewport: { nope: true } },
+      { viewport: { background: 'neon' } },
+      { viewport: { cameraProjection: 'isometric' } },
+      { viewport: { navigationTool: 'zoom' } },
+      { viewport: { showChrome: 'nao' } },
+      { viewport: { theme: 'sepia' } },
+      { viewport: 'x' },
+    ]) {
+      const rejected = agent.registry.dispatch('session.setViewport', bad);
+      assert.equal(rejected.ok, false);
+      assert.ok(rejected.diagnostics.every((d) => d.message.length > 0));
     }
+    assert.deepEqual(agent.getSnapshot().viewport, after.viewport);
+  });
+
+  it('session.setViewport turns the engine sound on and off and sets its volume, and rejects values it cannot play', () => {
+    const agent = createStudioAgent();
+    const before = agent.getSnapshot();
+    assert.equal(before.viewport.engineSoundEnabled, true);
+    assert.ok(before.viewport.engineSoundVolume > 0 && before.viewport.engineSoundVolume <= 1);
+    assert.ok(agent.registry.dispatch('session.setViewport', { viewport: { engineSoundEnabled: false, engineSoundVolume: 0.25 } }).ok);
+    const after = agent.getSnapshot();
+    assert.equal(after.viewport.engineSoundEnabled, false);
+    assert.equal(after.viewport.engineSoundVolume, 0.25);
+    assert.equal(after.recipe, before.recipe);
+    assert.equal(after.canUndo, false);
+    assert.ok(agent.registry.dispatch('session.setViewport', { viewport: { engineSoundVolume: 0 } }).ok);
+    assert.ok(agent.registry.dispatch('session.setViewport', { viewport: { engineSoundVolume: 1 } }).ok);
+    for (const bad of [
+      { viewport: { engineSoundEnabled: 'sim' } },
+      { viewport: { engineSoundVolume: '0.5' } },
+      { viewport: { engineSoundVolume: -0.1 } },
+      { viewport: { engineSoundVolume: 1.5 } },
+      { viewport: { engineSoundVolume: Number.NaN } },
+    ]) {
+      const rejected = agent.registry.dispatch('session.setViewport', bad);
+      assert.equal(rejected.ok, false);
+      assert.ok(rejected.diagnostics.every((diagnostic) => diagnostic.message.length > 0));
+    }
+    assert.equal(agent.getSnapshot().viewport.engineSoundVolume, 1);
+  });
+
+  it('part.select picks the engine layout, undoably, and rejects a layout that does not exist', () => {
+    const agent = createStudioAgent();
+    assert.equal(agent.getSnapshot().recipe.parameters['powertrain.engineLayout'], 'i4');
+    assert.ok(agent.registry.dispatch('part.select', { key: 'powertrain.engineLayout', value: 'v8-flat-plane' }).ok);
+    assert.equal(agent.getSnapshot().recipe.parameters['powertrain.engineLayout'], 'v8-flat-plane');
+    assert.equal(agent.getSnapshot().canUndo, true);
+    const rejected = agent.registry.dispatch('part.select', { key: 'powertrain.engineLayout', value: 'w16' });
+    assert.equal(rejected.ok, false);
+    assert.ok(rejected.diagnostics.every((diagnostic) => diagnostic.message.length > 0));
+    assert.equal(agent.getSnapshot().recipe.parameters['powertrain.engineLayout'], 'v8-flat-plane');
   });
 
   it('session.resetParameters restores unlocked parameters, keeps locked ones, seed and LOD', () => {

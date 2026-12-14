@@ -51,7 +51,7 @@ A frente está em 0 %. Valores em mm acima do chão.
 | Real | 586 | 938 | 1019 | 1195 | 1461 | **1490** | 1461 | 1409 | 1328 | 1181 | 795 | 452 |
 | Nosso | 757 | 871 | 928 | 1209 | **1502** | 1437 | 1281 | 1198 | 1110 | 1026 | 829 | 665 |
 | Diferença | +171 | −67 | −91 | +14 | +41 | −53 | **−180** | **−211** | **−218** | −155 | +34 | +213 |
-| Domo (`generatorVersion` 17) | 782 | 883 | 938 | 1183 | 1425 | **1500** | 1456 | 1392 | 1291 | 1156 | 788 | 591 |
+| Domo (`generatorVersion` 22) | 782 | 883 | 938 | 1183 | 1425 | **1500** | 1456 | 1392 | 1291 | 1156 | 788 | 591 |
 | Diferença | +196 | −55 | −81 | −12 | −36 | +10 | −5 | −17 | −37 | −25 | −7 | +139 |
 
 A linha "Nosso" é a do commit `202932c`. A linha "Domo" é medida nas funções do perfil (`cabinTopAt` e `lowerTopAt`) depois do teto em cúpula de 13/12/2026, já com o comprimento de 3,93 m. Entre 35 % e 90 % o erro caiu de até 218 mm para até 37 mm. Continuam fora o bico (+196 mm, defeito 5) e a cauda a 95 % (+139 mm).
@@ -72,23 +72,23 @@ Largura de cada linha dividida pela largura máxima da vista.
 | --- | --- | --- | --- | --- |
 | Real (frente) | 0,50 | 0,65 | 0,75 | 0,82 |
 | Nosso (frente, v16) | 0,56 | 0,61 | 0,63 | 0,66 |
-| Nosso (frente, v17) | 0,47 | 0,66 | 0,76 | 0,78 |
+| Nosso (frente, v22) | 0,47 | 0,66 | 0,76 | 0,78 |
 
 **Leitura:** a cabine real tem forma de maçã: alarga sem parar do teto até a cintura. A nossa é uma caixa de lados quase verticais (de 0,61 a 0,66 em 15 % da altura) que depois pula para a largura toda. Largura ÷ altura da vista de frente: real 1,02, nosso 1,10.
 
-**Depois da cabine maçã (v17):** o teto virou meia elipse no sentido da largura (canto de 0,12 m de altura por 0,48 m de largura, `DOMED_CABIN_SECTION`), com lados quase retos e base mais larga. A diferença para o real caiu de até 0,21 para no máximo 0,08 da largura; a maior sobra fica perto da cintura (70 %: real 0,88, nosso 0,80), onde a base da estufa ainda é 5 cm mais estreita. O topo do vidro lateral fica a 1,36 m, como no carro real.
+**Depois da cabine maçã (v22):** o teto virou meia elipse no sentido da largura (canto de 0,12 m de altura por 0,48 m de largura, `DOMED_CABIN_SECTION`), com lados quase retos e base mais larga. A diferença para o real caiu de até 0,21 para no máximo 0,08 da largura; a maior sobra fica perto da cintura (70 %: real 0,88, nosso 0,80), onde a base da estufa ainda é 5 cm mais estreita. O topo do vidro lateral fica a 1,36 m, como no carro real.
 
 ## 6. Defeitos, em ordem de impacto
 
 | # | Defeito | Real | Nosso | Tipo de correção |
 | --- | --- | --- | --- | --- |
-| 1 | **Teto e traseira** | Cúpula com topo a 55 %, traseira convexa até a cauda baixa | Topo a 45 %, reta até a cauda alta | ✅ Feito (v17): topo a 55 % e rampa em parábola tangente ao teto até a cintura (`ERA_ROOF_PROFILE_OVERRIDES`, `ERA_DOMED_FASTBACK_SEDAN`). Falta a cauda baixa: +139 mm a 95 % |
-| 2 | **Seção da cabine** | Maçã: 0,50 → 0,82 da largura | Caixa: 0,56 → 0,66 | ✅ Em boa parte (v17): teto em meia elipse transversal (`DOMED_CABIN_SECTION`, `roofCornerWidth`), corpo 6 cm mais largo dentro dos para-lamas (`PONTOON_BODY_INSET` 0,025) e `car.tumblehomeRatio` 0,06. Diferença máxima 0,08 da largura (§5); falta alargar a base da estufa perto da cintura |
+| 1 | **Teto e traseira** | Cúpula com topo a 55 %, traseira convexa até a cauda baixa | Topo a 45 %, reta até a cauda alta | ✅ Feito (v22): topo a 55 % e rampa em parábola tangente ao teto até a cintura (`ERA_ROOF_PROFILE_OVERRIDES`, `ERA_DOMED_FASTBACK_SEDAN`). Falta a cauda baixa: +139 mm a 95 % |
+| 2 | **Seção da cabine** | Maçã: 0,50 → 0,82 da largura | Caixa: 0,56 → 0,66 | ✅ Em boa parte (v22): teto em meia elipse transversal (`DOMED_CABIN_SECTION`, `roofCornerWidth`), corpo 6 cm mais largo dentro dos para-lamas (`PONTOON_BODY_INSET` 0,025) e `car.tumblehomeRatio` 0,06. Diferença máxima 0,08 da largura (§5); falta alargar a base da estufa perto da cintura |
 | 3 | **Para-lamas** | Volumes bojudos, bem destacados do corpo, unidos pelo estribo | Aros finos em volta da roda | Gerador: para-lama pontão com volume (ADR-20 já anota que não afinam nas pontas) |
 | 4 | **Faróis** | Na ponta de cima dos para-lamas dianteiros, virados para a frente, com aro cromado | Do lado do corpo, atrás do para-lama, virados para fora | Gerador: socket do farol na ponta do para-lama pontão |
 | 5 | **Bico e capô** | Bico baixo; capô sobe em curva contínua até o para-brisa, com friso central | Bico alto e bulboso; capô baixo junto ao para-brisa | Gerador (frente `domed`) + parâmetro. Com o carro mais curto, a normal da penúltima fatia do capô (z = 1,504) desvia 0,47°, acima do limite de 0,3° de `tests/seam-shading.test.ts` (efeito de borda; ver CHANGELOG de 13/12/2026) |
 | 6 | **Janelas laterais** | Janela da porta com cantos de cima arredondados e quebra-vento; janela traseira em forma de "D" | Janela da porta trapezoidal; janela traseira triangular | Gerador: contorno arredondado das janelas |
-| 7 | **Vidro traseiro** | Janela pequena e oval logo abaixo do teto | Retângulo largo | Em parte (v17): o vidro fica no topo do domo, na metade de cima da rampa medida ao longo do carro (64–74 %). Falta o contorno oval |
+| 7 | **Vidro traseiro** | Janela pequena e oval logo abaixo do teto | Retângulo largo | Em parte (v22): o vidro fica no topo do domo, na metade de cima da rampa medida ao longo do carro (64–74 %). Falta o contorno oval |
 | 8 | **Comprimento e balanço dianteiro** | 4070 mm; balanço dianteiro 724 mm | 4224 mm; 825 mm | ✅ Feito: `car.lengthMeters` 4,08 → 3,93, `car.frontOverhangRatio` 0,46 → 0,43 |
 | 9 | **Largura total** | 1540 mm | 1640 mm | ✅ Feito: `car.widthMeters` 1,55 → 1,45 |
 | 10 | **Para-choques** | Lâmina fina com garras verticais; dois escapes sob a traseira | Barra larga e chata; engate no lugar dos escapes | Gerador: estilo de para-choque com garras |
