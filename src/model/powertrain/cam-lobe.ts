@@ -17,11 +17,12 @@ export interface HarmonicCamLobeSpecification {
   readonly gamma: number;
 }
 
+/** Plain numbers only: the lobe travels inside the engine sound profile to the audio worklet, where functions cannot be cloned. */
 export interface HarmonicCamLobe {
   /** Crank degrees from the lobe centre beyond which the valve is closed. */
   readonly halfExtentCrankDegrees: number;
-  /** 0–1: the lift as a fraction of the peak lift, at an offset in crank degrees from the lobe centre. */
-  liftFractionAt(offsetCrankDegrees: number): number;
+  readonly angularWavenumber: number;
+  readonly gamma: number;
 }
 
 export function createHarmonicCamLobe(specification: HarmonicCamLobeSpecification): HarmonicCamLobe {
@@ -37,12 +38,12 @@ export function createHarmonicCamLobe(specification: HarmonicCamLobeSpecificatio
   const flankAngleRadians = (durationAtFiftyThousandthsCrankDegrees / DURATION_TO_FLANK_ANGLE_DIVISOR) / DEGREES_PER_RADIAN;
   const angularWavenumber = Math.acos(cosineAtReferenceLift) / flankAngleRadians;
   const halfExtentCamRadians = Math.PI / angularWavenumber;
-  return {
-    halfExtentCrankDegrees: halfExtentCamRadians * DEGREES_PER_RADIAN * CRANK_DEGREES_PER_CAM_DEGREE,
-    liftFractionAt(offsetCrankDegrees: number): number {
-      const camRadians = offsetCrankDegrees / CRANK_DEGREES_PER_CAM_DEGREE / DEGREES_PER_RADIAN;
-      if (Math.abs(camRadians) >= halfExtentCamRadians) return 0;
-      return Math.pow(0.5 + 0.5 * Math.cos(angularWavenumber * camRadians), gamma);
-    },
-  };
+  return { halfExtentCrankDegrees: halfExtentCamRadians * DEGREES_PER_RADIAN * CRANK_DEGREES_PER_CAM_DEGREE, angularWavenumber, gamma };
+}
+
+/** 0–1: the lift as a fraction of the peak lift, at an offset in crank degrees from the lobe centre. */
+export function camLiftFractionAt(lobe: HarmonicCamLobe, offsetCrankDegrees: number): number {
+  const camRadians = offsetCrankDegrees / CRANK_DEGREES_PER_CAM_DEGREE / DEGREES_PER_RADIAN;
+  if (Math.abs(camRadians) >= Math.PI / lobe.angularWavenumber) return 0;
+  return Math.pow(0.5 + 0.5 * Math.cos(lobe.angularWavenumber * camRadians), lobe.gamma);
 }

@@ -4,6 +4,15 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## Não publicada — 12–14/12/2026
 
+### Corrigido — som do motor mudo no navegador (ADR-22/ADR-23, 14/12/2026)
+
+- **Defeito:** desde o núcleo termodinâmico (ADR-23), nenhum carro a combustão tocava som. O `ThermoEngineSpec` levava os lóbulos de came como objetos com método (`liftFractionAt`), e o `postMessage` do perfil para o worklet de áudio falhava com `DataCloneError`, porque funções não são clonáveis. O player caía no `catch`, avisava no console e ficava mudo para sempre.
+- **O que mudou:** `HarmonicCamLobe` (`src/model/powertrain/cam-lobe.ts`) passou a ter só números (`halfExtentCrankDegrees`, `angularWavenumber`, `gamma`), e a leitura é a função pura `camLiftFractionAt(lobe, offset)`. As fórmulas não mudaram.
+- **Evidência:**
+  - Teste novo em `tests/engine-sound.test.ts`: o perfil de todo preset sobrevive a `structuredClone`, o algoritmo do `postMessage`.
+  - No Chrome headless com SwiftShader, com um analisador na saída: o RMS foi de 0 para 0,019 em marcha lenta e 0,027 acelerando, e as mensagens de controle chegam ao worklet.
+- **Não verificado:** o som de ouvido; fica com o mantenedor.
+
 ### Alterado — Fusca da Fase 5 integrado à física (`generatorVersion` 22, 14/12/2026)
 
 - **Versão:** a cabine maçã e o teto em cúpula do Fusca, feitos sobre a v16, sobem a família de 21 para **22** ao entrar junto com a física por carro. Não há parâmetro novo, então receitas v21 migram só com o aviso `RECIPE_MIGRATED`. `tests/golden/materials.json` foi regenerado, porque a semente das texturas mudou.
