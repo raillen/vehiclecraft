@@ -40,7 +40,13 @@ export function createEngineSoundPlayer(): EngineSoundPlayer {
   let pannerNode: StereoPannerNode | null = null;
   let pendingSpatialMix: SpatialMix = { pan: 0, gain: 1 };
 
-  const post = (message: EngineSoundWorkletMessage): void => node?.port.postMessage(message);
+  const post = (message: EngineSoundWorkletMessage): void => {
+    try {
+      node?.port.postMessage(message);
+    } catch (error) {
+      console.warn('Não foi possível enviar o perfil ao som do motor; o carro segue sem áudio.', error);
+    }
+  };
 
   const markUserGesture = (): void => {
     hasUserGesture = true;
