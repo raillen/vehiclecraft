@@ -173,7 +173,7 @@ export function buildRoofCap(layout: CarLayout, tumblehome: number, crownSegment
 }
 
 export function buildRoofRails(layout: CarLayout, tumblehome: number, lod: 0 | 1 | 2 = 0): MeshData {
-  const x = greenhouseSideX(layout, tumblehome, layout.yRoof) - layout.roofCornerRadius - 0.02;
+  const x = greenhouseSideX(layout, tumblehome, layout.yRoof) - layout.roofCornerWidth - 0.02;
   const front = layout.zRoofFront - 0.12;
   const rear = layout.zRoofRear + 0.12;
   const mid = (rear + front) / 2;
@@ -209,7 +209,7 @@ export function buildExteriorAccents(layout: CarLayout, tumblehome: number, roof
   const pieces: MeshData[] = [];
   const cowlY = layout.yBelt + 0.015;
   const cowlZ = layout.zCowl - 0.018;
-  const halfSpan = greenhouseSideX(layout, tumblehome, layout.yBelt) - layout.roofCornerRadius - 0.06;
+  const halfSpan = greenhouseSideX(layout, tumblehome, layout.yBelt) - layout.roofCornerWidth - 0.06;
   // Twin 2-piece windshield wipers: pivot cap + arm + separate angled rubber wiper blade
   for (const offset of [0.06, -halfSpan * 0.72]) {
     const bladeLen = Math.min(0.45, halfSpan * 0.84);
@@ -225,7 +225,9 @@ export function buildExteriorAccents(layout: CarLayout, tumblehome: number, roof
   // Era-driven antenna (roof antennas only on hardtop roofs so convertibles never have a floating antenna)
   const roofSpan = layout.zRoofFront - layout.zRoofRear;
   const hasHardRoof = roofType === 'hardtop';
-  if (isClassicEra(layout.era)) {
+  // 60s cars left the factory without a radio mast (Beetle, Mini, Opala); the 80s whip is the first factory antenna.
+  const hasAntenna = layout.era !== 'sixties';
+  if (hasAntenna && isClassicEra(layout.era)) {
     // Classic slender upright whip mast mounted on the front cowl right fender corner
     const mastX = -(layout.halfWidth - layout.greenhouseInset - 0.04);
     const mastZ = layout.zCowl + 0.08;
@@ -235,7 +237,7 @@ export function buildExteriorAccents(layout: CarLayout, tumblehome: number, roof
       8,
     );
     pieces.push(translateMesh(rotateMeshEulerXYZ(mast, -0.18, 0, 0), mastX, mastY - 0.004, mastZ));
-  } else if (hasHardRoof && roofSpan > 0.4 && (layout.era === 'nineties' || layout.era === 'two-thousands')) {
+  } else if (hasAntenna && hasHardRoof && roofSpan > 0.4 && (layout.era === 'nineties' || layout.era === 'two-thousands')) {
     // Raked 42° rear bee-sting roof antenna with teardrop pod base
     const antZ = layout.zRoofRear + Math.min(0.2, roofSpan * 0.18);
     const antY = cabinTopAt(layout, antZ) - 0.002;
@@ -243,7 +245,7 @@ export function buildExteriorAccents(layout: CarLayout, tumblehome: number, roof
     pieces.push(buildExtrudedOutlineMesh({ outline: [[-0.036, 0], [0.036, 0], [0.022, 0.018], [-0.028, 0.014]], frame: baseFrame, depth: 0.028, includeBack: true }));
     const whip = buildVerticalLatheMesh([[0, 0.005], [0.24, 0.003], [0.244, 0.001]], 6);
     pieces.push(translateMesh(rotateMeshEulerXYZ(whip, -0.72, 0, 0), 0, antY + 0.012, antZ - 0.01));
-  } else if (hasHardRoof && roofSpan > 0.4) {
+  } else if (hasAntenna && hasHardRoof && roofSpan > 0.4) {
     // Modern sculpted aerodynamic shark-fin antenna
     const finZ = layout.zRoofRear + Math.min(0.22, roofSpan * 0.2);
     const finY = cabinTopAt(layout, finZ) - 0.002;

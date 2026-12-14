@@ -4,7 +4,7 @@ import type { ParameterRecord } from '../../../assets/contract';
 import { readBoolean, readNumber, readString } from '../../../assets/parameter-schema';
 import { computeWheelDimensions, wheelOutboardShift, type WheelDimensions } from '../../../modules/wheel-set';
 import type { CarBodyStyle, CarEra } from './archetypes';
-import { ROOF_PROFILE, roofApexZ, roofRearDropRatio } from './profile';
+import { roofApexZ, roofProfilePoint, roofRearDropRatio } from './profile';
 import { hasRearHatch } from './schema';
 import {
   CHIN_ROLL,
@@ -12,6 +12,7 @@ import {
   ERA_CREASE,
   ERA_ROLL_SCALE,
   ERA_ROOF_CORNER,
+  DOMED_CABIN_SECTION,
   ERA_SHOULDER_RADIUS,
   HOOD_DROP_FRACTION,
   NOSE_CORNER_RADIUS,
@@ -20,6 +21,8 @@ import {
   NOSE_ROLL_DROP,
   NOSE_TAPER,
   FASTBACK_SEDAN_LID_DROP_RATIO,
+  ERA_REAR_ANGLE_OVERRIDES,
+  ERA_DOMED_FASTBACK_SEDAN,
   REAR_ANGLES,
 } from './tables';
 import type { NoseShape, RearShape } from './tables/types';
@@ -84,6 +87,8 @@ export interface CarLayout {
   readonly trunkLidCurvature: number;
   /** Extra fall (m) of a fastback sedan's lid by the tail: the lid continues the rear glass down to there (ADR-20); 0 elsewhere. */
   readonly fastbackLidDrop: number;
+  /** The fastback sedan is one dome (ERA_DOMED_FASTBACK_SEDAN): the rear ramp is a parabola tangent to the roof, not a plane. */
+  readonly rearRampDome: boolean;
   /** tan of the underbody diffuser between the rear wheels. */
   readonly diffuserSlope: number;
   /** tan of the rear bumper's underside ramp. */
@@ -139,7 +144,10 @@ export interface CarLayout {
   readonly greenhouseInset: number;
   /** Shoulder radius of the lower-body section (meters). */
   readonly shoulderRadius: number;
+  /** Height (m) of the cant-rail corner arc of the cabin section. */
   readonly roofCornerRadius: number;
+  /** Width (m) of that arc: equal to the height (a circle) except on the dome cabin, where it is an ellipse. */
+  readonly roofCornerWidth: number;
   readonly windshieldRakeRadians: number;
   readonly rearAngleRadians: number;
   /** Fraction of the rear opening height that is a vertical cut (kammback only). */
@@ -162,8 +170,8 @@ export interface CarLayout {
 
 /** Inward tuck of the upper side toward the shoulder (barrel side), meters at full barrel. */
 export const SHOULDER_TUCK_METERS = 0.016;
-/** Per-side narrowing of the body under pontoon fenders: the Beetle's body sits ~8 cm inside its fenders. */
-export const PONTOON_BODY_INSET = 0.085;
+/** Per-side narrowing of the body under pontoon fenders: with the 4,5 cm arch flare, the Beetle's body sits 6,4 cm inside its fenders (blueprint). */
+export const PONTOON_BODY_INSET = 0.025;
 /** Smallest plan-view curvature radius of the nose and tail (meters): sweeps offset up to ~2,4 cm around it. */
 const MIN_PLAN_CURVATURE_METERS = 0.03;
 /** Deepest character crease/channel offset any section can apply (sections.ts), meters. */
@@ -250,7 +258,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
   const noseShape = readString(parameters, 'car.noseShape') as NoseShape;
   const rearShape = (bodyStyle === 'pickup' ? 'upright' : readString(parameters, 'car.rearShape')) as RearShape;
   const rake = (readNumber(parameters, 'car.windshieldRakeDegrees') * Math.PI) / 180;
-  const [rearDegrees, rearVerticalFraction] = REAR_ANGLES[bodyStyle][rearShape];
+  const [rearDegrees, rearVerticalFraction] = ERA_REAR_ANGLE_OVERRIDES[era]?.[bodyStyle]?.[rearShape] ?? REAR_ANGLES[bodyStyle][rearShape];
   const rearAngle = (rearDegrees * Math.PI) / 180;
   const doorCount = Number(readString(parameters, 'car.doorCount'));
   const sideDoorCount: 2 | 4 = doorCount >= 4 ? 4 : 2;
@@ -319,7 +327,8 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
       (noseCornerRadius * noseCornerRadius) / MIN_PLAN_CURVATURE_METERS,
     ),
   );
-  const shoulderRadius = ERA_SHOULDER_RADIUS[era] * (noseShape === 'boxy' ? 0.7 : 1) * (bodyStyle === 'pickup' ? 0.8 : 1);
+  const domedCabin = bodyStyle === 'sedan' && rearShape === 'fastback' && ERA_DOMED_FASTBACK_SEDAN[era];
+  const shoulderRadius = domedCabin ? DOMED_CABIN_SECTION.shoulderRadius : ERA_SHOULDER_RADIUS[era] * (noseShape === 'boxy' ? 0.7 : 1) * (bodyStyle === 'pickup' ? 0.8 : 1);
   const baseTailRoll = bodyStyle === 'pickup' ? 0.03 : noseShape === 'boxy' && rearShape === 'upright' ? 0.06 : 0.11;
   // Hatch-type cabins run to the tail, so a wide tail rounding would leave the greenhouse hanging over it.
   const baseTailCorner =
@@ -366,6 +375,7 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     trunkLidSlope: bodyStyle === 'sedan' ? Math.tan((readNumber(parameters, 'car.trunklidAngleDegrees') * Math.PI) / 180) : 0,
     trunkLidCurvature: bodyStyle === 'sedan' ? readNumber(parameters, 'car.trunklidCurvature') : 0,
     fastbackLidDrop: bodyStyle === 'sedan' && rearShape === 'fastback' ? FASTBACK_SEDAN_LID_DROP_RATIO * (yBelt - yFloor) : 0,
+    rearRampDome: domedCabin,
     diffuserSlope: Math.tan((readNumber(parameters, 'car.diffuserAngleDegrees') * Math.PI) / 180),
     rampSlope: Math.tan((readNumber(parameters, 'car.rampAngleDegrees') * Math.PI) / 180),
     archFlare: readNumber(parameters, 'car.archFlareMeters'),
@@ -378,8 +388,8 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     zCowl,
     zRoofFront,
     zRoofRear,
-    zRoofApex: roofApexZ({ zNose, zTail, zRoofFront, zRoofRear }, ROOF_PROFILE[bodyStyle][rearShape]),
-    roofRearDropRatio: roofRearDropRatio(ROOF_PROFILE[bodyStyle][rearShape], era, noseShape === 'boxy' && rearShape === 'upright'),
+    zRoofApex: roofApexZ({ zNose, zTail, zRoofFront, zRoofRear }, roofProfilePoint(bodyStyle, rearShape, era)),
+    roofRearDropRatio: roofRearDropRatio(roofProfilePoint(bodyStyle, rearShape, era), era, noseShape === 'boxy' && rearShape === 'upright'),
     roofArch: bodyStyle === 'pickup' ? 0 : readNumber(parameters, 'car.roofArchPct') / 100,
     zCabinRearBase,
     zHoodEnd: zNose - noseRoll,
@@ -399,7 +409,8 @@ export function computeCarLayout(parameters: ParameterRecord): CarLayout {
     // greenhouse base never overhangs the lower body (sections.ts keeps baseX = greenhouseSideX(yBelt)).
     greenhouseInset: shoulderRadius + SHOULDER_TUCK_METERS + MAX_CREASE_METERS + 0.012,
     shoulderRadius,
-    roofCornerRadius: ERA_ROOF_CORNER[era],
+    roofCornerRadius: domedCabin ? DOMED_CABIN_SECTION.cornerHeight : ERA_ROOF_CORNER[era],
+    roofCornerWidth: domedCabin ? DOMED_CABIN_SECTION.cornerWidth : ERA_ROOF_CORNER[era],
     windshieldRakeRadians: rake,
     rearAngleRadians: rearAngle,
     rearVerticalFraction,

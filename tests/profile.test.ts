@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { cabinTopAt, roofFilletRadii } from '../src/generators/ground/car/sections';
 import { computeCarLayout, type CarLayout } from '../src/model/families/ground/car';
-import { ROOF_PROFILE, roofApexZ } from '../src/model/families/ground/car/profile';
+import { roofApexZ, roofProfilePoint } from '../src/model/families/ground/car/profile';
 import { PRESETS, recipeWith } from './helpers';
 
 const STYLES = ['hatch', 'sedan', 'wagon', 'suv', 'pickup'] as const;
@@ -57,7 +57,7 @@ describe('roof side profile (ADR-13)', () => {
       const length = layout.zNose - layout.zTail;
       const apexX = (layout.zNose - layout.zRoofApex) / length;
       const headerX = (layout.zNose - layout.zRoofFront) / length;
-      const band = ROOF_PROFILE[layout.bodyStyle][layout.rearShape].apexFraction;
+      const band = roofProfilePoint(layout.bodyStyle, layout.rearShape, layout.era).apexFraction;
       const roof = layout.zRoofFront - layout.zRoofRear;
       const reach = Math.max(0.12 * roof, Math.min(0.25 * roof, 0.15)) / length;
       if (headerX < band) assert.ok(Math.abs(apexX - band) < 0.04 || apexX <= headerX + reach + 1e-9, `${name}: ápice a ${(apexX * 100).toFixed(0)}% (faixa ${(band * 100).toFixed(0)}%)`);

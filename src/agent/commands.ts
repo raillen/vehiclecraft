@@ -452,6 +452,9 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
       const preset = typeof input(raw)['presetId'] === 'string' ? findPreset(input(raw)['presetId'] as string) : undefined;
       const family = preset ? familyOf(preset.familyId) : undefined;
       if (!preset || !family) return fail('preset.apply', [inputError('presetId', 'Preset desconhecido.', 'Use preset.list para ver os IDs.')]);
+      if (preset.calibrating) {
+        return fail('preset.apply', [inputError('presetId', `O modelo "${preset.label}" está em calibração e fica bloqueado por enquanto.`, 'Escolha outro preset; os bloqueados vêm com calibrating: true em preset.list.')]);
+      }
       return commitResult('preset.apply', recipeFromPreset(family, preset, recipe.lod));
     },
   });

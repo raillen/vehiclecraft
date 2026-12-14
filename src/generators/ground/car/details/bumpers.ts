@@ -68,7 +68,9 @@ export function buildBumpers(
   // The lower intake sits under the plate; short (80s) bumpers have no room and breathe through the grille only.
   const damBottom = yBase + 0.014;
   const damTop = Math.min(yBase + 0.056 * kFront + 0.039 * Math.min(1.7, kFront), frontPlateCenterY(layout) - PLATE_HEIGHT / 2 - FASCIA_GAP);
-  const hasDam = damTop - damBottom >= 0.035;
+  // 60s blade bumpers have no lower intake nor fog pods: the chrome bar is the whole nose (Beetle, Mini, Opala).
+  const hasLowerIntake = layout.era !== 'sixties';
+  const hasDam = hasLowerIntake && damTop - damBottom >= 0.035;
   const damH = Math.max(0.035, damTop - damBottom);
   const lowerY = damBottom + damH / 2;
   const damW = Math.min(fascia.halfWidth * ERA_DAM_WIDTH_FACTOR[layout.era], fascia.grilleHalfWidth * 2.65);
@@ -153,7 +155,7 @@ export function buildBumpers(
 
   // ---- Corner fog-lamp air-curtain housings + era-specific brightwork ----
   const podX = fascia.halfWidth - 0.14;
-  if (lod < 2 && podX > damW * 0.48 + 0.035) {
+  if (hasLowerIntake && lod < 2 && podX > damW * 0.48 + 0.035) {
     for (const side of [1, -1] as const) {
       const podCenter: VectorTuple = [side * podX, lowerY + 0.01, frontZ - 0.005];
       const podNormal: VectorTuple = normalize([side * 0.14, 0, 0.99]);
@@ -180,15 +182,17 @@ export function buildBumpers(
     const chromeStrip: readonly (readonly [number, number])[] = [[0.018, 0.132], [0.027, 0.134], [0.027, 0.152], [0.018, 0.154]];
     accentPieces.push(buildPathSweepMesh({ frames: frontFrames, profile: scaleStrip(chromeStrip, kFront), capEnds: true }));
     accentPieces.push(buildPathSweepMesh({ frames: rearFrames, profile: scaleStrip(chromeStrip, kRear), capEnds: true }));
+    // 60s overriders and blade are chrome; the 80s rubber rub strip and plastic overriders are black.
+    const trimPieces = layout.era === 'sixties' ? accentPieces : intakePieces;
     const rubStrip: readonly (readonly [number, number])[] = [[0.018, 0.072], [0.026, 0.074], [0.026, 0.118], [0.018, 0.12]];
-    intakePieces.push(buildPathSweepMesh({ frames: frontFrames, profile: scaleStrip(rubStrip, kFront), capEnds: true }));
-    intakePieces.push(buildPathSweepMesh({ frames: rearFrames, profile: scaleStrip(rubStrip, kRear), capEnds: true }));
+    trimPieces.push(buildPathSweepMesh({ frames: frontFrames, profile: scaleStrip(rubStrip, kFront), capEnds: true }));
+    trimPieces.push(buildPathSweepMesh({ frames: rearFrames, profile: scaleStrip(rubStrip, kRear), capEnds: true }));
     for (const side of [1, -1] as const) {
       const ovOutline: OutlinePoint[] = [[-0.018, -0.056], [0.024, -0.048], [0.022, 0.048], [-0.018, 0.058]];
       const fOv = createSurfaceFrame([side * 0.285 - 0.02, yBase + 0.095 * kFront, frontZ + 0.004], [1, 0, 0], [0, 1, 0]);
-      intakePieces.push(buildExtrudedOutlineMesh({ outline: ovOutline, frame: fOv, depth: 0.04, includeBack: true }));
+      trimPieces.push(buildExtrudedOutlineMesh({ outline: ovOutline, frame: fOv, depth: 0.04, includeBack: true }));
       const rOv = createSurfaceFrame([side * 0.285 - 0.02, yBaseRear + 0.095 * kRear, rearZ - 0.004], [-1, 0, 0], [0, 1, 0]);
-      intakePieces.push(buildExtrudedOutlineMesh({ outline: ovOutline, frame: rOv, depth: 0.04, includeBack: true }));
+      trimPieces.push(buildExtrudedOutlineMesh({ outline: ovOutline, frame: rOv, depth: 0.04, includeBack: true }));
     }
   } else if (layout.era === 'nineties') {
     const rubStrip: readonly (readonly [number, number])[] = [[0.012, 0.088], [0.02, 0.091], [0.02, 0.116], [0.012, 0.119]];

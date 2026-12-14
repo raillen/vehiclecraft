@@ -164,10 +164,40 @@ export const REAR_ANGLES: Readonly<Record<CarBodyStyle, Readonly<Record<RearShap
 };
 
 /**
+ * Rear-glass angles (degrees from vertical, vertical fraction) that replace REAR_ANGLES in one era (ADR-20): a 60s
+ * notchback stands its back light almost upright (the Mini's ~20°), where later sedans lean it 40–55°.
+ */
+export const ERA_REAR_ANGLE_OVERRIDES: Readonly<
+  Partial<Record<CarEra, Partial<Record<CarBodyStyle, Partial<Record<RearShape, readonly [number, number]>>>>>>
+> = {
+  // The Beetle's dome (13/12/2026): the roof ends over the rear window, ~22 % of the length ahead of the belt.
+  sixties: { sedan: { upright: [22, 0], fastback: [59, 0] } },
+};
+
+/**
+ * Eras whose fastback sedan is one dome from the roof to the tail (ADR-20, the Beetle): the rear ramp is a parabola
+ * tangent to the roof instead of a flat back light, and the window sits on its flat top. Measured against the 1967–70
+ * blueprint (docs/research/referencias/fusca.md): a parabola fits the rear within 24 mm.
+ */
+export const ERA_DOMED_FASTBACK_SEDAN: Readonly<Record<CarEra, boolean>> = {
+  sixties: true,
+  eighties: false,
+  nineties: false,
+  'two-thousands': false,
+  modern: false,
+};
+
+/**
  * How far a fastback sedan's lid falls by the tail, as a fraction of the belt height above the floor (ADR-20): the lid
  * continues the rear glass and bends down, so the roof, the glass and the lid read as one dome (the Beetle's engine lid).
  */
 export const FASTBACK_SEDAN_LID_DROP_RATIO = 0.5;
+
+/**
+ * Share (unitless) of the cabin's rear ramp, along the car, that a fastback sedan glazes from the roof down (ADR-20): the
+ * Beetle's rear window is a small pane under the roof (64–74 % of the length), the dome below it is painted metal.
+ */
+export const FASTBACK_SEDAN_GLASS_SHARE = 0.5;
 
 /** Era multiplier (unitless) of the sill radius: 80s sills are crisp. */
 export const ERA_SILL_RADIUS_SCALE: Readonly<Record<CarEra, number>> = {

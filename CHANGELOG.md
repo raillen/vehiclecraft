@@ -4,7 +4,66 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## 0.4.0 — 05/12/2026 (não publicada)
 
-Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 16; `lights` v8; `seating` v2; `wheel-set` v7; `glazing` e `powertrain` v4.
+Redesenho da modelagem do carro e materiais novos, guiados pelo [dossiê de pesquisa](docs/research/dossie-pesquisa.md) e pelo [plano](docs/IMPLEMENTATION_PLAN.md). `ground.car` `generatorVersion` 17; `lights` v8; `seating` v2; `wheel-set` v7; `glazing` e `powertrain` v4.
+
+### Alterado — seis presets bloqueados "Em calibração" (Fase 5, 13/12/2026)
+
+Sobrepostos ao blueprint, Fusca, Mini clássico, 205, Gol bolinha, Ka e 206 ainda ficam longe dos carros reais (no Fusca, por exemplo, o farol sai no meio do carro). A pedido do mantenedor, ficam bloqueados enquanto outras partes do projeto andam:
+
+- `VehiclePreset.calibrating` (opcional) e a função `calibrating(...)` em `src/model/presets.ts`;
+- `preset.apply` recusa o preset com `COMMAND_INVALID_INPUT` em `presetId` e mensagem didática, sem mudar a receita;
+- `preset.list` continua listando os seis, com `calibrating: true`;
+- na grade "Modelos", o card fica esmaecido, com o selo "Em calibração" e o cadeado, e não aceita clique (`disabled`).
+
+`preset.preview`, o golden e os testes geométricos seguem gerando os seis, para nenhum quebrar sem aviso. Opala, Mini moderno e Skyline R34 seguem liberados.
+
+**Evidência:** teste novo em `tests/commands.test.ts`: a recusa deixa a receita igual, e a lista marca exatamente os seis. `tests/random-seed.test.ts` passou a pular os bloqueados. Comandos, seed e carro inicial: 77/77. No navegador (porta 3010), os 29 cards aparecem e só os seis estão `disabled` com o selo. O clique no Fusca não troca o carro: continua o `car.evo-sedan`.
+
+**Não verificado:** uma receita importada com esses parâmetros (`recipe.import`) não é bloqueada. O bloqueio vale para o preset, não para a forma.
+
+### Alterado — Fusca com cabine maçã (Fase 5, ADR-20, 13/12/2026, `generatorVersion` 17)
+
+Defeito 2 da [ficha do Fusca](docs/research/referencias/fusca.md): vista de frente, a cabine era uma caixa de lados retos (0,56 → 0,66 da largura entre 98 % e 80 % da altura); a real alarga sem parar do teto à cintura (0,50 → 0,82). Agora, só no sedã fastback dos anos 60:
+
+- o canto do teto é um quarto de elipse de 0,12 m de altura por 0,48 m de largura (`DOMED_CABIN_SECTION` em `tables/roof.ts`; `roofCornerWidth` no layout é a largura do arco, igual à altura nos outros carros), então o teto lê como meia elipse transversal;
+- o ombro da estufa cai para 15 mm, e o corpo da carroceria pontão encolhe 2,5 cm por lado dentro dos para-lamas, e não 8,5 cm (`PONTOON_BODY_INSET`; só o Fusca usa pontão);
+- `car.tumblehomeRatio` do Fusca 0,12 → 0,06;
+- o teto da cabine em domo não leva a coroa fixa de 2 cm (`roofCrownGeometry` e `cabinSideTopY` em `sections.ts`): entre os dois cantos elípticos sobram só uns 13 cm, e a coroa virava um calombo, com dobras de até 4,1° que `tests/crown-profile.test.ts` recusava;
+- o para-brisa entra até a metade do arco do canto (`windshieldFrom`), senão seria uma fenda de 48 cm. A base dele, no capô, tem o arco com poucos milímetros, e os pontos amontoados dobravam a moldura de borracha no LOD 1 (`GEOM_WINDING_MISMATCH` em `glazing.fixed.frame`). A base passou a ser redistribuída ao longo da própria linha, na mesma fração da largura que o topo (`spreadLike` em `body/build.ts`). O módulo de vidros não mudou.
+
+Os outros carros não mudam de forma: os caminhos novos só valem com `rearRampDome`. A versão continua 17, que ainda não foi publicada; ela cobre o domo e a cabine.
+
+**Evidência:** largura de cada linha ÷ largura máxima na captura frontal, contra o blueprint do Beetle 1967 (tabela na §5 da ficha): a diferença caiu de até 0,21 para no máximo 0,08. O topo do vidro lateral fica a 1,36 m, como no real. LOD 0, 1 e 2 geram sem erro. Capturas WebGL (SwiftShader) em `captures/referencias/fusca-v4/` e `fusca-v4-lod/`; antes/depois em `captures/referencias/fusca-cabine-antes-depois.png`. Triângulos do Fusca LOD 0 / 1 / 2: 51 129 / 19 013 / 9 640. Golden regerado (`GOLDEN_UPDATE=1`). Contra o HEAD, mudam só os sete clássicos, que já tinham recalibrações na árvore; nenhum preset moderno mudou. Os caminhos novos valem só com `rearRampDome` ou com pontão, e os dois são exclusivos do Fusca. `tests/crown-profile.test.ts` recusou a coroa de 2 cm na rampa (dobras de até 4,1°); sem ela, os testes de forma dão 56/56. `npm test` 481/481 (inclui o teste novo dos presets em calibração). `npm run build` verde.
+
+**Não verificado / aberto:** perto da cintura a estufa segue 5 cm mais estreita (70 % da altura: real 0,88, nosso 0,80). Com o canto mais largo, o vidro traseiro ficou mais estreito; não foi medido contra o blueprint. O farol do Fusca sai no meio do carro; não foi investigado (o preset ficou bloqueado, entrada acima).
+
+### Alterado — Fusca com teto em cúpula (Fase 5, ADR-20, 13/12/2026, `generatorVersion` 17)
+
+Defeito 1 da [ficha do Fusca](docs/research/referencias/fusca.md): o teto culminava a 45 % do comprimento e descia em reta, então faltavam até 218 mm de volume sobre o motor. Agora, só no sedã fastback dos anos 60 (o Fusca é o único preset assim):
+
+- o ápice do teto fica a 55 % (`ERA_ROOF_PROFILE_OVERRIDES` em `profile.ts`, via `roofProfilePoint`);
+- a rampa traseira é uma parábola tangente ao arco do teto até a cintura (`rearRampDome` no layout, `domedRamp` em `sections.ts`), e não mais um plano;
+- o vidro traseiro ocupa a metade de cima da rampa medida ao longo do carro (64–74 %), porque no domo quase não há queda de altura perto do teto.
+
+Os outros carros não mudam de forma. `CAR_GENERATOR_VERSION` 16 → 17 (cobre também as recalibrações de preset e da tampa em domo que estavam na árvore); receitas v16 migram com `RECIPE_MIGRATED`.
+
+**Evidência:** perfil medido nas funções `cabinTopAt` e `lowerTopAt` contra o blueprint: entre 35 % e 90 % do comprimento o erro caiu de até 218 mm para até 37 mm (tabela na §4 da ficha). Capturas WebGL (SwiftShader) em `captures/referencias/fusca-v3/` (lateral, três-quartos, traseira três-quartos, traseira) e antes/depois em `captures/referencias/fusca-domo-antes-depois.png`. Triângulos do Fusca LOD 0 / 1 / 2: 50 369 / 18 720 / 9 468. Golden regerado (`GOLDEN_UPDATE=1`). `npm test`: 479/480 na primeira rodada; a falha era `tests/profile.test.ts`, que conferia o ápice contra `ROOF_PROFILE` e não contra a exceção da época. Passou a usar `roofProfilePoint`, a mesma função do gerador: 5/5 nesse arquivo, e só ele mudou. `npm run build` verde.
+
+**Não verificado / aberto:** a cauda a 95 % ainda fica 139 mm alta; o bico segue 196 mm alto (defeito 5); o vidro traseiro é retangular (o real é oval).
+
+### Alterado — Fusca com as medidas de fábrica (Fase 5, 13/12/2026)
+
+Aplicados os cinco ajustes só de preset da [ficha do Fusca](docs/research/referencias/fusca.md): `car.lengthMeters` 4,08 → 3,93 (com os para-choques, 4074 mm; real 4070), `car.widthMeters` 1,55 → 1,45 (total 1541 mm; real 1540), `car.frontOverhangRatio` 0,46 → 0,43 (eixos a 710 e 3109 mm da frente; real 724 e 3101), `car.windshieldRakeDegrees` 37 → 43 (medido no blueprint), pneu 155/80 → 165/80 R15 (radial equivalente ao 5.60-15) e `car.mirrors` desligado (o real tem um só retrovisor pequeno). O aviso `CAR_PROPORTION_HEIGHT_TIRE` do Fusca sumiu, e ele saiu das exceções declaradas em `tests/proportions.test.ts`. Com o teto 10 cm mais estreito, a coroa fixa de 2 cm inclina mais no encontro com o canto: 1,45°, e o limite declarado da carroceria pontão em `tests/crown-profile.test.ts` subiu de 1,35° para 1,5° (o atalho sai quando a coroa escalar com a largura da cabine). A forma do teto, da cabine e dos para-lamas continua igual: pede mudança no gerador.
+
+**Evidência:** dimensões de `captures/referencias/fusca-v2/report.json`, eixos medidos na captura lateral. Golden regerado (`GOLDEN_UPDATE=1`): mudaram só os clássicos com preset alterado, Fusca por esta entrega e Mini clássico, 205, Opala, Gol e Ka pelas recalibrações que já estavam na árvore. Nenhum preset moderno mudou. O 205 também saiu das exceções de proporção (aro 13" de fábrica). Triângulos do Fusca LOD 0 / 1 / 2: 50 162 / 18 707 / 9 443. `npm run build` verde. Três falhas de teste resolvidas na mesma entrega: (1) capô do Fusca: a normal da penúltima fatia do bico em domo (z = 1,504) desvia 0,47° (limite 0,3°), porque uma fatia de 51 mm encosta numa de 22 mm junto à borda. O desvio some ao desfazer só o comprimento ou só o pneu, e graduar as estações pela curvatura (como no teto) não o alcança. Virou exceção declarada de 0,5° em `tests/seam-shading.test.ts`, que sai quando o bico for refeito (defeito 5 da ficha). (2) pilar da tampa do 205 e do Gol: a lanterna larga (1,25× e 1,5×, recalibração que já estava na árvore) estreita a abertura da tampa, e a coroa fixa de 2 cm passa a cobrir uma meia-largura menor. Resultado: 2,39° e 2,88° com o afunilamento extremo; com lanterna até 1,1× ficam abaixo de 2,2°. O limite do pilar em `tests/crown-profile.test.ts` subiu de 2,2° para 2,9°, com a mesma saída do limite pontão (coroa que escale com a largura). (3) lanterna do Mini clássico: `docs/research/lanternas.md` passou de `round` para `vertical-strip`, o card que o preset já usava e que descreve melhor a unidade em pé. Depois disso: `npm test` 480/480 e `npm run build` verde.
+
+### Adicionado — ficha de referência do Fusca (Fase 5, 13/12/2026)
+
+Primeira ficha de [referências dos carros reais](docs/research/referencias/README.md): [Fusca](docs/research/referencias/fusca.md). O preset `car.fusca` foi comparado com o blueprint do Beetle 1200 de 1967 (Outlines, CC BY 4.0) e com as fichas de fábrica do Fusca 1300, nas mesmas frações do comprimento e da altura. Resultado: 14 defeitos em ordem de impacto. Os três maiores são o teto, que culmina a 45 % do comprimento (real 55 %) e desce em reta (falta até 218 mm de volume sobre o motor); a cabine de lados retos (real em forma de maçã); e os para-lamas finos. Comprimento total 4224 mm (real 4070) e largura 1640 mm (real 1540). Nenhuma correção aplicada ainda.
+
+**Evidência:** seis vistas capturadas com `scripts/capture.mjs` (WebGL com SwiftShader) em `docs/research/capturas/fusca-seis-vistas-2026-12-13.jpg`; medição por leitura de pixels no navegador, escala do blueprint conferida pela altura (1490 mm medidos contra 1500 mm oficiais).
+
+**Não verificado:** as vistas de três-quartos não têm referência real; as capturas incluem mudanças de preset ainda não commitadas.
 
 ### Alterado — Fusca com traseira em domo (Fase 5, ADR-20, 13/12/2026)
 

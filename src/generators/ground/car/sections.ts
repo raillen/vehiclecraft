@@ -181,8 +181,12 @@ function fastbackLidDomeAt(layout: CarLayout, s: number, length: number): number
   return glassSlope * Math.min(s, length) + Math.max(0, layout.fastbackLidDrop - glassSlope * length) * t * t;
 }
 
-/** Fall per meter of the rear glass's straight part, from the roof corner to the belt. */
+/** Fall per meter of the rear glass's straight part, from the roof corner to the belt; for a domed ramp, its slope at the belt. */
 function rearGlassSlope(layout: CarLayout): number {
+  if (layout.rearRampDome) {
+    const ramp = domedRamp(layout);
+    return ramp.topSlope + 2 * ramp.bend * ramp.run;
+  }
   const vertical = layout.yBelt + layout.rearVerticalFraction * (layout.yRoof - layout.yBelt);
   return Math.max(0, roofCornerHeights(layout).rear - vertical) / Math.max(0.05, layout.zRoofRear - layout.zCabinRearBase);
 }
@@ -431,7 +435,8 @@ export function roofCornerHeights(layout: CarLayout): { readonly front: number; 
   const frontTangent = Math.min(cabin * MAX_ARCH_FRONT_DROP, (cabin * frontSpan) / (2 * windshieldRun + frontSpan));
   const rearTangent = Math.min(cabin * MAX_ARCH_REAR_DROP, (rearGlassRise * rearSpan) / (2 * rearGlassRun + rearSpan));
   const archedFront = front + Math.max(0, frontTangent - front) * layout.roofArch;
-  const archedRear = rear + Math.max(0, rearTangent - rear) * layout.roofArch;
+  // A domed rear has no glass plane to meet: its ramp is tangent to the roof by construction (`domedRamp`).
+  const archedRear = layout.rearRampDome ? rear : rear + Math.max(0, rearTangent - rear) * layout.roofArch;
   return { front: layout.yRoof - archedFront, rear: layout.yRoof - archedRear };
 }
 
@@ -448,12 +453,31 @@ export function roofFilletRadii(layout: CarLayout): { readonly front: number; re
   };
 }
 
+/**
+ * The domed fastback's rear ramp (ERA_DOMED_FASTBACK_SEDAN) as a parabola in d = zRoofRear − z: y = top − topSlope·d − bend·d².
+ * At the roof header it leaves with the roof arc's own slope (C1, the dome reads as one surface); at the belt it ends
+ * steepest, where the engine lid takes over (`rearGlassSlope`).
+ */
+function domedRamp(layout: CarLayout): { readonly run: number; readonly topSlope: number; readonly bend: number } {
+  const top = roofCornerHeights(layout).rear;
+  const run = Math.max(0.05, layout.zRoofRear - layout.zCabinRearBase);
+  const fall = Math.max(0, top - layout.yBelt);
+  const roofArcSlope = (2 * (layout.yRoof - top)) / Math.max(0.05, layout.zRoofApex - layout.zRoofRear);
+  const topSlope = Math.min(roofArcSlope, fall / run);
+  return { run, topSlope, bend: (fall - topSlope * run) / (run * run) };
+}
+
 function unroundedRoofY(layout: CarLayout, z: number): number {
   const corner = roofCornerHeights(layout);
   if (z >= layout.zRoofFront) {
     const span = Math.max(1e-5, layout.zCowl - layout.zRoofFront);
     const t = Math.max(0, Math.min(1, (layout.zCowl - z) / span));
     return layout.yBelt + (corner.front - layout.yBelt) * t;
+  }
+  if (z <= layout.zRoofRear && layout.rearRampDome) {
+    const ramp = domedRamp(layout);
+    const d = Math.max(0, Math.min(ramp.run, layout.zRoofRear - z));
+    return corner.rear - ramp.topSlope * d - ramp.bend * d * d;
   }
   if (z <= layout.zRoofRear) {
     const vertical = layout.yBelt + layout.rearVerticalFraction * (layout.yRoof - layout.yBelt);
@@ -500,6 +524,12 @@ export function windshieldZAt(layout: CarLayout, y: number): number {
 }
 
 export function rearZAt(layout: CarLayout, y: number): number {
+  if (layout.rearRampDome) {
+    const ramp = domedRamp(layout);
+    const below = Math.max(0, roofCornerHeights(layout).rear - y);
+    const d = ramp.bend > 1e-9 ? (-ramp.topSlope + Math.sqrt(ramp.topSlope ** 2 + 4 * ramp.bend * below)) / (2 * ramp.bend) : below / Math.max(1e-5, ramp.topSlope);
+    return layout.zRoofRear - Math.min(ramp.run, d);
+  }
   const vertical = layout.yBelt + layout.rearVerticalFraction * (layout.yRoof - layout.yBelt);
   if (y <= vertical) return layout.zCabinRearBase;
   const yCorner = roofCornerHeights(layout).rear;
@@ -512,7 +542,8 @@ export function cabinSideTopY(layout: CarLayout, yTop: number): number {
   const fullHeight = Math.max(0.08, layout.yRoof - layout.yBelt);
   const heightSpan = Math.max(0, yTop - layout.yBelt);
   const t = Math.min(1, heightSpan / fullHeight);
-  const crown = Math.min(ROOF_CROWN * t, heightSpan * 0.14);
+  // The dome cabin's elliptic corners already make the roof one arch; a 2 cm crown over the 13 cm left between them is a bump.
+  const crown = layout.rearRampDome ? 0 : Math.min(ROOF_CROWN * t, heightSpan * 0.14);
   const yCantTop = yTop - crown;
   // Scale cant-rail radius linearly with heightSpan so cabinSideTopY(z) is strictly concave everywhere (straight on A/C pillars).
   const radius = Math.min(layout.roofCornerRadius * t, Math.max(0, (yCantTop - layout.yBelt) * 0.48));
@@ -524,17 +555,23 @@ function roofCrownPoints(xOuter: number, yTop: number, crown: number, nu: readon
   return nu.map((u): ProfilePoint => [xOuter * u, yTop - crown * crownDrop(ROOF_CROWN_SHAPE, u)]);
 }
 
+/** Width over height of the cant-rail corner arc: 1 is a circle, more is the dome cabin's ellipse. */
+function cornerAspect(layout: CarLayout): number {
+  return layout.roofCornerWidth / Math.max(1e-6, layout.roofCornerRadius);
+}
+
 /** Crown depth and the end of the cant-rail corner arc of the roof section whose center is at `yTop`. */
 function roofCrownGeometry(layout: CarLayout, tumblehome: number, yTop: number) {
   const fullHeight = Math.max(0.08, layout.yRoof - layout.yBelt);
   const heightSpan = Math.max(0, yTop - layout.yBelt);
   const t = Math.min(1, heightSpan / fullHeight);
-  const crown = Math.min(ROOF_CROWN * t, heightSpan * 0.14);
+  const crown = layout.rearRampDome ? 0 : Math.min(ROOF_CROWN * t, heightSpan * 0.14); // same as cabinSideTopY
   const yCantTop = yTop - crown;
   const radius = Math.min(layout.roofCornerRadius * t, Math.max(0, (yCantTop - layout.yBelt) * 0.48));
   const sideTopY = yCantTop - radius;
   const sideTopX = greenhouseSideX(layout, tumblehome, sideTopY);
-  return { t, crown, radius, sideTopY, sideTopX, stdCornerX: Math.max(0.04, sideTopX - radius) };
+  const width = radius * cornerAspect(layout);
+  return { t, crown, radius, width, sideTopY, sideTopX, stdCornerX: Math.max(0.04, sideTopX - width) };
 }
 
 /** How far the roof surface lies below its centerline height `yTop` at half width `x` (m): the crown curve, flat past the corner arc. */
@@ -561,13 +598,15 @@ export function cabinSection(
   rearBlend = 0,
   crownSegments = ROOF_CROWN_SEGMENTS,
 ): ProfilePoint[] {
-  const { crown, radius, sideTopY, sideTopX, stdCornerX } = roofCrownGeometry(layout, tumblehome, yTop);
+  const { crown, radius, width, sideTopY, sideTopX, stdCornerX } = roofCrownGeometry(layout, tumblehome, yTop);
   const stdSamples = crownSamples(ROOF_CROWN_SHAPE, crownSegments).slice(1);
 
   if (rearPortalHalf === undefined || rearBlend <= 1e-5) {
     return [
       [greenhouseSideX(layout, tumblehome, layout.yBelt), layout.yBelt],
-      ...arcPoints(stdCornerX, sideTopY, radius, 0, Math.PI / 2, arcSegments),
+      ...(width === radius
+        ? arcPoints(stdCornerX, sideTopY, radius, 0, Math.PI / 2, arcSegments)
+        : arcPoints(0, sideTopY, radius, 0, Math.PI / 2, arcSegments).map(([x, y]): ProfilePoint => [stdCornerX + (x * width) / radius, y])),
       ...roofCrownPoints(stdCornerX, yTop, crown, stdSamples),
     ];
   }
@@ -577,7 +616,7 @@ export function cabinSection(
   const tSlope = Math.max(0, Math.min(1, (yTop - vertical) / Math.max(1e-5, yCorner - vertical)));
   const roofCantTop = yCorner - ROOF_CROWN;
   const roofRadius = Math.min(layout.roofCornerRadius, Math.max(0, (roofCantTop - layout.yBelt) * 0.48));
-  const roofCornerX = Math.max(0.04, greenhouseSideX(layout, tumblehome, roofCantTop - roofRadius) - roofRadius);
+  const roofCornerX = Math.max(0.04, greenhouseSideX(layout, tumblehome, roofCantTop - roofRadius) - roofRadius * cornerAspect(layout));
   const baseOuterX = Math.min(greenhouseSideX(layout, tumblehome, layout.yBelt), rearPortalHalf);
   // Rear glass never widens upward: real liftgate glass follows the tumblehome, as wide at its base as the portal.
   const rearOuterX = Math.min(stdCornerX, baseOuterX + (Math.min(roofCornerX, baseOuterX) - baseOuterX) * tSlope);

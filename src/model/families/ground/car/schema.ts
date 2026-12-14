@@ -187,8 +187,8 @@ export const CAR_SCHEMA: readonly ParameterDefinition[] = [
   },
   {
     key: 'car.windshieldRakeDegrees', type: 'float', owner, label: 'Inclinação do para-brisa', unit: '°',
-    description: 'Ângulo do para-brisa medido a partir da vertical.',
-    min: 40, max: 68, step: 1, defaultValue: 56,
+    description: 'Ângulo do para-brisa medido a partir da vertical (34° é o Mini clássico em pé; 68°, um esportivo deitado).',
+    min: 34, max: 68, step: 1, defaultValue: 56,
     group: 'body', affects: 'geometry', randomPolicy: 'triangular', subSeedComponent: 'ground.car:greenhouse',
     randomRangeWhen: archetypeRange.rake,
   },

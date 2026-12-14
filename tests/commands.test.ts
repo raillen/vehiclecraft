@@ -159,6 +159,20 @@ describe('command registry', () => {
     assert.deepEqual([recipe.parameters['car.bodyStyle'], recipe.parameters['car.spoiler'], recipe.parameters['base.dirt']], ['sedan', 'gt-wing', 0]);
   });
 
+  it('preset.apply refuses a preset in calibration and leaves the recipe as it was; preset.list still shows it, marked', () => {
+    const agent = createStudioAgent();
+    const before = agent.getSnapshot().recipe;
+    const result = agent.registry.dispatch('preset.apply', { presetId: 'car.fusca' });
+    assert.equal(result.ok, false);
+    assert.equal(result.diagnostics[0]?.path, 'presetId');
+    assert.deepEqual(agent.getSnapshot().recipe, before);
+    const listed = agent.registry.dispatch<{ presets: readonly { id: string; calibrating?: boolean }[] }>('preset.list').data?.presets ?? [];
+    assert.deepEqual(
+      listed.filter((preset) => preset.calibrating).map((preset) => preset.id).sort(),
+      ['car.fusca', 'car.gol-bolinha', 'car.ka-classico', 'car.mini-classico', 'car.peugeot-205', 'car.peugeot-206'],
+    );
+  });
+
   it('part.select is the same as recipe.patch on that key and is undoable', () => {
     const agent = createStudioAgent();
     // These are about the commands, so they start from the neutral base car, not the studio's initial car.

@@ -80,7 +80,7 @@ describe('dispatchRandomize', () => {
     assert.notEqual(agent.getSnapshot().recipe.seed, initialSeed);
     const presets = listPresetsForFamily(CAR_FAMILY_ID);
     assert.ok(presets.length > 0);
-    for (const preset of presets) {
+    for (const preset of presets.filter((candidate) => !candidate.calibrating)) {
       assert.ok(agent.registry.dispatch('preset.apply', { presetId: preset.id }).ok, preset.id);
       const { recipe } = agent.getSnapshot();
       assert.equal(recipe.seed, preset.seed, `${preset.id} keeps its own seed after a randomize`);
