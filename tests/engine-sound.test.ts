@@ -2,7 +2,7 @@
 // the controller that feeds it. Everything runs in Node: the core has no DOM and no Web Audio.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createHarmonicCamLobe } from '../src/core/audio/cam-lobe';
+import { camLiftFractionAt, createHarmonicCamLobe } from '../src/core/audio/cam-lobe';
 import {
   EngineSoundController,
   sanitizeEngineSoundControl,
@@ -113,18 +113,18 @@ describe('harmonic cam lobe', () => {
   const exhaustLobe = createHarmonicCamLobe({ durationAtFiftyThousandthsCrankDegrees: 236, liftMillimeters: 9.6, gamma: 2 });
 
   it('matches the EJ25 exhaust cam of engine-sim: peak at the centre, about 179° of crank on each side, nothing beyond', () => {
-    assert.equal(exhaustLobe.liftFractionAt(0), 1);
+    assert.equal(camLiftFractionAt(exhaustLobe, 0), 1);
     assert.ok(Math.abs(exhaustLobe.halfExtentCrankDegrees - 179) < 1, `${exhaustLobe.halfExtentCrankDegrees}`);
-    assert.equal(exhaustLobe.liftFractionAt(exhaustLobe.halfExtentCrankDegrees + 0.01), 0);
-    assert.equal(exhaustLobe.liftFractionAt(-exhaustLobe.halfExtentCrankDegrees - 0.01), 0);
-    assert.ok(exhaustLobe.liftFractionAt(exhaustLobe.halfExtentCrankDegrees - 0.5) < 0.001);
+    assert.equal(camLiftFractionAt(exhaustLobe, exhaustLobe.halfExtentCrankDegrees + 0.01), 0);
+    assert.equal(camLiftFractionAt(exhaustLobe, -exhaustLobe.halfExtentCrankDegrees - 0.01), 0);
+    assert.ok(camLiftFractionAt(exhaustLobe, exhaustLobe.halfExtentCrankDegrees - 0.5) < 0.001);
   });
 
   it('is symmetric and falls monotonically from the centre', () => {
     let previous = 1;
     for (let offset = 5; offset < 179; offset += 5) {
-      assert.equal(exhaustLobe.liftFractionAt(offset), exhaustLobe.liftFractionAt(-offset));
-      const lift = exhaustLobe.liftFractionAt(offset);
+      assert.equal(camLiftFractionAt(exhaustLobe, offset), camLiftFractionAt(exhaustLobe, -offset));
+      const lift = camLiftFractionAt(exhaustLobe, offset);
       assert.ok(lift < previous, `${offset}°`);
       previous = lift;
     }
@@ -133,7 +133,7 @@ describe('harmonic cam lobe', () => {
   it('reaches 0.050 in at the stated duration when gamma is 1, the case where the upstream formula is exact', () => {
     const lift = 9.6;
     const lobe = createHarmonicCamLobe({ durationAtFiftyThousandthsCrankDegrees: 236, liftMillimeters: lift, gamma: 1 });
-    const liftMillimetersAtFlank = lobe.liftFractionAt(236 / 2) * lift;
+    const liftMillimetersAtFlank = camLiftFractionAt(lobe, 236 / 2) * lift;
     assert.ok(Math.abs(liftMillimetersAtFlank - 1.27) < 0.005, `${liftMillimetersAtFlank} mm`);
   });
 
@@ -161,6 +161,14 @@ describe('the engine sound profile of each car', () => {
       assert.equal(profile.kind, parameters['powertrain.type'] === 'electric' ? 'electric' : 'combustion', preset.id);
       assert.ok(profile.exhaust.opennessFraction >= 0 && profile.exhaust.opennessFraction <= 1, preset.id);
       assert.ok(profile.bodyFraction > 0 && profile.bodyFraction <= 1, preset.id);
+    }
+  });
+
+  it('crosses to the audio worklet intact: every preset profile survives structuredClone, the algorithm postMessage uses', () => {
+    for (const preset of PRESETS) {
+      const parameters = presetRecipe(preset).parameters;
+      const profile = deriveEngineSoundProfile(parameters, deriveCarPhysicsSummary(parameters) ?? undefined);
+      assert.deepEqual(structuredClone(profile), profile, preset.id);
     }
   });
 

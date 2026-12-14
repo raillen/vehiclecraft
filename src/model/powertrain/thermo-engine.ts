@@ -4,7 +4,7 @@
 // model, not engine-sim's rigid-body gas solver: our drive physics (ADR-21) still owns the car's motion, and
 // this core supplies the physically derived exhaust/intake flows for the sound synth, the starter/backfire
 // behaviour, and an optional torque curve for the dynamometer. Pure and deterministic: no DOM, no clock.
-import { createHarmonicCamLobe, type HarmonicCamLobe } from './cam-lobe';
+import { camLiftFractionAt, createHarmonicCamLobe, type HarmonicCamLobe } from './cam-lobe';
 import { FOUR_STROKE_CYCLE_DEGREES, type EngineLayout } from './engine-layouts';
 
 const SECONDS_PER_MINUTE = 60;
@@ -307,8 +307,8 @@ export function stepThermoEngine(
       let pressure = (cylinder.massKg * GAS_CONSTANT_J_PER_KG_K * cylinder.temperatureKelvin) / Math.max(1e-9, cylinder.volumeM3);
       peakPressure = Math.max(peakPressure, pressure);
 
-      const intakeLift = spec.intakeLobe.liftFractionAt(wrapToHalfCycle(cycleDegrees - INTAKE_LOBE_CENTER_DEGREES));
-      const exhaustLift = spec.exhaustLobe.liftFractionAt(wrapToHalfCycle(cycleDegrees - EXHAUST_LOBE_CENTER_DEGREES));
+      const intakeLift = camLiftFractionAt(spec.intakeLobe, wrapToHalfCycle(cycleDegrees - INTAKE_LOBE_CENTER_DEGREES));
+      const exhaustLift = camLiftFractionAt(spec.exhaustLobe, wrapToHalfCycle(cycleDegrees - EXHAUST_LOBE_CENTER_DEGREES));
       state.intakeLifts[cylinderIndex] = intakeLift;
       state.exhaustLifts[cylinderIndex] = exhaustLift;
 

@@ -1,5 +1,5 @@
 import { FOUR_STROKE_CYCLE_DEGREES } from '../../model/powertrain/engine-layouts';
-import { createHarmonicCamLobe } from './cam-lobe';
+import { camLiftFractionAt, createHarmonicCamLobe } from './cam-lobe';
 
 // How one cylinder's exhaust valve opens, as a table over the crank angle since that cylinder fired (0–720°).
 // The lobe is the EJ25 exhaust cam of engine-sim's example engines (236°, 9.6 mm, gamma 2; MIT, Ange Yaghi), centred on the
@@ -27,7 +27,7 @@ function buildExhaustPulseTable(): ExhaustPulseTable {
   let runningArea = 0;
   for (let step = 0; step < stepCount; step += 1) {
     const degreesAfterFiring = step / PULSE_TABLE_STEPS_PER_DEGREE;
-    const lift = EXHAUST_LOBE.liftFractionAt(degreesAfterFiring - EXHAUST_LOBE_CENTER_DEGREES_AFTER_FIRING);
+    const lift = camLiftFractionAt(EXHAUST_LOBE, degreesAfterFiring - EXHAUST_LOBE_CENTER_DEGREES_AFTER_FIRING);
     liftFraction[step] = lift;
     runningArea += lift;
     drainedFraction[step] = runningArea;
