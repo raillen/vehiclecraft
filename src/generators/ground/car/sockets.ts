@@ -28,9 +28,11 @@ const REAR_BAR_PLATE_GAP = 0.03;
 /** The bar stops this far inside the lid's edge so its opening never touches the shut line, meters. */
 const REAR_BAR_EDGE_CLEARANCE = 0.012;
 /** Round headlamp and small upright taillamp that sit on pontoon fenders (Beetle, ADR-20). */
-const PONTOON_HEADLAMP_SIZE = 0.17;
+const PONTOON_HEADLAMP_SIZE = 0.2;
 /** How far behind the bench origin its reclined backrest and headrest reach, meters. */
 const REAR_BACKREST_REACH = 0.32;
+/** How far behind the bench origin the backrest's molded shell ends, meters (seating module, 0,5 m deep bench). */
+const REAR_SEAT_FOOTPRINT = 0.45;
 const PONTOON_TAILLAMP_WIDTH = 0.08;
 const PONTOON_TAILLAMP_HEIGHT = 0.13;
 
@@ -174,10 +176,12 @@ export function offerSockets(layout: CarLayout, tumblehome: number, roofType = '
   if (!isMonoposto && !isRoadsterTonneau && rearZ - 0.3 > cabinRear && !(layout.bed && layout.sideDoorCount === 2)) {
     const cabinHalf = greenhouseSideX(layout, tumblehome, layout.yBelt) - 0.11;
     // A bench that leans into the rear arches sits between the wheel tubs, like the rear seat of a real coupé.
-    const benchHalf = rearBenchMeetsWheelArch(layout, floorY, rearZ) ? Math.min(cabinHalf, layout.wheelInnerFaceX - WHEEL_TUB_CABIN_CLEARANCE) : cabinHalf;
+    // An upright 60s rear glass stands right over the cabin's rear wall (ADR-20): the bench moves forward so its backrest stays inside.
+    const benchZ = Math.max(rearZ, cabinRear + REAR_SEAT_FOOTPRINT);
+    const benchHalf = rearBenchMeetsWheelArch(layout, floorY, benchZ) ? Math.min(cabinHalf, layout.wheelInnerFaceX - WHEEL_TUB_CABIN_CLEARANCE) : cabinHalf;
     // A short cabin (Mini, ADR-20) brings the rear glass over the bench: the headrest stays under the roof above the backrest.
-    const roofOverBackrest = cabinTopAt(layout, rearZ - REAR_BACKREST_REACH) - floorY - 0.07;
-    seats.push({ id: 'seat.rear', row: 'rear', origin: [0, floorY, rearZ], forward: [0, 0, 1], width: benchHalf * 2, depth: 0.5, maxHeight: Math.min(seatHeight - 0.03, roofOverBackrest) });
+    const roofOverBackrest = cabinTopAt(layout, benchZ - REAR_BACKREST_REACH) - floorY - 0.07;
+    seats.push({ id: 'seat.rear', row: 'rear', origin: [0, floorY, benchZ], forward: [0, 0, 1], width: benchHalf * 2, depth: 0.5, maxHeight: Math.min(seatHeight - 0.03, roofOverBackrest) });
   }
 
   return {

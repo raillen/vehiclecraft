@@ -14,7 +14,12 @@ export interface VehiclePreset {
   readonly style: ArtisticStyleId;
   readonly category?: PresetCategoryId;
   readonly parameters: ParameterRecord;
+  /** Still far from its real car (docs/research/referencias): listed with a lock, refused by `preset.apply`. */
+  readonly calibrating?: boolean;
 }
+
+/** Locks a preset while its geometry is calibrated against the blueprint; remove the call to release it. */
+const calibrating = (preset: VehiclePreset): VehiclePreset => ({ ...preset, calibrating: true });
 
 const car = (
   id: string,
@@ -65,84 +70,84 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'base.palette': 'factory-classic', 'base.paintFinish': 'gloss', 'base.wear': 0.2,
   }, 'classico'),
   // ADR-20 classics: real dimensions from the family sheet §2 (length × width × height, wheelbase).
-  car('fusca', 'Besouro (Fusca)', 'Sedã 2 portas dos anos 60: teto em arco, frente abaulada, traseira fastback, para-lamas separados com estribo e faróis redondos sobre eles.', 'realistic-pbr', {
+  calibrating(car('fusca', 'Besouro (Fusca)', 'Sedã 2 portas dos anos 60: teto em arco, frente abaulada, traseira fastback, para-lamas separados com estribo e faróis redondos sobre eles.', 'realistic-pbr', {
     'powertrain.engineLayout': 'boxer-4',
     'powertrain.enginePosition': 'rear', 'powertrain.drivenAxles': 'rear', 'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'sedan', 'car.era': 'sixties', 'car.doorCount': '2',
-    'car.lengthMeters': 4.08, 'car.widthMeters': 1.55, 'car.heightMeters': 1.5, 'car.wheelbaseMeters': 2.4,
-    'car.frontOverhangRatio': 0.46, 'car.groundClearanceMeters': 0.15, 'car.deckLengthMeters': 0.55, 'car.dashToAxleMeters': 0.4,
+    'car.lengthMeters': 3.93, 'car.widthMeters': 1.45, 'car.heightMeters': 1.5, 'car.wheelbaseMeters': 2.4,
+    'car.frontOverhangRatio': 0.43, 'car.groundClearanceMeters': 0.15, 'car.deckLengthMeters': 0.55, 'car.dashToAxleMeters': 0.4,
     'car.noseShape': 'domed', 'car.rearShape': 'fastback', 'car.roofArchPct': 100, 'car.fenderStyle': 'pontoon',
-    'car.windshieldRakeDegrees': 40, 'car.beltLineRatio': 0.6, 'car.tumblehomeRatio': 0.12,
-    'car.grilleStyle': 'closed', 'car.bumperStyle': 'chrome', 'car.mirrorStyle': 'classic', 'car.handleStyle': 'pull', 'car.handleShiftUpMm': -25,
-    'wheels.rimStyle': 'steel-hubcap', 'wheels.rimDiameterInches': 15, 'wheels.tireWidthMm': 155, 'wheels.tireAspectPercent': 80, 'wheels.boltCount': 4,
+    'car.windshieldRakeDegrees': 43, 'car.beltLineRatio': 0.63, 'car.tumblehomeRatio': 0.06, 'car.rearWindowLengthMm': -50,
+    'car.grilleStyle': 'closed', 'car.bumperStyle': 'chrome', 'car.mirrors': false, 'car.handleStyle': 'pull', 'car.handleShiftUpMm': -25,
+    'wheels.rimStyle': 'steel-hubcap', 'wheels.rimDiameterInches': 15, 'wheels.tireWidthMm': 165, 'wheels.tireAspectPercent': 80, 'wheels.boltCount': 4,
     'lights.headlampShape': 'round', 'lights.taillampShape': 'round', 'lights.drlStyle': 'none',
     'base.palette': 'custom', 'base.primaryColor': '#8db4c8', 'base.secondaryColor': '#e8e4d8', 'base.trimColor': '#1d1d1b',
     'base.paintFinish': 'gloss', 'base.wear': 0.15,
-  }, 'classico'),
-  car('mini-classico', 'Mini clássico (Mini 1959)', 'Sedã minúsculo de 2 portas dos anos 60: rodas aro 10 nos cantos, grade de barras, faróis redondos e para-choques cromados finos.', 'realistic-pbr', {
+  }, 'classico')),
+  calibrating(car('mini-classico', 'Mini clássico (Mini 1959)', 'Sedã minúsculo de 2 portas dos anos 60: rodas aro 10 nos cantos, grade de barras, faróis redondos e para-choques cromados finos.', 'realistic-pbr', {
     'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'sedan', 'car.era': 'sixties', 'car.doorCount': '2',
     'car.lengthMeters': 3.05, 'car.widthMeters': 1.41, 'car.heightMeters': 1.35, 'car.wheelbaseMeters': 2.04,
-    'car.frontOverhangRatio': 0.5, 'car.groundClearanceMeters': 0.15, 'car.deckLengthMeters': 0.3, 'car.dashToAxleMeters': 0.28,
-    'car.noseShape': 'boxy', 'car.rearShape': 'upright', 'car.roofArchPct': 15,
-    'car.windshieldRakeDegrees': 46, 'car.beltLineRatio': 0.56, 'car.tumblehomeRatio': 0.12,
-    'car.grilleStyle': 'bar', 'car.bumperStyle': 'chrome', 'car.mirrorStyle': 'classic', 'car.handleStyle': 'pull',
+    'car.frontOverhangRatio': 0.5, 'car.groundClearanceMeters': 0.15, 'car.deckLengthMeters': 0.34, 'car.dashToAxleMeters': 0.28,
+    'car.noseShape': 'boxy', 'car.rearShape': 'upright', 'car.roofArchPct': 5, 'car.rearWindowLengthMm': -95, 'car.twoToneRoof': true,
+    'car.windshieldRakeDegrees': 36, 'car.beltLineRatio': 0.63, 'car.tumblehomeRatio': 0.09, 'car.archClearanceMm': 20, 'suspension.travelClass': 'sport',
+    'car.grilleStyle': 'vintage-vertical', 'car.bumperStyle': 'chrome', 'car.moldingStyle': 'none', 'car.mirrors': false, 'car.handleStyle': 'pull',
     'wheels.rimStyle': 'steel-hubcap', 'wheels.rimDiameterInches': 10, 'wheels.tireWidthMm': 145, 'wheels.tireAspectPercent': 80, 'wheels.boltCount': 4,
-    'lights.headlampShape': 'round', 'lights.taillampShape': 'round', 'lights.drlStyle': 'none',
+    'lights.headlampShape': 'round', 'lights.bezelFinish': 'chrome', 'lights.taillampShape': 'vertical-strip', 'lights.taillampWidthFrac': 0.7, 'lights.drlStyle': 'none',
     'base.palette': 'custom', 'base.primaryColor': '#b5121b', 'base.secondaryColor': '#f2f0e8', 'base.trimColor': '#1d1d1b',
     'base.paintFinish': 'gloss', 'base.wear': 0.1,
-  }, 'classico'),
-  car('peugeot-205', 'Hatch francês (Peugeot 205)', 'Hatch 3 portas dos anos 80: faróis retangulares, grade de fendas, para-choques e friso pretos, traseira reta.', 'realistic-pbr', {
+  }, 'classico')),
+  calibrating(car('peugeot-205', 'Hatch francês (Peugeot 205)', 'Hatch 3 portas dos anos 80: faróis retangulares, grade de fendas, para-choques e friso pretos, traseira reta.', 'realistic-pbr', {
     'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'hatch', 'car.era': 'eighties', 'car.doorCount': '3',
     'car.lengthMeters': 3.71, 'car.widthMeters': 1.57, 'car.heightMeters': 1.36, 'car.wheelbaseMeters': 2.42,
-    'car.noseShape': 'boxy', 'car.rearShape': 'sloped', 'car.roofArchPct': 15,
-    'car.windshieldRakeDegrees': 56, 'car.beltLineRatio': 0.6, 'car.tumblehomeRatio': 0.08,
+    'car.noseShape': 'rounded', 'car.rearShape': 'sloped', 'car.roofArchPct': 15, 'car.rearWindowLengthMm': -60, 'car.archClearanceMm': 30,
+    'car.windshieldRakeDegrees': 56, 'car.beltLineRatio': 0.65, 'car.tumblehomeRatio': 0.12,
     'car.grilleStyle': 'slot', 'car.bumperStyle': 'black-plastic', 'car.moldingStyle': 'black-rub', 'car.mirrorStyle': 'classic',
-    'wheels.rimStyle': 'steel-hubcap', 'wheels.rimDiameterInches': 14, 'wheels.tireWidthMm': 165, 'wheels.tireAspectPercent': 65,
-    'lights.headlampShape': 'rectangular', 'lights.taillampShape': 'horizontal-bar',
+    'wheels.rimStyle': 'steel-hubcap', 'wheels.rimDiameterInches': 13, 'wheels.tireWidthMm': 155, 'wheels.tireAspectPercent': 70,
+    'lights.headlampShape': 'rectangular', 'lights.taillampShape': 'horizontal-bar', 'lights.taillampWidthFrac': 1.25,
     'base.palette': 'custom', 'base.primaryColor': '#f1f1ec', 'base.secondaryColor': '#202124', 'base.trimColor': '#1d1d1b',
     'base.paintFinish': 'gloss', 'base.wear': 0.1,
-  }, 'classico'),
+  }, 'classico')),
   car('opala', 'Sedã clássico (Opala cupê)', 'Cupê 2 portas de capô longo: teto levemente caído, para-choques cromados, frisos e faróis redondos.', 'realistic-pbr', {
     'powertrain.engineLayout': 'i6',
     'powertrain.drivenAxles': 'rear',
     'car.bodyStyle': 'sedan', 'car.era': 'sixties', 'car.doorCount': '2',
     'car.lengthMeters': 4.6, 'car.widthMeters': 1.76, 'car.heightMeters': 1.4, 'car.wheelbaseMeters': 2.67,
-    'car.frontOverhangRatio': 0.47, 'car.groundClearanceMeters': 0.14, 'car.deckLengthMeters': 0.72, 'car.dashToAxleMeters': 0.42,
-    'car.noseShape': 'boxy', 'car.rearShape': 'sloped', 'car.roofArchPct': 15,
-    'car.windshieldRakeDegrees': 50, 'car.beltLineRatio': 0.57, 'car.tumblehomeRatio': 0.14,
+    'car.frontOverhangRatio': 0.47, 'car.groundClearanceMeters': 0.14, 'car.deckLengthMeters': 0.88, 'car.dashToAxleMeters': 0.42,
+    'car.noseShape': 'boxy', 'car.rearShape': 'sloped', 'car.roofArchPct': 10, 'car.rearWindowLengthMm': 60, 'car.archClearanceMm': 30,
+    'car.windshieldRakeDegrees': 55, 'car.beltLineRatio': 0.65, 'car.tumblehomeRatio': 0.14, 'car.pillarThicknessPct': -8,
     'car.grilleStyle': 'bar', 'car.bumperStyle': 'chrome', 'car.mirrorStyle': 'classic', 'car.handleStyle': 'pull',
     'wheels.rimStyle': 'steel-hubcap', 'wheels.rimDiameterInches': 14, 'wheels.tireWidthMm': 175, 'wheels.tireAspectPercent': 70, 'wheels.boltCount': 5,
-    'lights.headlampShape': 'round', 'lights.taillampShape': 'horizontal-bar', 'lights.drlStyle': 'none',
+    'lights.headlampShape': 'round', 'lights.taillampShape': 'horizontal-bar', 'lights.taillampWidthFrac': 1.3, 'lights.bezelFinish': 'chrome', 'lights.drlStyle': 'none',
     'base.palette': 'custom', 'base.primaryColor': '#5c1a1b', 'base.secondaryColor': '#e9e5da', 'base.trimColor': '#1d1d1b',
     'base.paintFinish': 'gloss', 'base.wear': 0.12,
   }, 'classico'),
-  car('gol-bolinha', 'Popular arredondado (Gol \'bolinha\')', 'Hatch 3 portas dos anos 90 de linhas arredondadas: teto em arco suave, para-choques e friso pretos, calotas aro 13.', 'realistic-pbr', {
+  calibrating(car('gol-bolinha', 'Popular arredondado (Gol \'bolinha\')', 'Hatch 3 portas dos anos 90 de linhas arredondadas: teto em arco suave, para-choques e friso pretos, calotas aro 13.', 'realistic-pbr', {
     'powertrain.outputClass': 'economy', 'powertrain.gearingProfile': 'short',
     'car.bodyStyle': 'hatch', 'car.era': 'nineties', 'car.doorCount': '3',
     'car.lengthMeters': 3.83, 'car.widthMeters': 1.64, 'car.heightMeters': 1.42, 'car.wheelbaseMeters': 2.47,
-    'car.noseShape': 'rounded', 'car.rearShape': 'sloped', 'car.roofArchPct': 35,
-    'car.windshieldRakeDegrees': 58, 'car.beltLineRatio': 0.6, 'car.tumblehomeRatio': 0.1,
+    'car.noseShape': 'rounded', 'car.noseTaperPct': -2, 'car.rearShape': 'sloped', 'car.roofArchPct': 20, 'car.rearWindowLengthMm': -60,
+    'car.windshieldRakeDegrees': 54, 'car.beltLineRatio': 0.6, 'car.tumblehomeRatio': 0.1, 'car.pillarThicknessPct': -5,
     'car.grilleStyle': 'slot', 'car.bumperStyle': 'black-plastic', 'car.moldingStyle': 'black-rub', 'car.mirrorStyle': 'classic',
     'wheels.rimStyle': 'steel-hubcap', 'wheels.rimDiameterInches': 13, 'wheels.tireWidthMm': 175, 'wheels.tireAspectPercent': 70,
-    'lights.headlampShape': 'swept', 'lights.taillampShape': 'wraparound',
+    'lights.headlampShape': 'rectangular', 'lights.taillampShape': 'wraparound', 'lights.taillampWidthFrac': 1.5,
     'base.palette': 'custom', 'base.primaryColor': '#b9bcbf', 'base.secondaryColor': '#202124', 'base.trimColor': '#1d1d1b',
     'base.paintFinish': 'metallic', 'base.wear': 0.08,
-  }, 'urbano'),
-  car('ka-classico', 'Compacto em arco (Ka 1997)', 'Hatch 3 portas curto dos anos 90: teto em arco, para-choques largos de plástico cinza e lanternas verticais.', 'realistic-pbr', {
+  }, 'urbano')),
+  calibrating(car('ka-classico', 'Compacto em arco (Ka 1997)', 'Hatch 3 portas curto dos anos 90: teto em arco, para-choques largos de plástico cinza e lanternas verticais.', 'realistic-pbr', {
     'powertrain.outputClass': 'economy',
     'car.bodyStyle': 'hatch', 'car.era': 'nineties', 'car.doorCount': '3',
     'car.lengthMeters': 3.62, 'car.widthMeters': 1.65, 'car.heightMeters': 1.38, 'car.wheelbaseMeters': 2.45,
-    'car.frontOverhangRatio': 0.52, 'car.noseShape': 'rounded', 'car.rearShape': 'sloped', 'car.roofArchPct': 70,
-    'car.windshieldRakeDegrees': 60, 'car.beltLineRatio': 0.6, 'car.tumblehomeRatio': 0.12,
+    'car.frontOverhangRatio': 0.58, 'car.dashToAxleMeters': 0.28, 'car.noseShape': 'rounded', 'car.rearShape': 'sloped', 'car.roofArchPct': 70,
+    'car.windshieldRakeDegrees': 60, 'car.beltLineRatio': 0.66, 'car.tumblehomeRatio': 0.12,
     'car.grilleStyle': 'slot', 'car.bumperStyle': 'black-plastic', 'car.mirrorStyle': 'aero',
     'wheels.rimStyle': 'steel-hubcap', 'wheels.rimDiameterInches': 13, 'wheels.tireWidthMm': 165, 'wheels.tireAspectPercent': 65,
     'lights.headlampShape': 'swept', 'lights.taillampShape': 'pillar',
     'base.palette': 'custom', 'base.primaryColor': '#2f6f9f', 'base.secondaryColor': '#5b5e61', 'base.trimColor': '#3a3c3f',
     'base.paintFinish': 'metallic', 'base.wear': 0.05,
-  }, 'urbano'),
-  car('peugeot-206', 'Compacto francês (Peugeot 206)', 'Hatch 5 portas do fim dos anos 90: faróis puxados, boca de grade larga, teto arqueado e lanternas subindo a coluna.', 'realistic-pbr', {
+  }, 'urbano')),
+  calibrating(car('peugeot-206', 'Compacto francês (Peugeot 206)', 'Hatch 5 portas do fim dos anos 90: faróis puxados, boca de grade larga, teto arqueado e lanternas subindo a coluna.', 'realistic-pbr', {
     'car.bodyStyle': 'hatch', 'car.era': 'nineties', 'car.doorCount': '5',
     'car.lengthMeters': 3.84, 'car.widthMeters': 1.65, 'car.heightMeters': 1.43, 'car.wheelbaseMeters': 2.44,
     'car.noseShape': 'rounded', 'car.rearShape': 'sloped', 'car.roofArchPct': 40,
@@ -152,7 +157,7 @@ export const VEHICLE_PRESETS: readonly VehiclePreset[] = [
     'lights.headlampShape': 'swept', 'lights.taillampShape': 'pillar',
     'base.palette': 'custom', 'base.primaryColor': '#c3a24a', 'base.secondaryColor': '#202124', 'base.trimColor': '#1d1d1b',
     'base.paintFinish': 'metallic', 'base.wear': 0,
-  }, 'urbano'),
+  }, 'urbano')),
   car('mini-moderno', 'Mini moderno (Mini 2001)', 'Hatch 3 portas retrô: teto de outra cor, faróis redondos, rodas nos cantos e lanternas verticais.', 'realistic-pbr', {
     'powertrain.outputClass': 'economy',
     'car.bodyStyle': 'hatch', 'car.era': 'two-thousands', 'car.doorCount': '3',

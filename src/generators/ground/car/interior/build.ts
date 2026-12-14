@@ -495,7 +495,7 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
   }
 
   // Contoured sun visors tucked neatly at the windshield header
-  const visorHalf = Math.min(0.36, greenhouseSideX(layout, tumblehome, layout.yRoof) - layout.roofCornerRadius - 0.06);
+  const visorHalf = Math.min(0.36, greenhouseSideX(layout, tumblehome, layout.yRoof) - layout.roofCornerWidth - 0.06);
   if (detailed && !isOpenCockpit && visorHalf > 0.18) {
     // Closed roof: tucked under the lining, behind the header. Open car: folded against the windshield, hinged at the header.
     const visorTilt = isOpenConvertible ? Math.atan2(roofCornerHeights(layout).front - layout.yBelt, layout.zCowl - layout.zRoofFront) : 0.24;

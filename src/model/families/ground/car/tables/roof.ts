@@ -12,6 +12,14 @@ export const ERA_ROOF_CORNER: Readonly<Record<CarEra, number>> = {
   modern: 0.078,
 };
 
+/**
+ * Cross-section of the dome cabin (ERA_DOMED_FASTBACK_SEDAN, the Beetle), fitted to the front view of the 1967 blueprint
+ * (docs/research/referencias/fusca.md §5): nearly plain sides and a roof that is half an ellipse across the car, so the
+ * cant-rail corner is 0,12 m tall and 0,48 m wide (meters; within 42 mm of the blueprint, glass top at 1,36 m as on the
+ * real car), and a 15 mm shoulder so the glass stands on the body side, not on a shelf.
+ */
+export const DOMED_CABIN_SECTION = { cornerHeight: 0.12, cornerWidth: 0.48, shoulderRadius: 0.015 } as const;
+
 /** Eighties roofs are flat slabs; the rest keep the full fall. Multiplier (unitless) of the roof's rear drop ratio. */
 export const ERA_REAR_DROP_SCALE: Readonly<Record<CarEra, number>> = {
   sixties: 1.2,

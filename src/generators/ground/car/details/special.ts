@@ -99,7 +99,7 @@ export function buildSpecialBodyDetails(
     // Structural brushed metallic Targa B/C-pillar roll-over arch behind the front seats
     const barZ = targaArchZ(layout);
     const topY = cabinTopAt(layout, barZ) + 0.008;
-    const topHalf = greenhouseSideX(layout, tumblehome, topY) - layout.roofCornerRadius;
+    const topHalf = greenhouseSideX(layout, tumblehome, topY) - layout.roofCornerWidth;
     const archFrames: SweepFrame[] = [
       { point: [beltHalf, layout.yBelt, barZ], outward: [0, 0, 1], up: [1, 0, 0] },
       { point: [topHalf + 0.03, topY - 0.03, barZ], outward: [0, 0, 1], up: [0.5, 0.86, 0] },

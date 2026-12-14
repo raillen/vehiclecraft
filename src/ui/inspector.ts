@@ -998,7 +998,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
     });
     emptyState.append(emptyMessage, clearSearchButton);
 
-    const presetCards: { id: string; category: string | undefined; card: HTMLButtonElement; stage: HTMLElement; check: HTMLElement; title: HTMLElement; desc: HTMLElement }[] = [];
+    const presetCards: { id: string; category: string | undefined; locked: boolean; card: HTMLButtonElement; stage: HTMLElement; check: HTMLElement; title: HTMLElement; desc: HTMLElement }[] = [];
     for (const preset of description.presets) {
       const card = createEl('button', '');
       card.type = 'button';
@@ -1017,14 +1017,22 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       const check = createEl('span', 'hidden absolute top-2 right-2 w-5 h-5 rounded-full bg-[#0f6858] dark:bg-teal-500 text-white items-center justify-center shadow-xs');
       check.appendChild(createIcon(Check, 12));
       stage.appendChild(check);
+      const locked = preset.calibrating === true;
+      if (locked) {
+        const lock = createEl('span', 'absolute top-2 left-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-800/80 text-white text-[10px] font-medium');
+        lock.append(createIcon(Lock, 10), createEl('span', '', 'Em calibração'));
+        stage.appendChild(lock);
+        card.disabled = true;
+        card.title = 'Em calibração: ainda longe do carro real, bloqueado por enquanto.';
+      }
       const meta = createEl('div', 'px-2.5 py-2 flex-1 flex flex-col justify-start');
       const title = createEl('div', '', preset.label);
       const desc = createEl('div', '', preset.description);
       meta.append(title, desc);
       card.append(stage, meta);
-      card.addEventListener('click', () => registry.dispatch('preset.apply', { presetId: preset.id }));
+      if (!locked) card.addEventListener('click', () => registry.dispatch('preset.apply', { presetId: preset.id }));
       grid.appendChild(card);
-      presetCards.push({ id: preset.id, category: preset.category, card, stage, check, title, desc });
+      presetCards.push({ id: preset.id, category: preset.category, locked, card, stage, check, title, desc });
     }
 
     const syncPresetFilter = (): void => {
@@ -1058,7 +1066,7 @@ export function createInspector(agent: StudioAgent, callbacks: InspectorCallback
       for (const item of presetCards) {
         const active = snap.recipe.presetId === item.id;
         const hidden = item.card.classList.contains('hidden');
-        item.card.className = `group text-left rounded-xl border overflow-hidden transition-all duration-150 ${hidden ? 'hidden' : 'flex'} flex-col cursor-pointer ${active ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 ring-1 ring-[#0f6858]/20 dark:ring-teal-400/20' : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#1a202c] hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-xs'}`;
+        item.card.className = `group text-left rounded-xl border overflow-hidden transition-all duration-150 ${hidden ? 'hidden' : 'flex'} flex-col ${item.locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'} ${active ? 'border-[#0f6858] dark:border-teal-400 bg-[#e9f5f2] dark:bg-teal-950/35 ring-1 ring-[#0f6858]/20 dark:ring-teal-400/20' : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#1a202c] hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-xs'}`;
         item.card.setAttribute('aria-pressed', String(active));
         item.stage.className = `relative w-full aspect-[4/3] overflow-hidden flex items-center justify-center p-1.5 ${active ? 'bg-[#dfeee9] dark:bg-[#132927]' : 'bg-[#f1f5f9] dark:bg-[#141923] group-hover:bg-[#e7eef5] dark:group-hover:bg-[#181f2c]'}`;
         item.check.classList.toggle('hidden', !active);

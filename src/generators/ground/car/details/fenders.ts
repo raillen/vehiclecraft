@@ -24,6 +24,10 @@ const FENDER_END_ANGLE = -0.2;
 /** Running board height above the body floor and its thickness. */
 const RUNNING_BOARD_LIFT = 0.05;
 const RUNNING_BOARD_THICKNESS = 0.028;
+/** Share of the arch, from each end, over which the fender thins (the Beetle's teardrop dies into bumper and board). */
+const FENDER_TAPER_SHARE = 0.3;
+/** Radial thickness kept at the very ends, as a share of the full section (a cap, but a thin one). */
+const FENDER_END_THICKNESS_SHARE = 0.25;
 const PROFILE_STEPS = 7;
 const PATH_STEPS = 24;
 /** Where on the fender arch the lamps sit: front upper quarter for the headlamp, rear upper for the taillamp. */
@@ -87,6 +91,13 @@ function fenderProfile(width: number): readonly (readonly [number, number])[] {
   return [[0, 0], [0, width], ...outer, [FENDER_CROWN, 0]];
 }
 
+/** Radial scale (unitless) of the section at a point of the arch (0 at the car's end, 1 at the running board): full in the middle, smoothstep down to the ends. */
+function fenderTaperAt(pathShare: number): number {
+  const fromEnd = Math.min(1, Math.min(pathShare, 1 - pathShare) / FENDER_TAPER_SHARE);
+  const smooth = fromEnd * fromEnd * (3 - 2 * fromEnd);
+  return FENDER_END_THICKNESS_SHARE + (1 - FENDER_END_THICKNESS_SHARE) * smooth;
+}
+
 function buildFender(layout: CarLayout, end: FenderEnd, side: 1 | -1): MeshData {
   const arc = fenderArc(layout, end);
   const rootX = side * (layout.halfWidth - FENDER_ROOT_OVERLAP);
@@ -94,9 +105,10 @@ function buildFender(layout: CarLayout, end: FenderEnd, side: 1 | -1): MeshData 
   for (let step = 0; step <= PATH_STEPS; step += 1) {
     const angle = arc.startAngle + ((arc.endAngle - arc.startAngle) * step) / PATH_STEPS;
     const pose = arcPose(arc, angle);
-    frames.push({ point: [rootX, pose.y, pose.z], outward: [0, pose.normalY, pose.normalZ], up: [side, 0, 0] });
+    // The sweep places u along `outward` without normalizing it, so a shorter vector thins the section radially.
+    const taper = fenderTaperAt(step / PATH_STEPS);
+    frames.push({ point: [rootX, pose.y, pose.z], outward: [0, pose.normalY * taper, pose.normalZ * taper], up: [side, 0, 0] });
   }
-  // shortcut: one profile along the whole arch (ends are capped, not tapered), until a sweep with per-frame scale exists.
   return buildPathSweepMesh({ frames, profile: fenderProfile(fenderWidth(layout)), capEnds: true });
 }
 

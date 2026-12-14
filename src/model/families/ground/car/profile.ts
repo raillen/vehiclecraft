@@ -48,6 +48,18 @@ export const ROOF_PROFILE: Readonly<Record<CarBodyStyle, Readonly<Record<RearSha
   },
 };
 
+/**
+ * Roof points that replace ROOF_PROFILE in one era. The 60s domed fastback (the Beetle) peaks at 55 % of the length and
+ * keeps 6 % of the cabin height to the rear header, measured on the 1967–70 blueprint (docs/research/referencias/fusca.md).
+ */
+export const ERA_ROOF_PROFILE_OVERRIDES: Readonly<Partial<Record<CarEra, Partial<Record<CarBodyStyle, Partial<Record<RearShape, RoofProfilePoint>>>>>>> = {
+  sixties: { sedan: { fastback: { apexFraction: 0.55, rearDropRatio: 0.05 } } },
+};
+
+export function roofProfilePoint(bodyStyle: CarBodyStyle, rearShape: RearShape, era: CarEra): RoofProfilePoint {
+  return ERA_ROOF_PROFILE_OVERRIDES[era]?.[bodyStyle]?.[rearShape] ?? ROOF_PROFILE[bodyStyle][rearShape];
+}
+
 export interface RoofSpan {
   readonly zNose: number;
   readonly zTail: number;

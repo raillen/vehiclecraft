@@ -4,7 +4,7 @@ import type { ApertureSocket } from '../../../../model/modules/glazing';
 import type { AddPartInput } from '../../../shared/assembly';
 import { buildInnerShell, buildPanelRims, combineBounds, computeMeshBounds, mergeMeshes, relativeToOrigin } from '../../../../core/geometry/mesh-math';
 import { SHUT_LINE_GAP_METERS as GAP, TARGA_ARCH_HALF_WIDTH, targaArchZ, type CarLayout } from '../../../../model/families/ground/car';
-import { BELT_RISE_BOXY, ERA_BELT_RISE } from '../../../../model/families/ground/car/tables';
+import { BELT_RISE_BOXY, ERA_BELT_RISE, FASTBACK_SEDAN_GLASS_SHARE } from '../../../../model/families/ground/car/tables';
 import { buildStationLoftGroups, compactUnusedVertices, type LoftStation, type ProfilePoint } from '../../../shared/loft';
 import { buildBoxMesh, buildExtrudedOutlineMesh, counterClockwise, createSurfaceFrame, normalize, type OutlinePoint } from '../../../shared/panel';
 import { clipPolygonHalfPlane, normalizePolygon, type Point2 } from '../../../shared/polygon';
@@ -121,14 +121,20 @@ export function buildCarBody(
   const { front: rF, rear: rR } = roofFilletRadii(layout);
   const vertical = layout.yBelt + layout.rearVerticalFraction * (layout.yRoof - layout.yBelt);
   const roofRearY = cabinTopAt(layout, layout.zRoofRear - rR);
-  const rearLow = Math.max(vertical, layout.yBelt) + 0.055;
   const rearHigh = roofRearY - 0.025;
-  const hasRearWindow = rearHigh - rearLow > 0.12;
-  const rearWinZLow = rearZAt(layout, rearLow);
+  const rampGlassLow = Math.max(vertical, layout.yBelt) + 0.055;
+  // A domed fastback glazes only the top of the ramp; the dome under the window is painted (the Beetle's small pane).
+  // On a dome the share is taken along the car: its top is nearly level, so a share of the height would be a sliver.
+  const domeGlassZLow = rearZAt(layout, rearHigh) - FASTBACK_SEDAN_GLASS_SHARE * (rearZAt(layout, rearHigh) - rearZAt(layout, rampGlassLow));
+  const rearLow = layout.rearRampDome
+    ? cabinTopAt(layout, domeGlassZLow)
+    : layout.fastbackLidDrop > 0 ? rearHigh - FASTBACK_SEDAN_GLASS_SHARE * (rearHigh - rampGlassLow) : rampGlassLow;
+  const rearWinZLow = layout.rearRampDome ? domeGlassZLow : rearZAt(layout, rearLow);
   // The painted header is measured along the glass: on a near-vertical cab back, 4 cm of z would take most of its height.
   const rearGlassRun = layout.zRoofRear - layout.zCabinRearBase;
   const runPerMeter = rearGlassRun / Math.hypot(rearGlassRun, roofCornerHeights(layout).rear - vertical);
   const rearWinZHigh = Math.min(rearZAt(layout, rearHigh), layout.zRoofRear - Math.max(REAR_HEADER_BAND * runPerMeter, rR + REAR_FILLET_CLEARANCE * runPerMeter));
+  const hasRearWindow = layout.rearRampDome ? rearWinZHigh - rearWinZLow > 0.12 : rearHigh - rearLow > 0.12;
 
   const wsSpan = Math.max(0.05, layout.zCowl - layout.zRoofFront);
   const wsZHigh = Math.min(layout.zCowl - 0.08, layout.zRoofFront + Math.max(0.045, rF + 0.005));
@@ -209,6 +215,9 @@ export function buildCarBody(
   const flatTop = resolution.arcSegments + 1;
   const onWindshield = (z: number): boolean => z > wsZHigh + 1e-5 && z < wsZLow - 1e-5;
   const onRearGlass = (z: number): boolean => hasRearWindow && z > rearWinZLow + 1e-5 && z < rearWinZHigh - 1e-5;
+  const rearGlassInset = layout.fastbackLidDrop > 0 ? 1 : 0;
+  // The dome cabin's corner is 48 cm wide: the windshield reaches halfway down its arc, or it would be a 48 cm slot.
+  const windshieldFrom = flatTop - (layout.rearRampDome ? Math.round(resolution.arcSegments / 2) : 0);
 
   // ---- Side window design: era-driven beltline, arched DLO following cant-rail, muscular C-pillar ----
   const isBoxyClassic = (layout.noseShape === 'boxy' && layout.rearShape === 'upright') || isClassicEra(layout.era);
@@ -337,9 +346,9 @@ export function buildCarBody(
       if (isOpenCockpit) return null;
       if (roofType === 'convertible-open' && zMid < layout.zRoofFront - 0.02) return null;
       if (isTarga && zMid > targaOpenRearZ && zMid < targaOpenFrontZ) return null;
-      if (i >= flatTop && onWindshield(zMid)) return null;
+      if (i >= windshieldFrom && onWindshield(zMid)) return null;
       if (hasHatch && i >= flatTop && zMid < layout.zRoofRear - 1e-6) return null;
-      if (!hasHatch && i >= flatTop && onRearGlass(zMid)) return null;
+      if (!hasHatch && i >= flatTop + rearGlassInset && onRearGlass(zMid)) return null;
       return 'body';
     },
   });
@@ -611,7 +620,7 @@ export function buildCarBody(
       const headerRearZ = layout.zRoofRear - GAP;
       const headerDepth = 0.022;
       const hdrY = cabinTopAt(layout, headerRearZ) - ROOF_CROWN - 0.022;
-      const hdrHalf = Math.max(0.24, greenhouseSideX(layout, tumblehome, hdrY) - layout.roofCornerRadius - 0.012);
+      const hdrHalf = Math.max(0.24, greenhouseSideX(layout, tumblehome, hdrY) - layout.roofCornerWidth - 0.012);
       apertureSeals.push(buildBoxMesh([0, hdrY, headerRearZ + headerDepth / 2], [hdrHalf * 2, 0.016, headerDepth]));
     }
   }
@@ -784,18 +793,21 @@ export function buildCarBody(
   // its lower edge those at the cowl, sample k paired with sample k (the curved glass is a strip between the two).
   apertures.push({
     id: 'window.windshield', role: 'windshield', darkBacking: false,
-    corners: apertureLoop(wsLowSec.slice(flatTop), wsHighSec.slice(flatTop), wsZLow, wsZHighEffective, 1),
+    corners: layout.rearRampDome
+      ? apertureLoop(spreadLike(wsLowSec.slice(windshieldFrom), wsHighSec.slice(windshieldFrom)), wsHighSec.slice(windshieldFrom), wsZLow, wsZHighEffective, 1)
+      : apertureLoop(wsLowSec.slice(windshieldFrom), wsHighSec.slice(windshieldFrom), wsZLow, wsZHighEffective, 1),
     normal: wsNormal,
   });
 
   if (hasRearWindow && !isOpenRoof) {
     const rLowSec = cabinFor(rearWinZLow);
     const rHighSec = cabinFor(rearWinZHigh);
-    const rL0 = rLowSec[flatTop] ?? [greenhouseSideX(layout, tumblehome, rearLow) - layout.roofCornerRadius, rearLow];
-    const rH0 = rHighSec[flatTop] ?? [greenhouseSideX(layout, tumblehome, rearHigh) - layout.roofCornerRadius, rearHigh];
+    const rL0 = rLowSec[flatTop] ?? [greenhouseSideX(layout, tumblehome, rearLow) - layout.roofCornerWidth, rearLow];
+    const rH0 = rHighSec[flatTop] ?? [greenhouseSideX(layout, tumblehome, rearHigh) - layout.roofCornerWidth, rearHigh];
     const rearNormal = normalize([0, rearWinZHigh - rearWinZLow, -(rH0[1] - rL0[1])]);
-    // The hatch glass starts inside the painted liftgate pillar (one sample in); the sedan's reaches the cant-rail arc.
-    const rearFrom = hasHatch ? flatTop + 1 : flatTop;
+    // The hatch glass starts inside the painted liftgate pillar (one sample in), as does the domed fastback's small pane;
+    // the sedan's reaches the cant-rail arc.
+    const rearFrom = flatTop + (hasHatch ? 1 : rearGlassInset);
     apertures.push({
       id: 'window.rear', role: 'rear', darkBacking: false,
       corners: apertureLoop(rLowSec.slice(rearFrom), rHighSec.slice(rearFrom), rearWinZLow, rearWinZHigh, -1),
@@ -813,7 +825,7 @@ export function buildCarBody(
     const front = layout.zRoofFront - frontMargin;
     const maxPanoLen = Math.max(0.24, roofLength - frontMargin - rearMargin);
     const length = sunroof === 'sliding' ? Math.min(0.68, roofLength * 0.42, maxPanoLen) : maxPanoLen;
-    const half = greenhouseSideX(layout, tumblehome, layout.yRoof) - layout.roofCornerRadius - (sunroof === 'sliding' ? 0.12 : 0.07);
+    const half = greenhouseSideX(layout, tumblehome, layout.yRoof) - layout.roofCornerWidth - (sunroof === 'sliding' ? 0.12 : 0.07);
     const midZ = front - length / 2;
     const apexInside = Math.min(front, Math.max(front - length, layout.zRoofApex));
     const yPeak = Math.max(cabinTopAt(layout, midZ), cabinTopAt(layout, front), cabinTopAt(layout, front - length), cabinTopAt(layout, apexInside));
@@ -854,4 +866,21 @@ export function buildCarBody(
     maxAngleRadians: SEAM_WELD_MAX_ANGLE_RADIANS,
   });
   return { parts: weldedParts, pivots, apertures, groupOrigins, hatchInnerHalfWidth };
+}
+
+/**
+ * Moves the cowl samples of a half section (outermost first, centre last) along their own line so each sits at the
+ * fraction of the width its header partner does: the cowl's corner arc is millimetres wide, and its crowded samples
+ * fold the glass frame around the windshield's lower corners.
+ */
+function spreadLike(low: readonly ProfilePoint[], high: readonly ProfilePoint[]): ProfilePoint[] {
+  const lowWidth = low[0]?.[0] ?? 0;
+  const highWidth = Math.max(1e-6, high[0]?.[0] ?? 0);
+  return high.map(([highX]): ProfilePoint => {
+    const x = (highX / highWidth) * lowWidth;
+    const k = Math.max(0, low.findIndex(([lowX]) => lowX <= x) - 1);
+    const [x0, y0] = low[k] ?? [x, 0];
+    const [x1, y1] = low[k + 1] ?? [x0, y0];
+    return [x, x0 === x1 ? y0 : y0 + ((x - x0) / (x1 - x0)) * (y1 - y0)];
+  });
 }

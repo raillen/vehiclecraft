@@ -28,7 +28,7 @@ export { PROPORTION_BANDS, classifyProportionSegment, type ProportionSegment } f
 export type { CarBodyStyle, CarEra } from './archetypes';
 
 /** Bump whenever this family or any composed module changes generated output (FOUNDATION §12). */
-export const CAR_GENERATOR_VERSION = 21;
+export const CAR_GENERATOR_VERSION = 22;
 
 const CAR_FRONT_SUSPENSION_TYPES = SUSPENSION_TYPES.filter((type) => type !== 'torsion-beam');
 
