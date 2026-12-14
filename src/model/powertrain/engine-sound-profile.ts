@@ -4,6 +4,7 @@ import type { ParameterRecord, VehiclePhysicsSummary } from '../assets/contract'
 import { readNumber, readString } from '../assets/parameter-schema';
 import { readEngineLayout, readOutputClass } from '../modules/powertrain';
 import { ENGINE_LAYOUTS, type EngineLayout } from './engine-layouts';
+import { deriveThermoEngineSpec, type ThermoEngineSpec } from './thermo-engine';
 
 /** How the exhaust of each `powertrain.exhaustLayout` sounds: pipe length sets the booming modes, openness the bite. */
 interface ExhaustAcoustics {
@@ -48,6 +49,8 @@ export interface EngineSoundProfile {
   };
   /** Text hashed into the noise seed, so one car always sounds the same. */
   readonly noiseSeedText: string;
+  /** Thermodynamic cycle spec (ADR-23): absent on electric and rotary, which keep the parametric pulses. */
+  readonly thermo?: ThermoEngineSpec;
 }
 
 const clampFraction = (value: number): number => Math.min(1, Math.max(0, value));
@@ -71,6 +74,15 @@ export function deriveEngineSoundProfile(parameters: ParameterRecord, physics: V
     (tipDiameterMillimeters - TIP_DIAMETER_RANGE_MILLIMETERS.min) / (TIP_DIAMETER_RANGE_MILLIMETERS.max - TIP_DIAMETER_RANGE_MILLIMETERS.min),
   );
   const isElectric = physics.engine.type === 'electric';
+  const thermo =
+    isElectric || layout.arrangement === 'rotary'
+      ? null
+      : deriveThermoEngineSpec({
+          layout,
+          outputClass: readOutputClass(parameters),
+          peakTorqueNewtonMeters: physics.engine.peakTorqueNewtonMeters,
+          exhaustTipDiameterMillimeters: tipDiameterMillimeters,
+        });
   return {
     kind: isElectric ? 'electric' : 'combustion',
     layout,
@@ -83,5 +95,6 @@ export function deriveEngineSoundProfile(parameters: ParameterRecord, physics: V
       opennessFraction: clampFraction(acoustics.basePipeOpenness + (tipFraction - 0.5) * TIP_DIAMETER_OPENNESS_SPAN),
     },
     noiseSeedText: `${layout.id}|${readOutputClass(parameters)}|${layoutKey}|${tipDiameterMillimeters}`,
+    ...(thermo ? { thermo } : {}),
   };
 }

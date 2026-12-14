@@ -13,6 +13,7 @@ import { primaryDelaySecondsForRank } from '../src/core/audio/combustion-engine-
 import { generateExhaustImpulseResponse } from '../src/core/audio/impulse-response';
 import { PartitionedConvolver } from '../src/core/audio/partitioned-convolution';
 import { AUDIO_BLOCK_FRAME_COUNT, renderEngineSound } from '../src/core/audio/render-engine-sound';
+import { spatialMixFor } from '../src/core/audio/spatial-mix';
 import { BandPassResonator, ButterworthLowPassFilter, OnePoleLowPassFilter } from '../src/core/audio/filters';
 import { deriveCarPhysicsSummary } from '../src/model/families/ground/car/physics-summary';
 import { ENGINE_LAYOUT_IDS, ignitionFrequencyHertz, type EngineLayoutId } from '../src/model/powertrain/engine-layouts';
@@ -211,8 +212,11 @@ describe('the combustion synthesizer', () => {
   it('moves the fundamental with the rpm: the ignition tone of 3000 rpm is twice that of 1500 rpm', () => {
     const profile = profileFor({ 'powertrain.engineLayout': 'i4' });
     const at = (revolutionsPerMinute: number) => settledPart(renderEngineSound(profile, SAMPLE_RATE, SAMPLE_RATE * 2, () => steady(revolutionsPerMinute)), 0.5);
-    assert.ok(toneAmplitude(at(1500), 50) > 5 * toneAmplitude(at(1500), 100));
-    assert.ok(toneAmplitude(at(3000), 100) > 5 * toneAmplitude(at(3000), 50));
+    // Thermodynamic blowdown pulses are sharp, so harmonics are strong (that is the timbre); what must track the
+    // rpm is the fundamental itself: it stays the strongest single tone and its subharmonic slot stays empty.
+    assert.ok(toneAmplitude(at(1500), 50) > toneAmplitude(at(1500), 100), '50 Hz is the strongest tone at 1500 rpm');
+    assert.ok(toneAmplitude(at(3000), 100) > toneAmplitude(at(3000), 200), '100 Hz is the strongest tone at 3000 rpm');
+    assert.ok(toneAmplitude(at(1500), 50) > 5 * toneAmplitude(at(3000), 50), '50 Hz leaves at 3000 rpm');
   });
 
   it('renders the same buffer for the same input, and a different one for another engine', () => {
@@ -259,6 +263,7 @@ describe('the combustion synthesizer', () => {
       revolutionsPerMinute: 0,
       throttle: 1,
       isIgnitionCut: false,
+      isCranking: false,
       volume: 0,
     });
   });
@@ -301,6 +306,49 @@ describe('the combustion synthesizer', () => {
     assert.ok(maximumStepOf(aroundCut) <= 1.5 * maximumStepOf(beforeCut), `${maximumStepOf(aroundCut).toFixed(4)} vs ${maximumStepOf(beforeCut).toFixed(4)}`);
     const insideCut = rendered.subarray(Math.floor((cutStart + 0.08) * SAMPLE_RATE), Math.floor((cutStart + cutSeconds) * SAMPLE_RATE));
     assert.ok(peakOf(insideCut) < 0.5 * peakOf(beforeCut), 'the cut leaves the exhaust quiet, not still firing');
+  });
+
+  it('pops through the exhaust when a long ignition cut ends with fuel pooled', () => {
+    const profile = profileFor({ 'powertrain.engineLayout': 'v8-cross-plane', 'powertrain.exhaustLayout': 'dual-side' });
+    const cutStart = 1;
+    const cutSeconds = 0.5;
+    const rendered = renderEngineSound(profile, SAMPLE_RATE, SAMPLE_RATE * 3, (time) => ({
+      revolutionsPerMinute: 4000,
+      throttle: 1,
+      isIgnitionCut: time >= cutStart && time < cutStart + cutSeconds,
+      volume: 1,
+    }));
+    const insideCut = rendered.subarray(Math.floor((cutStart + cutSeconds - 0.06) * SAMPLE_RATE), Math.floor((cutStart + cutSeconds) * SAMPLE_RATE));
+    const afterCut = rendered.subarray(Math.floor((cutStart + cutSeconds) * SAMPLE_RATE), Math.floor((cutStart + cutSeconds + 0.15) * SAMPLE_RATE));
+    assert.ok(peakOf(afterCut) > 3 * peakOf(insideCut), `${peakOf(afterCut).toFixed(3)} vs ${peakOf(insideCut).toFixed(3)}`);
+  });
+
+  it('sounds the starter while cranking, finite and audible', () => {
+    const profile = profileFor({ 'powertrain.engineLayout': 'i4' });
+    const rendered = renderEngineSound(profile, SAMPLE_RATE, SAMPLE_RATE, () => ({
+      revolutionsPerMinute: 300,
+      throttle: 0,
+      isIgnitionCut: false,
+      isCranking: true,
+      volume: 1,
+    }));
+    assert.ok(rendered.every((value) => Number.isFinite(value) && Math.abs(value) <= 1));
+    const settled = settledPart(rendered, 0.3);
+    const rms = Math.sqrt(settled.reduce((sum, value) => sum + value * value, 0) / settled.length);
+    assert.ok(rms > 0.005, `cranking RMS ${rms.toFixed(4)}`);
+  });
+});
+
+describe('exhaust spatialisation math', () => {
+  const listener = { x: 0, y: 0, z: 0 };
+  const right = { x: 1, y: 0, z: 0 };
+
+  it('pans toward the side the exhaust is on and quiets with distance', () => {
+    assert.ok(spatialMixFor({ x: 10, y: 0, z: 0 }, listener, right).pan > 0.5);
+    assert.ok(spatialMixFor({ x: -10, y: 0, z: 0 }, listener, right).pan < -0.5);
+    assert.ok(spatialMixFor({ x: 100, y: 0, z: 0 }, listener, right).gain <= 0.31);
+    assert.deepEqual(spatialMixFor(null, listener, right), { pan: 0, gain: 1 });
+    assert.deepEqual(spatialMixFor(listener, listener, right), { pan: 0, gain: 1 });
   });
 });
 
@@ -440,6 +488,20 @@ describe('the controller that turns what the physics reports into a control', ()
     assert.ok(Array.from({ length: 30 }, () => below.update({ ...atLimit, revolutionsPerMinute: 5000 }, 0.01).isIgnitionCut).every((cut) => !cut));
     const lifted = new EngineSoundController(6500);
     assert.ok(Array.from({ length: 30 }, () => lifted.update({ ...atLimit, isThrottlePressed: false }, 0.01).isIgnitionCut).every((cut) => !cut));
+  });
+
+  it('cranks first and then flares to idle, when built with an idle speed', () => {
+    const controller = new EngineSoundController(6500, 800);
+    const reading = { ...READING, revolutionsPerMinute: 800 };
+    const first = controller.update(reading, 1 / 60);
+    assert.equal(first.isCranking, true);
+    assert.ok((first.revolutionsPerMinute ?? 0) < 500, `${first.revolutionsPerMinute}`);
+    let control = first;
+    for (let frame = 0; frame < 120; frame += 1) control = controller.update(reading, 1 / 60);
+    assert.equal(control.isCranking, false);
+    assert.equal(control.revolutionsPerMinute, 800);
+    const noIdle = new EngineSoundController(6500);
+    assert.equal(noIdle.update(reading, 1 / 60).isCranking, false);
   });
 
   it('passes the volume through, clamped, and mutes it when the sound is switched off', () => {

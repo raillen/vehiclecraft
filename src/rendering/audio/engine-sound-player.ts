@@ -1,6 +1,7 @@
 // The page side of the engine sound (ADR-22): owns the AudioContext and the worklet, and turns what the physics reports into controls.
 // Nothing sounds before the user has pressed a key or clicked, because the browser would refuse it and log an error.
 import { EngineSoundController, SILENT_ENGINE_SOUND_CONTROL, type EngineSoundControl, type EngineSoundReading } from '../../core/audio/engine-sound-control';
+import { spatialMixFor, type SpatialMix, type SpatialVector } from '../../core/audio/spatial-mix';
 import type { EngineSoundProfile } from '../../model/powertrain/engine-sound-profile';
 import { ENGINE_SOUND_PROCESSOR_NAME, type EngineSoundWorkletMessage } from './engine-sound-messages';
 import engineSoundWorkletUrl from './engine-sound-worklet.ts?worker&url';
@@ -10,10 +11,15 @@ export interface EngineSoundPlayer {
   setProfile(profile: EngineSoundProfile | null): void;
   /** One frame of what the physics reports. The first call after a user gesture starts the audio, if the sound is switched on. */
   update(reading: EngineSoundReading, deltaSeconds: number): void;
+  /** Places the exhaust in space against the listener (pan by side, gain by distance); null source centres it at full gain. */
+  setSpatial(source: SpatialVector | null, listener: SpatialVector, right: SpatialVector): void;
   /** Fades the engine out and forgets the pedal and the gear, for when the circuit or the dynamometer room is left. */
   silence(): void;
   dispose(): void;
 }
+
+export type { SpatialMix, SpatialVector } from '../../core/audio/spatial-mix';
+export { spatialMixFor } from '../../core/audio/spatial-mix';
 
 type PlayerStatus = 'waiting' | 'starting' | 'running' | 'failed';
 
@@ -30,6 +36,9 @@ export function createEngineSoundPlayer(): EngineSoundPlayer {
   let status: PlayerStatus = 'waiting';
   let context: AudioContext | null = null;
   let node: AudioWorkletNode | null = null;
+  let spatialGainNode: GainNode | null = null;
+  let pannerNode: StereoPannerNode | null = null;
+  let pendingSpatialMix: SpatialMix = { pan: 0, gain: 1 };
 
   const post = (message: EngineSoundWorkletMessage): void => node?.port.postMessage(message);
 
@@ -47,7 +56,13 @@ export function createEngineSoundPlayer(): EngineSoundPlayer {
       await audioContext.audioWorklet.addModule(engineSoundWorkletUrl);
       if (isDisposed) return;
       const workletNode = new AudioWorkletNode(audioContext, ENGINE_SOUND_PROCESSOR_NAME, { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [OUTPUT_CHANNEL_COUNT] });
-      workletNode.connect(audioContext.destination);
+      spatialGainNode = audioContext.createGain();
+      pannerNode = audioContext.createStereoPanner();
+      spatialGainNode.gain.value = pendingSpatialMix.gain;
+      pannerNode.pan.value = pendingSpatialMix.pan;
+      workletNode.connect(spatialGainNode);
+      spatialGainNode.connect(pannerNode);
+      pannerNode.connect(audioContext.destination);
       node = workletNode;
       if (audioContext.state === 'suspended') await audioContext.resume();
       post({ kind: 'profile', profile });
@@ -61,8 +76,16 @@ export function createEngineSoundPlayer(): EngineSoundPlayer {
   return {
     setProfile(next) {
       profile = next;
-      controller = next ? new EngineSoundController(next.redlineRevolutionsPerMinute) : null;
+      controller = next ? new EngineSoundController(next.redlineRevolutionsPerMinute, next.idleRevolutionsPerMinute) : null;
       if (status === 'running') post({ kind: 'profile', profile });
+    },
+    setSpatial(source, listener, right) {
+      pendingSpatialMix = spatialMixFor(source, listener, right);
+      if (context && spatialGainNode && pannerNode) {
+        const at = context.currentTime;
+        spatialGainNode.gain.setTargetAtTime(pendingSpatialMix.gain, at, 0.05);
+        pannerNode.pan.setTargetAtTime(pendingSpatialMix.pan, at, 0.05);
+      }
     },
     update(reading, deltaSeconds) {
       if (!controller || isDisposed) return;
@@ -75,7 +98,7 @@ export function createEngineSoundPlayer(): EngineSoundPlayer {
     silence() {
       if (isSilenced) return;
       isSilenced = true;
-      if (profile) controller = new EngineSoundController(profile.redlineRevolutionsPerMinute);
+      if (profile) controller = new EngineSoundController(profile.redlineRevolutionsPerMinute, profile.idleRevolutionsPerMinute);
       lastControl = { ...lastControl, volume: 0 };
       post({ kind: 'control', control: lastControl });
     },
@@ -83,7 +106,11 @@ export function createEngineSoundPlayer(): EngineSoundPlayer {
       isDisposed = true;
       for (const eventName of USER_GESTURE_EVENTS) window.removeEventListener(eventName, markUserGesture, true);
       node?.disconnect();
+      spatialGainNode?.disconnect();
+      pannerNode?.disconnect();
       node = null;
+      spatialGainNode = null;
+      pannerNode = null;
       void context?.close();
       context = null;
     },

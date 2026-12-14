@@ -389,6 +389,24 @@ describe('physics.dyno', () => {
     assert.ok(result.warnings.some((warning) => warning.code === 'CAR_CD_OUT_OF_SCOPE'));
   });
 
+  it('runs the thermodynamic cycle model when asked, and says so in the result', () => {
+    const thermo = straightLineOf(dataOf(dynoOf(agent, { mode: 'zero-to-hundred', engineModel: 'thermo' })));
+    assert.equal(thermo.engineModel, 'thermo');
+    assert.ok(thermo.marks.zeroToHundredSeconds !== null && thermo.marks.zeroToHundredSeconds > 3 && thermo.marks.zeroToHundredSeconds < 25, `${thermo.marks.zeroToHundredSeconds}`);
+    const table = straightLineOf(dataOf(dynoOf(agent, { mode: 'zero-to-hundred' })));
+    assert.equal(table.engineModel, undefined);
+    assert.notDeepEqual(thermo.marks, table.marks);
+  });
+
+  it('draws a different curve with the thermodynamic model than with the table', () => {
+    const thermoResult = dataOf(dynoOf(agent, { mode: 'dyno-pull', engineModel: 'thermo' }));
+    if (thermoResult.mode !== 'dyno-pull') assert.fail('expected the dyno pull');
+    const tableResult = dataOf(dynoOf(agent, { mode: 'dyno-pull' }));
+    if (tableResult.mode !== 'dyno-pull') assert.fail('expected the dyno pull');
+    assert.notDeepEqual(thermoResult.engineCurve, tableResult.engineCurve);
+    assert.ok(thermoResult.engineCurve.every((point) => Number.isFinite(point.torqueNewtonMeters) && point.torqueNewtonMeters >= 0));
+  });
+
   describe('refuses what it cannot run', () => {
     const cases: readonly { name: string; input: unknown; code: string; path: string }[] = [
       { name: 'a non-object input', input: 42, code: 'COMMAND_INVALID_INPUT', path: '$' },
@@ -397,6 +415,9 @@ describe('physics.dyno', () => {
       { name: 'a presetId passed to physics.dyno', input: { mode: 'dyno-pull', presetId: 'car.hot-hatch' }, code: 'COMMAND_INVALID_INPUT', path: 'presetId' },
       { name: 'a recipe that is not an object', input: { mode: 'dyno-pull', recipe: 3 }, code: 'COMMAND_INVALID_INPUT', path: 'recipe' },
       { name: 'a recipe of a family nobody implements', input: { mode: 'dyno-pull', recipe: { ...recipeWith({}), generatorId: 'air.plane' } }, code: 'COMMAND_INVALID_INPUT', path: 'recipe.generatorId' },
+      { name: 'an engineModel nobody knows', input: { mode: 'dyno-pull', engineModel: 'steam' }, code: 'COMMAND_INVALID_INPUT', path: 'engineModel' },
+      { name: 'the thermodynamic model on an electric recipe', input: { mode: 'dyno-pull', engineModel: 'thermo', recipe: recipeWith({ 'powertrain.type': 'electric' }) }, code: 'COMMAND_INVALID_INPUT', path: 'engineModel' },
+      { name: 'the thermodynamic model on a rotary recipe', input: { mode: 'dyno-pull', engineModel: 'thermo', recipe: recipeWith({ 'powertrain.engineLayout': 'rotary-2' }) }, code: 'COMMAND_INVALID_INPUT', path: 'engineModel' },
     ];
     for (const { name, input, code, path } of cases) {
       it(name, () => {

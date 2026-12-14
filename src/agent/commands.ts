@@ -36,7 +36,10 @@ import { CAR_FAMILY_ID } from '../model/families/ground/car';
 import { deriveCarDrivetrain, CAR_FALLBACK_DRAG_AREA_SQUARE_METERS, type CarDrivetrainProperties } from '../model/families/ground/car/drivetrain';
 import { CAR_MASS_CLASSES, deriveCarMassProperties, describeCarLayout, recommendedRangesFor } from '../model/families/ground/car/physics';
 import type { ProportionSegment } from '../model/families/ground/car/proportions';
-import { readGearingProfile } from '../model/modules/powertrain';
+import { readGearingProfile, readEngineLayout, readOutputClass } from '../model/modules/powertrain';
+import { ENGINE_LAYOUTS } from '../model/powertrain/engine-layouts';
+import { deriveThermoEngineSpec, simulateThermoTorqueCurve } from '../model/powertrain/thermo-engine';
+import { readNumber } from '../model/assets/parameter-schema';
 import { readSuspensionFrontType, readSuspensionRearType, readSuspensionTravelClass } from '../model/modules/suspension';
 import { readTreadPattern } from '../model/modules/wheel-set';
 import {
@@ -165,6 +168,8 @@ export type { StraightLineSample };
 
 export type PhysicsDynoMode = 'dyno-pull' | 'zero-to-hundred' | 'quarter-mile';
 const PHYSICS_DYNO_MODES: readonly PhysicsDynoMode[] = ['dyno-pull', 'zero-to-hundred', 'quarter-mile'];
+const ENGINE_MODEL_IDS = ['table', 'thermo'] as const;
+type EngineModelId = (typeof ENGINE_MODEL_IDS)[number];
 
 export interface PhysicsDescribeInput {
   readonly recipe?: AssetRecipe;
@@ -262,6 +267,8 @@ export interface PhysicsDynoResultBase {
   readonly version: 1;
   readonly familyId: string;
   readonly mode: PhysicsDynoMode;
+  /** Present only when the run used the thermodynamic cycle curve (ADR-23) instead of the table curve. */
+  readonly engineModel?: 'table' | 'thermo';
   /** `physics.provenance` of the asset. */
   readonly provenance: Readonly<Record<string, PhysicsProvenanceLabel>>;
   /** Non-error diagnostics of the asset; the straight-line modes add `PHYSICS_RUN_NOT_REACHED` for each mark not reached. */
@@ -457,9 +464,37 @@ function describePhysics(context: CarPhysicsContext, includePerformance: boolean
   };
 }
 
-function runPhysicsDyno(context: CarPhysicsContext, mode: PhysicsDynoMode): PhysicsDynoResult {
+/** The same context with the table torque curve swapped for the thermodynamic cycle's (ADR-23); null when uncovered. */
+function withThermoTorqueCurve(context: CarPhysicsContext): CarPhysicsContext | null {
+  const { physics, parameters, drivetrain } = context;
+  if (physics.engine.type === 'electric') return null;
+  const tipDiameterMillimeters = readNumber(parameters, 'powertrain.exhaustTipDiameterMm');
+  const spec = deriveThermoEngineSpec({
+    layout: ENGINE_LAYOUTS[readEngineLayout(parameters)],
+    outputClass: readOutputClass(parameters),
+    peakTorqueNewtonMeters: physics.engine.peakTorqueNewtonMeters,
+    exhaustTipDiameterMillimeters: Number.isFinite(tipDiameterMillimeters) ? tipDiameterMillimeters : 50,
+  });
+  if (!spec) return null;
+  const torqueCurve = simulateThermoTorqueCurve(
+    spec,
+    physics.engine.torqueCurve.map((point) => point.revolutionsPerMinute),
+    physics.engine.redlineRevolutionsPerMinute,
+  );
+  const engine = { ...drivetrain.dynoPullInput.engine, torqueCurve };
+  return {
+    ...context,
+    drivetrain: {
+      ...drivetrain,
+      dynoPullInput: { ...drivetrain.dynoPullInput, engine },
+      straightLineRunInput: { ...drivetrain.straightLineRunInput, engine },
+    },
+  };
+}
+
+function runPhysicsDyno(context: CarPhysicsContext, mode: PhysicsDynoMode, engineModel: EngineModelId = 'table'): PhysicsDynoResult {
   const { asset, physics, drivetrain } = context;
-  const base = { version: 1, familyId: asset.recipe.generatorId, provenance: physics.provenance } as const;
+  const base = { version: 1, familyId: asset.recipe.generatorId, provenance: physics.provenance, ...(engineModel === 'thermo' ? { engineModel } : {}) } as const;
   if (mode === 'dyno-pull') {
     const pull = runDynoPull(drivetrain.dynoPullInput);
     return {
@@ -1067,6 +1102,7 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
       fields: [
         { name: 'mode', type: 'string', required: true, description: 'dyno-pull, zero-to-hundred ou quarter-mile.' },
         { name: 'recipe', type: 'object', required: false, description: 'AssetRecipe completa a rodar, sem ativar.' },
+        { name: 'engineModel', type: 'string', required: false, description: '"table" (padrão) usa a curva de tabela; "thermo" roda o ciclo termodinâmico (ADR-23).' },
       ],
     },
     execute: (raw) => {
@@ -1078,9 +1114,20 @@ export function createStudioAgent(generators: GeneratorRegistry = createGenerato
       if (!isPhysicsDynoMode(mode)) {
         return fail('physics.dyno', [inputError('mode', `"mode" precisa ser um destes: ${PHYSICS_DYNO_MODES.join(', ')}.`, 'Use dyno-pull para a curva, zero-to-hundred ou quarter-mile para a arrancada.')]);
       }
+      const engineModel = args['engineModel'];
+      if (engineModel !== undefined && engineModel !== 'table' && engineModel !== 'thermo') {
+        return fail('physics.dyno', [inputError('engineModel', '"engineModel" precisa ser "table" ou "thermo".', 'Omita para a curva de tabela ou envie "thermo" para o ciclo termodinâmico (ADR-23).')]);
+      }
       const resolved = resolveCarPhysics(args, false);
       if (!('asset' in resolved)) return fail('physics.dyno', resolved);
-      return ok('physics.dyno', runPhysicsDyno(resolved, mode));
+      if (engineModel === 'thermo') {
+        const thermoContext = withThermoTorqueCurve(resolved);
+        if (!thermoContext) {
+          return fail('physics.dyno', [inputError('engineModel', 'O modelo termodinâmico não cobre este motor (elétrico ou rotativo).', 'Use "engineModel": "table" para a curva de tabela.')]);
+        }
+        return ok('physics.dyno', runPhysicsDyno(thermoContext, mode, 'thermo'));
+      }
+      return ok('physics.dyno', runPhysicsDyno(resolved, mode, 'table'));
     },
   });
 

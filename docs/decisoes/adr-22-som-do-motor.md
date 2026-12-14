@@ -3,7 +3,7 @@
 - **Status:** aceita (13/12/2026 — decisão do mantenedor registrada no briefing da tarefa; evidência em "Evidência")
 - **Data:** 13/12/2026
 - **Revisar se:** o timbre sintetizado não agradar ao ouvido do mantenedor (avaliação que só ele pode fazer, ver "Não verificado"), se o custo do núcleo no worklet passar de ~50 ms por segundo de áudio no hardware alvo, ou se o motor 3D exigir acústica acoplada à geometria real (cofre, posição dos escapamentos).
-- **Relaciona-se com:** [ADR-01](adr-01-parametros-em-camadas.md) (o arranjo é chave do módulo `powertrain`) · [ADR-02](adr-02-materiais-cpu.md) (mesma filosofia: algoritmo de referência reescrito em TS, sem dependência em tempo de execução) · [ADR-21](adr-21-fisica-por-carro.md) (giro, acelerador e corte vêm da física que este ADR estende) · [ADR-18](adr-18-modo-dirigir.md) (Modo Dirigir).
+- **Relaciona-se com:** [ADR-01](adr-01-parametros-em-camadas.md) (o arranjo é chave do módulo `powertrain`) · [ADR-02](adr-02-materiais-cpu.md) (mesma filosofia: algoritmo de referência reescrito em TS, sem dependência em tempo de execução) · [ADR-21](adr-21-fisica-por-carro.md) (giro, acelerador e corte vêm da física que este ADR estende) · [ADR-18](adr-18-modo-dirigir.md) (Modo Dirigir) · [ADR-23](adr-23-motor-termodinamico.md) (o núcleo termodinâmico que alimenta esta síntese, com partida/backfire/espacialização).
 
 ## Contexto
 

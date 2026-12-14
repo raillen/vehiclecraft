@@ -2,10 +2,11 @@ import type { EngineSoundProfile } from '../../model/powertrain/engine-sound-pro
 import { FOUR_STROKE_CYCLE_DEGREES, type FiringEvent } from '../../model/powertrain/engine-layouts';
 import { createMulberry32, hashStringFnv1a, type DeterministicRng } from '../random/prng';
 import { sanitizeEngineSoundControl, type EngineSoundControl } from './engine-sound-control';
+import { createThermoEngine, stepThermoEngine, type ThermoEngineState } from '../../model/powertrain/thermo-engine';
 import type { EngineSoundSource } from './engine-sound-source';
 import { ExhaustChannel } from './exhaust-channel';
 import { EXHAUST_PULSE_TABLE, PULSE_TABLE_STEPS_PER_DEGREE } from './exhaust-pulse-table';
-import { OnePoleLowPassFilter } from './filters';
+import { BandPassResonator, OnePoleLowPassFilter } from './filters';
 import { LevelingFilter } from './leveling-filter';
 
 // A combustion engine heard through its exhaust. Every firing event of the layout opens that cylinder's exhaust valve some
@@ -20,6 +21,21 @@ const FULL_FLOW_SHAFT_SPEED_RADIANS_PER_SECOND = 40;
 const RESIDUAL_FLOW_FRACTION = 0.15;
 /** How fast the cylinder drains through the open valve at idle rpm; it drains less per revolution as the rpm rises. */
 const DRAIN_STRENGTH_AT_IDLE = 5;
+/** Scales a bank's thermodynamically computed mass flow (kg/s) into the channel pressure range, per cylinder. */
+const FLOW_SCALE_NUMERATOR = 8;
+/** Starter-motor whine while cranking: band-passed noise that fades as the engine catches. */
+const STARTER_BANDPASS_HERTZ = 1100;
+const STARTER_QUALITY_FACTOR = 1.2;
+const STARTER_GAIN = 0.35;
+/** Unburned-fuel pool (0–1) behind backfires: fed by ignition cuts and hot lift-offs, spent on each pop. */
+const BACKFIRE_POOL_RATE_PER_SECOND = 2.2;
+const BACKFIRE_DECEL_POOL_RATE_PER_SECOND = 1.4;
+const BACKFIRE_POOL_DECAY_SECONDS = 0.5;
+const BACKFIRE_TRIGGER_POOL = 0.3;
+const BACKFIRE_GAIN = 0.9;
+const BACKFIRE_ATTACK_SECONDS = 0.004;
+const BACKFIRE_DECAY_SECONDS = 0.014;
+const BACKFIRE_COOLDOWN_SECONDS = 0.18;
 const IDLE_LOAD_FRACTION = 0.2;
 const CYLINDER_BIAS_SPREAD = 0.05;
 const FIRING_NOISE_SPREAD = 0.03;
@@ -95,10 +111,21 @@ export class CombustionEngineSynthesizer implements EngineSoundSource {
   private readonly valveTickLevels: Float64Array;
   private readonly valveTickDecayPerSample: number;
   private readonly ignitionGateSmoothing: number;
+  private readonly thermoState: ThermoEngineState | null;
+  /** Cylinder state position of each firing event, for valve ticks from the thermo lifts. */
+  private readonly eventCylinderPositions: readonly number[];
+  private readonly starterFilter: BandPassResonator;
   private leveler: LevelingFilter;
   private ignitionGate = 1;
   private crankDegrees = 0;
   private previousControl: EngineSoundControl | null = null;
+  private exhaustFuelPool = 0;
+  private recentLoad = 0;
+  private popLevel = 0;
+  private popAgeSeconds = 1;
+  private popCooldownSeconds = 0;
+  private wasIgnitionCut = false;
+  private previousThrottle = 0;
 
   constructor(profile: EngineSoundProfile, sampleRate: number) {
     this.profile = profile;
@@ -140,6 +167,9 @@ export class CombustionEngineSynthesizer implements EngineSoundSource {
     for (let eventIndex = 0; eventIndex < this.events.length; eventIndex += 1) {
       this.eventBiases[eventIndex] = 1 + CYLINDER_BIAS_SPREAD * (2 * this.random.nextFloat() - 1);
     }
+    this.thermoState = profile.thermo ? createThermoEngine(profile.thermo) : null;
+    this.eventCylinderPositions = this.events.map((event) => (profile.thermo ? profile.thermo.cylinderIds.indexOf(event.cylinder) : -1));
+    this.starterFilter = new BandPassResonator(STARTER_BANDPASS_HERTZ, STARTER_QUALITY_FACTOR, sampleRate);
     this.ignitionGateSmoothing = 1 - Math.exp(-1 / (IGNITION_GATE_SECONDS * sampleRate));
     this.leveler = this.createLeveler();
     this.warmUp();
@@ -165,7 +195,7 @@ export class CombustionEngineSynthesizer implements EngineSoundSource {
     }
     this.updateTone(warmUpThrottle);
     for (let sample = 0; sample < WARM_UP_SECONDS * this.sampleRate; sample += 1) {
-      this.renderSample(this.profile.idleRevolutionsPerMinute, warmUpThrottle, false);
+      this.renderSample(this.profile.idleRevolutionsPerMinute, warmUpThrottle, false, false);
     }
     this.leveler = this.createLeveler();
   }
@@ -180,7 +210,7 @@ export class CombustionEngineSynthesizer implements EngineSoundSource {
       const revolutionsPerMinute = interpolate(previous.revolutionsPerMinute, target.revolutionsPerMinute, blend);
       const throttle = interpolate(previous.throttle, target.throttle, blend);
       const volume = interpolate(previous.volume, target.volume, blend);
-      output[frame] = this.renderSample(revolutionsPerMinute, throttle, target.isIgnitionCut) * volume;
+      output[frame] = this.renderSample(revolutionsPerMinute, throttle, target.isIgnitionCut, target.isCranking === true) * volume;
     }
     this.previousControl = target;
   }
@@ -192,21 +222,85 @@ export class CombustionEngineSynthesizer implements EngineSoundSource {
     for (const channel of this.channels) channel.setToneCutoff(cutoffHertz);
   }
 
-  private renderSample(revolutionsPerMinute: number, throttle: number, isIgnitionCut: boolean): number {
+  private renderSample(revolutionsPerMinute: number, throttle: number, isIgnitionCut: boolean, isCranking: boolean): number {
     const effectiveRevolutionsPerMinute = Math.max(revolutionsPerMinute, MINIMUM_REVOLUTIONS_PER_MINUTE);
     this.ignitionGate += ((isIgnitionCut ? 0 : 1) - this.ignitionGate) * this.ignitionGateSmoothing;
-    this.advanceCrank(effectiveRevolutionsPerMinute, throttle);
-    this.gatherExhaustPressures(effectiveRevolutionsPerMinute);
-    this.gatherIntakePressures(effectiveRevolutionsPerMinute, throttle);
+    const popInput = this.backfireInput(effectiveRevolutionsPerMinute, throttle, isIgnitionCut);
+    if (this.thermoState && this.profile.thermo) {
+      this.stepThermo(effectiveRevolutionsPerMinute, throttle, isIgnitionCut, isCranking);
+    } else {
+      this.advanceCrank(effectiveRevolutionsPerMinute, throttle);
+      this.gatherExhaustPressures(effectiveRevolutionsPerMinute);
+      this.gatherIntakePressures(effectiveRevolutionsPerMinute, throttle);
+    }
     let mixed = 0;
     for (let channelIndex = 0; channelIndex < this.channels.length; channelIndex += 1) {
       const collected = this.collectors[channelIndex]?.process(this.channelPressures[channelIndex] ?? 0) ?? 0;
       const intakeBreath = INTAKE_GAIN * throttle * (this.intakeFilters[channelIndex]?.process(this.intakePressures[channelIndex] ?? 0) ?? 0);
-      mixed += this.channels[channelIndex]?.process(collected + intakeBreath, this.random.nextFloat(), this.random.nextFloat()) ?? 0;
+      mixed += this.channels[channelIndex]?.process(collected + intakeBreath + popInput, this.random.nextFloat(), this.random.nextFloat()) ?? 0;
     }
     mixed += VALVE_TICK_GAIN * this.valveTickSignal();
+    if (isCranking) {
+      const starterLevel = Math.min(1, Math.max(0, 1 - effectiveRevolutionsPerMinute / (0.7 * this.profile.idleRevolutionsPerMinute)));
+      mixed += STARTER_GAIN * starterLevel * this.starterFilter.process(this.random.nextFloat() * 2 - 1);
+    }
     const leveled = this.leveler.process(mixed / Math.sqrt(this.channels.length));
     return Math.tanh(leveled * this.loudness(revolutionsPerMinute, throttle)) * this.ignitionGate;
+  }
+
+  /** Steps the thermodynamic cycle and maps its mass flows into the channel pressures (ADR-23). */
+  private stepThermo(revolutionsPerMinute: number, throttle: number, isIgnitionCut: boolean, isCranking: boolean): void {
+    const spec = this.profile.thermo!;
+    const state = this.thermoState!;
+    const advanceDegrees = (revolutionsPerMinute * DEGREES_PER_REVOLUTION) / (SECONDS_PER_MINUTE * this.sampleRate);
+    const firingEnabled = !isIgnitionCut && (!isCranking || revolutionsPerMinute > 0.55 * this.profile.idleRevolutionsPerMinute);
+    stepThermoEngine(state, spec, advanceDegrees, revolutionsPerMinute, throttle, firingEnabled, this.profile.redlineRevolutionsPerMinute);
+    const flowScale = FLOW_SCALE_NUMERATOR / spec.cylinderCount;
+    for (let bankIndex = 0; bankIndex < spec.bankCount; bankIndex += 1) {
+      this.channelPressures[bankIndex] = (state.exhaustFlowByBankKgPerSecond[bankIndex] ?? 0) * flowScale;
+      this.intakePressures[bankIndex] = (state.intakeFlowByBankKgPerSecond[bankIndex] ?? 0) * flowScale;
+    }
+    this.events.forEach((_, eventIndex) => {
+      const cylinderPosition = this.eventCylinderPositions[eventIndex] ?? -1;
+      if (cylinderPosition < 0) return;
+      this.registerValveTick(eventIndex, state.exhaustLifts[cylinderPosition] ?? 0, this.previousExhaustLift);
+      this.registerValveTick(eventIndex, state.intakeLifts[cylinderPosition] ?? 0, this.previousIntakeLift);
+    });
+  }
+
+  /**
+   * Unburned fuel pooled in the exhaust during cuts and hot lift-offs, spent as a shaped pop through the pipe
+   * chain when the cut ends or the pedal lifts. Deterministic: the pool follows the control sequence exactly.
+   */
+  private backfireInput(revolutionsPerMinute: number, throttle: number, isIgnitionCut: boolean): number {
+    const timeStepSeconds = 1 / this.sampleRate;
+    const loadNow = this.loadEnergy(throttle) * Math.min(1, revolutionsPerMinute / Math.max(1, this.profile.redlineRevolutionsPerMinute));
+    this.recentLoad = Math.max(this.recentLoad * Math.exp(-timeStepSeconds / 0.8), loadNow);
+    if (isIgnitionCut) {
+      this.exhaustFuelPool = Math.min(1, this.exhaustFuelPool + timeStepSeconds * BACKFIRE_POOL_RATE_PER_SECOND * loadNow);
+    } else if (throttle < 0.08 && revolutionsPerMinute > 0.4 * this.profile.redlineRevolutionsPerMinute) {
+      this.exhaustFuelPool = Math.min(1, this.exhaustFuelPool + timeStepSeconds * BACKFIRE_DECEL_POOL_RATE_PER_SECOND * this.recentLoad);
+    } else {
+      this.exhaustFuelPool *= Math.exp(-timeStepSeconds / BACKFIRE_POOL_DECAY_SECONDS);
+    }
+    this.popCooldownSeconds -= timeStepSeconds;
+    const cutJustEnded = this.wasIgnitionCut && !isIgnitionCut;
+    const liftedOff = this.previousThrottle > 0.5 && throttle < 0.08;
+    if (this.popCooldownSeconds <= 0 && this.exhaustFuelPool > BACKFIRE_TRIGGER_POOL && (cutJustEnded || liftedOff)) {
+      this.popLevel = Math.min(1, this.exhaustFuelPool * 1.3);
+      this.popAgeSeconds = 0;
+      this.exhaustFuelPool = 0;
+      this.popCooldownSeconds = BACKFIRE_COOLDOWN_SECONDS;
+    }
+    this.wasIgnitionCut = isIgnitionCut;
+    this.previousThrottle = throttle;
+    this.popAgeSeconds += timeStepSeconds;
+    if (this.popAgeSeconds > 0.08) {
+      this.popLevel = 0;
+      return 0;
+    }
+    const envelope = this.popLevel * (1 - Math.exp(-this.popAgeSeconds / BACKFIRE_ATTACK_SECONDS)) * Math.exp(-this.popAgeSeconds / BACKFIRE_DECAY_SECONDS);
+    return (envelope * BACKFIRE_GAIN * (this.random.nextFloat() * 2 - 1)) / Math.sqrt(this.channels.length);
   }
 
   private loadEnergy(throttle: number): number {
