@@ -19,7 +19,13 @@ import {
   type DriveInput,
   type DriveState,
 } from '../../model/play/drive-physics';
-import { TRACK_START, TRACK_WALLS } from '../../model/play/track';
+import {
+  CIRCUIT_SAMPLE_COUNT,
+  CIRCUIT_START,
+  CIRCUIT_WALLS,
+  circuitSampleDelta,
+  nearestCircuitSampleIndex,
+} from '../../model/play/circuit';
 import { clipTime, isLightOn, REST_POSE, sampleTrack, type VehiclePose } from '../../model/pose';
 import {
   CAMERA_PRESETS,
@@ -34,7 +40,8 @@ import { buildPartsGroup, disposeGroupGeometry, type PartsGroup } from '../adapt
 import { createEngineSoundPlayer } from '../audio/engine-sound-player';
 import { createMaterialFactory } from '../materials/material-factory';
 import { buildDynoScene, type DynoScene } from '../play/dyno-scene';
-import { buildTrackScene, type TrackScene } from '../play/track-scene';
+import { buildCircuitScene } from '../play/circuit-scene';
+import type { TrackScene } from '../play/track-scene';
 
 export interface CameraFocusTarget {
   readonly center: VectorTuple;
@@ -75,6 +82,12 @@ export interface DriveHudState {
   /** 0 = no grip used, 1 = at the friction limit; may exceed 1 while sliding (the drive model caps it at 4). */
   readonly gripUtilization: number | null;
   readonly slipping: boolean;
+  /** Current lap of the Pirulito circuit (1-based); 1 before the first crossing completes a lap. */
+  readonly lapNumber: number;
+  /** Duration of the lap just finished, in seconds; null until the first crossing. */
+  readonly lastLapSeconds: number | null;
+  /** Best completed lap of this run, in seconds; null until one lap is finished. */
+  readonly bestLapSeconds: number | null;
 }
 
 /** One frame of a dynamometer run: the driven wheels turn by `wheelAngleRadians` and the rollers run at `rollerSpeedKilometersPerHour`. */
@@ -355,7 +368,7 @@ function driveHudStateOf(state: DriveState, body: DriveBody, physics: AssetMetad
   const speedKilometersPerHour = Math.abs(signedSpeed) * KILOMETERS_PER_HOUR_PER_METER_PER_SECOND;
   const reversing = signedSpeed < REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND;
   if (!body.dynamics || !physics) {
-    return { speedKilometersPerHour, reversing, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false };
+    return { speedKilometersPerHour, reversing, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false, lapNumber: 1, lastLapSeconds: null, bestLapSeconds: null };
   }
   return {
     speedKilometersPerHour,
@@ -366,6 +379,9 @@ function driveHudStateOf(state: DriveState, body: DriveBody, physics: AssetMetad
     gearCount: physics.gearing.gearRatios.length,
     gripUtilization: state.gripUtilization,
     slipping: state.slipping,
+    lapNumber: 1,
+    lastLapSeconds: null,
+    bestLapSeconds: null,
   };
 }
 
@@ -551,7 +567,22 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   /** Camera following a clip that moves the vehicle: where the car was last frame and the view to give back. */
   let follow: { center: THREE.Vector3; heading: number; from: { position: THREE.Vector3; target: THREE.Vector3; zoom?: number }; userMoved: boolean } | null = null;
   /** Driving on the circuit; null in the studio. */
-  let play: { scene: TrackScene; state: DriveState; chase: ChaseState; tick: number; pending: number; wheelAngle: number; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
+  let play: {
+    scene: TrackScene;
+    state: DriveState;
+    chase: ChaseState;
+    tick: number;
+    pending: number;
+    wheelAngle: number;
+    from: { position: THREE.Vector3; target: THREE.Vector3 };
+    /** Lap tracking on the Pirulito circuit: accumulated centreline samples since the last start-line crossing. */
+    lapNumber: number;
+    previousSampleIndex: number;
+    accumulatedSamples: number;
+    lapStartedAtMs: number;
+    lastLapSeconds: number | null;
+    bestLapSeconds: number | null;
+  } | null = null;
   /** In the dynamometer room; null in the studio and on the circuit. `drivenWheels` are the wheel-spin pivots the playback turns. */
   let dyno: { scene: DynoScene; drivenWheels: ReadonlySet<string>; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
   let dynoFrame: DynoPlaybackFrame | null = null;
@@ -910,7 +941,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     play.pending += elapsed;
     play.tick = now;
     for (; play.pending >= PHYSICS_STEP; play.pending -= PHYSICS_STEP) {
-      play.state = stepDrive({ state: play.state, input: driveInput, body, walls: TRACK_WALLS });
+      play.state = stepDrive({ state: play.state, input: driveInput, body, walls: CIRCUIT_WALLS });
       play.wheelAngle += forwardSpeed(play.state) * PHYSICS_STEP;
     }
     // Cars on the arcade model have no engine speed to follow, so they stay silent.
@@ -952,6 +983,21 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     contactShadow.rotation.z = yaw;
     keyLight.position.copy(keyHome).add(current.root.position);
     keyLight.target.position.copy(current.root.position);
+    play.scene.followSun(x, z);
+    // Lap timing: accumulate centreline samples driven; a full loop of samples closes the lap at the
+    // start/finish line (sample 0). Reversing shrinks the accumulator but never below zero, so backing
+    // over the line cannot farm laps.
+    const currentSampleIndex = nearestCircuitSampleIndex(x, z);
+    play.accumulatedSamples = Math.max(0, play.accumulatedSamples + circuitSampleDelta(play.previousSampleIndex, currentSampleIndex, CIRCUIT_SAMPLE_COUNT));
+    play.previousSampleIndex = currentSampleIndex;
+    if (play.accumulatedSamples >= CIRCUIT_SAMPLE_COUNT) {
+      const completedLapSeconds = (now - play.lapStartedAtMs) / 1000;
+      play.lastLapSeconds = completedLapSeconds;
+      play.bestLapSeconds = play.bestLapSeconds === null ? completedLapSeconds : Math.min(play.bestLapSeconds, completedLapSeconds);
+      play.lapNumber += 1;
+      play.accumulatedSamples -= CIRCUIT_SAMPLE_COUNT;
+      play.lapStartedAtMs = now;
+    }
 
     const car: ChaseCar = { x, y: ground.heightMeters, z, heading, vx: play.state.vx, vz: play.state.vz };
     play.chase = updateChase(play.chase, car, look, Math.max(elapsed, 1e-3), settings.cameraFollowsHeading);
@@ -965,7 +1011,12 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     camera.fov = view.fov;
     camera.updateProjectionMatrix();
     camera.lookAt(controls.target);
-    onDriveHud(driveHudStateOf(play.state, body, lastAsset.metadata.physics));
+    onDriveHud({
+      ...driveHudStateOf(play.state, body, lastAsset.metadata.physics),
+      lapNumber: play.lapNumber,
+      lastLapSeconds: play.lastLapSeconds,
+      bestLapSeconds: play.bestLapSeconds,
+    });
     return true;
   };
 
@@ -1033,9 +1084,9 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     if (on) {
       stopFollow();
       applyProjection('perspective', true);
-      const track = buildTrackScene(maxAnisotropy);
+      const track = buildCircuitScene(maxAnisotropy);
       scene.add(track.group);
-      const state: DriveState = { ...TRACK_START, vx: 0, vz: 0, steer: 0, ...AT_REST_DRIVE_TELEMETRY };
+      const state: DriveState = { ...CIRCUIT_START, vx: 0, vz: 0, steer: 0, ...AT_REST_DRIVE_TELEMETRY };
       play = {
         scene: track,
         state,
@@ -1044,9 +1095,21 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
         pending: 0,
         wheelAngle: 0,
         from: { position: camera.position.clone(), target: controls.target.clone() },
+        lapNumber: 1,
+        previousSampleIndex: 0,
+        accumulatedSamples: 0,
+        lapStartedAtMs: performance.now(),
+        lastLapSeconds: null,
+        bestLapSeconds: null,
       };
       Object.assign(look, { yaw: 0, pitch: 0, dragging: false });
-      scene.background = new THREE.Color(0x9fc3e6);
+      // The studio key light follows the car with a few-metre shadow camera; in the city its crawling shadow
+      // map was the facade flicker, and the track scene's own sun (followSun) does the city's shadows. Dimmed
+      // while driving so sun + studio lights + environment do not blow out the facades (applyBackground on
+      // exit restores the preset intensity).
+      keyLight.castShadow = false;
+      keyLight.intensity = 0.55;
+      scene.background = new THREE.Color(0xc9d9e6);
     } else if (play) {
       engineSound.silence();
       scene.remove(play.scene.group);
@@ -1062,6 +1125,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       }
       contactShadow.position.copy(shadowHome);
       contactShadow.rotation.z = 0;
+      keyLight.castShadow = !isSoftwareGl;
       keyLight.position.copy(keyHome);
       keyLight.target.position.set(0, 0, 0);
       // Repaints the studio background and grid the circuit replaced.
@@ -1072,10 +1136,11 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     controls.enabled = !on;
     floor.visible = !on;
     grid.visible = !on && settings.showGrid;
-    camera.far = on ? 700 : 200;
+    camera.far = on ? 1600 : 200;
     camera.updateProjectionMatrix();
     const sky = (scene.background as THREE.Color).getHex();
-    scene.fog = new THREE.Fog(sky, on ? 110 : 14, on ? 360 : 38);
+    // Driving fog ends inside the backdrop ring, so the square's edge and the outer ground disc never show.
+    scene.fog = new THREE.Fog(sky, on ? 170 : 14, on ? 820 : 38);
     controls.update();
     if (!on) applyProjection(settings.cameraProjection, false);
     emitAzimuth();

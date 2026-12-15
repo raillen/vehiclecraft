@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createStudioAgent, type PhysicsDescription, type PhysicsDynoResult } from '../src/agent/commands';
-import { classifyGrip, describeDriveHud, describeGear, redlineBarOf } from '../src/ui/drive-hud';
+import { classifyGrip, describeDriveHud, describeGear, formatLapTime, redlineBarOf } from '../src/ui/drive-hud';
 import { describeDeltaLine, describeRunCards, frameAt, interpolateCurve, lineFrameAt, pullFrameAt } from '../src/ui/dyno-room';
 import { buildSheetRows, describeDifference, headlineNumbersOf, tallyProvenance } from '../src/ui/tech-sheet';
 
@@ -147,13 +147,16 @@ describe('Dirigir HUD helpers', () => {
   });
 
   it('summarises the panel in pt-BR without colour words', () => {
-    const summary = describeDriveHud({ speedKilometersPerHour: 87.4, reversing: false, revolutionsPerMinute: 4200, redlineRevolutionsPerMinute: 6500, gearIndex: 2, gearCount: 6, gripUtilization: 0.75, slipping: false });
-    assert.equal(summary, 'Painel de direção: velocidade 87 quilômetros por hora; marcha 3 de 6; 4.200 rotações por minuto; aderência perto do limite.');
-    const reverseSummary = describeDriveHud({ speedKilometersPerHour: 12, reversing: true, revolutionsPerMinute: 2100, redlineRevolutionsPerMinute: 6500, gearIndex: 0, gearCount: 6, gripUtilization: 0.2, slipping: false });
-    assert.equal(reverseSummary, 'Painel de direção: velocidade 12 quilômetros por hora; marcha à ré; 2.100 rotações por minuto; aderência firme.');
+    const summary = describeDriveHud({ speedKilometersPerHour: 87.4, reversing: false, revolutionsPerMinute: 4200, redlineRevolutionsPerMinute: 6500, gearIndex: 2, gearCount: 6, gripUtilization: 0.75, slipping: false, lapNumber: 3, lastLapSeconds: 84.2, bestLapSeconds: 83.4 });
+    assert.equal(summary, 'Painel de direção: velocidade 87 quilômetros por hora; volta 3; melhor volta 1:23,4; marcha 3 de 6; 4.200 rotações por minuto; aderência perto do limite.');
+    const reverseSummary = describeDriveHud({ speedKilometersPerHour: 12, reversing: true, revolutionsPerMinute: 2100, redlineRevolutionsPerMinute: 6500, gearIndex: 0, gearCount: 6, gripUtilization: 0.2, slipping: false, lapNumber: 1, lastLapSeconds: null, bestLapSeconds: null });
+    assert.equal(reverseSummary, 'Painel de direção: velocidade 12 quilômetros por hora; volta 1; marcha à ré; 2.100 rotações por minuto; aderência firme.');
     assert.equal(
-      describeDriveHud({ speedKilometersPerHour: 0, reversing: false, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false }),
-      'Painel de direção: velocidade 0 quilômetros por hora.',
+      describeDriveHud({ speedKilometersPerHour: 0, reversing: false, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false, lapNumber: 1, lastLapSeconds: null, bestLapSeconds: null }),
+      'Painel de direção: velocidade 0 quilômetros por hora; volta 1.',
     );
+    assert.equal(formatLapTime(9.96), '0:09,9');
+    assert.equal(formatLapTime(125), '2:05,0');
+    assert.equal(formatLapTime(null), '—');
   });
 });

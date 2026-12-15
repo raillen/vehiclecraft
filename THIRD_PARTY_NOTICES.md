@@ -60,12 +60,27 @@ SOFTWARE.
 
 Trechos copiados ou adaptados do PropCraft (PRNG, mesh-math, registro de comandos, diagnósticos, quantizador PS1, validação, randomizador, assembly e escritor GLB) e skills do PolyCraft pertencem ao mesmo autor; o PropCraft declara licença MIT no `package.json`.
 
-Assets de cenário da pista gerados em 13/12/2026 pelos geradores procedurais dos projetos irmãos, a pedido do mantenedor (autor dos três projetos; FloraGen e PolyCraft não registram licença nos repositórios), exportados como GLB 2.0 com mapas PBR (cor, normal e ORM) em `public/trackside/`:
-- **FloraGen** (`flora-tree-oak.glb`, `flora-tree-jatoba.glb`, `flora-tree-cypress.glb`, `flora-tree-pine.glb`, `flora-tree-araucaria.glb`, `flora-tree-palm.glb`, `flora-shrub-round.glb`, `flora-shrub-hedge.glb`, `flora-grass-meadow.glb`, `flora-grass-pampas.glb`, `flora-wild-fern.glb`) com mapas PBR de casca, folhagem e flora gerados pelo `pbr-engine` / `prop-pbr` do FloraGen;
-- **PropCraft** (MIT: `prop-street-light.glb`, `prop-floodlight.glb`, `prop-barrel-red.glb`, `prop-barrel-blue.glb`, `prop-barrel-yellow.glb`, `prop-bench.glb`, `prop-bin.glb`, `prop-crate-wood.glb`, `prop-crate-tote.glb`) com mapas PBR assados na CPU pelo baker de materiais do VehicleCraft;
-- **PolyCraft** (`paddock.glb`, `tower.glb`, `hospitality.glb`, `media-center.glb`) com texturas PBR derivadas dos pacotes `src/assets/realistic/` do PolyCraft (reduzidas para 128 px).
+## Dados geográficos do modo Dirigir (ADR-26)
 
-Os geradores em si não foram copiados — só as saídas geradas.
+Baixados em 14/12/2026 por `scripts/fetch-bh-streets.ts` para `docs/research/pista-bh/`. Deles derivam `src/model/play/track-layout.ts` e `src/model/play/track-buildings.ts`.
+
+- **BHMap — Prefeitura de Belo Horizonte / Prodabel** (WFS `https://bhmap.pbh.gov.br/v2/api/idebhgeo/wfs`), camadas:
+  - `MEIO_FIO_QUADRA`, `QUADRA_CTM` e `CANTEIRO_CENTRAL`;
+  - `EDIFICACAO`, com as alturas estimadas por LiDAR;
+  - `CURVA_NIVEL_SEGMENTADA_1M`;
+  - `POSTE` e `SINALIZACAO_SEMAFORICA`.
+
+  Licença: Creative Commons Atribuição (CC-BY), segundo o portal de dados abertos da PBH, **a confirmar** (o portal estava fora do ar na consulta). Atribuição: "Fonte: BHMap — Prefeitura de Belo Horizonte / Prodabel".
+- **OpenStreetMap:** © colaboradores do OpenStreetMap, Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright. Dele se usam o sentido único da Av. Afonso Pena, na escolha da largada, e os eixos de vias com 2+ faixas para os dashes de faixa (ADR-26).
+
+## GLBs e imagens do modo Dirigir (ADR-26)
+
+GLBs gerados pelos projetos irmãos do mesmo autor e restaurados para `public/trackside/` no adendo de 14/12/2026 (exportados como GLB 2.0 com mapas PBR):
+
+- **PropCraft** (MIT): `prop-street-light.glb`.
+- **FloraGen** (sem licença registrada no repositório; mesmo autor): pacotes multi-LOD `ipe/flora-tree-ipe-amarelo-lod{0,1,2}.glb` e `jacaranda/flora-tree-jacaranda-lod{0,1,2}.glb` (estilo `faceted` PBR, gerados em 14/12/2026 pelo exportador multi-LOD do FloraGen; manifesto e receita de cada espécie acompanham os GLBs). Os GLBs cartoon-cozy anteriores (`flora-tree-jatoba.glb`, `flora-tree-oak.glb`) foram removidos.
+
+Doze texturas de fachada geradas por IA em `public/facades/` (14/12/2026), a pedido do mantenedor, no Google Flow (Nano Banana 3) pela conta dele, só por texto e sem integração ao jogo ainda; prompts, limitações e a nota sobre os termos da ferramenta estão no `README.md` do diretório.
 
 ## Dependências npm (runtime)
 

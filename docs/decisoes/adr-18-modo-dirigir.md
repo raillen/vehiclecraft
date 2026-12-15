@@ -41,3 +41,7 @@ O mantenedor pediu um modo "play": dirigir com WASD e setas (S freia), freio de 
 - **Texturas PBR completas na CPU (`src/core/materials/track-textures.ts`):** 6 superfícies (`asphalt`, `grass`, `gravel`, `curb`, `concrete`, `bump`), cada uma produzindo `color` (sRGB), `normal` (espaço tangente OpenGL +Y), `height` (mapa de altura linear para deslocamento) e `occlusionRoughnessMetalness` (R = oclusão ambiente por cavidade, G = rugosidade, B = metalicidade), todas determinísticas e sem costura em U e V.
 - **Zebras e muros:** curvas ganham faixas de zebra pintadas (`curb`, 1,2 m de largura correspondente ao `surfaceAt`), linhas de borda e grade de largada; barreiras usam concreto com normal, AO e rugosidade em tons alternados de concreto para destacar as zebras.
 - **Cenário dos projetos irmãos (`public/trackside/*.glb` + `src/rendering/play/track-scenery.ts`):** 24 GLBs com mapas PBR embutidos (11 do FloraGen, 9 do PropCraft, 4 do PolyCraft), instanciados via `THREE.InstancedMesh` em torno de todo o circuito sem invadir asfalto, cascalho ou edificações.
+
+## Adendo — a pista virou o centro de Belo Horizonte (14/12/2026)
+
+O circuito, as barreiras, as zebras, a grade de largada e o cenário GLB de autódromo saíram. O carro agora roda nas ruas abertas de um quadrado de 700 m em volta da Praça Sete, com dados do BHMap: veja o [ADR-26](adr-26-ruas-abertas-bh.md). A física, as lombadas como dado e a câmera deste ADR continuam.

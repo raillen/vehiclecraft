@@ -1,63 +1,89 @@
-// The play circuit (ADR-18): grass, asphalt, gravel shoulders, painted racing curbs, concrete barriers,
-// speed bumps, start grid and textured trackside scenery (FloraGen, PropCraft, PolyCraft).
-// Ground and wall PBR maps (albedo, normal, height, ORM) are generated on the CPU in track-textures.ts (ADR-02).
+// The play city (ADR-18, ADR-26): downtown Belo Horizonte around Praça Sete on its terrain. The terrain itself is
+// the asphalt; every block is a raised sidewalk cap inside its curb, every median a raised grass cap, and the
+// buildings stand on top. Ground and wall PBR maps are generated on the CPU in track-textures.ts (ADR-02).
+// Since ADR-27 the Dirigir mode drives the Pirulito circuit instead (circuit-scene.ts); this builder is retained
+// for the rollback path recorded there and is expected to be removed once the circuit is approved on real GPU.
 import * as THREE from 'three';
 import { bakeTrackTexture, type TrackTextureKind } from '../../core/materials/track-textures';
-import { BARRIER_THICKNESS, BUMP_LENGTH, groundHeight } from '../../model/play/drive-physics';
-import {
-  TRACK_BUMPS,
-  TRACK_GRAVEL_INNER,
-  TRACK_GRAVEL_OUTER,
-  TRACK_INFIELD,
-  TRACK_OUTER,
-  TRACK_START,
-  TRACK_WALLS,
-  type TrackPoint,
-} from '../../model/play/track';
-import { populateTrackScenery } from './track-scenery';
+import { BUMP_LENGTH, groundHeight } from '../../model/play/drive-physics';
+import { TRACK_BUMPS, TRACK_CURBS, TRACK_LANE_MARKINGS, TRACK_MEDIANS, TRACK_START, TRACK_STREET_BARRIERS, TRACK_TERRAIN, type TrackPoint } from '../../model/play/track';
+import { TRACK_BUILDINGS } from '../../model/play/track-buildings';
+import { buildStreetBuildingsGeometry } from './street-buildings';
+import { populateStreetScenery } from './street-scenery';
 
-const BARRIER_HEIGHT = 0.7;
-/** Barrier blocks alternate red and white about every this many meters. */
-const BLOCK_LENGTH = 2.5;
-const CHECKER = 1.3;
-const CURB_WIDTH_METERS = 1.2;
-const EDGE_LINE_WIDTH_METERS = 0.22;
-/** Minimum centerline corner turn angle (radians) per sample that warrants a painted apex curb. */
-const CURB_TURN_THRESHOLD_RADIANS = 0.036;
-const CURB_PADDING_SAMPLES = 2;
-const GROUND_SIZE_METERS = 520;
-const GROUND_SEGMENTS = 64;
-const GRAVEL_CROSS_SEGMENTS = 4;
+/** Asphalt, sidewalk and grass texture tile length (meters). */
+const GROUND_TILE_METERS = 3.5;
+/** The street mesh samples the ground this often, so it follows the bilinear physics ground closely. */
+const STREET_GRID_METERS = 2;
+/**
+ * The street mesh is linear per triangle and the physics ground bilinear per terrain cell: sinking it a little keeps
+ * the wheels from dipping into it between samples.
+ */
+const STREET_SINK_METERS = 0.02;
+/** Curb face: sidewalks and medians stand this much above the street. */
+const CURB_HEIGHT_METERS = 0.15;
+/** Grass sits a hair above a sidewalk it might overlap, so the two never fight for the same pixels. */
+const MEDIAN_EXTRA_RAISE_METERS = 0.005;
+/** Cap triangles are split until no edge is longer than this, so the cap follows the terrain. */
+const CAP_MAX_EDGE_METERS = 4;
 const TEXTURE_SIZE = 256;
 /** Segments of a speed bump profile. */
 const BUMP_SEGMENTS = 14;
+/** Painted lane dashes: width and how far above the street mesh they float. */
+const LANE_MARKING_WIDTH_METERS = 0.15;
+const LANE_MARKING_RAISE_METERS = 0.015;
+/** Street barriers (ADR-26 addendum): sawhorse boards and cones closing every street that leaves the square. */
+const BARRIER_BOARD_LENGTH_METERS = 3.6;
+const BARRIER_BOARD_CENTER_METERS = 0.95;
+const BARRIER_BOARD_SPACING_METERS = 4;
+const BARRIER_LEG_TILT_RADIANS = 0.32;
+const BARRIER_CONE_SPACING_METERS = 2;
+const BARRIER_CONE_HEIGHT_METERS = 0.52;
+/** City sun: direction toward the sun, shadow camera follows the car snapped to this grid (see followSun). */
+const SUN_DIRECTION_TO_SUN = new THREE.Vector3(0.45, 0.8, 0.3).normalize();
+const SUN_SNAP_METERS = 4;
+const SUN_DISTANCE_METERS = 220;
+const SUN_SHADOW_HALF_SIDE_METERS = 110;
+const SUN_SHADOW_MAP_SIZE = 2048;
+/** Sky dome radius; the driving camera far plane is 1600 m. */
+const SKY_RADIUS_METERS = 1100;
+const SKY_HORIZON_COLOR = 0xc9d9e6;
+const SKY_ZENITH_COLOR = 0x6ea3d8;
+/** Backdrop ring outside the square so the edge of the city reads as more city, not the end of the world. */
+const BACKDROP_RING_MIN_OFFSET_METERS = 395;
+const BACKDROP_RING_MAX_OFFSET_METERS = 465;
+const BACKDROP_SPACING_METERS = 30;
+const BACKDROP_MIN_HEIGHT_METERS = 18;
+const BACKDROP_MAX_HEIGHT_METERS = 65;
+/** Flat ground far below the terrain, only ever seen past the terrain edge behind the backdrop ring. */
+const OUTER_GROUND_RADIUS_METERS = 1500;
+const OUTER_GROUND_Y_METERS = -18.5;
+const BACKDROP_TINTS: readonly number[] = [0x8a857c, 0x7a7d80, 0x8f8678, 0x6e7884, 0x9a9082, 0x84766a];
 
 export interface TrackScene {
   readonly group: THREE.Group;
+  /**
+   * Moves the city sun so its shadow camera covers the ground around (carX, carZ), snapped to a coarse grid:
+   * the shadow texels stay put in the world between snaps instead of swimming with the car.
+   */
+  followSun(carX: number, carZ: number): void;
   dispose(): void;
 }
 
 interface TexturedMaterialOptions {
   readonly normalScale: number;
   readonly aoMapIntensity: number;
-  readonly displacementScale?: number;
-  readonly displacementBias?: number;
   readonly tint?: number;
   readonly side?: THREE.Side;
+  readonly vertexColors?: boolean;
 }
 
-function createDataTexture(
-  data: Uint8Array<ArrayBuffer>,
-  size: number,
-  colorSpace: THREE.ColorSpace,
-  repeatX: number,
-  repeatY: number,
-  maxAnisotropy: number,
-): THREE.DataTexture {
+type Triangle = readonly [TrackPoint, TrackPoint, TrackPoint];
+
+function createDataTexture(data: Uint8Array<ArrayBuffer>, size: number, colorSpace: THREE.ColorSpace, maxAnisotropy: number): THREE.DataTexture {
   const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   texture.colorSpace = colorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(repeatX, repeatY);
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
@@ -66,141 +92,231 @@ function createDataTexture(
   return texture;
 }
 
-/** Builds a subdivided ribbon strip between two closed rings (`outerRing` and `innerRing` with matched indexing). */
-function buildSubdividedRingStrip(
-  innerRing: readonly TrackPoint[],
-  outerRing: readonly TrackPoint[],
-  crossSegments: number,
-  uvWidthScale = 1,
-): THREE.BufferGeometry {
+/** The street: a fine grid over the whole terrain, on the physics ground, UVs in world meters. */
+function buildStreetGeometry(): THREE.BufferGeometry {
+  const { originX, originZ, stepX, stepZ, columns, rows } = TRACK_TERRAIN;
+  const [width, depth] = [stepX * (columns - 1), stepZ * (rows - 1)];
+  const geometry = new THREE.PlaneGeometry(width, depth, Math.round(width / STREET_GRID_METERS), Math.round(depth / STREET_GRID_METERS))
+    .rotateX(-Math.PI / 2)
+    .translate(originX + width / 2, 0, originZ + depth / 2);
+  const position = geometry.getAttribute('position');
+  const uv = geometry.getAttribute('uv');
+  for (let index = 0; index < position.count; index += 1) {
+    const [x, z] = [position.getX(index), position.getZ(index)];
+    position.setY(index, groundHeight(x, z) - STREET_SINK_METERS);
+    uv.setXY(index, x / GROUND_TILE_METERS, z / GROUND_TILE_METERS);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** Splits a triangle at the middle of its longest edge until every edge is short enough to follow the terrain. */
+function splitTriangle(triangle: Triangle, maxEdge: number, output: Triangle[]): void {
+  const [a, b, c] = triangle;
+  const lengths = [Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1]), Math.hypot(a[0] - c[0], a[1] - c[1])];
+  const longest = lengths.indexOf(Math.max(...lengths));
+  if ((lengths[longest] ?? 0) <= maxEdge) {
+    output.push(triangle);
+    return;
+  }
+  // Rotate so the longest edge is p→q, then cut it at its middle.
+  const [p, q, r] = longest === 0 ? [a, b, c] : longest === 1 ? [b, c, a] : [c, a, b];
+  const middle: TrackPoint = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  splitTriangle([p, middle, r], maxEdge, output);
+  splitTriangle([middle, q, r], maxEdge, output);
+}
+
+function triangleOf(ring: readonly TrackPoint[], indices: readonly number[]): Triangle {
+  return [ring[indices[0] ?? 0] as TrackPoint, ring[indices[1] ?? 0] as TrackPoint, ring[indices[2] ?? 0] as TrackPoint];
+}
+
+/**
+ * Flat caps over closed rings (sidewalk blocks, medians), draped on the ground `raise` above it.
+ * shortcut: splitting each triangle on its own leaves T-junctions where neighbours split differently; the gaps are
+ * millimetres on this smooth terrain. Weld shared edges if cracks ever show.
+ */
+function buildCapGeometry(rings: readonly (readonly TrackPoint[])[], raise: number): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
-  const indices: number[] = [];
-  const columns = crossSegments + 1;
-  let arcLength = 0;
-
-  for (let i = 0; i <= innerRing.length; i += 1) {
-    const index = i % innerRing.length;
-    const [ix, iz] = innerRing[index] as TrackPoint;
-    const [ox, oz] = outerRing[index] as TrackPoint;
-    if (i > 0) {
-      const [px, pz] = innerRing[(i - 1) % innerRing.length] as TrackPoint;
-      arcLength += Math.hypot(ix - px, iz - pz);
-    }
-    for (let step = 0; step <= crossSegments; step += 1) {
-      const t = step / crossSegments;
-      positions.push(ix + (ox - ix) * t, 0, iz + (oz - iz) * t);
-      uvs.push(arcLength / 3.5, t * uvWidthScale);
-    }
-    if (i > 0) {
-      const prevBase = (i - 1) * columns;
-      const currBase = i * columns;
-      for (let step = 0; step < crossSegments; step += 1) {
-        const a = prevBase + step;
-        const b = prevBase + step + 1;
-        const c = currBase + step;
-        const d = currBase + step + 1;
-        indices.push(a, b, c, b, d, c);
+  for (const ring of rings) {
+    const contour = ring.map(([x, z]) => new THREE.Vector2(x, z));
+    for (const indices of THREE.ShapeUtils.triangulateShape(contour, [])) {
+      const pieces: Triangle[] = [];
+      splitTriangle(triangleOf(ring, indices), CAP_MAX_EDGE_METERS, pieces);
+      for (const [a, b, c] of pieces) {
+        // The cap faces up when (b - a) × (c - a) has a positive Y, i.e. a negative X/Z cross product.
+        const facesUp = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0;
+        for (const [x, z] of facesUp ? [a, b, c] : [a, c, b]) {
+          positions.push(x, groundHeight(x, z) + raise, z);
+          uvs.push(x / GROUND_TILE_METERS, z / GROUND_TILE_METERS);
+        }
       }
     }
   }
-
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
 }
 
-/** Identifies ring indices belonging to corners so painted racing curbs hug curves and apexes. */
-function detectCornerMask(ring: readonly TrackPoint[]): boolean[] {
-  const wrap = (i: number): number => ((i % ring.length) + ring.length) % ring.length;
-  const raw = ring.map((point, index) => {
-    const prev = ring[wrap(index - 1)] as TrackPoint;
-    const next = ring[wrap(index + 1)] as TrackPoint;
-    const a1 = Math.atan2(point[1] - prev[1], point[0] - prev[0]);
-    const a2 = Math.atan2(next[1] - point[1], next[0] - point[0]);
-    const turn = Math.abs(Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1)));
-    return turn >= CURB_TURN_THRESHOLD_RADIANS;
-  });
-  return raw.map((_, index) => {
-    for (let offset = -CURB_PADDING_SAMPLES; offset <= CURB_PADDING_SAMPLES; offset += 1) {
-      if (raw[wrap(index + offset)]) return true;
-    }
-    return false;
-  });
+/** The vertical curb faces along every ring, from below the street up to the cap; UVs run along the curb. */
+function buildCurbFaceGeometry(rings: readonly (readonly TrackPoint[])[], raise: number): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const faceHeight = raise + STREET_SINK_METERS;
+  for (const ring of rings) {
+    let along = 0;
+    ring.forEach(([ax, az], index) => {
+      const [bx, bz] = ring[(index + 1) % ring.length] as TrackPoint;
+      const length = Math.hypot(bx - ax, bz - az);
+      const [bottomA, bottomB] = [groundHeight(ax, az) - STREET_SINK_METERS, groundHeight(bx, bz) - STREET_SINK_METERS];
+      const [u0, u1, v] = [along / GROUND_TILE_METERS, (along + length) / GROUND_TILE_METERS, faceHeight / GROUND_TILE_METERS];
+      // Same winding as the building walls: faces point out of a counter-clockwise ring.
+      positions.push(bx, bottomB, bz, ax, bottomA, az, ax, bottomA + faceHeight, az);
+      positions.push(bx, bottomB, bz, ax, bottomA + faceHeight, az, bx, bottomB + faceHeight, bz);
+      uvs.push(u1, 0, u0, 0, u0, v, u1, 0, u0, v, u1, v);
+      along += length;
+    });
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
-/** Builds a flat ribbon strip displaced inward (toward asphalt) along a boundary ring for painted curbs or edge lines. */
-function buildInwardEdgeRibbon(
-  edgeRing: readonly TrackPoint[],
-  companionRing: readonly TrackPoint[],
-  widthMeters: number,
-  includeSegment?: readonly boolean[],
-): THREE.BufferGeometry {
+/** Painted centreline dashes [x, z, endX, endZ], each a ground-hugging quad with UVs in world metres. */
+function buildLaneMarkingGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  let vertexBase = 0;
-  let arcLength = 0;
-
-  for (let i = 0; i < edgeRing.length; i += 1) {
-    const nextIdx = (i + 1) % edgeRing.length;
-    const [ax, az] = edgeRing[i] as TrackPoint;
-    const [bx, bz] = edgeRing[nextIdx] as TrackPoint;
-    const segLen = Math.hypot(bx - ax, bz - az);
-    const active = includeSegment ? Boolean(includeSegment[i] || includeSegment[nextIdx]) : true;
-    if (active) {
-      const [cax, caz] = companionRing[i] as TrackPoint;
-      const [cbx, cbz] = companionRing[nextIdx] as TrackPoint;
-      const lenA = Math.hypot(cax - ax, caz - az) || 1;
-      const lenB = Math.hypot(cbx - bx, cbz - bz) || 1;
-      const inAx = ax + ((cax - ax) / lenA) * widthMeters;
-      const inAz = az + ((caz - az) / lenA) * widthMeters;
-      const inBx = bx + ((cbx - bx) / lenB) * widthMeters;
-      const inBz = bz + ((cbz - bz) / lenB) * widthMeters;
-
-      const u0 = arcLength / 2.2;
-      const u1 = (arcLength + segLen) / 2.2;
-      positions.push(ax, 0, az, inAx, 0, inAz, bx, 0, bz, inBx, 0, inBz);
-      uvs.push(u0, 1, u0, 0, u1, 1, u1, 0);
-      indices.push(vertexBase, vertexBase + 1, vertexBase + 2, vertexBase + 1, vertexBase + 3, vertexBase + 2);
-      vertexBase += 4;
+  for (const [ax, az, bx, bz] of TRACK_LANE_MARKINGS) {
+    const length = Math.hypot(bx - ax, bz - az);
+    if (length === 0) continue;
+    const [normalX, normalZ] = [(-(bz - az) / length) * (LANE_MARKING_WIDTH_METERS / 2), ((bx - ax) / length) * (LANE_MARKING_WIDTH_METERS / 2)];
+    const baseIndex = positions.length / 3;
+    for (const [x, z] of [
+      [ax - normalX, az - normalZ],
+      [ax + normalX, az + normalZ],
+      [bx + normalX, bz + normalZ],
+      [bx - normalX, bz - normalZ],
+    ] as const) {
+      positions.push(x, groundHeight(x, z) + LANE_MARKING_RAISE_METERS, z);
+      uvs.push(x / GROUND_TILE_METERS, z / GROUND_TILE_METERS);
     }
-    arcLength += segLen;
+    indices.push(baseIndex, baseIndex + 1, baseIndex + 2, baseIndex, baseIndex + 2, baseIndex + 3);
   }
-
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
+}
+
+/** Diagonal orange/white stripes for the barrier boards, painted on a small canvas. */
+function createBarrierStripeTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 32;
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+  context.fillStyle = '#e86a17';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = '#f2efe6';
+  for (let x = -canvas.height; x < canvas.width; x += 64) {
+    context.beginPath();
+    context.moveTo(x, canvas.height);
+    context.lineTo(x + 32, canvas.height);
+    context.lineTo(x + 32 + canvas.height, 0);
+    context.lineTo(x + canvas.height, 0);
+    context.closePath();
+    context.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.anisotropy = maxAnisotropy;
+  return texture;
+}
+
+/** Plaster, brick and glass seen from far away: matte, with no metal. */
+const FACADE_ROUGHNESS = 0.9;
+
+/**
+ * The outdoor sun and sky shared by the street city and the Pirulito circuit: a directional light whose
+ * shadow camera follows a point on a snapped grid (so the texels stay put in the world between snaps), plus a
+ * gradient sky dome with a sun glow. Returns the follow callback for the light.
+ */
+export function addSunAndSky(group: THREE.Group, disposables: { dispose(): void }[], initialX: number, initialZ: number): (carX: number, carZ: number) => void {
+  const sun = new THREE.DirectionalLight(0xfff1d8, 1.3);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(SUN_SHADOW_MAP_SIZE, SUN_SHADOW_MAP_SIZE);
+  sun.shadow.camera.left = -SUN_SHADOW_HALF_SIDE_METERS;
+  sun.shadow.camera.right = SUN_SHADOW_HALF_SIDE_METERS;
+  sun.shadow.camera.top = SUN_SHADOW_HALF_SIDE_METERS;
+  sun.shadow.camera.bottom = -SUN_SHADOW_HALF_SIDE_METERS;
+  sun.shadow.camera.near = 30;
+  sun.shadow.camera.far = 500;
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = 0.25;
+  group.add(sun, sun.target);
+  const followSun = (carX: number, carZ: number): void => {
+    const targetX = Math.round(carX / SUN_SNAP_METERS) * SUN_SNAP_METERS;
+    const targetZ = Math.round(carZ / SUN_SNAP_METERS) * SUN_SNAP_METERS;
+    sun.position.set(
+      targetX + SUN_DIRECTION_TO_SUN.x * SUN_DISTANCE_METERS,
+      SUN_DIRECTION_TO_SUN.y * SUN_DISTANCE_METERS,
+      targetZ + SUN_DIRECTION_TO_SUN.z * SUN_DISTANCE_METERS,
+    );
+    sun.target.position.set(targetX, 0, targetZ);
+    sun.target.updateMatrixWorld();
+  };
+  followSun(initialX, initialZ);
+
+  const skyMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      horizonColor: { value: new THREE.Color(SKY_HORIZON_COLOR) },
+      zenithColor: { value: new THREE.Color(SKY_ZENITH_COLOR) },
+      sunDirection: { value: SUN_DIRECTION_TO_SUN },
+      sunColor: { value: new THREE.Color(0xfff1d8) },
+    },
+    vertexShader: 'varying vec3 direction; void main() { direction = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: [
+      'uniform vec3 horizonColor;',
+      'uniform vec3 zenithColor;',
+      'uniform vec3 sunDirection;',
+      'uniform vec3 sunColor;',
+      'varying vec3 direction;',
+      'void main() {',
+      '  float heightMix = pow(max(direction.y, 0.0), 0.55);',
+      '  vec3 color = mix(horizonColor, zenithColor, heightMix);',
+      '  float sunAmount = max(dot(direction, sunDirection), 0.0);',
+      '  color += sunColor * (pow(sunAmount, 220.0) * 1.4 + pow(sunAmount, 6.0) * 0.12);',
+      '  gl_FragColor = vec4(color, 1.0);',
+      '}',
+    ].join('\n'),
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(SKY_RADIUS_METERS, 32, 15), skyMaterial);
+  skyDome.renderOrder = -10;
+  skyDome.frustumCulled = false;
+  disposables.push(skyDome.geometry, skyMaterial);
+  group.add(skyDome);
+  return followSun;
 }
 
 export function buildTrackScene(maxAnisotropy = 1): TrackScene {
   const group = new THREE.Group();
   const disposables: { dispose(): void }[] = [];
 
-  const flatMaterial = (color: number, roughness = 0.95): THREE.MeshStandardMaterial => {
-    const created = new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 });
-    disposables.push(created);
-    return created;
-  };
-
-  const createTrackPbrMaterial = (
-    kind: TrackTextureKind,
-    repeatX: number,
-    repeatY: number,
-    options: TexturedMaterialOptions,
-  ): THREE.MeshStandardMaterial => {
+  const createTrackPbrMaterial = (kind: TrackTextureKind, options: TexturedMaterialOptions): THREE.MeshStandardMaterial => {
     const baked = bakeTrackTexture(kind, TEXTURE_SIZE, 41);
-    const map = createDataTexture(baked.color, baked.size, THREE.SRGBColorSpace, repeatX, repeatY, maxAnisotropy);
-    const normalMap = createDataTexture(baked.normal, baked.size, THREE.NoColorSpace, repeatX, repeatY, maxAnisotropy);
-    const ormMap = createDataTexture(baked.occlusionRoughnessMetalness, baked.size, THREE.NoColorSpace, repeatX, repeatY, maxAnisotropy);
-    disposables.push(map, normalMap, ormMap);
-
+    const map = createDataTexture(baked.color, baked.size, THREE.SRGBColorSpace, maxAnisotropy);
+    const normalMap = createDataTexture(baked.normal, baked.size, THREE.NoColorSpace, maxAnisotropy);
+    const ormMap = createDataTexture(baked.occlusionRoughnessMetalness, baked.size, THREE.NoColorSpace, maxAnisotropy);
     const material = new THREE.MeshStandardMaterial({
       color: options.tint ?? 0xffffff,
       map,
@@ -213,83 +329,35 @@ export function buildTrackScene(maxAnisotropy = 1): TrackScene {
       roughness: 1,
       metalness: 1,
       side: options.side ?? THREE.FrontSide,
+      vertexColors: options.vertexColors ?? false,
     });
-
-    if (options.displacementScale && options.displacementScale > 0) {
-      const heightMap = createDataTexture(baked.height, baked.size, THREE.NoColorSpace, repeatX, repeatY, maxAnisotropy);
-      disposables.push(heightMap);
-      material.displacementMap = heightMap;
-      material.displacementScale = options.displacementScale;
-      material.displacementBias = options.displacementBias ?? 0;
-    }
-
-    disposables.push(material);
+    disposables.push(map, normalMap, ormMap, material);
     return material;
   };
 
-  const add = <T extends THREE.Mesh>(mesh: T, y: number): T => {
-    disposables.push(mesh.geometry);
-    mesh.position.y += y;
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh => {
+    const mesh = new THREE.Mesh(geometry, material);
+    disposables.push(geometry);
     mesh.receiveShadow = true;
     group.add(mesh);
     return mesh;
   };
-  const flat = (geometry: THREE.BufferGeometry): THREE.BufferGeometry => geometry.rotateX(-Math.PI / 2);
 
-  // 1. Grass terrain with subdivided ground plane for height displacement and AO.
-  const grassRepeat = GROUND_SIZE_METERS / 4;
-  add(
-    new THREE.Mesh(
-      flat(new THREE.PlaneGeometry(GROUND_SIZE_METERS, GROUND_SIZE_METERS, GROUND_SEGMENTS, GROUND_SEGMENTS)),
-      createTrackPbrMaterial('grass', grassRepeat, grassRepeat, {
-        normalScale: 1.0,
-        aoMapIntensity: 0.85,
-        displacementScale: 0.05,
-        displacementBias: -0.03,
-      }),
-    ),
-    -0.035,
-  );
+  // 1. The street: the terrain itself, all asphalt.
+  add(buildStreetGeometry(), createTrackPbrMaterial('asphalt', { normalScale: 0.9, aoMapIntensity: 0.82 }));
 
-  // 2. Gravel runoff bands around both asphalt edges using dedicated gravel PBR textures and height displacement.
-  const gravelMaterial = createTrackPbrMaterial('gravel', 1, 1, {
-    normalScale: 1.25,
-    aoMapIntensity: 0.9,
-    displacementScale: 0.025,
-    displacementBias: -0.015,
-    side: THREE.DoubleSide,
-  });
-  add(new THREE.Mesh(buildSubdividedRingStrip(TRACK_OUTER, TRACK_GRAVEL_OUTER, GRAVEL_CROSS_SEGMENTS), gravelMaterial), -0.014);
-  add(new THREE.Mesh(buildSubdividedRingStrip(TRACK_GRAVEL_INNER, TRACK_INFIELD, GRAVEL_CROSS_SEGMENTS), gravelMaterial), -0.014);
+  // 2. Raised sidewalks: one cap per block inside its curb, with the curb face around it.
+  const sidewalkMaterial = createTrackPbrMaterial('concrete', { normalScale: 0.9, aoMapIntensity: 0.85, tint: 0xd8d3c8, side: THREE.DoubleSide });
+  add(buildCapGeometry(TRACK_CURBS, CURB_HEIGHT_METERS), sidewalkMaterial);
+  add(buildCurbFaceGeometry(TRACK_CURBS, CURB_HEIGHT_METERS), sidewalkMaterial);
 
-  // 3. Asphalt road loop (UVs in meters: one tile every 3.5 m).
-  const ring2D = (points: readonly TrackPoint[]): THREE.Vector2[] => points.map(([x, z]) => new THREE.Vector2(x, -z));
-  const asphalt = new THREE.Shape(ring2D(TRACK_OUTER));
-  asphalt.holes = [new THREE.Path(ring2D(TRACK_INFIELD))];
-  add(
-    new THREE.Mesh(
-      flat(new THREE.ShapeGeometry(asphalt)),
-      createTrackPbrMaterial('asphalt', 1 / 3.5, 1 / 3.5, { normalScale: 0.9, aoMapIntensity: 0.82 }),
-    ),
-    -0.006,
-  );
+  // 3. Raised grass medians, with a concrete curb face.
+  const medianRaise = CURB_HEIGHT_METERS + MEDIAN_EXTRA_RAISE_METERS;
+  add(buildCapGeometry(TRACK_MEDIANS, medianRaise), createTrackPbrMaterial('grass', { normalScale: 0.8, aoMapIntensity: 0.8 }));
+  add(buildCurbFaceGeometry(TRACK_MEDIANS, medianRaise), sidewalkMaterial);
 
-  // 4. Painted red/white curbs on corners + crisp off-white track edge lines along boundaries.
-  const cornerMask = detectCornerMask(TRACK_OUTER).map((outerCorner, i) => outerCorner || Boolean(detectCornerMask(TRACK_INFIELD)[i]));
-  const curbMaterial = createTrackPbrMaterial('curb', 1, 1, {
-    normalScale: 1.05,
-    aoMapIntensity: 0.85,
-    side: THREE.DoubleSide,
-  });
-  add(new THREE.Mesh(buildInwardEdgeRibbon(TRACK_OUTER, TRACK_INFIELD, CURB_WIDTH_METERS, cornerMask), curbMaterial), -0.0044);
-  add(new THREE.Mesh(buildInwardEdgeRibbon(TRACK_INFIELD, TRACK_OUTER, CURB_WIDTH_METERS, cornerMask), curbMaterial), -0.0044);
-
-  const edgeLineMaterial = flatMaterial(0xe8e7e1, 0.72);
-  add(new THREE.Mesh(buildInwardEdgeRibbon(TRACK_OUTER, TRACK_INFIELD, EDGE_LINE_WIDTH_METERS), edgeLineMaterial), -0.005);
-  add(new THREE.Mesh(buildInwardEdgeRibbon(TRACK_INFIELD, TRACK_OUTER, EDGE_LINE_WIDTH_METERS), edgeLineMaterial), -0.005);
-
-  // 5. Speed bumps extruded from the exact physics height profile.
-  const bumpMaterial = createTrackPbrMaterial('bump', 1 / 1.6, 1 / 1.6, { normalScale: 0.75, aoMapIntensity: 0.75 });
+  // 4. Speed bumps extruded from the exact physics height profile (none in this slice; kept as data).
+  const bumpMaterial = createTrackPbrMaterial('bump', { normalScale: 0.75, aoMapIntensity: 0.75 });
   for (const bump of TRACK_BUMPS) {
     const geometry = new THREE.PlaneGeometry(bump.span, BUMP_LENGTH, Math.ceil(bump.span), BUMP_SEGMENTS).rotateX(-Math.PI / 2);
     const position = geometry.getAttribute('position');
@@ -301,136 +369,177 @@ export function buildTrackScene(maxAnisotropy = 1): TrackScene {
       uv.setXY(index, across, along);
     }
     geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, bumpMaterial);
-    mesh.position.set(bump.x, 0, bump.z);
+    const mesh = add(geometry, bumpMaterial);
+    mesh.position.set(bump.x, 0.003, bump.z);
     mesh.rotation.y = bump.heading;
-    add(mesh, -0.003);
   }
 
-  // 6. Concrete barrier blocks with normal, height-derived AO and roughness maps.
-  const blocks = TRACK_WALLS.flatMap((wall) =>
-    wall.flatMap(([ax, az], index) => {
-      const [bx, bz] = wall[(index + 1) % wall.length] as TrackPoint;
-      const length = Math.hypot(bx - ax, bz - az);
-      const count = Math.max(1, Math.round(length / BLOCK_LENGTH));
-      return Array.from({ length: count }, (_, step) => {
-        const t = (step + 0.5) / count;
-        return { x: ax + (bx - ax) * t, z: az + (bz - az) * t, angle: Math.atan2(bx - ax, bz - az), length: length / count };
-      });
-    }),
-  );
-  const barrierBox = new THREE.BoxGeometry(1, 1, 1);
-  const barrierMaterial = createTrackPbrMaterial('concrete', 2, 1, { normalScale: 0.85, aoMapIntensity: 0.88 });
-  const barriers = new THREE.InstancedMesh(barrierBox, barrierMaterial, blocks.length);
-  disposables.push(barrierBox, barriers);
-  const placement = new THREE.Object3D();
-  blocks.forEach((block, index) => {
-    placement.position.set(block.x, BARRIER_HEIGHT / 2, block.z);
-    placement.rotation.y = block.angle;
-    placement.scale.set(BARRIER_THICKNESS, BARRIER_HEIGHT, block.length + 0.1);
-    placement.updateMatrix();
-    barriers.setMatrixAt(index, placement.matrix);
-    // Alternating weathered concrete tones keep wall joints readable while letting the red/white curbs stand out.
-    barriers.setColorAt(index, new THREE.Color(index % 2 === 0 ? 0xe1dfd9 : 0xc6c3bb));
-  });
-  barriers.castShadow = true;
-  barriers.receiveShadow = true;
-  group.add(barriers);
+  // 5. The buildings, from the BHMap footprints and surveyed heights.
+  const { roofs, facades, trims } = buildStreetBuildingsGeometry(TRACK_BUILDINGS);
+  add(roofs, createTrackPbrMaterial('concrete', { normalScale: 0.7, aoMapIntensity: 0.6, vertexColors: true })).castShadow = true;
+  const trimMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+  disposables.push(trimMaterial);
+  add(trims, trimMaterial).castShadow = true;
+  const facadeLoader = new THREE.TextureLoader();
+  for (const [kit, geometry] of facades) {
+    const texture = facadeLoader.load(`${import.meta.env.BASE_URL}facades/web/${kit.file}`);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.generateMipmaps = true;
+    texture.magFilter = THREE.LinearFilter;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.anisotropy = maxAnisotropy;
+    const material = new THREE.MeshStandardMaterial({ map: texture, roughness: FACADE_ROUGHNESS, metalness: 0, vertexColors: true });
+    disposables.push(texture, material);
+    add(geometry, material).castShadow = true;
+  }
 
-  // 7. Chequered start/finish line + painted starting grid slots.
-  const [black, white] = [flatMaterial(0x15161a, 0.72), flatMaterial(0xf2f2ef, 0.68)];
-  const startDirectionX = Math.sin(TRACK_START.heading);
-  const startDirectionZ = Math.cos(TRACK_START.heading);
-  const rightDirectionX = Math.cos(TRACK_START.heading);
-  const rightDirectionZ = -Math.sin(TRACK_START.heading);
-  for (let across = -7; across < 7; across += 1) {
-    for (let along = 0; along < 2; along += 1) {
-      const square = new THREE.Mesh(flat(new THREE.PlaneGeometry(CHECKER, CHECKER)), (across + along) % 2 === 0 ? black : white);
-      const acrossMeters = (across + 0.5) * CHECKER;
-      const alongMeters = (along - 0.5) * CHECKER;
-      square.position.set(
-        TRACK_START.x + rightDirectionX * acrossMeters + startDirectionX * alongMeters,
-        0,
-        TRACK_START.z + rightDirectionZ * acrossMeters + startDirectionZ * alongMeters,
-      );
-      square.rotation.y = TRACK_START.heading;
-      add(square, -0.002);
+  // 6. Painted lane dashes from the OpenStreetMap centrelines, clipped to the asphalt by the generator.
+  const laneMarkingMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe9e5d8,
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  disposables.push(laneMarkingMaterial);
+  add(buildLaneMarkingGeometry(), laneMarkingMaterial);
+
+  // 7. Street barriers: striped sawhorse boards and cones across every street that leaves the square, standing
+  // half a block inside the edge (TRACK_STREET_BARRIERS carries the matching collision walls).
+  interface BarrierPlacement {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly rotationY: number;
+    readonly tiltX: number;
+  }
+  const boardPlacements: BarrierPlacement[] = [];
+  const legPlacements: BarrierPlacement[] = [];
+  const conePlacements: BarrierPlacement[] = [];
+  for (const segment of TRACK_STREET_BARRIERS) {
+    const [from, to] = [segment[0] as TrackPoint, segment[segment.length - 1] as TrackPoint];
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const [directionX, directionZ] = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+    const rotationY = Math.atan2(-directionZ, directionX);
+    const placeAt = (alongMeters: number): BarrierPlacement => {
+      const x = from[0] + directionX * alongMeters;
+      const z = from[1] + directionZ * alongMeters;
+      return { x, y: groundHeight(x, z), z, rotationY, tiltX: 0 };
+    };
+    for (let along = BARRIER_BOARD_LENGTH_METERS / 2; along <= length; along += BARRIER_BOARD_SPACING_METERS) {
+      const board = placeAt(along);
+      boardPlacements.push(board);
+      for (const legAlongOffset of [-1.5, 1.5]) {
+        const legBase = placeAt(along + legAlongOffset);
+        legPlacements.push({ ...legBase, tiltX: BARRIER_LEG_TILT_RADIANS });
+        legPlacements.push({ ...legBase, tiltX: -BARRIER_LEG_TILT_RADIANS });
+      }
+    }
+    for (let along = BARRIER_CONE_SPACING_METERS; along < length; along += BARRIER_CONE_SPACING_METERS) {
+      conePlacements.push(placeAt(along));
     }
   }
-  const addGridSlot = (alongMeters: number, acrossMeters: number): void => {
-    const slotGroup = new THREE.Group();
-    const frontBar = new THREE.Mesh(flat(new THREE.PlaneGeometry(2.1, 0.16)), white);
-    const leftBar = new THREE.Mesh(flat(new THREE.PlaneGeometry(0.16, 1.4)), white);
-    const rightBar = new THREE.Mesh(flat(new THREE.PlaneGeometry(0.16, 1.4)), white);
-    leftBar.position.set(-0.97, 0, -0.7);
-    rightBar.position.set(0.97, 0, -0.7);
-    frontBar.receiveShadow = true;
-    leftBar.receiveShadow = true;
-    rightBar.receiveShadow = true;
-    disposables.push(frontBar.geometry, leftBar.geometry, rightBar.geometry);
-    slotGroup.add(frontBar, leftBar, rightBar);
-    slotGroup.position.set(
-      TRACK_START.x + startDirectionX * alongMeters + rightDirectionX * acrossMeters,
-      -0.003,
-      TRACK_START.z + startDirectionZ * alongMeters + rightDirectionZ * acrossMeters,
-    );
-    slotGroup.rotation.y = TRACK_START.heading;
-    group.add(slotGroup);
+  const barrierDummy = new THREE.Object3D();
+  barrierDummy.rotation.order = 'YXZ';
+  const addBarrierInstanced = (geometry: THREE.BufferGeometry, material: THREE.Material, placements: readonly BarrierPlacement[]): void => {
+    if (placements.length === 0) return;
+    const instanced = new THREE.InstancedMesh(geometry, material, placements.length);
+    placements.forEach((placement, index) => {
+      barrierDummy.position.set(placement.x, placement.y, placement.z);
+      barrierDummy.rotation.set(placement.tiltX, placement.rotationY, 0);
+      barrierDummy.scale.setScalar(1);
+      barrierDummy.updateMatrix();
+      instanced.setMatrixAt(index, barrierDummy.matrix);
+    });
+    instanced.instanceMatrix.needsUpdate = true;
+    instanced.castShadow = true;
+    instanced.receiveShadow = true;
+    disposables.push(geometry, material, instanced);
+    group.add(instanced);
   };
-  for (let row = 0; row < 6; row += 1) {
-    const lateral = row % 2 === 0 ? -3.0 : 3.0;
-    addGridSlot(-5 - row * 4.5, lateral);
-  }
-
-  // 8. Textured concrete grandstand on the infield side of the start straight.
-  const concreteGrandstandMaterial = createTrackPbrMaterial('concrete', 3, 2, {
-    normalScale: 0.75,
-    aoMapIntensity: 0.85,
-    tint: 0xbdb8ac,
-  });
-  const darkMetalMaterial = flatMaterial(0x3c4148, 0.55);
-  darkMetalMaterial.metalness = 0.6;
-  const roofMaterial = flatMaterial(0x8c2f26, 0.65);
-
-  const grandstand = new THREE.Group();
-  grandstand.position.set(
-    TRACK_START.x + startDirectionX * -8 + rightDirectionX * 25,
-    0,
-    TRACK_START.z + startDirectionZ * -8 + rightDirectionZ * 25,
+  const stripeTexture = createBarrierStripeTexture(maxAnisotropy);
+  disposables.push(stripeTexture);
+  addBarrierInstanced(
+    new THREE.BoxGeometry(BARRIER_BOARD_LENGTH_METERS, 0.32, 0.06).translate(0, BARRIER_BOARD_CENTER_METERS, 0),
+    new THREE.MeshStandardMaterial({ map: stripeTexture, roughness: 0.85 }),
+    boardPlacements,
   );
-  grandstand.rotation.y = TRACK_START.heading + Math.PI / 2;
-  const addStandPart = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    disposables.push(mesh.geometry);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    grandstand.add(mesh);
-    return mesh;
-  };
-  addStandPart(20, 1, 7, concreteGrandstandMaterial, 0, 0.5, 0);
-  for (let step = 0; step < 5; step += 1) {
-    addStandPart(20, 0.55, 1.3, concreteGrandstandMaterial, 0, 1.28 + step * 0.55, -1.8 + step * 1.3);
-  }
-  const grandstandRoof = addStandPart(21, 0.25, 8.5, roofMaterial, 0, 6.4, 0.8);
-  grandstandRoof.rotation.x = -0.1;
-  for (const postX of [-9, -3, 3, 9]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 6.4, 8), darkMetalMaterial);
-    disposables.push(post.geometry);
-    post.position.set(postX, 3.2, 3.2);
-    post.castShadow = true;
-    grandstand.add(post);
-  }
-  group.add(grandstand);
+  addBarrierInstanced(
+    new THREE.BoxGeometry(0.07, 1.05, 0.07).translate(0, 0.52, 0),
+    new THREE.MeshStandardMaterial({ color: 0x8a8d90, metalness: 0.6, roughness: 0.5 }),
+    legPlacements,
+  );
+  const coneMaterial = new THREE.MeshStandardMaterial({ color: 0xe85d10, roughness: 0.7 });
+  addBarrierInstanced(new THREE.ConeGeometry(0.17, BARRIER_CONE_HEIGHT_METERS, 12).translate(0, 0.32, 0), coneMaterial, conePlacements);
+  addBarrierInstanced(
+    new THREE.CylinderGeometry(0.1, 0.125, 0.14, 12).translate(0, 0.35, 0),
+    new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.7 }),
+    conePlacements,
+  );
+  addBarrierInstanced(new THREE.BoxGeometry(0.38, 0.06, 0.38).translate(0, 0.03, 0), coneMaterial, conePlacements);
 
-  // 9. Populate circuit-wide scenery from FloraGen, PropCraft and PolyCraft GLBs.
-  const scenery = populateTrackScenery(group, maxAnisotropy);
+  // 7b. City sun and sky dome, then the backdrop ring. The studio key light of the viewport only covers a
+  // few metres around the car (its shadow map crawled over the facades); the city gets its own sun whose
+  // shadow camera follows the car on a snapped grid.
+  const followSun = addSunAndSky(group, disposables, TRACK_START.x, TRACK_START.z);
+
+  const outerGround = new THREE.Mesh(
+    new THREE.CircleGeometry(OUTER_GROUND_RADIUS_METERS, 64).rotateX(-Math.PI / 2).translate(0, OUTER_GROUND_Y_METERS, 0),
+    new THREE.MeshStandardMaterial({ color: 0x6f6a5e, roughness: 1, metalness: 0 }),
+  );
+  outerGround.receiveShadow = true;
+  disposables.push(outerGround.geometry, outerGround.material as THREE.Material);
+  group.add(outerGround);
+
+  // Deterministic pseudo-random placements for the backdrop ring (render-side only; never feeds physics).
+  let backdropSeed = 20261214;
+  const nextBackdropRandom = (): number => {
+    backdropSeed = (backdropSeed * 1103515245 + 12345) & 0x7fffffff;
+    return backdropSeed / 0x7fffffff;
+  };
+  const backdropPlacements: { readonly x: number; readonly z: number; readonly rotationY: number; readonly widthMeters: number; readonly heightMeters: number; readonly depthMeters: number; readonly tint: number }[] = [];
+  for (const side of [0, 1, 2, 3] as const) {
+    for (let along = -465; along <= 465; along += BACKDROP_SPACING_METERS) {
+      const offset = BACKDROP_RING_MIN_OFFSET_METERS + nextBackdropRandom() * (BACKDROP_RING_MAX_OFFSET_METERS - BACKDROP_RING_MIN_OFFSET_METERS);
+      const jitter = (nextBackdropRandom() - 0.5) * 8;
+      const alongWithJitter = along + jitter;
+      const heightMeters = BACKDROP_MIN_HEIGHT_METERS + nextBackdropRandom() * (BACKDROP_MAX_HEIGHT_METERS - BACKDROP_MIN_HEIGHT_METERS);
+      const widthMeters = 24 + nextBackdropRandom() * 26;
+      const [x, z, rotationY] = side === 0
+        ? [-offset, alongWithJitter, Math.PI / 2]
+        : side === 1
+          ? [offset, alongWithJitter, -Math.PI / 2]
+          : side === 2
+            ? [alongWithJitter, -offset, 0]
+            : [alongWithJitter, offset, Math.PI];
+      backdropPlacements.push({ x, z, rotationY, widthMeters, heightMeters, depthMeters: 18 + nextBackdropRandom() * 14, tint: BACKDROP_TINTS[Math.floor(nextBackdropRandom() * BACKDROP_TINTS.length)] ?? 0x9a958c });
+    }
+  }
+  const backdropGeometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const backdropMaterial = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
+  const backdropMesh = new THREE.InstancedMesh(backdropGeometry, backdropMaterial, backdropPlacements.length);
+  const backdropDummy = new THREE.Object3D();
+  backdropPlacements.forEach((placement, index) => {
+    backdropDummy.position.set(placement.x, groundHeight(placement.x, placement.z) - 2, placement.z);
+    backdropDummy.rotation.set(0, placement.rotationY, 0);
+    backdropDummy.scale.set(placement.widthMeters, placement.heightMeters, placement.depthMeters);
+    backdropDummy.updateMatrix();
+    backdropMesh.setMatrixAt(index, backdropDummy.matrix);
+    backdropMesh.setColorAt(index, new THREE.Color(placement.tint));
+  });
+  backdropMesh.instanceMatrix.needsUpdate = true;
+  if (backdropMesh.instanceColor) backdropMesh.instanceColor.needsUpdate = true;
+  disposables.push(backdropGeometry, backdropMaterial, backdropMesh);
+  group.add(backdropMesh);
+
+  // 8. Street lights, trees and traffic signals on the PBH points (lazy GLBs plus procedural signals).
+  disposables.push(populateStreetScenery(group, maxAnisotropy));
 
   return {
     group,
-    dispose: () => {
-      scenery.dispose();
-      disposables.forEach((item) => item.dispose());
-    },
+    followSun,
+    dispose: () => disposables.forEach((item) => item.dispose()),
   };
 }

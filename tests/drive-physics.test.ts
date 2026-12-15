@@ -15,9 +15,10 @@ import {
   type DriveBody,
   type DriveInput,
   type DriveState,
+  FLAT_GROUND,
 } from '../src/model/play/drive-physics';
-import { surfaceAt, TRACK_START, TRACK_WALLS } from '../src/model/play/track';
-import { generateValid, PRESETS, presetRecipe, recipeWith } from './helpers';
+import { surfaceAt, TRACK_MEDIANS, TRACK_START, TRACK_WALLS } from '../src/model/play/track';
+import { generateValid, pointInsideRing, PRESETS, presetRecipe, recipeWith } from './helpers';
 
 const STEPS_PER_SECOND = Math.round(1 / PHYSICS_STEP);
 const KILOMETERS_PER_HOUR = 3.6;
@@ -47,11 +48,11 @@ function dynamicsOf(driven: DriveBody): DriveDynamics {
 /** Heading 0 looks along +Z, so a car at `speed` just has `vz`. */
 const atRest = (speed = 0): DriveState => ({ x: 0, z: 0, heading: 0, vx: 0, vz: speed, steer: 0, ...AT_REST_DRIVE_TELEMETRY });
 
-/** Layer A/B measure the car on asphalt only: the surface is injected constant, position stays irrelevant. */
+/** Layer A/B measure the car on flat asphalt only: surface and ground are injected constant, position stays irrelevant. */
 const ASPHALT_SURFACE = surfaceAt(TRACK_START.x, TRACK_START.z);
 type SurfaceOf = (x: number, z: number) => ReturnType<typeof surfaceAt>;
 const step = (state: DriveState, input: Partial<DriveInput>, driven: DriveBody = body, surfaceOf: SurfaceOf = () => ASPHALT_SURFACE): DriveState =>
-  stepDrive({ state, input: { ...NO_DRIVE_INPUT, ...input }, body: driven, walls: [], surfaceOf });
+  stepDrive({ state, input: { ...NO_DRIVE_INPUT, ...input }, body: driven, walls: [], surfaceOf, groundOf: FLAT_GROUND });
 
 function advance(state: DriveState, input: Partial<DriveInput>, seconds: number, driven: DriveBody = body, surfaceOf?: SurfaceOf): DriveState {
   let next = state;
@@ -374,7 +375,7 @@ describe('stability', () => {
 
 describe('surfaces', () => {
   it('grass cuts the launch grip and adds rolling drag', () => {
-    const grass = surfaceAt(1000, 1000);
+    const grass = surfaceAt(...pointInsideRing(TRACK_MEDIANS[0]!));
     assert.equal(grass.kind, 'grass');
     const onGrass = (): SurfaceOf => () => grass;
     const onAsphaltSpeed = forwardSpeed(advance(atRest(), { throttle: true }, 3));
@@ -383,7 +384,7 @@ describe('surfaces', () => {
   });
 
   it('the same held key draws a wider turn on grass than on asphalt', () => {
-    const grass = surfaceAt(1000, 1000);
+    const grass = surfaceAt(...pointInsideRing(TRACK_MEDIANS[0]!));
     const headingAfterTwoSeconds = (surfaceOf?: SurfaceOf): number => {
       let state = atRest(60 / KILOMETERS_PER_HOUR);
       for (let count = 0; count < 2 * STEPS_PER_SECOND; count += 1) state = step(state, { ...holdingSpeed(state, 60 / KILOMETERS_PER_HOUR), left: true }, body, surfaceOf);
