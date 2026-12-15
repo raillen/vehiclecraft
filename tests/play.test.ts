@@ -6,7 +6,7 @@ import { bakeTrackTexture, type TrackTextureKind } from '../src/core/materials/t
 import { createMulberry32 } from '../src/core/random/prng';
 import { chaseView, startChase, updateChase, type ChaseCar, type ChaseState } from '../src/model/play/chase-camera';
 import { AT_REST_DRIVE_TELEMETRY, BUMP_HEIGHT, BUMP_LENGTH, bumpHeight, driveBodyOf, FLAT_GROUND, forwardSpeed, groundHeight, groundHeightAtAxles, NO_DRIVE_INPUT, stepDrive, type DriveBody, type DriveInput, type DriveState } from '../src/model/play/drive-physics';
-import { surfaceAt, TRACK_BOUNDARY, TRACK_CURBS, TRACK_LANE_MARKINGS, TRACK_MEDIANS, TRACK_START, TRACK_STREET_BARRIER_INSET_METERS, TRACK_STREET_BARRIERS, TRACK_STREET_LIGHT_POINTS, TRACK_TERRAIN, TRACK_TRAFFIC_LIGHT_POINTS, TRACK_WALLS, type TrackBump, type TrackPoint } from '../src/model/play/track';
+import { surfaceAt, TRACK_BOUNDARY, TRACK_CURBS, TRACK_LANE_MARKINGS, TRACK_MEDIANS, TRACK_START, TRACK_STREET_BARRIER_INSET_METERS, TRACK_STREET_BARRIERS, TRACK_STREET_LIGHT_POINTS, TRACK_TERRAIN, TRACK_TRAFFIC_LIGHT_POINTS, TRACK_WALLS, type TrackBump, type TrackPoint, type TrackSurface } from '../src/model/play/track';
 import { TRACK_BUILDINGS } from '../src/model/play/track-buildings';
 import { generateValid, pointInsideRing, recipeWith } from './helpers';
 
@@ -307,18 +307,23 @@ describe('drive game pause and exit', () => {
 
 describe('drive telemetry for the HUD', () => {
   const { run, open } = driverOf(body);
+  const ASPHALT_SURFACE: TrackSurface = { kind: 'asphalt', frictionFactor: 1, rollingResistanceFactor: 1 };
   const countSteps = (start: DriveState, input: Partial<DriveInput>, seconds: number, lit: (state: DriveState) => boolean): number => {
     let state = start;
     let count = 0;
     for (let step = 0; step < seconds * 120; step += 1) {
-      state = stepDrive({ state, input: { ...NO_DRIVE_INPUT, ...input }, body, walls: [] });
+      // Flat asphalt regardless of where the city sampler would put the car: this pins the dynamics, not the map.
+      state = stepDrive({ state, input: { ...NO_DRIVE_INPUT, ...input }, body, walls: [], surfaceOf: () => ASPHALT_SURFACE, groundOf: FLAT_GROUND });
       if (lit(state)) count += 1;
     }
     return count;
   };
 
   it('stays at rest while parked and in the arcade model', () => {
-    assert.deepEqual({ ...run(parked, {}, 0.5).telemetry, frontDriveShare: 0 }, AT_REST_DRIVE_TELEMETRY.telemetry);
+    const rested = run(parked, {}, 0.5).telemetry;
+    // Parked on the city's start slope the car creeps a whisper, so the wheel grips read ~0 rather than exactly 0.
+    assert.ok(rested.wheelGripUtilizations.every((use) => Math.abs(use) < 1e-6));
+    assert.deepEqual({ ...rested, wheelGripUtilizations: [], frontDriveShare: 0 }, { ...AT_REST_DRIVE_TELEMETRY.telemetry, wheelGripUtilizations: [] });
     assert.deepEqual(driverOf(arcadeBody).open(parked, { throttle: true }, 1).telemetry, AT_REST_DRIVE_TELEMETRY.telemetry);
   });
 
@@ -329,9 +334,20 @@ describe('drive telemetry for the HUD', () => {
     assert.equal(countSteps(moving, {}, 1, (state) => state.telemetry.isAntilockActive || state.telemetry.isTractionControlActive), 0);
   });
 
-  it('lights stability control when the tail steps out under power in a turn', () => {
-    const moving = open(parked, { throttle: true }, 4);
-    assert.ok(countSteps(moving, { throttle: true, left: true }, 2, (state) => state.telemetry.isStabilityControlActive) > 0);
+  it('lights stability control when a handbrake flick steps the tail out under power', () => {
+    // On the old studio track this stepped out on the low-grip surface the car crossed; on flat asphalt the steer
+    // assist alone catches a plain power turn, so a handbrake flick at speed initiates the step-out being caught.
+    let state = parked;
+    let stabilityControlSteps = 0;
+    const step = (input: Partial<DriveInput>): void => {
+      state = stepDrive({ state, input: { ...NO_DRIVE_INPUT, ...input }, body, walls: [], surfaceOf: () => ASPHALT_SURFACE, groundOf: FLAT_GROUND });
+    };
+    for (let stepIndex = 0; stepIndex < 6 * 120; stepIndex += 1) step({ throttle: true });
+    for (let stepIndex = 0; stepIndex < 3 * 120; stepIndex += 1) {
+      step(stepIndex < 30 ? { throttle: true, left: true, handbrake: true } : { throttle: true, left: true });
+      if (state.telemetry.isStabilityControlActive) stabilityControlSteps += 1;
+    }
+    assert.ok(stabilityControlSteps > 0);
   });
 
   it('reports four wheel grips and the torque split of the driven axles', () => {
