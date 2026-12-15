@@ -85,3 +85,12 @@ export const DETECTOR_SCENARIOS: readonly { name: string; recipe: AssetRecipe }[
     ),
   ),
 ];
+
+/** A point just inside a counter-clockwise ring (positive shoelace in X-east/Z-south): off the middle of its longest edge. */
+export function pointInsideRing(ring: readonly (readonly [number, number])[], inset = 0.2): [number, number] {
+  const edges = ring.map((start, index) => ({ start, end: ring[(index + 1) % ring.length] ?? start }));
+  const { start, end } = edges.reduce((best, edge) => (Math.hypot(edge.end[0] - edge.start[0], edge.end[1] - edge.start[1]) > Math.hypot(best.end[0] - best.start[0], best.end[1] - best.start[1]) ? edge : best));
+  const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  // The interior lies to the left of each edge, along (-dz, dx).
+  return [(start[0] + end[0]) / 2 - ((end[1] - start[1]) / length) * inset, (start[1] + end[1]) / 2 + ((end[0] - start[0]) / length) * inset];
+}

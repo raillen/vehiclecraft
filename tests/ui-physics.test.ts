@@ -9,6 +9,7 @@ import {
   describeDriveHud,
   describeGear,
   describeTorqueSplit,
+  formatLapTime,
   gRadarPointOf,
   minimapArrowDegrees,
   minimapOf,
@@ -188,14 +189,14 @@ describe('Dirigir HUD helpers', () => {
   });
 
   it('summarises the panel in pt-BR without colour words', () => {
-    const base = { xMeters: 0, zMeters: 0, headingRadians: 0, lateralAccelerationG: null, longitudinalAccelerationG: null, sideslipDegrees: 0, telemetry: null, suspension: null };
-    const summary = describeDriveHud({ ...base, speedKilometersPerHour: 87.4, reversing: false, revolutionsPerMinute: 4200, redlineRevolutionsPerMinute: 6500, gearIndex: 2, gearCount: 6, gripUtilization: 0.75, slipping: false });
-    assert.equal(summary, 'Painel de direção: velocidade 87 quilômetros por hora; marcha 3 de 6; 4.200 rotações por minuto; aderência perto do limite.');
+    const base = { xMeters: 0, zMeters: 0, headingRadians: 0, lateralAccelerationG: null, longitudinalAccelerationG: null, sideslipDegrees: 0, telemetry: null, suspension: null, lapNumber: 1, lastLapSeconds: null, bestLapSeconds: null };
+    const summary = describeDriveHud({ ...base, speedKilometersPerHour: 87.4, reversing: false, revolutionsPerMinute: 4200, redlineRevolutionsPerMinute: 6500, gearIndex: 2, gearCount: 6, gripUtilization: 0.75, slipping: false, lapNumber: 3, lastLapSeconds: 84.2, bestLapSeconds: 83.4 });
+    assert.equal(summary, 'Painel de direção: velocidade 87 quilômetros por hora; volta 3; melhor volta 1:23,4; marcha 3 de 6; 4.200 rotações por minuto; aderência perto do limite.');
     const reverseSummary = describeDriveHud({ ...base, speedKilometersPerHour: 12, reversing: true, revolutionsPerMinute: 2100, redlineRevolutionsPerMinute: 6500, gearIndex: 0, gearCount: 6, gripUtilization: 0.2, slipping: false });
-    assert.equal(reverseSummary, 'Painel de direção: velocidade 12 quilômetros por hora; marcha à ré; 2.100 rotações por minuto; aderência firme.');
+    assert.equal(reverseSummary, 'Painel de direção: velocidade 12 quilômetros por hora; volta 1; marcha à ré; 2.100 rotações por minuto; aderência firme.');
     assert.equal(
       describeDriveHud({ ...base, speedKilometersPerHour: 0, reversing: false, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false }),
-      'Painel de direção: velocidade 0 quilômetros por hora.',
+      'Painel de direção: velocidade 0 quilômetros por hora; volta 1.',
     );
     const braking: DriveHudState = {
       ...base,
@@ -203,5 +204,8 @@ describe('Dirigir HUD helpers', () => {
       telemetry: { ...AT_REST_TELEMETRY, isAntilockActive: true, isStabilityControlActive: true },
     };
     assert.match(describeDriveHud(braking), /atuando: freios ABS, controle de estabilidade\.$/);
+    assert.equal(formatLapTime(9.96), '0:09,9');
+    assert.equal(formatLapTime(125), '2:05,0');
+    assert.equal(formatLapTime(null), '—');
   });
 });

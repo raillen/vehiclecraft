@@ -1,4 +1,4 @@
-// Driving on the play circuit (ADR-18). Pure and deterministic: state + input + time step → state.
+// Driving on the play streets (ADR-18, ADR-26). Pure and deterministic: state + input + time step → state.
 // A car whose asset carries `metadata.physics` drives with the dynamics of Fase 4b (`drive-dynamics-step.ts`); any other car, and any summary the
 // dynamics refuses, keeps the arcade model below, unchanged (bit for bit) in position, velocity, heading and steering.
 import type { AssetMetadata, AxisConvention } from '../assets/contract';
@@ -6,7 +6,9 @@ import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../physics/suspension';
 import type { DrivingStyleId } from '../settings';
 import { AT_REST_TELEMETRY, BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND, driveDynamicsFromPhysicsSummary, STABILITY_CONTROL_MINIMUM_SPEED_METERS_PER_SECOND, TIRE_SLIP_ANGLE_AT_PEAK_RADIANS, type DriveDynamics, type DriveTelemetry } from './drive-dynamics';
 import { stepDriveDynamics } from './drive-dynamics-step';
-import { surfaceAt, TRACK_BUMPS, type TrackBump, type TrackPoint, type TrackSurface } from './track';
+import { segmentsNear } from './ring-index';
+import { sampleTerrainHeight, type TerrainGrid } from './terrain';
+import { surfaceAt, TRACK_BUMPS, TRACK_TERRAIN, type TrackBump, type TrackPoint, type TrackSurface } from './track';
 
 export interface DriveInput {
   readonly throttle: boolean;
@@ -87,8 +89,8 @@ export const BUMP_HEIGHT = 0.16;
 /** Extra drag (m/s²) while a wheel axle is on a bump. */
 const BUMP_DRAG = 2.2;
 
-/** Height of the ground at (x, z): zero except on a speed bump. */
-export function groundHeight(x: number, z: number, bumps: readonly TrackBump[] = TRACK_BUMPS): number {
+/** Height a speed bump adds at (x, z): zero away from every bump. */
+export function bumpHeight(x: number, z: number, bumps: readonly TrackBump[] = TRACK_BUMPS): number {
   for (const bump of bumps) {
     const along = (x - bump.x) * Math.sin(bump.heading) + (z - bump.z) * Math.cos(bump.heading);
     const across = (x - bump.x) * Math.cos(bump.heading) - (z - bump.z) * Math.sin(bump.heading);
@@ -99,12 +101,25 @@ export function groundHeight(x: number, z: number, bumps: readonly TrackBump[] =
   return 0;
 }
 
-/** Ground under the two axles: body height and slope (rise over wheelbase, positive nose up). */
-export function groundHeightAtAxles(x: number, z: number, heading: number, wheelbase: number): { readonly heightMeters: number; readonly slope: number } {
+/** Height of the ground at (x, z): the terrain plus any speed bump on it. */
+export function groundHeight(x: number, z: number, bumps: readonly TrackBump[] = TRACK_BUMPS, terrain: TerrainGrid = TRACK_TERRAIN): number {
+  return sampleTerrainHeight(terrain, x, z) + bumpHeight(x, z, bumps);
+}
+
+export interface GroundUnderAxles {
+  readonly heightMeters: number;
+  /** Rise over wheelbase, positive nose up. */
+  readonly slope: number;
+  readonly isOnBump: boolean;
+}
+
+/** Ground under the two axles: body height, slope and whether an axle sits on a speed bump. */
+export function groundHeightAtAxles(x: number, z: number, heading: number, wheelbase: number): GroundUnderAxles {
   const [dx, dz] = [(Math.sin(heading) * wheelbase) / 2, (Math.cos(heading) * wheelbase) / 2];
   const front = groundHeight(x + dx, z + dz);
   const rear = groundHeight(x - dx, z - dz);
-  return { heightMeters: (front + rear) / 2, slope: (front - rear) / wheelbase };
+  const isOnBump = bumpHeight(x + dx, z + dz) > 0 || bumpHeight(x - dx, z - dz) > 0;
+  return { heightMeters: (front + rear) / 2, slope: (front - rear) / wheelbase, isOnBump };
 }
 
 // shortcut: feel constants tuned by hand, same for every car; derive from powertrain/weight when cars must differ.
@@ -237,7 +252,7 @@ function collide(state: DriveState, body: DriveBody, walls: readonly (readonly T
   let hit: readonly [number, number] | null = null;
   for (const offset of [reach, 0, -reach]) {
     for (const wall of walls) {
-      for (let index = 0; index < wall.length; index += 1) {
+      for (const index of segmentsNear(wall, x + Math.sin(heading) * offset, z + Math.cos(heading) * offset, radius)) {
         const cx = x + Math.sin(heading) * offset;
         const cz = z + Math.cos(heading) * offset;
         const [px, pz] = closest(cx, cz, wall[index] as TrackPoint, wall[(index + 1) % wall.length] as TrackPoint);
@@ -278,11 +293,16 @@ export interface StepDriveInput {
   readonly body: DriveBody;
   readonly walls: readonly (readonly TrackPoint[])[];
   readonly dtSeconds?: number;
-  /** Surface sampler by world position; defaults to the circuit's surfaces. Tests inject a constant one. */
+  /** Surface sampler by world position; defaults to the city's surfaces. Tests inject a constant one. */
   readonly surfaceOf?: (x: number, z: number) => TrackSurface;
   /** Driving style (ADR-30); defaults to sim-cade, the tires-only model the physics tests pin. The game passes the setting. */
   readonly drivingStyle?: DrivingStyleId;
+  /** Ground under the axles; defaults to the city's terrain. Tests of flat-ground behaviour inject FLAT_GROUND. */
+  readonly groundOf?: (x: number, z: number, heading: number, wheelbase: number) => GroundUnderAxles;
 }
+
+/** Level ground with no bump, for driving tests that must not depend on the city's relief. */
+export const FLAT_GROUND = (): GroundUnderAxles => ({ heightMeters: 0, slope: 0, isOnBump: false });
 
 interface SteerInput {
   readonly state: DriveState;
@@ -466,12 +486,13 @@ function arcadeDriftMotion({ state, input, drift, sideslipRadians, gripMetersPer
   };
 }
 
-/** Climbing a bump slows, descending gives some of it back; the hump itself costs a little. */
-function aheadSpeedOnBump(aheadSpeed: number, slope: number, dtSeconds: number): number {
-  return slow(aheadSpeed - GRAVITY_METERS_PER_SECOND_SQUARED * slope * dtSeconds, BUMP_DRAG * dtSeconds);
+/** Climbing slows and descending speeds up (gravity along the slope); a speed bump's hump also costs a little. */
+function aheadSpeedOnGround(aheadSpeed: number, ground: GroundUnderAxles, dtSeconds: number): number {
+  const afterGravity = aheadSpeed - GRAVITY_METERS_PER_SECOND_SQUARED * ground.slope * dtSeconds;
+  return ground.isOnBump ? slow(afterGravity, BUMP_DRAG * dtSeconds) : afterGravity;
 }
 
-function stepArcade({ state, input, body, walls, dtSeconds, surfaceOf }: Required<StepDriveInput>): DriveState {
+function stepArcade({ state, input, body, walls, dtSeconds, surfaceOf, groundOf }: Required<StepDriveInput>): DriveState {
   const fx = Math.sin(state.heading);
   const fz = Math.cos(state.heading);
   // Left of the car, in the same convention as the wheel steering (+ = toward +X when facing +Z).
@@ -487,8 +508,7 @@ function stepArcade({ state, input, body, walls, dtSeconds, surfaceOf }: Require
     ahead += (ahead < 0 ? BRAKE : ENGINE * Math.max(0, 1 - ahead / TOP_SPEED)) * dtSeconds;
   }
   if (input.handbrake) ahead = slow(ahead, HANDBRAKE * dtSeconds);
-  const ground = groundHeightAtAxles(state.x, state.z, state.heading, body.wheelbase);
-  if (ground.heightMeters > 0) ahead = aheadSpeedOnBump(ahead, ground.slope, dtSeconds);
+  ahead = aheadSpeedOnGround(ahead, groundOf(state.x, state.z, state.heading, body.wheelbase), dtSeconds);
   const halfWheelbase = body.wheelbase / 2;
   const frontSurface = surfaceOf(state.x + fx * halfWheelbase, state.z + fz * halfWheelbase);
   const rearSurface = surfaceOf(state.x - fx * halfWheelbase, state.z - fz * halfWheelbase);
@@ -545,7 +565,7 @@ function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): 
   });
   const motion = arcadeDrift
     ? arcadeDriftMotion({ state, input: input.input, drift: arcadeDrift, sideslipRadians, gripMetersPerSecondSquared: dynamics.frictionCoefficient * surfaceFrictionFactor * GRAVITY_METERS_PER_SECOND_SQUARED, dtSeconds })
-    : tireMotion(state, body, result, dtSeconds);
+    : tireMotion(state, body, result, dtSeconds, input.groundOf);
   return collide(
     {
       x: state.x + motion.vx * dtSeconds,
@@ -572,11 +592,10 @@ function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): 
 }
 
 /** The motion the tire dynamics give, with the bumps on top. */
-function tireMotion(state: DriveState, body: DriveBody, result: ReturnType<typeof stepDriveDynamics>, dtSeconds: number): PlanarMotion {
+function tireMotion(state: DriveState, body: DriveBody, result: ReturnType<typeof stepDriveDynamics>, dtSeconds: number, groundOf: (x: number, z: number, heading: number, wheelbase: number) => GroundUnderAxles): PlanarMotion {
   const fx = Math.sin(state.heading);
   const fz = Math.cos(state.heading);
-  const ground = groundHeightAtAxles(state.x, state.z, state.heading, body.wheelbase);
-  const ahead = ground.heightMeters > 0 ? aheadSpeedOnBump(result.aheadSpeedMetersPerSecond, ground.slope, dtSeconds) : result.aheadSpeedMetersPerSecond;
+  const ahead = aheadSpeedOnGround(result.aheadSpeedMetersPerSecond, groundOf(state.x, state.z, state.heading, body.wheelbase), dtSeconds);
   // The velocity is rebuilt at the OLD heading and the body turns afterwards: that change of frame is the `v·r`/`u·r` coupling.
   return {
     vx: fx * ahead + fz * result.sideSpeedMetersPerSecond,
@@ -590,6 +609,6 @@ function tireMotion(state: DriveState, body: DriveBody, result: ReturnType<typeo
 
 /** One physics step. Dynamics when the body has them, the arcade model otherwise. */
 export function stepDrive(request: StepDriveInput): DriveState {
-  const input = { ...request, dtSeconds: request.dtSeconds ?? PHYSICS_STEP, surfaceOf: request.surfaceOf ?? surfaceAt, drivingStyle: request.drivingStyle ?? 'simcade' };
+  const input = { ...request, dtSeconds: request.dtSeconds ?? PHYSICS_STEP, surfaceOf: request.surfaceOf ?? surfaceAt, drivingStyle: request.drivingStyle ?? 'simcade', groundOf: request.groundOf ?? groundHeightAtAxles };
   return input.body.dynamics ? stepDynamic(input, input.body.dynamics) : stepArcade(input);
 }

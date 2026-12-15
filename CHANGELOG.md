@@ -70,6 +70,76 @@ Histórico factual. Formato: data, o que mudou, evidência.
   - Chrome headless com SwiftShader, com cliques e teclas reais (capturas em `captures/micro-jogo/`): Dirigir → HUD a 43 km/h com o TCS aceso → `Esc` (menu com foco em Continuar, HUD congelada por 1,5 s) → `Esc` retoma → `Sair para o estúdio` devolve a barra e o dock. Console sem erros.
 - **Não verificado:** o visual e a sensação em GPU real, que ficam com o mantenedor.
 
+### Substituído — Circuito do Pirulito no modo Dirigir (ADR-27, 15/12/2026)
+
+- **O que mudou:** por decisão do mantenedor ("reduzir a um circuito mesmo"), o Dirigir sai das ruas abertas de 700 m e passa a correr no Circuito do Pirulito, nada commitado:
+  - `src/model/play/circuit.ts` (novo, puro): volta fechada de ~896 m (Catmull-Rom, 612 amostras) em volta da Praça Sete; desce a Av. Afonso Pena ao hairpin sudeste (−8,6 m) e sobe de volta no relevo BHMap real (variação de 11 m); paredes no meio-fio interno e no guarda-corpo; largada na subida, de frente para o obelisco no miolo.
+  - `src/rendering/play/circuit-scene.ts` (novo): asfalto/meio-fio drapeados nas amostras, guarda-corpo, pneus nos ápices, arquibancada, refletores, Pirulito na praça, árvores low-poly instanciadas e anel de prédios de fundo com as fachadas-kit; sol/céu compartilhados com a cidade (`addSunAndSky` extraído em `track-scene.ts`). ≈78 mil triângulos contra ≈5,2 milhões da cidade aberta.
+  - **Voltas cronometradas:** o viewport acumula amostras percorridas e o HUD ganhou Volta e Melhor volta (rendering/viewport + ui/drive-hud).
+  - A cena da cidade aberta fica no código, fora do modo Dirigir, como caminho de volta até a aprovação em GPU real (ADR-27).
+- **Evidência:** `tests/circuit.test.ts` (7 testes, incluindo altitude da Afonso Pena e continuidade da normal) e resumo do HUD com voltas em `tests/ui-physics.test.ts`; `npm test` 1167 testes, 1165 passam, 0 falham, 2 `todo`; `tsc`/`build` limpos; capturas headless + SwiftShader (aérea, largada na subida e hairpin — pegaram e corrigiram winding do asfalto e cabeça de refletor). Não verificado: GPU real e direção pelo app.
+
+### Corrigido — Visual da cidade de BH (adendo ao ADR-26, item 10, 14/12/2026)
+
+- **O que mudou:** depois da integração das fachadas, o mantenedor avaliou a cidade como "muito horrível" (flicker, imagens cortadas, paredes planas, árvores mal encaixadas, sem luz/sombra/céu e fim do mapa visível). Correções, nada commitado:
+  - **Flicker:** a luz de estúdio seguia o carro com mapa de sombras de ±4,2 m e rastejava sobre as fachadas; dirigindo, ela perde as sombras e baixa para 0,55, e um sol próprio da cena (caixa de ±110 m seguindo o carro em grade de 4 m) faz as sombras da cidade.
+  - **Fachadas:** bandas das 12 imagens recalibradas sobre linhas de laje (térreo do townhouse cortava arcos, toldo do bar era fatiado, histórico usava arcos de térreo cortados pela foto); U começa na borda da imagem em cada parede (sem fase por prédio abrindo janelas nas quinas); molduras em relevo nos prédios (plinto, filete por andar, cornija) numa geometria só.
+  - **Céu e bordas:** domo de céu em shader, anel de prédios de fundo entre 395–465 m sobre disco de chão externo, neblina de direção encurtada (170–820 m); barreiras ganham as saídas que a caminhada perdia em avenidas diagonais (17 no total); árvores com folga de 6 m dos prédios, fora de pegadas e só sobre grama nos canteiros.
+- **Evidência:** `npm test` 1160 testes, 1158 passam, 0 falham, 2 `todo`; `tsc` e `build` limpos; capturas headless + SwiftShader da cena real (rua, fachada de perto, céu, anel). Não verificado: GPU real e o degrau do disco externo na borda sul.
+
+### Adicionado — Fachadas nas paredes dos prédios de BH (adendo ao ADR-26, item 9, 14/12/2026)
+
+- **O que mudou:** as 12 texturas de fachada de `public/facades/` agora vestem as 646 paredes do centro de BH, nada commitado:
+  - `src/model/play/facade-kits.ts` (novo, puro): catálogo dos 12 kits com bandas térreo / andar / cornija, `chooseFacadeKit` e `sliceFacadeWall`.
+  - `src/rendering/play/street-buildings.ts`: paredes fatiadas por kit (uma geometria por kit) e telhados em geometria própria; `track-scene.ts` carrega os JPEG web e cria um material por kit.
+  - `public/facades/web/` (12 JPEG 1536×864, ≈3,3 MB) e `scripts/optimize-facades.py` para regerá-los dos PNG originais.
+- **Evidência:** `tests/facade-kits.test.ts` com 8 testes verdes; `npm run build` limpo; `npm test` 1159 testes, 1157 passam, 0 falham, 2 `todo` (powertrain); inspeção visual em Chrome headless com SwiftShader. Não verificado: GPU real, emenda horizontal em paredes longas, desempenho com a contagem de triângulos nova.
+
+### Adicionado — Barreiras, mobiliário urbano e faixas nas ruas de BH (adendo ao ADR-26, 14/12/2026)
+
+- **O que mudou:** continuação dos próximos passos do ADR-26, na worktree `vehicle-craft-bh` (nada commitado):
+  - **Barreiras de fim de rua:** 16 barreiras de cavaletes listrados e cones, meia quadra (50 m) dentro da borda do quadrado, cada uma com a parede de colisão correspondente (`TRACK_STREET_BARRIERS` em `src/model/play/track.ts`; cena em `src/rendering/play/track-scene.ts`). A rua não continua até a borda invisível.
+  - **Calçada e canteiro são paredes:** `TRACK_WALLS` inclui os anéis de meio-fio e de canteiro; o carro não sobe mais na calçada (substitui o atalho do ADR-26).
+  - **Postes e semáforos da PBH:** 309 postes de `POSTE` com o GLB `prop-street-light` (PropCraft) instanciado e 26 semáforos procedurais de `SINALIZACAO_SEMAFORICA` (`src/rendering/play/street-scenery.ts`); os GLBs do poste e de duas árvores foram restaurados de `public/trackside/`.
+  - **Árvores de rua PBR com LOD:** ipê-amarelo e jacarandá do FloraGen (estilo `faceted`, pacotes multi-LOD 0/1/2 com texturas PBR) nos canteiros (a cada 18 m) e nas calçadas (a cada 16 m, recuadas do meio-fio, fora de prédios e postes), um `THREE.LOD` por árvore; os GLBs cartoon-cozy iniciais (jatobá/carvalho) foram removidos a pedido do mantenedor.
+  - **Faixas pintadas:** 657 dashes de eixo do OpenStreetMap recortados ao asfalto da PBH, gerados por `scripts/generate-track.ts` (`TRACK_LANE_MARKINGS`) e desenhados sobre a rua.
+  - **Altura de prédio decidida:** ponto médio entre a moda do telhado e o máximo do LiDAR (fallback moda → máximo), no lugar do provisório só-moda.
+  - **Fachadas geradas:** 12 texturas albedo em `public/facades/` via Google Flow (Nano Banana 3) por subagente Claude Sonnet 5.5 — 4 fachadas-kit, 4 prédios comuns e 4 lojas (lote 2 sem remoção de fundo: algumas trazem céu/calçada nas bordas) — só por texto e ainda não integradas ao jogo; prompts e limites em `public/facades/README.md`.
+- **Arquivos principais:** `src/model/play/track.ts`, `src/rendering/play/track-scene.ts`, `src/rendering/play/street-scenery.ts` (novo), `scripts/generate-track.ts`, `tests/play.test.ts` e o adendo do ADR-26.
+- **Evidência:** `npm test` com **1151 testes, 1149 passam, 0 falham, 2 `todo`**; `npm run build` limpo; Chrome headless com SwiftShader dirigindo sem erros no console e inspeção visual de barreiras, postes, árvores e faixas sobre a cena real.
+- **Não verificado:** a sensação em GPU real (com o mantenedor) e o casamento das bordas das fachadas geradas (o "seamless" do prompt não é garantido).
+
+### Mudado — Dirigir nas ruas abertas do centro de BH (ADR-26, 14/12/2026)
+
+- **O que mudou:** o circuito do Dirigir deu lugar a um quadrado de 700 m em volta da Praça Sete, com dados do BHMap da Prefeitura ([ADR-26](docs/decisoes/adr-26-ruas-abertas-bh.md)):
+  - 51 anéis de meio-fio viram calçada e 24 canteiros viram grama;
+  - 646 prédios, com altura de LiDAR, são as paredes, junto com a borda do quadrado;
+  - o relevo sai de 1.173 curvas de nível de 1 m e dá 31 m de desnível.
+- **Arquivos:**
+  - `scripts/fetch-bh-streets.ts` baixa as camadas;
+  - `scripts/generate-track.ts` gera `track-layout.ts` e `track-buildings.ts`;
+  - `src/model/play/ring-index.ts` dá a colisão rápida em 647 anéis;
+  - `src/model/play/terrain.ts` amostra o relevo;
+  - `src/rendering/play/street-buildings.ts` extruda os prédios.
+- **Removidos:** barreiras, zebras, grade de largada, a superfície `curb` e o cenário GLB de autódromo (`track-scenery.ts`, `public/trackside/`).
+- **Evidência:**
+  - `npm test`: **1147 testes, 1145 passam, 0 falham, 2 `todo`** que já existiam.
+  - O número fixado do carro arcade foi refixado para a nova largada.
+  - `npm run build` limpo.
+  - Chrome headless com SwiftShader: 133 km/h em 18 s, sem erros no console.
+- **Não verificado:**
+  - a sensação em GPU real;
+  - a licença do BHMap (CC-BY a confirmar; o portal respondeu 502).
+- **Limites conhecidos:**
+  - a calçada não tem degrau na física;
+  - três prédios na borda leem como rua.
+
+### Corrigido — acelerar em subida depois de recuar (14/12/2026)
+
+- **Defeito:** parado numa ladeira, a gravidade fazia o carro recuar um pouco a cada passo. Com isso, o acelerador era lido como freio (`aheadSpeed < 0`) e o carro ficava preso.
+- **O que mudou:** `pedalModeOf` (`src/model/play/drive-dynamics-step.ts`) usa no acelerador a mesma zona morta do freio (`BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND`).
+- **Evidência:** teste novo "pulls away uphill after rolling back a little at the start" em `tests/play.test.ts`. Os testes de comportamento em chão plano passaram a injetar `FLAT_GROUND`.
+
 ### Corrigido — som do motor mudo no navegador (ADR-22/ADR-23, 14/12/2026)
 
 - **Defeito:** desde o núcleo termodinâmico (ADR-23), nenhum carro a combustão tocava som. O `ThermoEngineSpec` levava os lóbulos de came como objetos com método (`liftFractionAt`), e o `postMessage` do perfil para o worklet de áudio falhava com `DataCloneError`, porque funções não são clonáveis. O player caía no `catch`, avisava no console e ficava mudo para sempre.

@@ -58,7 +58,9 @@ const DRIVEN_AXLE_SHARE: Readonly<Record<DriveDynamics['drivenAxles'], (loads: A
 
 function pedalModeOf(controls: DynamicsControls, aheadSpeedMetersPerSecond: number): PedalMode {
   if (controls.brake) return aheadSpeedMetersPerSecond > BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND ? 'service-brake' : 'reverse';
-  if (controls.throttle) return aheadSpeedMetersPerSecond < 0 ? 'service-brake' : 'drive';
+  // Same dead band as the brake: on a slope gravity leaves the car creeping backwards every step, and a strict `< 0`
+  // would turn the throttle into a brake forever and pin the car at a standstill.
+  if (controls.throttle) return aheadSpeedMetersPerSecond < -BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND ? 'service-brake' : 'drive';
   return 'coast';
 }
 

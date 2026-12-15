@@ -3,7 +3,8 @@
 // sideslip and torque split line and the G radar; top right the circuit minimap. Values are hidden from assistive tech; one group
 // label carries the summary, refreshed at most once a second or when the gear, grip word or assists change.
 import { SLIDING_GRIP_UTILIZATION } from '../model/play/drive-dynamics';
-import { TRACK_WALLS, type TrackPoint } from '../model/play/track';
+import { CIRCUIT_WALLS } from '../model/play/circuit';
+import type { TrackPoint } from '../model/play/track';
 import type { DriveHudState } from '../rendering/viewport/viewport';
 import { createEl, formatIntegerPtBr } from './dom';
 
@@ -52,10 +53,22 @@ function activeAssistsOf(state: DriveHudState): string[] {
   return telemetry ? ASSIST_KEYS.filter((key) => telemetry[key]).map((key) => ASSIST_NAMES[key]) : [];
 }
 
+/** A lap duration as m:ss,t (pt-BR decimal comma), or the no-value dash before a lap is completed. */
+export function formatLapTime(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return NO_VALUE;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds - minutes * 60;
+  const wholeSeconds = Math.floor(remainder);
+  const tenths = Math.floor((remainder - wholeSeconds) * 10);
+  return `${minutes}:${String(wholeSeconds).padStart(2, '0')},${tenths}`;
+}
+
 /** Spoken summary of the whole HUD. */
 export function describeDriveHud(state: DriveHudState): string {
-  const parts = [`velocidade ${formatIntegerPtBr(state.speedKilometersPerHour)} quilômetros por hora`];
+  const parts = [`velocidade ${formatIntegerPtBr(state.speedKilometersPerHour)} quilômetros por hora`, `volta ${state.lapNumber}`];
+  if (state.bestLapSeconds !== null) parts.push(`melhor volta ${formatLapTime(state.bestLapSeconds)}`);
   if (state.gearIndex !== null && state.gearCount !== null) {
+
     parts.push(state.reversing ? 'marcha à ré' : state.gearCount === 1 ? 'marcha única' : `marcha ${state.gearIndex + 1} de ${state.gearCount}`);
   }
   if (state.revolutionsPerMinute !== null) parts.push(`${formatIntegerPtBr(state.revolutionsPerMinute)} rotações por minuto`);
@@ -178,7 +191,7 @@ const WHEEL_LABELS = ['DE', 'DD', 'TE', 'TD'] as const;
 const TRAVEL_NEAR_STOP_SHARE = 0.85;
 /** The lean icons draw the angle this many times larger: 2° of a real car is invisible in a 40 px drawing. The number shows the true angle. */
 const LEAN_ICON_EXAGGERATION = 3;
-const MINIMAP = minimapOf(TRACK_WALLS);
+const MINIMAP = minimapOf(CIRCUIT_WALLS);
 const DIAL_RADIUS = 78;
 const SHIFT_LIGHT_RADIUS = 93;
 const RADAR_RADIUS = 48;
@@ -202,6 +215,9 @@ const IDLE_STATE: DriveHudState = {
   sideslipDegrees: 0,
   telemetry: null,
   suspension: null,
+  lapNumber: 1,
+  lastLapSeconds: null,
+  bestLapSeconds: null,
 };
 
 export function createDriveHud(): DriveHud {
@@ -227,7 +243,7 @@ export function createDriveHud(): DriveHud {
   const carMarker = svgEl('g', {});
   carMarker.append(svgEl('circle', { r: 9, fill: 'var(--game-accent)', 'fill-opacity': 0.3 }), svgEl('path', { d: 'M0 -7L5 6L0 3L-5 6Z', fill: 'var(--game-accent)' }));
   minimapSvg.append(svgEl('path', { d: MINIMAP.path, 'fill-rule': 'evenodd', fill: 'rgba(248,250,252,0.14)', stroke: LINE, 'stroke-width': 1.6, 'stroke-linejoin': 'round' }), carMarker);
-  minimapCard.append(minimapSvg, createEl('div', 'game-label mt-1 text-center', 'Circuito do estúdio'));
+  minimapCard.append(minimapSvg, createEl('div', 'game-label mt-1 text-center', 'Circuito do Pirulito'));
 
   // ---- bottom left: tyres, sideslip and split, G radar ---------------------------------------------------------
   const leftCluster = createEl('div', 'absolute bottom-3 left-3 flex items-end gap-2');
@@ -346,7 +362,13 @@ export function createDriveHud(): DriveHud {
   dialCard.append(dial, center);
   rightCluster.append(pills, dialCard);
 
-  element.append(pauseHint, minimapCard, leftCluster, rightCluster);
+  const lapCard = createEl('div', 'game-panel absolute left-3 top-3 flex items-center gap-3 px-3 py-1.5');
+  lapCard.setAttribute('aria-hidden', 'true');
+  const lapValue = createEl('span', 'font-mono text-[11.5px] font-semibold tabular-nums', '1');
+  const bestLapValue = createEl('span', 'font-mono text-[11.5px] font-semibold tabular-nums', NO_VALUE);
+  lapCard.append(createEl('span', 'game-muted', 'Volta'), lapValue, createEl('span', 'game-muted', 'Melhor'), bestLapValue);
+
+  element.append(pauseHint, minimapCard, lapCard, leftCluster, rightCluster);
 
   // ---- painting ---------------------------------------------------------------------------------------------------
   let paintedRedline: number | null | undefined;
@@ -444,13 +466,15 @@ export function createDriveHud(): DriveHud {
   const paint = (state: DriveHudState): void => {
     paintDial(state);
     paintTelemetry(state);
+    setText(lapValue, `${state.lapNumber}`);
+    setText(bestLapValue, formatLapTime(state.bestLapSeconds));
     carMarker.setAttribute('transform', `translate(${state.xMeters.toFixed(2)} ${state.zMeters.toFixed(2)}) rotate(${minimapArrowDegrees(state.headingRadians).toFixed(1)})`);
   };
 
   let lastSummaryAt = Number.NEGATIVE_INFINITY;
   let lastSummaryKey = '';
   const refreshSummary = (state: DriveHudState, now: number): void => {
-    const key = `${describeGear(state) ?? ''}|${classifyGrip(state) ?? ''}|${activeAssistsOf(state).join()}`;
+    const key = `${describeGear(state) ?? ''}|${classifyGrip(state) ?? ''}|${activeAssistsOf(state).join()}|${state.lapNumber}|${state.bestLapSeconds ?? ''}`;
     if (key === lastSummaryKey && now - lastSummaryAt < SUMMARY_REFRESH_MILLISECONDS) return;
     lastSummaryKey = key;
     lastSummaryAt = now;
