@@ -399,12 +399,20 @@ export function createDriveHud(): DriveHud {
   };
 
   let lastShiftKey = '';
+  // Style/attribute writes only when the rounded value actually changes: the paint runs every frame.
+  let lastArcDasharray = '';
+  let lastNeedleTransform = '';
+  let lastRadarPoint = '';
+  const lastWheelFillStyles: string[] = wheels.map(() => '');
+  const lastWheelTravelStyles: string[] = wheels.map(() => '');
   const paintDial = (state: DriveHudState): void => {
     paintScale(state.redlineRevolutionsPerMinute);
     const revolutions = state.revolutionsPerMinute;
     const fraction = scale && revolutions !== null ? Math.min(1, Math.max(0, revolutions / scale.maximumRevolutionsPerMinute)) : 0;
-    valueArc.setAttribute('stroke-dasharray', `${fraction.toFixed(4)} 1`);
-    needle.setAttribute('transform', `rotate(${(DIAL_START_DEGREES + 90 + fraction * DIAL_SWEEP_DEGREES).toFixed(2)} 100 100)`);
+    const arcDasharray = `${fraction.toFixed(4)} 1`;
+    if (arcDasharray !== lastArcDasharray) { lastArcDasharray = arcDasharray; valueArc.setAttribute('stroke-dasharray', arcDasharray); }
+    const needleTransform = `rotate(${(DIAL_START_DEGREES + 90 + fraction * DIAL_SWEEP_DEGREES).toFixed(2)} 100 100)`;
+    if (needleTransform !== lastNeedleTransform) { lastNeedleTransform = needleTransform; needle.setAttribute('transform', needleTransform); }
     needle.style.display = scale ? '' : 'none';
     const redline = state.redlineRevolutionsPerMinute;
     const lights = revolutions !== null && redline !== null ? shiftLightsOf(revolutions, redline) : { litCount: 0, isShiftNow: false };
@@ -428,8 +436,12 @@ export function createDriveHud(): DriveHud {
     wheels.forEach((wheel, index) => {
       const share = suspension?.wheelTravelShares[index] ?? 0;
       wheel.travelBar.classList.toggle('hidden', suspension === null);
-      wheel.travelFill.style.height = `${share * PERCENT}%`;
-      wheel.travelFill.style.background = share >= TRAVEL_NEAR_STOP_SHARE ? 'var(--game-danger)' : 'var(--game-muted)';
+      const travelStyle = `${Math.round(share * PERCENT)}%|${share >= TRAVEL_NEAR_STOP_SHARE ? 'danger' : 'muted'}`;
+      if (travelStyle !== lastWheelTravelStyles[index]) {
+        lastWheelTravelStyles[index] = travelStyle;
+        wheel.travelFill.style.height = `${Math.round(share * PERCENT)}%`;
+        wheel.travelFill.style.background = share >= TRAVEL_NEAR_STOP_SHARE ? 'var(--game-danger)' : 'var(--game-muted)';
+      }
     });
     if (suspension === null) return;
     // SVG turns clockwise: seen from behind, a raised left side and, seen from the left with the nose to the right, a lowered nose are both clockwise.
@@ -448,8 +460,12 @@ export function createDriveHud(): DriveHud {
       const word = use === null ? null : classifyGrip({ gripUtilization: use, slipping: false });
       setText(wheel.value, use === null ? NO_VALUE : `${Math.round(use * PERCENT)}%`);
       wheel.value.style.color = word === null ? 'var(--game-muted)' : `var(--game-${GRIP_TONES[word]})`;
-      wheel.fill.style.background = word === null ? 'transparent' : `var(--game-${GRIP_TONES[word]})`;
-      wheel.fill.style.height = `${use === null ? 0 : Math.min(1, use / SLIDING_GRIP_UTILIZATION) * PERCENT}%`;
+      const fillStyle = `${word ?? ''}|${use === null ? 0 : Math.round(Math.min(1, use / SLIDING_GRIP_UTILIZATION) * PERCENT)}`;
+      if (fillStyle !== lastWheelFillStyles[index]) {
+        lastWheelFillStyles[index] = fillStyle;
+        wheel.fill.style.background = word === null ? 'transparent' : `var(--game-${GRIP_TONES[word]})`;
+        wheel.fill.style.height = `${use === null ? 0 : Math.min(1, use / SLIDING_GRIP_UTILIZATION) * PERCENT}%`;
+      }
     });
     paintSuspension(state);
     setText(sideslipValue, `${Math.round(state.sideslipDegrees)}°`);
@@ -458,8 +474,13 @@ export function createDriveHud(): DriveHud {
     radarColumn.classList.toggle('hidden', lateralAccelerationG === null || longitudinalAccelerationG === null);
     if (lateralAccelerationG === null || longitudinalAccelerationG === null) return;
     const point = gRadarPointOf(lateralAccelerationG, longitudinalAccelerationG);
-    radarDot.setAttribute('cx', (point.x * RADAR_RADIUS).toFixed(2));
-    radarDot.setAttribute('cy', (point.y * RADAR_RADIUS).toFixed(2));
+    const radarPoint = `${(point.x * RADAR_RADIUS).toFixed(2)}|${(point.y * RADAR_RADIUS).toFixed(2)}`;
+    if (radarPoint !== lastRadarPoint) {
+      lastRadarPoint = radarPoint;
+      const [radarX, radarY] = radarPoint.split('|');
+      radarDot.setAttribute('cx', radarX as string);
+      radarDot.setAttribute('cy', radarY as string);
+    }
     setText(radarValue, `${Math.hypot(lateralAccelerationG, longitudinalAccelerationG).toFixed(1).replace('.', ',')} g`);
   };
 

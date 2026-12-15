@@ -66,7 +66,7 @@ export interface TrackScene {
    * Moves the city sun so its shadow camera covers the ground around (carX, carZ), snapped to a coarse grid:
    * the shadow texels stay put in the world between snaps instead of swimming with the car.
    */
-  followSun(carX: number, carZ: number): void;
+  followSun(carX: number, carZ: number): boolean;
   dispose(): void;
 }
 
@@ -248,7 +248,7 @@ const FACADE_ROUGHNESS = 0.9;
  * shadow camera follows a point on a snapped grid (so the texels stay put in the world between snaps), plus a
  * gradient sky dome with a sun glow. Returns the follow callback for the light.
  */
-export function addSunAndSky(group: THREE.Group, disposables: { dispose(): void }[], initialX: number, initialZ: number): (carX: number, carZ: number) => void {
+export function addSunAndSky(group: THREE.Group, disposables: { dispose(): void }[], initialX: number, initialZ: number): (carX: number, carZ: number) => boolean {
   const sun = new THREE.DirectionalLight(0xfff1d8, 1.3);
   sun.castShadow = true;
   sun.shadow.mapSize.set(SUN_SHADOW_MAP_SIZE, SUN_SHADOW_MAP_SIZE);
@@ -261,9 +261,14 @@ export function addSunAndSky(group: THREE.Group, disposables: { dispose(): void 
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.25;
   group.add(sun, sun.target);
-  const followSun = (carX: number, carZ: number): void => {
+  let lastSnappedTargetX: number | undefined;
+  let lastSnappedTargetZ: number | undefined;
+  const followSun = (carX: number, carZ: number): boolean => {
     const targetX = Math.round(carX / SUN_SNAP_METERS) * SUN_SNAP_METERS;
     const targetZ = Math.round(carZ / SUN_SNAP_METERS) * SUN_SNAP_METERS;
+    if (targetX === lastSnappedTargetX && targetZ === lastSnappedTargetZ) return false;
+    lastSnappedTargetX = targetX;
+    lastSnappedTargetZ = targetZ;
     sun.position.set(
       targetX + SUN_DIRECTION_TO_SUN.x * SUN_DISTANCE_METERS,
       SUN_DIRECTION_TO_SUN.y * SUN_DISTANCE_METERS,
@@ -271,6 +276,7 @@ export function addSunAndSky(group: THREE.Group, disposables: { dispose(): void 
     );
     sun.target.position.set(targetX, 0, targetZ);
     sun.target.updateMatrixWorld();
+    return true;
   };
   followSun(initialX, initialZ);
 

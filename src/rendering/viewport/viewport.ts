@@ -598,7 +598,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     emitAzimuth();
   };
 
-  const maxAnisotropy = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const maxAnisotropy = isSoftwareGl ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy());
   const materials = createMaterialFactory({ maxAnisotropy });
   let current: PartsGroup | null = null;
   let pose: VehiclePose = REST_POSE;
@@ -1085,7 +1085,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     contactShadow.rotation.z = yaw;
     keyLight.position.copy(keyHome).add(current.root.position);
     keyLight.target.position.copy(current.root.position);
-    play.scene.followSun(x, z);
+    if (play.scene.followSun(x, z)) renderer.shadowMap.needsUpdate = true;
     // Lap timing: accumulate centreline samples driven; a full loop of samples closes the lap at the
     // start/finish line (sample 0). Reversing shrinks the accumulator but never below zero, so backing
     // over the line cannot farm laps.
@@ -1219,6 +1219,9 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       // exit restores the preset intensity).
       keyLight.castShadow = false;
       keyLight.intensity = 0.55;
+      // The sun only moves in snapped 4 m cells (followSun), so its shadow map only needs re-rendering when the cell changes.
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
       scene.background = new THREE.Color(0xc9d9e6);
     } else if (play) {
       engineSound.silence();
@@ -1237,6 +1240,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       }
       contactShadow.position.copy(shadowHome);
       contactShadow.rotation.z = 0;
+      renderer.shadowMap.autoUpdate = true;
       keyLight.castShadow = !isSoftwareGl;
       keyLight.position.copy(keyHome);
       keyLight.target.position.set(0, 0, 0);
