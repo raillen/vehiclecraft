@@ -138,6 +138,17 @@ describe('drive clip', () => {
     assert.equal(agent.registry.dispatch('session.setViewport', { viewport: { cameraFollowsHeading: false } }).ok, true);
     assert.equal(agent.registry.dispatch('session.setViewport', { viewport: { cameraFollowsHeading: 'não' } }).ok, false);
   });
+
+  it('starts in the arcade driving style, switches to sim-cade and refuses a style that does not exist', () => {
+    const agent = createStudioAgent();
+    assert.equal(agent.getSnapshot().viewport.drivingStyle, 'arcade');
+    assert.equal(agent.registry.dispatch('session.setViewport', { viewport: { drivingStyle: 'simcade' } }).ok, true);
+    assert.equal(agent.getSnapshot().viewport.drivingStyle, 'simcade');
+    const rejected = agent.registry.dispatch('session.setViewport', { viewport: { drivingStyle: 'simulação' } });
+    assert.equal(rejected.ok, false);
+    assert.match(rejected.diagnostics[0]?.message ?? '', /Estilo de direção/);
+    assert.equal(agent.getSnapshot().viewport.drivingStyle, 'simcade');
+  });
 });
 
 describe('clip playback time', () => {

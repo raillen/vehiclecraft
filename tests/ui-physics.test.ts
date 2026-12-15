@@ -188,7 +188,7 @@ describe('Dirigir HUD helpers', () => {
   });
 
   it('summarises the panel in pt-BR without colour words', () => {
-    const base = { xMeters: 0, zMeters: 0, headingRadians: 0, lateralAccelerationG: null, longitudinalAccelerationG: null, sideslipDegrees: 0, telemetry: null };
+    const base = { xMeters: 0, zMeters: 0, headingRadians: 0, lateralAccelerationG: null, longitudinalAccelerationG: null, sideslipDegrees: 0, telemetry: null, suspension: null };
     const summary = describeDriveHud({ ...base, speedKilometersPerHour: 87.4, reversing: false, revolutionsPerMinute: 4200, redlineRevolutionsPerMinute: 6500, gearIndex: 2, gearCount: 6, gripUtilization: 0.75, slipping: false });
     assert.equal(summary, 'Painel de direção: velocidade 87 quilômetros por hora; marcha 3 de 6; 4.200 rotações por minuto; aderência perto do limite.');
     const reverseSummary = describeDriveHud({ ...base, speedKilometersPerHour: 12, reversing: true, revolutionsPerMinute: 2100, redlineRevolutionsPerMinute: 6500, gearIndex: 0, gearCount: 6, gripUtilization: 0.2, slipping: false });

@@ -20,6 +20,7 @@ function describeSuspensionAxle(axle: AxleSuspension, parameters: ParameterRecor
     totalTravelMillimeters: axle.totalTravelMillimeters,
     jounceTravelMillimeters: axle.jounceTravelMillimeters,
     reboundTravelMillimeters: axle.reboundTravelMillimeters,
+    visualJounceMillimeters: axle.visualJounceMillimeters,
   };
 }
 
@@ -32,6 +33,7 @@ const SUSPENSION_PROVENANCE_KEYS = [
   'totalTravelMillimeters',
   'jounceTravelMillimeters',
   'reboundTravelMillimeters',
+  'visualJounceMillimeters',
 ] as const;
 
 /** Null when the powertrain layout is unavailable (the weight distribution is then unknown): the asset carries no `physics`. */

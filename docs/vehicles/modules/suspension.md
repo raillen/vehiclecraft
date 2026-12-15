@@ -9,7 +9,7 @@ Namespace `suspension.*` · Versão 1 · Estado: implementado na Fase 2 do plano
 - Fornece, por eixo: taxa na roda, amortecimento, curso de compressão (jounce) e de extensão (rebound), vão de arco, caster, inclinação do pino mestre (KPI), camber, toe e esterço interno e externo.
 - Consumidor previsto: `ground.car` (o módulo não o conhece; ADR-01). Os eixos chegam como entrada (`AxleSocket`), vindos da família.
 - Fora de escopo: simulação multicorpo, geometria de braços e buchas, barras estabilizadoras, centro de rolagem, pushrod de corrida.
-- **Sem geometria nesta versão.** A suspensão não aparece na malha; o `wheel-set` continua dono do pivô `steer` e do `spin`.
+- **Sem geometria nesta versão.** A suspensão não aparece na malha; o `wheel-set` continua dono do pivô `steer` e do `spin`. Desde o [ADR-29](../../decisoes/adr-29-suspensao-visivel.md) (15/12/2026), o Dirigir inclina a carroceria inteira com a rigidez, o ζ e o `visualJounceMillimeters` deste módulo, que agora vai no resumo `metadata.physics.suspension`.
 
 ## Referências
 

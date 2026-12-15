@@ -564,6 +564,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
     onEngineSoundEnabledChange: (isEnabled) => setViewport({ engineSoundEnabled: isEnabled }),
     onEngineSoundVolumeChange: (volume) => setViewport({ engineSoundVolume: volume }),
     onCameraFollowsHeadingChange: (follows) => setViewport({ cameraFollowsHeading: follows }),
+    onDrivingStyleChange: (style) => setViewport({ drivingStyle: style }),
   });
   viewportMain.appendChild(drivePauseMenu.element);
 

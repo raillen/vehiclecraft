@@ -174,6 +174,10 @@ const GRIP_TONES: Readonly<Record<GripWord, string>> = { firme: 'good', 'perto d
 const SHIFT_LIGHT_TONES = ['good', 'good', 'good', 'good', 'caution', 'caution', 'caution', 'danger', 'danger', 'danger'] as const;
 /** Front-left, front-right, rear-left, rear-right, as in `DriveTelemetry.wheelGripUtilizations`. */
 const WHEEL_LABELS = ['DE', 'DD', 'TE', 'TD'] as const;
+/** A travel bar turns red past this share of the visible travel: the bump stop is near. */
+const TRAVEL_NEAR_STOP_SHARE = 0.85;
+/** The lean icons draw the angle this many times larger: 2° of a real car is invisible in a 40 px drawing. The number shows the true angle. */
+const LEAN_ICON_EXAGGERATION = 3;
 const MINIMAP = minimapOf(TRACK_WALLS);
 const DIAL_RADIUS = 78;
 const SHIFT_LIGHT_RADIUS = 93;
@@ -197,6 +201,7 @@ const IDLE_STATE: DriveHudState = {
   longitudinalAccelerationG: null,
   sideslipDegrees: 0,
   telemetry: null,
+  suspension: null,
 };
 
 export function createDriveHud(): DriveHud {
@@ -233,10 +238,15 @@ export function createDriveHud(): DriveHud {
     const text = createEl('div', 'flex w-10 flex-col leading-tight');
     const value = createEl('span', 'font-mono text-[13px] font-bold tabular-nums', NO_VALUE);
     text.append(createEl('span', 'game-label', label), value);
-    const bar = createEl('div', 'relative h-9 w-2 overflow-hidden rounded-sm bg-white/15');
+    const bar = createEl('div', 'flex gap-0.5');
+    const gripBar = createEl('div', 'relative h-9 w-2 overflow-hidden rounded-sm bg-white/15');
     const fill = createEl('div', 'absolute inset-x-0 bottom-0');
-    bar.appendChild(fill);
-    return { cell, text, value, bar, fill };
+    gripBar.appendChild(fill);
+    const travelBar = createEl('div', 'relative h-9 w-1 overflow-hidden rounded-sm bg-white/10');
+    const travelFill = createEl('div', 'absolute inset-x-0 bottom-0');
+    travelBar.appendChild(travelFill);
+    bar.append(gripBar, travelBar);
+    return { cell, text, value, bar, fill, travelBar, travelFill };
   });
   const [frontLeft, frontRight, rearLeft, rearRight] = wheels;
   if (!frontLeft || !frontRight || !rearLeft || !rearRight) throw new Error('O HUD espera quatro rodas.');
@@ -252,14 +262,40 @@ export function createDriveHud(): DriveHud {
     svgEl('rect', { x: 5, y: 3, width: 30, height: 78, rx: 12, fill: 'rgba(248,250,252,0.08)', stroke: LINE, 'stroke-width': 1.5 }),
     svgEl('rect', { x: 10, y: 24, width: 20, height: 28, rx: 5, fill: 'none', stroke: FAINT_LINE, 'stroke-width': 1.4 }),
   );
-  tyreCard.append(frontLeft.cell, carOutline, frontRight.cell, rearLeft.cell, rearRight.cell, createEl('div', 'game-label col-span-3 text-center', 'Aderência usada'));
+  // Left wheels mirror the bars too, so the thin travel bar is always the one nearest the car.
+  frontLeft.bar.classList.add('flex-row-reverse');
+  rearLeft.bar.classList.add('flex-row-reverse');
+  const tyreCaption = createEl('div', 'game-label col-span-3 text-center', 'Aderência usada');
+  tyreCard.append(frontLeft.cell, carOutline, frontRight.cell, rearLeft.cell, rearRight.cell, tyreCaption);
+
+  // Rear view leaning with the roll, side view pitching with the nose; the thin bar beside each grip bar is that wheel's travel used.
+  const suspensionCard = createEl('div', 'game-panel flex items-center gap-3 px-3 py-1.5');
+  const leanIcon = (viewBox: string, shape: SVGElement): { readonly svg: SVGSVGElement; readonly body: SVGGElement } => {
+    const svg = svgEl('svg', { viewBox, class: 'block h-6 w-10' });
+    const body = svgEl('g', {});
+    body.appendChild(shape);
+    svg.append(svgEl('path', { d: 'M-18 9H18', stroke: FAINT_LINE, 'stroke-width': 1 }), body);
+    return { svg, body };
+  };
+  const rollIcon = leanIcon('-20 -12 40 24', svgEl('path', { d: 'M-14 6V-1L-9 -8H9L14 -1V6Z', fill: 'rgba(248,250,252,0.12)', stroke: LINE, 'stroke-width': 1.4, 'stroke-linejoin': 'round' }));
+  const pitchIcon = leanIcon('-20 -12 40 24', svgEl('path', { d: 'M-17 5V-1L-9 -2L-4 -8H6L11 -2L17 0V5Z', fill: 'rgba(248,250,252,0.12)', stroke: LINE, 'stroke-width': 1.4, 'stroke-linejoin': 'round' }));
+  const rollValue = createEl('span', 'font-mono text-[11.5px] font-semibold tabular-nums', '0°');
+  const pitchValue = createEl('span', 'font-mono text-[11.5px] font-semibold tabular-nums', '0°');
+  const leanCell = (label: string, icon: SVGSVGElement, value: HTMLElement): HTMLElement => {
+    const cell = createEl('div', 'flex items-center gap-1.5');
+    const text = createEl('div', 'flex flex-col leading-tight');
+    text.append(createEl('span', 'game-label', label), value);
+    cell.append(icon, text);
+    return cell;
+  };
+  suspensionCard.append(leanCell('Rolagem', rollIcon.svg, rollValue), leanCell('Arfagem', pitchIcon.svg, pitchValue));
 
   const splitLine = createEl('div', 'game-panel flex items-center gap-2 whitespace-nowrap px-3 py-1.5 text-[11.5px] font-semibold');
   const sideslipValue = createEl('span', 'font-mono tabular-nums', '0°');
   const splitValue = createEl('span', '', NO_VALUE);
   splitLine.append(createEl('span', 'game-muted', 'Deriva'), sideslipValue, createEl('span', 'game-muted', '|'), splitValue);
   const tyreColumn = createEl('div', 'flex flex-col gap-2');
-  tyreColumn.append(tyreCard, splitLine);
+  tyreColumn.append(tyreCard, suspensionCard, splitLine);
 
   const radarColumn = createEl('div', 'flex flex-col items-center gap-1');
   const radarCard = createEl('div', 'game-panel rounded-full p-1.5');
@@ -363,6 +399,24 @@ export function createDriveHud(): DriveHud {
     setText(revolutionsValue, revolutions === null ? '' : `${formatIntegerPtBr(revolutions)} rpm`);
   };
 
+  const paintSuspension = (state: DriveHudState): void => {
+    const suspension = state.suspension;
+    suspensionCard.classList.toggle('hidden', suspension === null);
+    setText(tyreCaption, suspension === null ? 'Aderência usada' : 'Aderência | curso da suspensão');
+    wheels.forEach((wheel, index) => {
+      const share = suspension?.wheelTravelShares[index] ?? 0;
+      wheel.travelBar.classList.toggle('hidden', suspension === null);
+      wheel.travelFill.style.height = `${share * PERCENT}%`;
+      wheel.travelFill.style.background = share >= TRAVEL_NEAR_STOP_SHARE ? 'var(--game-danger)' : 'var(--game-muted)';
+    });
+    if (suspension === null) return;
+    // SVG turns clockwise: seen from behind, a raised left side and, seen from the left with the nose to the right, a lowered nose are both clockwise.
+    rollIcon.body.setAttribute('transform', `rotate(${(suspension.rollDegrees * LEAN_ICON_EXAGGERATION).toFixed(2)})`);
+    pitchIcon.body.setAttribute('transform', `rotate(${(suspension.pitchDegrees * LEAN_ICON_EXAGGERATION).toFixed(2)})`);
+    setText(rollValue, `${Math.abs(suspension.rollDegrees).toFixed(1).replace('.', ',')}°`);
+    setText(pitchValue, `${Math.abs(suspension.pitchDegrees).toFixed(1).replace('.', ',')}°`);
+  };
+
   const paintTelemetry = (state: DriveHudState): void => {
     const telemetry = state.telemetry;
     pills.classList.toggle('hidden', telemetry === null);
@@ -375,6 +429,7 @@ export function createDriveHud(): DriveHud {
       wheel.fill.style.background = word === null ? 'transparent' : `var(--game-${GRIP_TONES[word]})`;
       wheel.fill.style.height = `${use === null ? 0 : Math.min(1, use / SLIDING_GRIP_UTILIZATION) * PERCENT}%`;
     });
+    paintSuspension(state);
     setText(sideslipValue, `${Math.round(state.sideslipDegrees)}°`);
     setText(splitValue, telemetry ? describeTorqueSplit(telemetry.frontDriveShare) : NO_VALUE);
     const { lateralAccelerationG, longitudinalAccelerationG } = state;

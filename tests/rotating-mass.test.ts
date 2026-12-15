@@ -16,7 +16,7 @@ describe('rotating mass factor', () => {
     }
   });
 
-  it('adds 20–80 % in a medium first gear and under 10 % in fifth', { todo: 'TODO(human) em src/model/physics/rotating-mass.ts' }, () => {
+  it('adds 20–80 % in a medium first gear and under 10 % in fifth', () => {
     const medium = GEARING_SPECS.medium;
     const first = rotationalMassFactor((medium.gearRatios[0] ?? 0) * medium.finalDriveRatio);
     const fifth = rotationalMassFactor((medium.gearRatios.at(-1) ?? 0) * medium.finalDriveRatio);

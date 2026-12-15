@@ -364,6 +364,22 @@ describe('stability', () => {
     }
   });
 
+  it('settles the wheel braking straight after a turn: no swing around 5 m/s with the key released', () => {
+    for (const { name, driven } of COMPARED_CARS) {
+      let state = advance(atRest(15), { throttle: true, left: true }, 1, driven);
+      let largestSlowSteer = 0;
+      let yawSignChanges = 0;
+      for (let count = 0; count < 4 * STEPS_PER_SECOND; count += 1) {
+        const next = step(state, { brake: true }, driven);
+        if (forwardSpeed(next) < 9) largestSlowSteer = Math.max(largestSlowSteer, Math.abs(next.steer));
+        if (next.yawRateRadiansPerSecond * state.yawRateRadiansPerSecond < 0 && Math.abs(next.yawRateRadiansPerSecond) > 0.01) yawSignChanges += 1;
+        state = next;
+      }
+      assert.ok(largestSlowSteer < 0.02, `${name}: wheel at ${largestSlowSteer.toFixed(3)} rad under 9 m/s`);
+      assert.ok(yawSignChanges <= 1, `${name}: yaw changed side ${yawSignChanges} times`);
+    }
+  });
+
   it('keeps the arcade path when the car has no dynamics: the brake pedal still reverses', () => {
     const arcade: DriveBody = { ...body, dynamics: null };
     const backing = advance(advance(atRest(), { throttle: true }, 2, arcade), { brake: true }, 6, arcade);
@@ -453,6 +469,31 @@ function trailBrake(driven: DriveBody, kilometersPerHour: number): { lowestYawUs
   return { lowestYawUse, peakDecelerationG };
 }
 
+/** How long the handbrake turns the car in before it is let go, and how long the car is then driven. */
+const HANDBRAKE_TURN_PULL_SECONDS = 0.6;
+const HANDBRAKE_TURN_AFTER_SECONDS = 3.4;
+
+/**
+ * Left and handbrake from 60 km/h, then `keys` once the handbrake is let go (ADR-28). `lowestYawRateAfterRelease` below 0 is the car rotating
+ * to the right, against the left turn; `heldDriftSeconds` is how long the drift lasted after the release.
+ */
+function handbrakeTurn(driven: DriveBody, keys: (state: DriveState) => Partial<DriveInput>) {
+  let lowestYawRateAfterRelease = Number.POSITIVE_INFINITY;
+  let heldDriftSeconds = 0;
+  const run = driveKeys(
+    driven,
+    60,
+    (seconds, state) => {
+      if (seconds < HANDBRAKE_TURN_PULL_SECONDS) return { left: true, handbrake: true };
+      lowestYawRateAfterRelease = Math.min(lowestYawRateAfterRelease, state.yawRateRadiansPerSecond);
+      if (state.isDriftHeld) heldDriftSeconds += PHYSICS_STEP;
+      return keys(state);
+    },
+    HANDBRAKE_TURN_PULL_SECONDS + HANDBRAKE_TURN_AFTER_SECONDS,
+  );
+  return { ...run, lowestYawRateAfterRelease, heldDriftSeconds };
+}
+
 describe('handling: assisted and recoverable on the keyboard', () => {
   for (const { name, driven } of HANDLING_CARS) {
     it(`${name}: full throttle in a turn at 80 km/h pulls more than 0.8 g without sliding`, () => {
@@ -493,6 +534,18 @@ describe('handling: assisted and recoverable on the keyboard', () => {
       assert.ok(degreesOf(Math.abs(sideslipOf(run.state))) < 5, `${degreesOf(sideslipOf(run.state))}°`);
     });
 
+    it(`${name}: a handbrake turn held into the turn on the throttle never swings the car to the other side (ADR-28)`, () => {
+      const run = handbrakeTurn(driven, () => ({ left: true, throttle: true }));
+      assert.ok(run.lowestYawRateAfterRelease > -0.15, `${run.lowestYawRateAfterRelease.toFixed(2)} rad/s against the key`);
+      assert.ok(degreesOf(Math.abs(sideslipOf(run.state))) < 5, `${degreesOf(sideslipOf(run.state))}° left at the end`);
+    });
+
+    it(`${name}: a handbrake turn held into the turn off the throttle does not spin (ADR-28)`, () => {
+      const run = handbrakeTurn(driven, () => ({ left: true }));
+      assert.ok(degreesOf(run.peakSideslipRadians) < 50, `${degreesOf(run.peakSideslipRadians)}°`);
+      assert.ok(degreesOf(run.turnedRadians) > 90, `turned ${degreesOf(run.turnedRadians)}°`);
+    });
+
     it(`${name}: letting go of the key at 90 km/h brings the car back to straight`, () => {
       const target = 90 / KILOMETERS_PER_HOUR;
       const run = driveKeys(driven, 90, (seconds, state) => ({ ...holdingSpeed(state, target), left: seconds < 1.5 }), 4);
@@ -500,4 +553,87 @@ describe('handling: assisted and recoverable on the keyboard', () => {
       assert.ok(Math.abs(run.state.steer) < 0.01, `${run.state.steer} rad`);
     });
   }
+});
+
+describe('a drift held after the handbrake (ADR-28)', () => {
+  const frontDriven = body;
+  const powerfulRearDriven = bodyOfPreset('car.tuner-rx7');
+
+  it('lasts longer on the throttle in a powerful rear-driven car than in a front-driven one: the drivetrain decides', () => {
+    const rear = handbrakeTurn(powerfulRearDriven, () => ({ left: true, throttle: true }));
+    const front = handbrakeTurn(frontDriven, () => ({ left: true, throttle: true }));
+    assert.ok(rear.heldDriftSeconds > front.heldDriftSeconds + 0.5, `rear ${rear.heldDriftSeconds.toFixed(2)} s, front ${front.heldDriftSeconds.toFixed(2)} s`);
+  });
+
+  it('a rear-driven car on the throttle can be held at a drift angle and still lines up afterwards', () => {
+    const run = handbrakeTurn(powerfulRearDriven, () => ({ left: true, throttle: true }));
+    assert.ok(degreesOf(run.peakSideslipRadians) > 30, `${degreesOf(run.peakSideslipRadians)}°`);
+    assert.ok(degreesOf(Math.abs(sideslipOf(run.state))) < 5, `${degreesOf(sideslipOf(run.state))}° left at the end`);
+  });
+
+  it('starts with the handbrake at speed, not at a crawl', () => {
+    assert.equal(step(atRest(60 / KILOMETERS_PER_HOUR), { left: true, handbrake: true }).isDriftHeld, true);
+    assert.equal(step(atRest(2), { left: true, handbrake: true }).isDriftHeld, false);
+  });
+
+  it('ends when the throttle is lifted or the brake pedal is pressed', () => {
+    const pulled = advance(atRest(60 / KILOMETERS_PER_HOUR), { left: true, handbrake: true }, HANDBRAKE_TURN_PULL_SECONDS);
+    assert.equal(step(pulled, { left: true, throttle: true }).isDriftHeld, true);
+    assert.equal(step(pulled, { left: true }).isDriftHeld, false);
+    assert.equal(step(pulled, { left: true, throttle: true, brake: true }).isDriftHeld, false);
+  });
+
+  it('lets the rear wheels spin and keeps the stability control from catching the slide', () => {
+    const pulled = advance(atRest(60 / KILOMETERS_PER_HOUR), { left: true, handbrake: true }, HANDBRAKE_TURN_PULL_SECONDS, powerfulRearDriven);
+    const drifting = step(pulled, { left: true, throttle: true }, powerfulRearDriven);
+    assert.equal(drifting.telemetry.isTractionControlActive, false);
+    assert.equal(drifting.telemetry.isStabilityControlActive, false);
+  });
+});
+
+describe('arcade drift (ADR-30)', () => {
+  const DRIFT_SPEED = 70 / KILOMETERS_PER_HOUR;
+  const arcadeStep = (state: DriveState, input: Partial<DriveInput>): DriveState =>
+    stepDrive({ state, input: { ...NO_DRIVE_INPUT, ...input }, body, walls: [], surfaceOf: () => ASPHALT_SURFACE, drivingStyle: 'arcade' });
+  const arcadeAdvance = (state: DriveState, input: Partial<DriveInput>, seconds: number): DriveState => {
+    let next = state;
+    for (let count = 0; count < seconds * STEPS_PER_SECOND; count += 1) next = arcadeStep(next, input);
+    return next;
+  };
+  const held = arcadeAdvance(arcadeAdvance(atRest(DRIFT_SPEED), { left: true, handbrake: true }, 0.2), { left: true, throttle: true }, 2);
+
+  it('starts with the handbrake and a key at speed, toward the key, and not at a crawl', () => {
+    assert.deepEqual(arcadeStep(atRest(DRIFT_SPEED), { right: true, handbrake: true }).arcadeDrift, { direction: -1, phase: 'held' });
+    assert.equal(arcadeStep(atRest(DRIFT_SPEED), { left: true, handbrake: true }).isDriftHeld, true);
+    assert.equal(arcadeStep(atRest(2), { left: true, handbrake: true }).arcadeDrift, null);
+    assert.equal(arcadeStep(atRest(DRIFT_SPEED), { handbrake: true }).arcadeDrift, null);
+  });
+
+  it('holds the body at the drift angle with the key alone, turning toward it and counter-steering, without losing much speed', () => {
+    assert.deepEqual(held.arcadeDrift, { direction: 1, phase: 'held' });
+    assert.ok(Math.abs(degreesOf(-sideslipOf(held)) - 30) < 2, `${degreesOf(-sideslipOf(held)).toFixed(1)}°`);
+    assert.ok(held.yawRateRadiansPerSecond > 0.3, `yaw ${held.yawRateRadiansPerSecond.toFixed(2)} rad/s`);
+    assert.ok(held.steer < -0.3, `steer ${held.steer.toFixed(2)} rad`);
+    assert.ok(held.previousLateralAccelerationMetersPerSecondSquared > 3, 'the body rolls into the drift');
+    assert.ok(Math.hypot(held.vx, held.vz) > DRIFT_SPEED - 4, `${(Math.hypot(held.vx, held.vz) * KILOMETERS_PER_HOUR).toFixed(0)} km/h`);
+  });
+
+  it('straightens out when the key is let go, then gives the car back to the tires lined up', () => {
+    assert.equal(arcadeStep(held, { throttle: true }).arcadeDrift?.phase, 'recovering');
+    const out = arcadeAdvance(held, { throttle: true }, 1);
+    assert.equal(out.arcadeDrift, null);
+    assert.equal(out.isDriftHeld, false);
+    assert.ok(degreesOf(Math.abs(sideslipOf(out))) < 2, `${degreesOf(sideslipOf(out)).toFixed(1)}° left`);
+  });
+
+  it('ends on the brake pedal or the other key, and a handbrake flick turns it to the other side', () => {
+    assert.equal(arcadeStep(held, { left: true, brake: true }).arcadeDrift?.phase, 'recovering');
+    assert.equal(arcadeStep(held, { right: true }).arcadeDrift?.phase, 'recovering');
+    assert.deepEqual(arcadeStep(held, { right: true, handbrake: true }).arcadeDrift, { direction: -1, phase: 'held' });
+  });
+
+  it('never runs in sim-cade, the default of the physics', () => {
+    const simcade = advance(advance(atRest(DRIFT_SPEED), { left: true, handbrake: true }, 0.2), { left: true, throttle: true }, 2);
+    assert.equal(simcade.arcadeDrift, null);
+  });
 });

@@ -3,6 +3,7 @@
 - **Status:** provisória (14/12/2026). Há testes em `tests/drive-physics.test.ts` e um teste no Chrome headless com SwiftShader. Falta o mantenedor dirigir em GPU real e julgar a sensação.
 - **Data:** 14/12/2026
 - **Complementa:** [ADR-21](adr-21-fisica-por-carro.md), na calibração sim-cade descrita na [Fase 4b do plano](../PHYSICS_PLAN.md#fase-4b--integração-na-direção-stepdrive). O carro arcade, sem `metadata.physics` ([ADR-18](adr-18-modo-dirigir.md)), não muda nenhum bit.
+- **Complementada por:** [ADR-28](adr-28-drift-tracao.md) (drift segurado depois do freio de mão).
 - **Revisar se:** entrar gamepad ou gatilho analógico, um modo de drift separado ou assistências que o jogador liga e desliga.
 
 ## Contexto
@@ -52,7 +53,7 @@ As constantes são `design-range`, sem fonte. Os valores vêm de uma varredura e
 - **Brake-to-drift como padrão (Payback).** Foi a parte mais criticada do jogo, e o NFS Heat a transformou em opção. Aqui, frear em curva gira o carro, mas quem segura um drift longo continua sendo o freio de mão.
 - **ABS desligado e direção "Simulation" (FH4).** Roda travada não esterça, que era justamente o defeito relatado.
 - **Assistências configuráveis pelo jogador.** Não há comando nem UI nova. Tudo segue a calibração única do modo Dirigir.
-- **Oscilação em reta a ~5 m/s:** freando reto, por volta de 5 m/s, o volante oscila ±0,08 rad sem tecla. Já existia na `main`, não muda com esta decisão e fica como pendência.
+- **Oscilação em reta a ~5 m/s:** freando reto, por volta de 5 m/s, o volante oscilava sem tecla. **Resolvida em 15/12/2026:** sem tecla, a assistência apontava as rodas para onde o eixo dianteiro ia, o que zerava o deslize dianteiro e tirava o amortecimento da guinada. Agora as rodas só se alinham com a trajetória quando a deriva da carroceria passa de 4° (por completo a 10°); abaixo disso voltam ao centro. Medido depois de uma curva de 1 s a 15 m/s seguida de freio sem tecla: o volante fica em 0 (antes ±0,11–0,15 rad) e a guinada decai sem trocar de sinal, no padrão, no Fusca, no Evo e no RX-7. Teste "settles the wheel braking straight after a turn" em `tests/drive-physics.test.ts`.
 
 ## Consequências
 

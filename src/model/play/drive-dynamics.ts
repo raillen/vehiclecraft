@@ -183,6 +183,15 @@ export interface DynamicsControls {
   readonly throttle: boolean;
   readonly brake: boolean;
   readonly handbrake: boolean;
+  /** The steering keys: a held drift guards the rotation they ask for. */
+  readonly left: boolean;
+  readonly right: boolean;
+  /**
+   * A drift the handbrake started and the car still holds (ADR-28): the stability control only stops the car rotating against the held key,
+   * and the traction control lets the driven rear wheels spin, so the throttle feeds the slide through the friction ellipse of the rear axle as
+   * far as the drivetrain sends power there: fully in rear-wheel drive, by its share in all-wheel drive, not at all in front-wheel drive.
+   */
+  readonly isDriftHeld: boolean;
 }
 
 /** State in the car frame: `ahead` along the heading (negative in reverse), `side` to the left, yaw positive turning left. */

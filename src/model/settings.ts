@@ -9,6 +9,9 @@ export type NavigationToolMode = 'orbit' | 'pan';
 
 export type StudioThemeId = 'light' | 'dark';
 
+/** How the Dirigir game drives (ADR-30): `arcade` holds a drift as a game state, `simcade` leaves it to the tires and the assists. */
+export type DrivingStyleId = 'arcade' | 'simcade';
+
 export interface ViewportSettings {
   readonly showPreviewPane: boolean;
   /** Shows the full studio chrome (top bar, inspector, toolbars). False leaves only 3D + restore pill. */
@@ -33,6 +36,8 @@ export interface ViewportSettings {
   readonly engineSoundEnabled: boolean;
   /** Master volume of the engine sound, from 0 (silent) to 1. */
   readonly engineSoundVolume: number;
+  /** Driving style of the Dirigir game, picked in its pause menu (ADR-30). */
+  readonly drivingStyle: DrivingStyleId;
   readonly background: ViewportBackgroundId;
   readonly cameraProjection: CameraProjectionMode;
   readonly navigationTool: NavigationToolMode;
@@ -55,6 +60,7 @@ export const DEFAULT_VIEWPORT_SETTINGS: ViewportSettings = {
   drivePaused: false,
   engineSoundEnabled: true,
   engineSoundVolume: 0.6,
+  drivingStyle: 'arcade',
   background: 'light-cyclorama',
   cameraProjection: 'perspective',
   navigationTool: 'orbit',
@@ -100,6 +106,10 @@ export function mergeViewportSettings(current: ViewportSettings, patch: Record<s
     } else if (key === 'engineSoundVolume') {
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
         return `"engineSoundVolume" precisa ser um número de 0 (mudo) a 1 (volume máximo).`;
+      }
+    } else if (key === 'drivingStyle') {
+      if (value !== 'arcade' && value !== 'simcade') {
+        return `Estilo de direção "${String(value)}" não existe. Use "arcade" (drift como estado do jogo) ou "simcade" (drift pelos pneus).`;
       }
     } else if (key === 'background') {
       if (!VIEWPORT_BACKGROUNDS.some((background) => background.id === value)) return `Fundo "${String(value)}" não existe.`;
