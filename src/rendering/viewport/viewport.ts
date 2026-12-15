@@ -19,7 +19,7 @@ import {
   type DriveInput,
   type DriveState,
 } from '../../model/play/drive-physics';
-import { TRACK_START, TRACK_WALLS } from '../../model/play/track';
+import { surfaceAt, TRACK_START, TRACK_WALLS } from '../../model/play/track';
 import { clipTime, isLightOn, REST_POSE, sampleTrack, type VehiclePose } from '../../model/pose';
 import {
   CAMERA_PRESETS,
@@ -927,6 +927,19 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
         elapsed,
       );
     }
+    const aheadSpeedMetersPerSecond = forwardSpeed(play.state);
+    const sideSpeedMetersPerSecond = play.state.vx * Math.cos(play.state.heading) - play.state.vz * Math.sin(play.state.heading);
+    const slipAngleRadians = Math.atan2(Math.abs(sideSpeedMetersPerSecond), Math.max(1, Math.abs(aheadSpeedMetersPerSecond)));
+    engineSound.updateTireBrake({
+      speedMetersPerSecond: Math.abs(aheadSpeedMetersPerSecond),
+      slipSeverity: Math.min(
+        1,
+        Math.max(0, (play.state.gripUtilization - 1) / 0.8, (slipAngleRadians - 0.06) / 0.3) + (driveInput.handbrake ? 0.45 : 0),
+      ),
+      brakePressure: Math.max(driveInput.brake && aheadSpeedMetersPerSecond > 0.3 ? 1 : 0, driveInput.handbrake ? 0.7 : 0),
+      surface: surfaceAt(play.state.x, play.state.z).kind,
+      volume: settings.engineSoundEnabled ? settings.engineSoundVolume : 0,
+    });
     const { x, z, heading, steer } = play.state;
     const ground = groundHeightAtAxles(x, z, heading, body.wheelbase);
     const [fx, fz] = FORWARD_VECTORS[lastAsset.metadata.axes.forward];
@@ -989,6 +1002,13 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
         { revolutionsPerMinute: dynoFrame.revolutionsPerMinute * dopplerFactor, isThrottlePressed: true, gearIndex: dynoFrame.gearNumber, isEnabled: settings.engineSoundEnabled, volume: settings.engineSoundVolume },
         seconds,
       );
+      engineSound.updateTireBrake({
+        speedMetersPerSecond: dynoFrame.rollerSpeedKilometersPerHour / KILOMETERS_PER_HOUR_PER_METER_PER_SECOND,
+        slipSeverity: 0,
+        brakePressure: 0,
+        surface: 'asphalt',
+        volume: settings.engineSoundEnabled ? settings.engineSoundVolume : 0,
+      });
     } else {
       engineSound.silence();
     }

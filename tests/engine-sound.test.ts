@@ -12,7 +12,7 @@ import {
 import { primaryDelaySecondsForRank } from '../src/core/audio/combustion-engine-synthesizer';
 import { generateExhaustImpulseResponse } from '../src/core/audio/impulse-response';
 import { PartitionedConvolver } from '../src/core/audio/partitioned-convolution';
-import { AUDIO_BLOCK_FRAME_COUNT, renderEngineSound } from '../src/core/audio/render-engine-sound';
+import { AUDIO_BLOCK_FRAME_COUNT, createEngineSoundSource, renderEngineSound } from '../src/core/audio/render-engine-sound';
 import { spatialMixFor } from '../src/core/audio/spatial-mix';
 import { BandPassResonator, ButterworthLowPassFilter, OnePoleLowPassFilter } from '../src/core/audio/filters';
 import { deriveCarPhysicsSummary } from '../src/model/families/ground/car/physics-summary';
@@ -344,6 +344,20 @@ describe('the combustion synthesizer', () => {
     const settled = settledPart(rendered, 0.3);
     const rms = Math.sqrt(settled.reduce((sum, value) => sum + value * value, 0) / settled.length);
     assert.ok(rms > 0.005, `cranking RMS ${rms.toFixed(4)}`);
+  });
+});
+
+describe('the profile across the worklet boundary', () => {
+  it('survives the structured clone to the worklet and still sounds (the thermo spec carries no functions)', () => {
+    const profile = profileFor({ 'powertrain.engineLayout': 'v8-cross-plane', 'powertrain.exhaustLayout': 'dual-side' });
+    const cloned = structuredClone(profile);
+    const source = createEngineSoundSource(cloned, SAMPLE_RATE);
+    const rendered = new Float32Array(SAMPLE_RATE / 2);
+    source.render(steady(3000, 0.7), rendered);
+    assert.ok(rendered.every((value) => Number.isFinite(value)));
+    const settled = rendered.subarray(SAMPLE_RATE / 4);
+    const rms = Math.sqrt(settled.reduce((sum, value) => sum + value * value, 0) / settled.length);
+    assert.ok(rms > 0.01, `RMS pós-clone ${rms.toFixed(4)}`);
   });
 });
 

@@ -4,7 +4,7 @@
 // model, not engine-sim's rigid-body gas solver: our drive physics (ADR-21) still owns the car's motion, and
 // this core supplies the physically derived exhaust/intake flows for the sound synth, the starter/backfire
 // behaviour, and an optional torque curve for the dynamometer. Pure and deterministic: no DOM, no clock.
-import { camLiftFractionAt, createHarmonicCamLobe, type HarmonicCamLobe } from './cam-lobe';
+import { camLiftFractionAt, createHarmonicCamLobe, type HarmonicCamLobe, type HarmonicCamLobeSpecification } from './cam-lobe';
 import { FOUR_STROKE_CYCLE_DEGREES, type EngineLayout } from './engine-layouts';
 
 const SECONDS_PER_MINUTE = 60;
@@ -91,10 +91,15 @@ export interface ThermoEngineSpec {
   readonly bankIndexByCylinderId: ReadonlyMap<number, number>;
   /** Cylinders of each bank, for manifold bookkeeping. */
   readonly cylindersByBank: readonly (readonly number[])[];
-  readonly intakeLobe: HarmonicCamLobe;
-  readonly exhaustLobe: HarmonicCamLobe;
+  /** Plain lobe parameters (not the built lobe): the spec crosses to the audio worklet by structured clone, which drops functions. */
+  readonly intakeLobe: HarmonicCamLobeSpecification;
+  readonly exhaustLobe: HarmonicCamLobeSpecification;
   readonly heatLossMultiplier: number;
 }
+
+/** Cam lobes of the cycle, built from the spec's plain parameters when the state is created. */
+const INTAKE_LOBE_SPECIFICATION: HarmonicCamLobeSpecification = { durationAtFiftyThousandthsCrankDegrees: 232, liftMillimeters: 9.2, gamma: 2 };
+const EXHAUST_LOBE_SPECIFICATION: HarmonicCamLobeSpecification = { durationAtFiftyThousandthsCrankDegrees: 236, liftMillimeters: 9.6, gamma: 2 };
 
 const FALLBACK_BMEP_PASCAL = 11.5e5;
 
@@ -141,8 +146,8 @@ export function deriveThermoEngineSpec(input: ThermoEngineSpecInput): ThermoEngi
     cylinderIds,
     bankIndexByCylinderId,
     cylindersByBank: cylindersByBank.map((list) => [...list]),
-    intakeLobe: createHarmonicCamLobe({ durationAtFiftyThousandthsCrankDegrees: 232, liftMillimeters: 9.2, gamma: 2 }),
-    exhaustLobe: createHarmonicCamLobe({ durationAtFiftyThousandthsCrankDegrees: 236, liftMillimeters: 9.6, gamma: 2 }),
+    intakeLobe: INTAKE_LOBE_SPECIFICATION,
+    exhaustLobe: EXHAUST_LOBE_SPECIFICATION,
     heatLossMultiplier: HEAT_LOSS_MULTIPLIER[layout.arrangement] ?? 1,
   };
 }
@@ -164,6 +169,8 @@ interface ThermoBankState {
 
 export interface ThermoEngineState {
   crankDegrees: number;
+  readonly intakeLobe: HarmonicCamLobe;
+  readonly exhaustLobe: HarmonicCamLobe;
   readonly cylinders: ThermoCylinderState[];
   readonly banks: ThermoBankState[];
   /** Per-cylinder valve lift fractions at the last step (0–1), for valve-event ticks in the synth. */
@@ -249,6 +256,8 @@ export function createThermoEngine(spec: ThermoEngineSpec): ThermoEngineState {
   }
   return {
     crankDegrees: 0,
+    intakeLobe: createHarmonicCamLobe(spec.intakeLobe),
+    exhaustLobe: createHarmonicCamLobe(spec.exhaustLobe),
     cylinders,
     banks,
     exhaustLifts: new Float64Array(spec.cylinderCount),
@@ -307,8 +316,8 @@ export function stepThermoEngine(
       let pressure = (cylinder.massKg * GAS_CONSTANT_J_PER_KG_K * cylinder.temperatureKelvin) / Math.max(1e-9, cylinder.volumeM3);
       peakPressure = Math.max(peakPressure, pressure);
 
-      const intakeLift = camLiftFractionAt(spec.intakeLobe, wrapToHalfCycle(cycleDegrees - INTAKE_LOBE_CENTER_DEGREES));
-      const exhaustLift = camLiftFractionAt(spec.exhaustLobe, wrapToHalfCycle(cycleDegrees - EXHAUST_LOBE_CENTER_DEGREES));
+      const intakeLift = camLiftFractionAt(state.intakeLobe, wrapToHalfCycle(cycleDegrees - INTAKE_LOBE_CENTER_DEGREES));
+      const exhaustLift = camLiftFractionAt(state.exhaustLobe, wrapToHalfCycle(cycleDegrees - EXHAUST_LOBE_CENTER_DEGREES));
       state.intakeLifts[cylinderIndex] = intakeLift;
       state.exhaustLifts[cylinderIndex] = exhaustLift;
 
