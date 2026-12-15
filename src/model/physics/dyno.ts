@@ -270,8 +270,9 @@ function simulateRun(input: StraightLineRunInput, samplesEverySteps: number | nu
     if (samplesEverySteps !== null && step % samplesEverySteps === 0) sampleNow();
     const engineForce = wheelTorqueNewtonMetersAt(input, gearIndex, curveRevolutionsPerMinute(input, gearIndex, speed)) / input.tireRadiusMeters;
     const tractionLimit = input.frictionCoefficient * drivenAxleLoadNewtons(input, previousAcceleration);
-    const equivalentMass = input.massKilograms * rotationalMassFactor(overallGearRatio(input.gearing, gearIndex));
-    const acceleration = (Math.min(engineForce, tractionLimit) - resistanceNewtons(input, speed)) / equivalentMass;
+    // The engine pays for the spinning parts before the tire (Gillespie); a tire at its limit accelerates the car by its mass alone.
+    const roadForce = Math.min(engineForce / rotationalMassFactor(overallGearRatio(input.gearing, gearIndex)), tractionLimit);
+    const acceleration = (roadForce - resistanceNewtons(input, speed)) / input.massKilograms;
     const nextSpeed = Math.max(0, speed + acceleration * DYNO_STEP_SECONDS);
     const nextDistance = distance + speed * DYNO_STEP_SECONDS;
     if (marks.zeroToHundredSeconds === null && nextSpeed >= targetSpeedMetersPerSecond) {

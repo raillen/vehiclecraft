@@ -5,7 +5,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { AssetMetadata, AssetResult, NamedPivot, VectorTuple } from '../../model/assets/contract';
 import { deriveEngineSoundProfile } from '../../model/powertrain/engine-sound-profile';
+import { bodyAttitudeSpecOf, LEVEL_BODY_ATTITUDE, stepBodyAttitude, wheelTravelSharesOf, type BodyAttitude, type BodyAttitudeSpec } from '../../model/play/body-attitude';
 import { chaseView, startChase, updateChase, type ChaseCar, type ChaseState } from '../../model/play/chase-camera';
+import type { DriveTelemetry } from '../../model/play/drive-dynamics';
+import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../../model/physics/suspension';
 import {
   AT_REST_DRIVE_TELEMETRY,
   driveBodyOf,
@@ -75,6 +78,26 @@ export interface DriveHudState {
   /** 0 = no grip used, 1 = at the friction limit; may exceed 1 while sliding (the drive model caps it at 4). */
   readonly gripUtilization: number | null;
   readonly slipping: boolean;
+  /** Circuit position (metres) and heading (radians, as in the drive state), for the minimap. */
+  readonly xMeters: number;
+  readonly zMeters: number;
+  readonly headingRadians: number;
+  /** Accelerations of the last step in g: lateral positive to the left, longitudinal positive forward. Null in the arcade model. */
+  readonly lateralAccelerationG: number | null;
+  readonly longitudinalAccelerationG: number | null;
+  /** Angle between where the car points and where it travels, in degrees (0 below walking pace). */
+  readonly sideslipDegrees: number;
+  /** Per-wheel grip, torque split and assists; null in the arcade model. */
+  readonly telemetry: DriveTelemetry | null;
+  /** The body lean the car is drawn with (ADR-29); null when the car does not lean. */
+  readonly suspension: DriveHudSuspension | null;
+}
+
+/** Roll and pitch in degrees (roll positive raises the left side, pitch positive lowers the nose) and the travel used per wheel (DE, DD, TE, TD). */
+export interface DriveHudSuspension {
+  readonly rollDegrees: number;
+  readonly pitchDegrees: number;
+  readonly wheelTravelShares: readonly [number, number, number, number];
 }
 
 /** One frame of a dynamometer run: the driven wheels turn by `wheelAngleRadians` and the rollers run at `rollerSpeedKilometersPerHour`. */
@@ -343,6 +366,8 @@ const CHASE_LAG_SECONDS = 0.6;
 
 const KILOMETERS_PER_HOUR_PER_METER_PER_SECOND = 3.6;
 const REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND = -0.1;
+/** Below walking pace the direction of travel is noise, so the HUD reads no sideslip. */
+const SIDESLIP_MINIMUM_SPEED_METERS_PER_SECOND = 1;
 /** Dynamometer room camera: direction from the car and how far back, so the rollers under the driven wheels read. */
 const DYNO_CAMERA_DIRECTION: VectorTuple = [0.95, 0.24, 0.46];
 const DYNO_CAMERA_DISTANCE_MULTIPLIER = 1.3;
@@ -350,14 +375,26 @@ const DYNO_CAMERA_DISTANCE_MULTIPLIER = 1.3;
 const DYNO_CAMERA_LOOK_DROP_RADIUS_FRACTION = 0.34;
 
 /** Everything the HUD needs from one drive step; cars without dynamics (arcade model) report only the speed. */
-function driveHudStateOf(state: DriveState, body: DriveBody, physics: AssetMetadata['physics']): DriveHudState {
+function driveHudStateOf(state: DriveState, body: DriveBody, physics: AssetMetadata['physics'], attitude: BodyAttitude, attitudeSpec: BodyAttitudeSpec | null): DriveHudState {
   const signedSpeed = forwardSpeed(state);
   const speedKilometersPerHour = Math.abs(signedSpeed) * KILOMETERS_PER_HOUR_PER_METER_PER_SECOND;
   const reversing = signedSpeed < REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND;
+  // Left of the car is (cos h, −sin h), the convention of the steering.
+  const sideSpeed = state.vx * Math.cos(state.heading) - state.vz * Math.sin(state.heading);
+  const position = {
+    xMeters: state.x,
+    zMeters: state.z,
+    headingRadians: state.heading,
+    sideslipDegrees: Math.hypot(state.vx, state.vz) < SIDESLIP_MINIMUM_SPEED_METERS_PER_SECOND ? 0 : THREE.MathUtils.radToDeg(Math.atan2(Math.abs(sideSpeed), Math.abs(signedSpeed))),
+  };
   if (!body.dynamics || !physics) {
-    return { speedKilometersPerHour, reversing, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false };
+    return { speedKilometersPerHour, reversing, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false, ...position, lateralAccelerationG: null, longitudinalAccelerationG: null, telemetry: null, suspension: null };
   }
   return {
+    ...position,
+    lateralAccelerationG: state.previousLateralAccelerationMetersPerSecondSquared / GRAVITY_METERS_PER_SECOND_SQUARED,
+    longitudinalAccelerationG: state.previousLongitudinalAccelerationMetersPerSecondSquared / GRAVITY_METERS_PER_SECOND_SQUARED,
+    telemetry: state.telemetry,
     speedKilometersPerHour,
     reversing,
     revolutionsPerMinute: state.engineRevolutionsPerMinute,
@@ -366,6 +403,9 @@ function driveHudStateOf(state: DriveState, body: DriveBody, physics: AssetMetad
     gearCount: physics.gearing.gearRatios.length,
     gripUtilization: state.gripUtilization,
     slipping: state.slipping,
+    suspension: attitudeSpec
+      ? { rollDegrees: THREE.MathUtils.radToDeg(attitude.rollRadians), pitchDegrees: THREE.MathUtils.radToDeg(attitude.pitchRadians), wheelTravelShares: wheelTravelSharesOf(attitude, attitudeSpec) }
+      : null,
   };
 }
 
@@ -551,7 +591,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
   /** Camera following a clip that moves the vehicle: where the car was last frame and the view to give back. */
   let follow: { center: THREE.Vector3; heading: number; from: { position: THREE.Vector3; target: THREE.Vector3; zoom?: number }; userMoved: boolean } | null = null;
   /** Driving on the circuit; null in the studio. */
-  let play: { scene: TrackScene; state: DriveState; chase: ChaseState; tick: number; pending: number; wheelAngle: number; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
+  let play: { scene: TrackScene; state: DriveState; attitude: BodyAttitude; chase: ChaseState; tick: number; pending: number; wheelAngle: number; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
   /** In the dynamometer room; null in the studio and on the circuit. `drivenWheels` are the wheel-spin pivots the playback turns. */
   let dyno: { scene: DynoScene; drivenWheels: ReadonlySet<string>; from: { position: THREE.Vector3; target: THREE.Vector3 } } | null = null;
   let dynoFrame: DynoPlaybackFrame | null = null;
@@ -900,18 +940,53 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     driveBodies.set(metadata, created);
     return created;
   };
+  const attitudeSpecs = new WeakMap<AssetMetadata, BodyAttitudeSpec | null>();
+  const attitudeSpecFor = (metadata: AssetMetadata, body: DriveBody): BodyAttitudeSpec | null => {
+    if (attitudeSpecs.has(metadata)) return attitudeSpecs.get(metadata) ?? null;
+    const created = metadata.physics && body.dynamics ? bodyAttitudeSpecOf(metadata.physics, body.dynamics) : null;
+    attitudeSpecs.set(metadata, created);
+    return created;
+  };
+
+  /**
+   * Where the body rolls and pitches about, in the asset's frame: on the ground under the center of mass. The physics summary is at scale 1,
+   * the asset is not, so the center of mass scales by the wheelbase the asset actually has.
+   */
+  const springPivotOf = (metadata: AssetMetadata, body: DriveBody): THREE.Vector3 => {
+    const physics = metadata.physics;
+    if (!physics) return new THREE.Vector3();
+    const scale = body.wheelbase / physics.wheelbaseMeters;
+    return new THREE.Vector3(physics.centerOfMassMeters[0] * scale, metadata.bounds.min[1], physics.centerOfMassMeters[2] * scale);
+  };
+
+  /** Roll about the car's forward axis (left side up when positive), then pitch about its left axis (nose down when positive). */
+  const bodyTiltOf = (attitude: BodyAttitude, fx: number, fz: number): THREE.Quaternion =>
+    new THREE.Quaternion()
+      .setFromAxisAngle(new THREE.Vector3(fx, 0, fz), attitude.rollRadians)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(fz, 0, -fx), attitude.pitchRadians));
 
   /** Runs the physics in fixed steps up to `now` and puts car, wheels, shadows and camera where they belong. */
   const animatePlay = (now: number): boolean => {
     if (!play || !current || !lastAsset) return false;
+    // The pause menu freezes the car where it is; the frame already on screen stays.
+    if (settings.drivePaused) {
+      play.tick = now;
+      engineSound.silence();
+      return false;
+    }
     const body = driveBodyFor(lastAsset.metadata);
+    const attitudeSpec = attitudeSpecFor(lastAsset.metadata, body);
     // Up to a quarter second per frame, so slow machines still drive in real time.
     const elapsed = Math.min(0.25, (now - play.tick) / 1000);
     play.pending += elapsed;
     play.tick = now;
     for (; play.pending >= PHYSICS_STEP; play.pending -= PHYSICS_STEP) {
-      play.state = stepDrive({ state: play.state, input: driveInput, body, walls: TRACK_WALLS });
+      play.state = stepDrive({ state: play.state, input: driveInput, body, walls: TRACK_WALLS, drivingStyle: settings.drivingStyle });
       play.wheelAngle += forwardSpeed(play.state) * PHYSICS_STEP;
+      if (attitudeSpec) {
+        const { previousLateralAccelerationMetersPerSecondSquared: lateral, previousLongitudinalAccelerationMetersPerSecondSquared: longitudinal } = play.state;
+        play.attitude = stepBodyAttitude(play.attitude, attitudeSpec, lateral, longitudinal, PHYSICS_STEP);
+      }
     }
     // Cars on the arcade model have no engine speed to follow, so they stay silent.
     if (body.dynamics) {
@@ -952,6 +1027,13 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     // The physics tracks the middle of the car; the asset origin may be elsewhere (pivot modes).
     const middle = new THREE.Vector3((min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2).applyQuaternion(current.root.quaternion);
     current.root.position.set(x - middle.x, ground.heightMeters - middle.y, z - middle.z);
+    // The body leans on its springs about a point on the ground; the wheels take the opposite turn, so they stay on the road (ADR-29).
+    const springPivot = springPivotOf(lastAsset.metadata, body);
+    const tilt = bodyTiltOf(play.attitude, fx, fz);
+    const level = current.root.quaternion.clone();
+    current.root.quaternion.multiply(tilt);
+    current.root.position.add(springPivot.clone().applyQuaternion(level)).sub(springPivot.clone().applyQuaternion(current.root.quaternion));
+    const untilt = tilt.clone().invert();
     for (const pivot of lastAsset.metadata.pivots) {
       const node = current.pivots.get(pivot.id);
       if (!node || (pivot.role !== 'wheel-spin' && pivot.role !== 'wheel-steer')) continue;
@@ -960,6 +1042,11 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
         : THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(steer), pivot.limits[0], pivot.limits[1]);
       pivotValues.set(pivot.id, degrees);
       applyPivot(node, pivot, degrees, restPositions.get(pivot.id) ?? node.position);
+      const rest = restPositions.get(pivot.id);
+      if (pivot.parentPivotId === null && rest) {
+        node.position.copy(rest).sub(springPivot).applyQuaternion(untilt).add(springPivot);
+        node.quaternion.premultiply(untilt);
+      }
     }
     contactShadow.position.set(x, ground.heightMeters + 0.0015, z);
     contactShadow.rotation.z = yaw;
@@ -978,7 +1065,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     camera.fov = view.fov;
     camera.updateProjectionMatrix();
     camera.lookAt(controls.target);
-    onDriveHud(driveHudStateOf(play.state, body, lastAsset.metadata.physics));
+    onDriveHud(driveHudStateOf(play.state, body, lastAsset.metadata.physics, play.attitude, attitudeSpec));
     return true;
   };
 
@@ -1059,6 +1146,7 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       play = {
         scene: track,
         state,
+        attitude: LEVEL_BODY_ATTITUDE,
         chase: startChase({ ...state, y: 0 }),
         tick: performance.now(),
         pending: 0,
@@ -1079,6 +1167,8 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
       if (current) {
         current.root.position.set(0, 0, 0);
         current.root.quaternion.identity();
+        // The wheels sat against the body's lean; back to where the studio built them.
+        for (const [id, node] of current.pivots) node.position.copy(restPositions.get(id) ?? node.position);
       }
       contactShadow.position.copy(shadowHome);
       contactShadow.rotation.z = 0;
@@ -1408,6 +1498,8 @@ export function createViewport(container: HTMLElement, onClipEnd: () => void = (
     },
     applySettings(next) {
       const overlaysChanged = next.showBounds !== settings.showBounds || next.showPivots !== settings.showPivots || next.showSockets !== settings.showSockets;
+      // Time spent in the pause menu does not reach the physics.
+      if (play && settings.drivePaused && !next.drivePaused) play.tick = performance.now();
       settings = next;
       controls.autoRotate = next.autoRotate;
       controls.autoRotateSpeed = 1.4;

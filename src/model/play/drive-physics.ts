@@ -3,7 +3,8 @@
 // dynamics refuses, keeps the arcade model below, unchanged (bit for bit) in position, velocity, heading and steering.
 import type { AssetMetadata, AxisConvention } from '../assets/contract';
 import { GRAVITY_METERS_PER_SECOND_SQUARED } from '../physics/suspension';
-import { BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND, driveDynamicsFromPhysicsSummary, TIRE_SLIP_ANGLE_AT_PEAK_RADIANS, type DriveDynamics } from './drive-dynamics';
+import type { DrivingStyleId } from '../settings';
+import { AT_REST_TELEMETRY, BRAKE_PEDAL_REVERSE_SPEED_THRESHOLD_METERS_PER_SECOND, driveDynamicsFromPhysicsSummary, STABILITY_CONTROL_MINIMUM_SPEED_METERS_PER_SECOND, TIRE_SLIP_ANGLE_AT_PEAK_RADIANS, type DriveDynamics, type DriveTelemetry } from './drive-dynamics';
 import { stepDriveDynamics } from './drive-dynamics-step';
 import { surfaceAt, TRACK_BUMPS, type TrackBump, type TrackPoint, type TrackSurface } from './track';
 
@@ -39,6 +40,18 @@ export interface DriveState {
   /** Largest demanded share of the tire grip over the wheels (above 1 a wheel slides); 0 in the arcade model. */
   readonly gripUtilization: number;
   readonly slipping: boolean;
+  /** HUD-only readings of the last step (per-wheel grip, torque split, assists); at rest in the arcade model. */
+  readonly telemetry: DriveTelemetry;
+  /** A drift the handbrake started and the car still holds (ADR-28): the assists let it slide; always false in the arcade model. */
+  readonly isDriftHeld: boolean;
+  /** The drift the arcade style holds as a game state (ADR-30); null outside it and always null in sim-cade. */
+  readonly arcadeDrift: ArcadeDrift | null;
+}
+
+/** An arcade drift (ADR-30): the side it turns to, and whether the key still holds it or the car is straightening out of it. */
+export interface ArcadeDrift {
+  readonly direction: -1 | 1;
+  readonly phase: 'held' | 'recovering';
 }
 
 /** The telemetry fields of a car that stands still (and of every car in the arcade model). */
@@ -50,6 +63,9 @@ export const AT_REST_DRIVE_TELEMETRY = {
   engineRevolutionsPerMinute: 0,
   gripUtilization: 0,
   slipping: false,
+  telemetry: AT_REST_TELEMETRY,
+  isDriftHeld: false,
+  arcadeDrift: null,
 } as const;
 
 export interface DriveBody {
@@ -126,6 +142,35 @@ const STEER_ASSIST_YAW_USE_END_SHARE = 1;
 /** `design-range`, no source (ADR-24): body sideslip at which the catch counter-steers whatever the rotation, and the one at which it does in full. */
 const STEER_ASSIST_SIDESLIP_START_RADIANS = (10 * Math.PI) / DEGREES_PER_HALF_TURN;
 const STEER_ASSIST_SIDESLIP_END_RADIANS = (18 * Math.PI) / DEGREES_PER_HALF_TURN;
+/**
+ * `design-range`, no source (ADR-28): in a held drift the catch lets the car slide freely up to this sideslip and takes the key's slip target away
+ * in full at the next one. The car then holds a drift angle instead of spinning, and the key no longer loses the front's force at 10°.
+ */
+const DRIFT_HOLD_CATCH_START_SIDESLIP_RADIANS = (25 * Math.PI) / DEGREES_PER_HALF_TURN;
+const DRIFT_HOLD_CATCH_END_SIDESLIP_RADIANS = (40 * Math.PI) / DEGREES_PER_HALF_TURN;
+/** `design-range`, no source (ADR-28): a held drift ends once the body sideslip falls under this, the car having lined up with its path again. */
+/**
+ * `design-range`, no source: with no key, the wheels only line up with the front axle once the body slides past the first sideslip, in full at
+ * the second. Below it they center, as a real steering self-centers on its caster. Lining them up with every small sway left the front tire
+ * without the lateral force that damps the yaw, and braking straight at ~5 m/s after a turn swung the wheel ±0.1 rad.
+ */
+const STEER_RELEASE_ALIGN_START_SIDESLIP_RADIANS = (4 * Math.PI) / DEGREES_PER_HALF_TURN;
+const STEER_RELEASE_ALIGN_END_SIDESLIP_RADIANS = (10 * Math.PI) / DEGREES_PER_HALF_TURN;
+const DRIFT_HOLD_EXIT_SIDESLIP_RADIANS = (6 * Math.PI) / DEGREES_PER_HALF_TURN;
+/**
+ * Arcade drift (ADR-30). The path turns at the rate the grip would carry (`μ·g·share / v`), capped so a slow drift does not spin on the spot;
+ * the body angle to the path follows its target at a fixed rate, in and out. Speed only bleeds: little on the throttle, more off it, more with
+ * the handbrake. Values tuned by feel against the drift of arcade racers, not measured.
+ */
+const ARCADE_DRIFT_PATH_GRIP_SHARE = 0.9;
+const ARCADE_DRIFT_MAX_PATH_YAW_RATE_RADIANS_PER_SECOND = 1.5;
+const ARCADE_DRIFT_SIDESLIP_RATE_RADIANS_PER_SECOND = 1.5;
+const ARCADE_DRIFT_DEFAULT_SIDESLIP_RADIANS = (30 * Math.PI) / DEGREES_PER_HALF_TURN;
+const ARCADE_DRIFT_THROTTLE_LOSS_METERS_PER_SECOND_SQUARED = 1;
+const ARCADE_DRIFT_COAST_LOSS_METERS_PER_SECOND_SQUARED = 3;
+const ARCADE_DRIFT_HANDBRAKE_LOSS_METERS_PER_SECOND_SQUARED = 3;
+/** Below this body angle to the path the straightening ends and the tires take the car back. */
+const ARCADE_DRIFT_RECOVERED_SIDESLIP_RADIANS = (1 * Math.PI) / DEGREES_PER_HALF_TURN;
 const BOUNCE = 0.25;
 const SCRAPE = 1.5;
 /** Contacts shallower than this turn the car along the wall (share of the difference per step). */
@@ -235,6 +280,8 @@ export interface StepDriveInput {
   readonly dtSeconds?: number;
   /** Surface sampler by world position; defaults to the circuit's surfaces. Tests inject a constant one. */
   readonly surfaceOf?: (x: number, z: number) => TrackSurface;
+  /** Driving style (ADR-30); defaults to sim-cade, the tires-only model the physics tests pin. The game passes the setting. */
+  readonly drivingStyle?: DrivingStyleId;
 }
 
 interface SteerInput {
@@ -263,7 +310,7 @@ interface RearSlipInput {
   readonly sideSpeed: number;
   readonly referenceSpeed: number;
   readonly key: number;
-  readonly handbrake: boolean;
+  readonly isDriftHeld: boolean;
   /** Friction share of the surface under the car, so the rotation the grip carries is judged on grass as on asphalt. */
   readonly surfaceFrictionFactor: number;
 }
@@ -273,18 +320,22 @@ const rampOf = (value: number, start: number, end: number): number => clamp((val
 
 /**
  * 0 while the rear tires hold, 1 once they are past their peak sliding toward the turn the key asks for. The steering assist then stops
- * asking the front for more yaw, so a car that steps out is caught instead of spun. The handbrake turns it off: that slide is wanted.
+ * asking the front for more yaw, so a car that steps out is caught instead of spun. A held drift (ADR-28) only catches a slide deeper than
+ * a drift angle: that slide is wanted, and taking the key's slip target away at 10° left the front without force while the rear gripped again,
+ * so the car swung to the other side.
  * It catches only a car that over-rotates or slides deep (ADR-24): a rear that steps out while the car turns no faster than its grip carries
  * is the rotation of trail braking, and taking the front's slip target away there stopped the car turning while the key still asked for it.
  */
-function oversteerShareOf(state: DriveState, dynamics: DriveDynamics, { sideSpeed, referenceSpeed, key, handbrake, surfaceFrictionFactor }: RearSlipInput): number {
-  if (handbrake || key === 0) return 0;
+function oversteerShareOf(state: DriveState, dynamics: DriveDynamics, { sideSpeed, referenceSpeed, key, isDriftHeld, surfaceFrictionFactor }: RearSlipInput): number {
+  if (key === 0) return 0;
   const rearSlipRadians = -Math.atan((sideSpeed - dynamics.centerOfMassToRearAxleMeters * state.yawRateRadiansPerSecond) / referenceSpeed);
   const towardTurn = (key * rearSlipRadians) / TIRE_SLIP_ANGLE_AT_PEAK_RADIANS;
   const rearShare = rampOf(towardTurn, STEER_ASSIST_REAR_SLIP_START_SHARE, STEER_ASSIST_REAR_SLIP_END_SHARE);
   const yawUse = (key * state.yawRateRadiansPerSecond * referenceSpeed) / (dynamics.frictionCoefficient * surfaceFrictionFactor * GRAVITY_METERS_PER_SECOND_SQUARED);
   const overRotation = rampOf(yawUse, STEER_ASSIST_YAW_USE_START_SHARE, STEER_ASSIST_YAW_USE_END_SHARE);
-  const deepSlide = rampOf(Math.abs(Math.atan2(sideSpeed, referenceSpeed)), STEER_ASSIST_SIDESLIP_START_RADIANS, STEER_ASSIST_SIDESLIP_END_RADIANS);
+  const sideslipRadians = Math.abs(Math.atan2(sideSpeed, referenceSpeed));
+  if (isDriftHeld) return rearShare * rampOf(sideslipRadians, DRIFT_HOLD_CATCH_START_SIDESLIP_RADIANS, DRIFT_HOLD_CATCH_END_SIDESLIP_RADIANS);
+  const deepSlide = rampOf(sideslipRadians, STEER_ASSIST_SIDESLIP_START_RADIANS, STEER_ASSIST_SIDESLIP_END_RADIANS);
   return rearShare * Math.max(overRotation, deepSlide);
 }
 
@@ -292,6 +343,7 @@ interface AssistedSteerInput extends SteerInput {
   readonly dynamics: DriveDynamics;
   readonly sideSpeed: number;
   readonly surfaceFrictionFactor: number;
+  readonly isDriftHeld: boolean;
 }
 
 /**
@@ -299,7 +351,7 @@ interface AssistedSteerInput extends SteerInput {
  * measured from where the front axle is really going, and a released key lines them up with it. The wheels never ask for more than the tire
  * gives, and in a slide they counter-steer by themselves. At a crawl the key angle of the arcade takes over (there the slip angle means little).
  */
-function nextAssistedSteer({ state, input, body, dynamics, aheadSpeed, sideSpeed, surfaceFrictionFactor, dtSeconds }: AssistedSteerInput): number {
+function nextAssistedSteer({ state, input, body, dynamics, aheadSpeed, sideSpeed, surfaceFrictionFactor, isDriftHeld, dtSeconds }: AssistedSteerInput): number {
   const key = Number(input.left) - Number(input.right);
   const keyAngle = key * steerRangeRadians(body, aheadSpeed);
   const referenceSpeed = Math.max(aheadSpeed, STEER_ASSIST_START_SPEED);
@@ -307,8 +359,9 @@ function nextAssistedSteer({ state, input, body, dynamics, aheadSpeed, sideSpeed
   // slip angle, which is the yaw damping of the front tire; aiming at the measured rate would cancel it and let the car swing like a pendulum.
   const pathYawRate = state.previousLateralAccelerationMetersPerSecondSquared / referenceSpeed;
   const frontTravelRadians = Math.atan2(sideSpeed + dynamics.centerOfMassToFrontAxleMeters * pathYawRate, referenceSpeed);
-  const frontSlipTarget = key * TIRE_SLIP_ANGLE_AT_PEAK_RADIANS * (1 - oversteerShareOf(state, dynamics, { sideSpeed, referenceSpeed, key, handbrake: input.handbrake, surfaceFrictionFactor }));
-  const assistedAngle = clamp(frontTravelRadians + frontSlipTarget, -body.maxSteerRadians, body.maxSteerRadians);
+  const frontSlipTarget = key * TIRE_SLIP_ANGLE_AT_PEAK_RADIANS * (1 - oversteerShareOf(state, dynamics, { sideSpeed, referenceSpeed, key, isDriftHeld, surfaceFrictionFactor }));
+  const releasedAlignShare = key === 0 ? rampOf(Math.abs(Math.atan2(sideSpeed, referenceSpeed)), STEER_RELEASE_ALIGN_START_SIDESLIP_RADIANS, STEER_RELEASE_ALIGN_END_SIDESLIP_RADIANS) : 1;
+  const assistedAngle = clamp(frontTravelRadians * releasedAlignShare + frontSlipTarget, -body.maxSteerRadians, body.maxSteerRadians);
   const assistWeight = clamp((aheadSpeed - STEER_ASSIST_START_SPEED) / (STEER_ASSIST_FULL_SPEED - STEER_ASSIST_START_SPEED), 0, 1);
   const wanted = keyAngle + (assistedAngle - keyAngle) * assistWeight;
   const windRate = Math.max(STEER_RATE / (1 + (aheadSpeed / STEER_FADE_SPEED) ** 2), TIRE_SLIP_ANGLE_AT_PEAK_RADIANS / STEER_ASSIST_RAMP_SECONDS);
@@ -336,6 +389,81 @@ function rateLimitedSteer(steer: number, wanted: number, { windRate, unwindRate,
   if (secondsToCenter >= dtSeconds) return steer - Math.sign(steer) * unwindRate * dtSeconds;
   const windLimit = windRate * (dtSeconds - secondsToCenter);
   return clamp(wanted, -windLimit, windLimit);
+}
+
+/**
+ * Whether the car holds a drift after this step (ADR-28). The handbrake at speed starts one; once it is let go the drift lasts while the car
+ * still slides, and the brake pedal ends it.
+ */
+function nextDriftHeld(state: DriveState, input: DriveInput, aheadSpeed: number, sideSpeed: number): boolean {
+  if (aheadSpeed < STABILITY_CONTROL_MINIMUM_SPEED_METERS_PER_SECOND) return false;
+  if (input.handbrake) return true;
+  if (!state.isDriftHeld || input.brake || !input.throttle) return false;
+  return Math.abs(Math.atan2(sideSpeed, aheadSpeed)) > DRIFT_HOLD_EXIT_SIDESLIP_RADIANS;
+}
+
+/**
+ * The arcade drift after this step (ADR-30). The handbrake with a steer key at speed starts one toward the key; the key alone then holds it.
+ * Letting the key go, pressing the other one, the brake pedal or dropping under the stability-control speed ends it, and the car then
+ * straightens until its body lines up with the path. The handbrake with a key starts a new drift even while straightening (a flick).
+ */
+function nextArcadeDrift(drift: ArcadeDrift | null, input: DriveInput, aheadSpeed: number, sideslipRadians: number): ArcadeDrift | null {
+  const key = Number(input.left) - Number(input.right);
+  const canDrift = aheadSpeed >= STABILITY_CONTROL_MINIMUM_SPEED_METERS_PER_SECOND && !input.brake;
+  if (canDrift && drift?.phase === 'held' && key === drift.direction) return drift;
+  if (canDrift && input.handbrake && key !== 0) return { direction: key > 0 ? 1 : -1, phase: 'held' };
+  if (drift && Math.abs(sideslipRadians) > ARCADE_DRIFT_RECOVERED_SIDESLIP_RADIANS) return { direction: drift.direction, phase: 'recovering' };
+  return null;
+}
+
+/** Body angle to the path (rad) the arcade drift settles at while the key holds it (ADR-30). */
+function arcadeDriftTargetSideslipRadians(_speedMetersPerSecond: number, _isThrottlePressed: boolean): number {
+  // TODO(human): shape the held drift angle from the speed and the throttle (drop the `_` of what you use); the constant is the working default.
+  return ARCADE_DRIFT_DEFAULT_SIDESLIP_RADIANS;
+}
+
+interface PlanarMotion {
+  readonly vx: number;
+  readonly vz: number;
+  readonly heading: number;
+  readonly yawRateRadiansPerSecond: number;
+  readonly longitudinalAccelerationMetersPerSecondSquared: number;
+  readonly lateralAccelerationMetersPerSecondSquared: number;
+}
+
+interface ArcadeDriftMotionInput {
+  readonly state: DriveState;
+  readonly input: DriveInput;
+  readonly drift: ArcadeDrift;
+  readonly sideslipRadians: number;
+  readonly gripMetersPerSecondSquared: number;
+  readonly dtSeconds: number;
+}
+
+/**
+ * The arcade drift written straight into the motion (ADR-30): the path turns at the grip's rate, the body sits at the target angle to it,
+ * and the speed only bleeds. The lateral acceleration `v·ω` is kept so the body still rolls into the drift (ADR-29).
+ */
+function arcadeDriftMotion({ state, input, drift, sideslipRadians, gripMetersPerSecondSquared, dtSeconds }: ArcadeDriftMotionInput): PlanarMotion {
+  const speed = Math.hypot(state.vx, state.vz);
+  const isHeld = drift.phase === 'held';
+  const pathYawRate = isHeld ? drift.direction * Math.min((gripMetersPerSecondSquared * ARCADE_DRIFT_PATH_GRIP_SHARE) / Math.max(speed, 1), ARCADE_DRIFT_MAX_PATH_YAW_RATE_RADIANS_PER_SECOND) : 0;
+  const targetSideslip = isHeld ? drift.direction * arcadeDriftTargetSideslipRadians(speed, input.throttle) : 0;
+  const sideslipStep = ARCADE_DRIFT_SIDESLIP_RATE_RADIANS_PER_SECOND * dtSeconds;
+  const nextSideslip = sideslipRadians + clamp(targetSideslip - sideslipRadians, -sideslipStep, sideslipStep);
+  const loss = (input.throttle ? ARCADE_DRIFT_THROTTLE_LOSS_METERS_PER_SECOND_SQUARED : ARCADE_DRIFT_COAST_LOSS_METERS_PER_SECOND_SQUARED) + (input.handbrake ? ARCADE_DRIFT_HANDBRAKE_LOSS_METERS_PER_SECOND_SQUARED : 0);
+  const nextSpeed = Math.max(0, speed - loss * dtSeconds);
+  // The heading is the path plus the body angle; moving both by their change keeps it unwrapped like the dynamics' heading.
+  const heading = state.heading + pathYawRate * dtSeconds + (nextSideslip - sideslipRadians);
+  const pathHeading = heading - nextSideslip;
+  return {
+    vx: Math.sin(pathHeading) * nextSpeed,
+    vz: Math.cos(pathHeading) * nextSpeed,
+    heading,
+    yawRateRadiansPerSecond: (heading - state.heading) / dtSeconds,
+    longitudinalAccelerationMetersPerSecondSquared: (nextSpeed - speed) / dtSeconds,
+    lateralAccelerationMetersPerSecondSquared: speed * pathYawRate,
+  };
 }
 
 /** Climbing a bump slows, descending gives some of it back; the hump itself costs a little. */
@@ -389,10 +517,17 @@ function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): 
   const frontSurface = input.surfaceOf(state.x + fx * dynamics.centerOfMassToFrontAxleMeters, state.z + fz * dynamics.centerOfMassToFrontAxleMeters);
   const rearSurface = input.surfaceOf(state.x - fx * dynamics.centerOfMassToRearAxleMeters, state.z - fz * dynamics.centerOfMassToRearAxleMeters);
   const surfaceFrictionFactor = (frontSurface.frictionFactor + rearSurface.frictionFactor) / 2;
-  const steer = nextAssistedSteer({ state, input: input.input, body, dynamics, aheadSpeed, sideSpeed, surfaceFrictionFactor, dtSeconds });
+  // Body angle to the path, positive when the nose points left of where the car goes.
+  const sideslipRadians = -Math.atan2(sideSpeed, aheadSpeed);
+  const arcadeDrift = input.drivingStyle === 'arcade' ? nextArcadeDrift(state.arcadeDrift, input.input, aheadSpeed, sideslipRadians) : null;
+  const isDriftHeld = arcadeDrift ? arcadeDrift.phase === 'held' : input.drivingStyle === 'simcade' && nextDriftHeld(state, input.input, aheadSpeed, sideSpeed);
+  // In the arcade drift the wheels show the counter-steer a driver would hold: pointed down the path.
+  const steer = arcadeDrift
+    ? rateLimitedSteer(state.steer, clamp(-sideslipRadians, -body.maxSteerRadians, body.maxSteerRadians), { windRate: STEER_RATE, unwindRate: STEER_RATE, dtSeconds })
+    : nextAssistedSteer({ state, input: input.input, body, dynamics, aheadSpeed, sideSpeed, surfaceFrictionFactor, isDriftHeld, dtSeconds });
   const result = stepDriveDynamics({
     dynamics,
-    controls: input.input,
+    controls: { ...input.input, isDriftHeld },
     surface: {
       frictionFactors: [frontSurface.frictionFactor, rearSurface.frictionFactor],
       rollingResistanceFactors: [frontSurface.rollingResistanceFactor, rearSurface.rollingResistanceFactor],
@@ -408,26 +543,27 @@ function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): 
     },
     dtSeconds,
   });
-  const ground = groundHeightAtAxles(state.x, state.z, state.heading, body.wheelbase);
-  const ahead = ground.heightMeters > 0 ? aheadSpeedOnBump(result.aheadSpeedMetersPerSecond, ground.slope, dtSeconds) : result.aheadSpeedMetersPerSecond;
-  // The velocity is rebuilt at the OLD heading and the body turns afterwards: that change of frame is the `v·r`/`u·r` coupling.
-  const vx = fx * ahead + lx * result.sideSpeedMetersPerSecond;
-  const vz = fz * ahead + lz * result.sideSpeedMetersPerSecond;
+  const motion = arcadeDrift
+    ? arcadeDriftMotion({ state, input: input.input, drift: arcadeDrift, sideslipRadians, gripMetersPerSecondSquared: dynamics.frictionCoefficient * surfaceFrictionFactor * GRAVITY_METERS_PER_SECOND_SQUARED, dtSeconds })
+    : tireMotion(state, body, result, dtSeconds);
   return collide(
     {
-      x: state.x + vx * dtSeconds,
-      z: state.z + vz * dtSeconds,
-      heading: state.heading + result.yawRateRadiansPerSecond * dtSeconds,
-      vx,
-      vz,
+      x: state.x + motion.vx * dtSeconds,
+      z: state.z + motion.vz * dtSeconds,
+      heading: motion.heading,
+      vx: motion.vx,
+      vz: motion.vz,
       steer,
-      yawRateRadiansPerSecond: result.yawRateRadiansPerSecond,
+      yawRateRadiansPerSecond: motion.yawRateRadiansPerSecond,
       gearIndex: result.gearIndex,
-      previousLongitudinalAccelerationMetersPerSecondSquared: result.longitudinalAccelerationMetersPerSecondSquared,
-      previousLateralAccelerationMetersPerSecondSquared: result.lateralAccelerationMetersPerSecondSquared,
+      previousLongitudinalAccelerationMetersPerSecondSquared: motion.longitudinalAccelerationMetersPerSecondSquared,
+      previousLateralAccelerationMetersPerSecondSquared: motion.lateralAccelerationMetersPerSecondSquared,
       engineRevolutionsPerMinute: result.engineRevolutionsPerMinute,
       gripUtilization: result.gripUtilization,
       slipping: result.slipping,
+      telemetry: result.telemetry,
+      isDriftHeld,
+      arcadeDrift,
     },
     body,
     walls,
@@ -435,8 +571,25 @@ function stepDynamic(input: Required<StepDriveInput>, dynamics: DriveDynamics): 
   );
 }
 
+/** The motion the tire dynamics give, with the bumps on top. */
+function tireMotion(state: DriveState, body: DriveBody, result: ReturnType<typeof stepDriveDynamics>, dtSeconds: number): PlanarMotion {
+  const fx = Math.sin(state.heading);
+  const fz = Math.cos(state.heading);
+  const ground = groundHeightAtAxles(state.x, state.z, state.heading, body.wheelbase);
+  const ahead = ground.heightMeters > 0 ? aheadSpeedOnBump(result.aheadSpeedMetersPerSecond, ground.slope, dtSeconds) : result.aheadSpeedMetersPerSecond;
+  // The velocity is rebuilt at the OLD heading and the body turns afterwards: that change of frame is the `v·r`/`u·r` coupling.
+  return {
+    vx: fx * ahead + fz * result.sideSpeedMetersPerSecond,
+    vz: fz * ahead - fx * result.sideSpeedMetersPerSecond,
+    heading: state.heading + result.yawRateRadiansPerSecond * dtSeconds,
+    yawRateRadiansPerSecond: result.yawRateRadiansPerSecond,
+    longitudinalAccelerationMetersPerSecondSquared: result.longitudinalAccelerationMetersPerSecondSquared,
+    lateralAccelerationMetersPerSecondSquared: result.lateralAccelerationMetersPerSecondSquared,
+  };
+}
+
 /** One physics step. Dynamics when the body has them, the arcade model otherwise. */
 export function stepDrive(request: StepDriveInput): DriveState {
-  const input = { ...request, dtSeconds: request.dtSeconds ?? PHYSICS_STEP, surfaceOf: request.surfaceOf ?? surfaceAt };
+  const input = { ...request, dtSeconds: request.dtSeconds ?? PHYSICS_STEP, surfaceOf: request.surfaceOf ?? surfaceAt, drivingStyle: request.drivingStyle ?? 'simcade' };
   return input.body.dynamics ? stepDynamic(input, input.body.dynamics) : stepArcade(input);
 }

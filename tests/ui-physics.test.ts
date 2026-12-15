@@ -3,7 +3,19 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createStudioAgent, type PhysicsDescription, type PhysicsDynoResult } from '../src/agent/commands';
-import { classifyGrip, describeDriveHud, describeGear, redlineBarOf } from '../src/ui/drive-hud';
+import { AT_REST_TELEMETRY } from '../src/model/play/drive-dynamics';
+import {
+  classifyGrip,
+  describeDriveHud,
+  describeGear,
+  describeTorqueSplit,
+  gRadarPointOf,
+  minimapArrowDegrees,
+  minimapOf,
+  shiftLightsOf,
+  tachometerScaleOf,
+} from '../src/ui/drive-hud';
+import type { DriveHudState } from '../src/rendering/viewport/viewport';
 import { describeDeltaLine, describeRunCards, frameAt, interpolateCurve, lineFrameAt, pullFrameAt } from '../src/ui/dyno-room';
 import { buildSheetRows, describeDifference, headlineNumbersOf, tallyProvenance } from '../src/ui/tech-sheet';
 
@@ -132,28 +144,64 @@ describe('Dirigir HUD helpers', () => {
     assert.equal(classifyGrip({ gripUtilization: null, slipping: false }), null);
   });
 
-  it('shows the gear as n/total, "R" in reverse, "única" for one ratio, and nothing without a gearbox', () => {
-    assert.equal(describeGear({ gearIndex: 2, gearCount: 6, reversing: false }), '3/6');
+  it('shows the gear as its number, "R" in reverse, 1 for one ratio, and nothing without a gearbox', () => {
+    assert.equal(describeGear({ gearIndex: 2, gearCount: 6, reversing: false }), '3');
     assert.equal(describeGear({ gearIndex: 0, gearCount: 6, reversing: true }), 'R');
-    assert.equal(describeGear({ gearIndex: 0, gearCount: 1, reversing: false }), 'única');
+    assert.equal(describeGear({ gearIndex: 0, gearCount: 1, reversing: false }), '1');
     assert.equal(describeGear({ gearIndex: null, gearCount: null, reversing: false }), null);
   });
 
-  it('leaves room past the redline for the hatched zone', () => {
-    const bar = redlineBarOf(4000, 6000);
-    assert.ok(bar.redlineZoneFraction > 0 && bar.redlineZoneFraction < 0.1);
-    assert.equal(redlineBarOf(99999, 6000).fillFraction, 1);
-    assert.equal(redlineBarOf(-5, 6000).fillFraction, 0);
+  it('ends the tachometer on a whole thousand past the redline, with the red zone inside it', () => {
+    const scale = tachometerScaleOf(6500);
+    assert.equal(scale.maximumRevolutionsPerMinute, 8000);
+    assert.equal(scale.redlineFraction, 6500 / 8000);
+    assert.deepEqual(scale.numbers, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    assert.equal(tachometerScaleOf(7000).maximumRevolutionsPerMinute, 8000);
+  });
+
+  it('lights the shift lights from 70% of the redline and flashes them all at 97%', () => {
+    assert.deepEqual(shiftLightsOf(3000, 6500), { litCount: 0, isShiftNow: false });
+    const halfway = shiftLightsOf(0.835 * 6500, 6500);
+    assert.ok(halfway.litCount >= 4 && halfway.litCount <= 6 && !halfway.isShiftNow);
+    assert.equal(shiftLightsOf(0.969 * 6500, 6500).litCount, 9);
+    assert.deepEqual(shiftLightsOf(0.97 * 6500, 6500), { litCount: 10, isShiftNow: true });
+  });
+
+  it('names the torque split by the axle that pulls', () => {
+    assert.equal(describeTorqueSplit(1), 'Tração dianteira 100/0');
+    assert.equal(describeTorqueSplit(0), 'Tração traseira 0/100');
+    assert.equal(describeTorqueSplit(0.4), 'Tração integral 40/60');
+  });
+
+  it('keeps the G radar dot inside the circle', () => {
+    assert.deepEqual(gRadarPointOf(0.75, 0), { x: 0.5, y: 0 });
+    const outside = gRadarPointOf(3, 3);
+    assert.ok(Math.abs(Math.hypot(outside.x, outside.y) - 1) < 1e-9);
+  });
+
+  it('frames the minimap around the walls and turns the arrow with the heading', () => {
+    const map = minimapOf([[[0, 0], [10, 0], [10, 20]], [[2, 2], [8, 2], [8, 18]]], 5);
+    assert.equal(map.viewBox, '-5.0 -5.0 20.0 30.0');
+    assert.equal((map.path.match(/M/g) ?? []).length, 2);
+    assert.equal(minimapArrowDegrees(0), 180);
+    assert.equal(minimapArrowDegrees(Math.PI / 2), 90);
   });
 
   it('summarises the panel in pt-BR without colour words', () => {
-    const summary = describeDriveHud({ speedKilometersPerHour: 87.4, reversing: false, revolutionsPerMinute: 4200, redlineRevolutionsPerMinute: 6500, gearIndex: 2, gearCount: 6, gripUtilization: 0.75, slipping: false });
+    const base = { xMeters: 0, zMeters: 0, headingRadians: 0, lateralAccelerationG: null, longitudinalAccelerationG: null, sideslipDegrees: 0, telemetry: null, suspension: null };
+    const summary = describeDriveHud({ ...base, speedKilometersPerHour: 87.4, reversing: false, revolutionsPerMinute: 4200, redlineRevolutionsPerMinute: 6500, gearIndex: 2, gearCount: 6, gripUtilization: 0.75, slipping: false });
     assert.equal(summary, 'Painel de direção: velocidade 87 quilômetros por hora; marcha 3 de 6; 4.200 rotações por minuto; aderência perto do limite.');
-    const reverseSummary = describeDriveHud({ speedKilometersPerHour: 12, reversing: true, revolutionsPerMinute: 2100, redlineRevolutionsPerMinute: 6500, gearIndex: 0, gearCount: 6, gripUtilization: 0.2, slipping: false });
+    const reverseSummary = describeDriveHud({ ...base, speedKilometersPerHour: 12, reversing: true, revolutionsPerMinute: 2100, redlineRevolutionsPerMinute: 6500, gearIndex: 0, gearCount: 6, gripUtilization: 0.2, slipping: false });
     assert.equal(reverseSummary, 'Painel de direção: velocidade 12 quilômetros por hora; marcha à ré; 2.100 rotações por minuto; aderência firme.');
     assert.equal(
-      describeDriveHud({ speedKilometersPerHour: 0, reversing: false, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false }),
+      describeDriveHud({ ...base, speedKilometersPerHour: 0, reversing: false, revolutionsPerMinute: null, redlineRevolutionsPerMinute: null, gearIndex: null, gearCount: null, gripUtilization: null, slipping: false }),
       'Painel de direção: velocidade 0 quilômetros por hora.',
     );
+    const braking: DriveHudState = {
+      ...base,
+      speedKilometersPerHour: 60, reversing: false, revolutionsPerMinute: 3000, redlineRevolutionsPerMinute: 6500, gearIndex: 1, gearCount: 5, gripUtilization: 0.9, slipping: false,
+      telemetry: { ...AT_REST_TELEMETRY, isAntilockActive: true, isStabilityControlActive: true },
+    };
+    assert.match(describeDriveHud(braking), /atuando: freios ABS, controle de estabilidade\.$/);
   });
 });

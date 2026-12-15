@@ -224,19 +224,18 @@ describe('sanity of the standard car (standard class, medium gearing)', () => {
     assert.ok(seconds !== null && seconds >= 13 && seconds <= 17, `quarter mile ${seconds}`);
   });
 
-  // The brief asks for 8–14 s. The tables as specified give about 6.9 s for the 1020 kg default car, so this target stays
-  // visible as a `todo` (it runs, and does not turn the suite red) until the maintainer decides: shift time, class power or the band.
-  it('reaches 100 km/h between 8 and 14 s', { todo: 'decisão do mantenedor: a tabela dá cerca de 6,9 s no carro padrão (docs/vehicles/modules/powertrain.md)' }, () => {
+  // The brief asks for 8–14 s: the rotating mass (Gillespie, `rotating-mass.ts`) brings the 1020 kg default car from 6.9 s to about 8.1 s.
+  it('reaches 100 km/h between 8 and 14 s', () => {
     const seconds = zeroToHundredOf({});
     assert.ok(seconds >= 8 && seconds <= 14, `0-100 ${seconds}`);
   });
 
-  it('keeps every preset between 3 and 13 s in the 0–100, which pins the measured spread (formula-1 3.2 s, pioneiro-1900 12.3 s) while the band decision is open', () => {
+  it('keeps every preset between 3 and 18 s in the 0–100, which pins the measured spread with the rotating mass (formula-1 4.0 s, pioneiro-1900 16.9 s)', () => {
     for (const preset of PRESETS) {
       const drivetrain = deriveCarDrivetrain(presetRecipe(preset).parameters);
       assert.ok(drivetrain, preset.id);
       const seconds = simulateStraightLineRun(drivetrain.straightLineRunInput).zeroToHundredSeconds;
-      assert.ok(seconds !== null && seconds >= 3 && seconds <= 13, `${preset.id}: ${seconds}`);
+      assert.ok(seconds !== null && seconds >= 3 && seconds <= 18, `${preset.id}: ${seconds}`);
     }
   });
 });

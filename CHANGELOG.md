@@ -2,7 +2,73 @@
 
 Histórico factual. Formato: data, o que mudou, evidência.
 
-## Não publicada — 12–14/12/2026
+## Não publicada — 12–15/12/2026
+
+### Adicionado — estilos de direção Arcade e Sim-cade (ADR-30, 15/12/2026)
+
+- **O que mudou** ([ADR-30](docs/decisoes/adr-30-modos-de-direcao.md)): o menu de pausa do Dirigir ganha "Estilo de direção" com **Arcade** (padrão) e **Sim-cade**. No Arcade o drift é um estado: freio de mão + uma direção, acima da velocidade mínima do ESC e sem freio, entra; enquanto a mesma direção fica apertada a carroceria segura ~30° numa trajetória cuja guinada é limitada pelo grip da superfície (`ω = μ·g·0,9/v`, no máximo 1,5 rad/s); soltar, a outra direção, freio ou pouca velocidade encerram, e a carroceria volta a alinhar. Freio de mão com a outra direção vira o drift. O volante mostra o contraesterço. O Sim-cade é o modelo do ADR-28 sem mudança.
+- **Configuração:** `drivingStyle` (`"arcade"` | `"simcade"`) em `session.setViewport`, com erro didático para valor que não existe.
+- **Ficou para depois:** a melhoria do Sim-cade (registrada no ADR-30 e no ROADMAP), lombadas e muro durante o drift arcade.
+- **Evidência:** 5 testes em "arcade drift (ADR-30)" (`tests/drive-physics.test.ts`) e o teste de estilo em `tests/drive.test.ts`. No navegador (Chrome headless, painel oculto) o drift arcade entrou e endireitou para menos de 1° depois de soltar; sem erro de console. Sensação em GPU real não julgada.
+
+### Adicionado — massa girante (ADR-31, 15/12/2026)
+
+- **O que mudou** ([ADR-31](docs/decisoes/adr-31-massa-girante.md)): `rotationalMassFactor` devolve `1 + 0,04 + 0,0025·relação²` (Gillespie), e no Dirigir e no dinamômetro a força do motor é dividida por ele antes do limite de tração. O drift segurado não paga o fator.
+- **Números (0–100 / 400 m):** `economy` 14,32 / 19,75 s; `standard` 8,12 / 16,00 s; `performance` 6,07 / 14,10 s; `high-performance` 5,97 / 13,35 s; `work` 6,79 / 15,04 s. Pneus no carro padrão: 8,26 / 8,12 / 8,06 / 8,03 s. O teste de 8–14 s deixou de ser `todo`.
+
+### Corrigido — oscilação do volante freando reto (15/12/2026)
+
+- Sem tecla, as rodas só se alinham com a trajetória do eixo dianteiro quando a deriva da carroceria passa de 4° (por completo a 10°); abaixo disso voltam ao centro. Antes, a ~5 m/s freando reto, o volante oscilava ±0,11–0,15 rad. Teste "settles the wheel braking straight after a turn".
+
+### Adicionado — bloco de suspensão na HUD (15/12/2026)
+
+- Rolagem e arfagem em graus com ícones (ângulo exagerado ×3) e uma barra fina de curso por roda ao lado da aderência, vermelha a partir de 85 %. `wheelTravelSharesOf` em `body-attitude.ts`; teste em `tests/body-attitude.test.ts`. Carros sem `metadata.physics` não mostram o bloco.
+
+### Adicionado — suspensão visível no Dirigir (ADR-29, 15/12/2026)
+
+- **O que mudou** ([ADR-29](docs/decisoes/adr-29-suspensao-visivel.md)):
+  - A carroceria rola para fora na curva, abaixa o nariz ao frear e agacha ao acelerar.
+  - O movimento é uma mola com amortecedor na frequência de rodagem e no ζ do próprio carro, em `src/model/play/body-attitude.ts`. O módulo é puro e roda a cada passo de 1/120 s.
+  - A inclinação para no curso visível de cada eixo (o pneu não atravessa o arco).
+  - As rodas ficam no chão: o viewport gira a raiz em torno de um ponto sob o centro de massa e devolve a rotação aos nós de roda (`src/rendering/viewport/viewport.ts`).
+  - O contrato `VehiclePhysicsSuspensionAxle` ganha `visualJounceMillimeters`, que vai em `metadata.physics` e no `extras.vehiclecraft.physics` do GLB.
+  - O carro arcade, sem `metadata.physics`, continua nivelado. A física não muda: a carroceria não devolve carga.
+- **Medido** (probe sem navegador): rolagem 2,5–3,7°/g e arfagem 1,6–2,7°/g nos presets. A 1 g de freada o batente segura o Fusca em 1,36° e o padrão fica em 2,44°.
+- **Evidência:** `tests/body-attitude.test.ts` (9 casos: sentidos, regime, sobressinal, batente até 1,5 g, suspensão macia, faixa por preset, resumo sem curso, curso no resumo). `npm test` na época: 1178 testes, 6 falhas pela regra de saída do drift ainda aberta; fechada em 15/12/2026 (veja as entradas acima e a contagem atualizada no ADR-30).
+- **No navegador** (Chrome do app com SwiftShader): o Dirigir roda sem erro no console, com curva a 0,7 g e freada a 0,9 g e as rodas no chão. Os 2° a 3° de inclinação não se separam da guinada da câmera nas capturas; o sentido fica provado pelos testes.
+- **Não verificado:** a sensação em GPU real, que fica com o mantenedor.
+
+### Corrigido — drift depois do freio de mão, com a tração (ADR-28, 14/12/2026)
+
+- **Defeito:** com freio de mão e tecla, o carro girava e, ~0,4 s depois de soltar o freio de mão, balançava para o lado oposto (guinada até −0,5 rad/s), igual nas três trações. O volante assistido contraesterçava até −23°, o ESC freava a frente externa e o TCS cortava a traseira.
+- **O que mudou** ([ADR-28](docs/decisoes/adr-28-drift-tracao.md)):
+  - Trava `isDriftHeld` (`src/model/play/drive-physics.ts`): liga com o freio de mão em movimento; depois segue enquanto há acelerador e deriva acima de 6°; o freio desliga.
+  - Com a trava, só a traseira perde o teto do TCS (`src/model/play/drive-dynamics-step.ts`): tração traseira alimenta a deriva toda, integral pela parte da traseira, dianteira nada.
+  - O ESC vira uma guarda de guinada que só freia a traseira interna quando o carro gira contra a tecla.
+  - O contraesterço automático só alinha entre 25° e 40° de deriva.
+  - O carro arcade não muda. `drig-race-driver` (GPL-3.0) só foi lido; nada foi copiado.
+- **Medido** (60 km/h, freio de mão 0,6 s e depois A + W): guinada mínima −0,5 → −0,03 a −0,07 rad/s; drift segurado 1,50 s (padrão, dianteira), 1,75 s (Evo, integral), 2,57 s (RX-7, traseira).
+- **Evidência:** casos novos em `tests/drive-physics.test.ts` (7 de 11 falham com o `src` antigo, todos passam agora); `npm test`: **1169 testes, 1167 passam, 0 falham, 2 `todo`** (as pendências da massa girante, que já existiam); `npm run build` limpo.
+- **Não verificado:** a sensação em GPU real, que fica com o mantenedor.
+
+### Adicionado — Dirigir como micro jogo em tela cheia (ADR-25, 14/12/2026)
+
+- **O que mudou** ([ADR-25](docs/decisoes/adr-25-dirigir-micro-jogo.md)):
+  - Clicar em Dirigir esconde toda a interface do estúdio: barra superior, painel, pílula, dock, barra inferior e bússola.
+  - Nova HUD de corrida em `src/ui/drive-hud.ts`, sem volta, posição, setores, placar nem bandeira:
+    - Embaixo à direita: conta-giros circular com 10 luzes de troca, marcha, km/h e as pílulas TCS, ABS e ESC.
+    - Embaixo à esquerda: os quatro pneus com a aderência usada, a linha "Deriva X° | Tração …" e um radar G.
+    - Em cima à direita: minimapa do circuito.
+  - `Esc` abre o menu de pausa (`src/ui/drive-pause-menu.ts`): Continuar, som do motor, "Câmera gira com o carro", controles e "Sair para o estúdio". É o único caminho de volta.
+  - A física e o som param enquanto o menu está aberto.
+  - Comandos novos `drive.pause` e `drive.exit` (`src/agent/commands.ts`); `viewport.drivePaused` só muda por `drive.pause`.
+  - `DriveTelemetry` (`src/model/play/drive-dynamics.ts`) devolve, do passo que já os calculava, a aderência por roda, a divisão de força entre eixos e o estado do ABS, do TCS e do ESC. Nenhuma força mudou.
+  - Tokens `--game-*` em `src/styles.css`.
+- **Evidência:**
+  - Testes novos em `tests/commands.test.ts`, `tests/play.test.ts` e `tests/ui-physics.test.ts`.
+  - `npm test`: **1158 testes, 1156 passam, 0 falham, 2 `todo`**. `npm run build` limpo.
+  - Chrome headless com SwiftShader, com cliques e teclas reais (capturas em `captures/micro-jogo/`): Dirigir → HUD a 43 km/h com o TCS aceso → `Esc` (menu com foco em Continuar, HUD congelada por 1,5 s) → `Esc` retoma → `Sair para o estúdio` devolve a barra e o dock. Console sem erros.
+- **Não verificado:** o visual e a sensação em GPU real, que ficam com o mantenedor.
 
 ### Corrigido — som do motor mudo no navegador (ADR-22/ADR-23, 14/12/2026)
 

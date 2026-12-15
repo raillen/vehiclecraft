@@ -312,7 +312,7 @@ Cada linha diz **o que** levar, **de onde**, e **como** (R = reescrever da fórm
 | 1 | Inércia de guinada: heurística `Iz = 0,95·m·a·b` e conferência `Iz/m ≈ 1,8 m²` (a heurística fica 11–26% abaixo desse alvo nos nossos exemplos: fator de calibração na Fase 4) | FSAE `4280-4287`, drive-game `cars.js` | R |
 | 2 | Amortecimento crítico e ζ por fase (compressão/retorno) | KinetiForge `VehicleSuspensionSolver.cpp:2086-2205` | R |
 | 2 | Ackermann geométrico e fração parcial (0,6–0,8) | KinetiForge `VehicleAxleSolver.cpp:80-124`, FSAE, TarboCharger | R |
-| 2 | Atitude estática da carroceria (arfagem por `ax`, rolagem por `ay`) para inclinar a malha visual sem simular a suspensão | FSAE `paqueteSusp.cabeceo 4078-4087`, `camExt(ay)` | R |
+| 2 | Atitude estática da carroceria (arfagem por `ax`, rolagem por `ay`) para inclinar a malha visual sem simular a suspensão (feito no [ADR-29](../decisoes/adr-29-suspensao-visivel.md), 15/12/2026, como mola amortecida em vez de quase-estática) | FSAE `paqueteSusp.cabeceo 4078-4087`, `camExt(ay)` | R |
 | 3 | Curva de torque por pontos com interpolação linear | drive-game `physics.js:18-30` | T ou R |
 | 3 | Relações de marcha geradas da 1ª à última com viés (em vez de tabela por classe) | KinetiForge `VehicleGearboxSolver.cpp:92-141` | R |
 | 3 | Pontos de troca e embreagem derivados de marcha lenta e corte | TarboCharger `gearbox.kc:53-85`, `engine.kc:125-157` | R |

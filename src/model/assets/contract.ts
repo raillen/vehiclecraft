@@ -415,6 +415,8 @@ export interface VehiclePhysicsSuspensionAxle {
   readonly totalTravelMillimeters: number;
   readonly jounceTravelMillimeters: number;
   readonly reboundTravelMillimeters: number;
+  /** How far the wheel can rise on screen before the tire meets the arch: the jounce, capped by the arch gap (Fase 2, opção b). */
+  readonly visualJounceMillimeters: number;
 }
 
 /**
