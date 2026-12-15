@@ -36,7 +36,7 @@ Use subagentes só para estas tarefas concretas. Cada um recebe apenas os arquiv
 
 ## Skills
 
-Em `.agents/skills/`: clean-code, lang-typescript, architecture-quality, refactoring, testing-quality, redesign-ui, accessibility, lang-css, nd-explain, docs-governance, living-docs-governance, generate-agents-md (copiadas do PolyCraft com apêndice do projeto) e as do projeto: **vehicle-family-authoring**, **vehicle-module-authoring**, **procedural-material-porting**, **part-card-thumbnails**.
+Em `.agents/skills/`: clean-code, lang-typescript, architecture-quality, refactoring, testing-quality, redesign-ui, accessibility, lang-css, nd-explain, docs-governance, living-docs-governance, generate-agents-md (copiadas do PolyCraft com apêndice do projeto) e as do projeto: **vehicle-family-authoring**, **vehicle-module-authoring**, **procedural-material-porting**, **part-card-thumbnails**, **rust-game-development** (padrão de games em Rust — stack do ADR-33 + template/agentes em `rust-game-kit/`; carregar sempre que o trabalho envolver o game em Rust).
 
 README = mapa e comandos; ROADMAP = estado e aceite; CHANGELOG = histórico factual; AGENTS = constituição; docs = especificações. Atualize os documentos afetados no mesmo trabalho.
 

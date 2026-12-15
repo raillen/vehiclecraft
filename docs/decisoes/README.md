@@ -37,6 +37,7 @@ Registro canônico das decisões difíceis de reverter. O código e as fichas ci
 | [ADR-30](adr-30-modos-de-direcao.md) | Dois estilos de direção no Dirigir, escolhidos na pausa: Arcade (o drift é um estado do jogo, com entrada, ângulo segurado e saída) e Sim-cade (o drift do ADR-28, pelos pneus) | provisória | gamepad com gatilho analógico, terceiro estilo ou a melhoria do Sim-cade |
 | [ADR-31](adr-31-massa-girante.md) | Massa girante de Gillespie (`1 + 0,04 + 0,0025·relação²`) dividindo só a força do motor antes do limite de tração; o drift segurado não paga o fator | provisória | inércia por roda, tempo de troca de marcha ou embreagem com estado |
 | [ADR-32](adr-32-som-de-pneus-e-freios.md) | Som de pneus e freios: vozes procedurais por velocidade/escorregamento/freio/superfície, sem amostras | aceita | o timbre não agradar ao mantenedor, ou a telemetria ganhar áudio por roda |
+| [ADR-33](adr-33-stack-rust-gpui.md) | Stack Rust para o game: simulação determinística própria, wgpu, GPUI+gpui-kit (fallbacks OpenGL/WebGL), Lightyear e Steam atrás de trait; kit em `rust-game-kit/` + skill `rust-game-development` | provisória | spike GPUI×wgpu inviável, WASM do GPUI não vingar para o HUD, ou gatilho de performance mudar a conta web×nativo |
 
 ## Quando criar um ADR
 

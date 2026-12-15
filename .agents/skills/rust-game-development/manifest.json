@@ -1,0 +1,58 @@
+{
+  "id": "rust-game-development",
+  "name": "Rust Game Development",
+  "version": 1,
+  "schema_version": 2,
+  "purpose": "Padrão único para desenvolver games em Rust (qualquer estilo): stack GPUI+gpui-kit, wgpu com fallbacks, núcleo de simulação determinístico sem engine, multiplayer Lightyear e Steam atrás de trait.",
+  "risk_level": "medium",
+  "modes": ["implementation", "review", "research"],
+  "inputs": [
+    "Escopo da feature ou do jogo",
+    "Contrato de assets (GLB + resumo de física) quando houver gerador",
+    "Critérios de aceite e orçamento de frame do projeto"
+  ],
+  "outputs": [
+    "Código Rust seguro (sem unsafe fora de waiver), clippy limpo",
+    "Testes de sim (unidade + paridade/comportamento) e fixtures visuais quando render",
+    "Relatório de verificação no template do kit"
+  ],
+  "requires": [
+    "engineering-standards",
+    "lang-rust",
+    "clean-code",
+    "architecture-quality"
+  ],
+  "requires_any": [
+    "rust-analyzer-context-indexing",
+    "accessibility",
+    "rendering-3d",
+    "rendering-2d"
+  ],
+  "conflicts": [],
+  "capabilities": ["filesystem.read", "filesystem.write", "process.spawn"],
+  "references": [
+    "references/stack.md",
+    "references/crate-layout.md",
+    "references/physics-parity.md"
+  ],
+  "templates": ["templates/verify-report.md"],
+  "checks": ["checks/rust-game-checklist.md"],
+  "scripts": [],
+  "examples": [],
+  "required_evidence": ["test", "lint", "build"],
+  "stop_conditions": [
+    "Task acceptance criteria satisfied with evidence",
+    "Token budget exhausted",
+    "Blocked on external dependency"
+  ],
+  "provenance": {
+    "origin": "vehicle-craft",
+    "license": "MIT",
+    "source": "local",
+    "version": "1.0.0",
+    "checksum": "",
+    "modified": "2026-12-15"
+  },
+  "core": true,
+  "tools": []
+}
