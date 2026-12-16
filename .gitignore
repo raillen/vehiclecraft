@@ -3,6 +3,14 @@ dist/
 *.log
 .DS_Store
 
+# Jogo C++ nativo (game/): build local e ativos exportados pelo estúdio
+game/build*/
+game/**/__pycache__/
+game/assets/generated/
+
 # Third-party reference photos (docs/research/catalogo-pecas/README.md)
 catalogo_pecas.html
 docs/research/catalogo-pecas/img/
+
+# Capturas brutas do gauntlet (docs/gauntlet/README.md); só as folhas de contato vão para o git
+captures/

@@ -1,0 +1,24 @@
+# Static analysis for the game's own code (third-party headers are excluded by the build's -isystem flags).
+# Disabled with reason: easily-swappable-parameters (data structs), misplaced-widening-cast (deliberate
+# widenings after small products), enum-size (house int enums), unchecked-optional-access (guarded uses
+# through unique_ptr members are not tracked), narrowing-conversions (covered by -Wconversion at build).
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  performance-*,
+  readability-braces-around-statements,
+  readability-identifier-length,
+  modernize-use-nullptr,
+  modernize-use-override,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-misplaced-widening-cast,
+  -performance-enum-size,
+  -bugprone-unchecked-optional-access,
+  -bugprone-narrowing-conversions,
+  -readability-identifier-length,
+  -bugprone-branch-clone,
+  -readability-avoid-nested-conditional-operator
+WarningsAsErrors: ''
+HeaderFilterRegex: 'game/source/(sim|world|session|platform|render|app)/.*|game/tests/.*'
+FormatStyle: file

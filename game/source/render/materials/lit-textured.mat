@@ -1,0 +1,24 @@
+// Lit material with an optional albedo texture, shared by the track scene meshes.
+// Colors arrive in linear space; alpha is ignored (opaque).
+material {
+    name: LitTextured,
+    shadingModel: lit,
+    blending: opaque,
+    parameters: [
+        { type: float4, name: baseColor },
+        { type: float, name: roughness },
+        { type: float, name: metallic },
+        { type: float, name: textureStrength },
+        { type: sampler2d, name: albedoMap }
+    ],
+    requires: [ uv0 ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 sampled = texture(materialParams_albedoMap, getUV0());
+        material.baseColor = vec4(materialParams.baseColor.rgb * mix(vec3(1.0), sampled.rgb, materialParams.textureStrength), materialParams.baseColor.a);
+        material.roughness = materialParams.roughness;
+        material.metallic = materialParams.metallic;
+    }
+}

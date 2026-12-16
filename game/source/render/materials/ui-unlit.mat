@@ -1,0 +1,46 @@
+// Unlit material for the RmlUi render interface: per-vertex premultiplied color (custom0),
+// optional texture, and a scissor rectangle given in framebuffer pixels with a bottom-left origin
+// (the render interface converts from RmlUi's top-left coordinates when it sets the uniform).
+material {
+    name: UiUnlit,
+    shadingModel: unlit,
+    blending: transparent,
+    parameters: [
+        { type: float, name: useTexture },
+        { type: float4, name: scissorRect },
+        { type: float, name: useScissor },
+        { type: sampler2d, name: map }
+    ],
+    requires: [ uv0, custom0 ],
+    variables: [ vertexColor ],
+    flipUV: false
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.vertexColor = getCustom0();
+    }
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        if (materialParams.useScissor > 0.5) {
+            vec2 pixelPosition = gl_FragCoord.xy;
+            vec4 rect = materialParams.scissorRect;
+            if (pixelPosition.x < rect.x || pixelPosition.x >= rect.x + rect.z || pixelPosition.y < rect.y || pixelPosition.y >= rect.y + rect.w) {
+                discard;
+            }
+        }
+        vec4 color = variable_vertexColor;
+        if (materialParams.useTexture > 0.5) {
+            color *= texture(materialParams_map, getUV0());
+        }
+        // RmlUi colours and font/edge textures are sRGB with premultiplied alpha; the view uses a
+        // linear tonemapper, so convert to linear here to reproduce the RCSS colours exactly.
+        float alpha = max(color.a, 1e-5);
+        vec3 straight = clamp(color.rgb / alpha, 0.0, 1.0);
+        bvec3 low = lessThan(straight, vec3(0.04045));
+        vec3 linearStraight = mix(pow((straight + 0.055) / 1.055, vec3(2.4)), straight / 12.92, low);
+        color.rgb = linearStraight * alpha;
+        material.baseColor = color;
+    }
+}

@@ -1,0 +1,26 @@
+<rml>
+<head>
+  <link type="text/rcss" href="style.rcss" />
+  <title>VehicleCraft — Dirigir</title>
+</head>
+<body>
+  <div class="screen">
+    <div class="panel">
+      <h1>VehicleCraft — Dirigir</h1>
+      <p>Escolha o carro:</p>
+      <div id="car-options"></div>
+      <p>Estilo de direção:</p>
+      <div>
+        <button id="style-arcade">Arcade</button>
+        <button id="style-simcade">Sim-cade</button>
+      </div>
+      <p class="hint">Arcade segura o drift como estado do jogo; Sim-cade deixa o drift nos pneus e nas assistências.</p>
+      <div>
+        <button id="drive-start" class="primary">Dirigir</button>
+        <button id="app-quit">Sair</button>
+      </div>
+      <p class="hint">W/↑ acelera · S/↓ freia e dá ré · A D/← → viram · Espaço freio de mão · R reinicia · C câmera · Esc pausa</p>
+    </div>
+  </div>
+</body>
+</rml>

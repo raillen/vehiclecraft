@@ -1,0 +1,27 @@
+<rml>
+<head>
+  <link type="text/rcss" href="style.rcss" />
+  <title>HUD de direção</title>
+</head>
+<body>
+  <div class="hud-topleft">
+    <span>Volta <span id="hud-lap-number">1</span> · <span id="hud-lap-current">0:00.0</span> · Última <span id="hud-lap-last">—</span> · Melhor <span id="hud-lap-best">—</span> · <span id="hud-lap-delta"></span></span>
+  </div>
+  <div class="hud-bottomright">
+    <div class="hud-speed"><span id="hud-speed-value">0</span> km/h</div>
+    <div class="hud-gear-line">Marcha <span id="hud-gear-value">1</span> · <span id="hud-rpm-value">0</span> rpm</div>
+    <div class="rpm-track"><div id="hud-rpm-fill" class="rpm-fill"></div></div>
+    <div class="hud-telemetry-line">Deriva <span id="hud-sideslip-value">0°</span> · Adesão <span id="hud-grip-value">0%</span> <span id="hud-drift-value"></span></div>
+    <div class="grip-track"><div id="hud-grip-fill" class="grip-fill"></div></div>
+    <div class="hud-telemetry-line"><span id="hud-assist-abs" class="hud-assist">ABS</span> <span id="hud-assist-tcs" class="hud-assist">TCS</span> <span id="hud-assist-esc" class="hud-assist">ESC</span> <span id="hud-shift-light" class="hud-shift-light">TROCA</span></div>
+    <div id="hud-nitro-bar">
+      <div class="hud-gear-line">Nitro</div>
+      <div class="nitro-track"><div id="hud-nitro-fill" class="nitro-fill"></div></div>
+    </div>
+  </div>
+  <div class="hud-bottomleft">
+    <div id="hud-car-name">Carro</div>
+    <div id="hud-style-name">Arcade</div>
+  </div>
+</body>
+</rml>

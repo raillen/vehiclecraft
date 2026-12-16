@@ -1,0 +1,428 @@
+#include "vehiclecraft/render/render-engine.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <numbers>
+
+#include <backend/PixelBufferDescriptor.h>
+#include <filament/LightManager.h>
+#include <filament/Viewport.h>
+#include <math/mat4.h>
+#include <utils/EntityManager.h>
+
+namespace vehiclecraft::render {
+namespace {
+
+using namespace filament;
+
+Engine::Backend graphicsBackendOf(const GraphicsBackendKind backendKind) {
+  return backendKind == GraphicsBackendKind::Vulkan ? Engine::Backend::VULKAN : Engine::Backend::OPENGL;
+}
+
+// Deterministic gradient sky (zenith → horizon → ground, plus a sun glow) baked into a cubemap at startup.
+// shortcut: replaces the package KTX environment, whose filtered values rendered as colored noise on both backends.
+double smoothstepOf(const double edge0, const double edge1, const double value) {
+  const double fraction = std::clamp((value - edge0) / (edge1 - edge0), 0.0, 1.0);
+  return fraction * fraction * (3.0 - 2.0 * fraction);
+}
+
+Texture* makeGradientSkyCubemap(Engine& engine) {
+  constexpr uint32_t faceSize = 64;
+  constexpr int directionCount = 6;
+  // Direction the sunlight travels, matching the sun light below (from the sun toward the scene is the opposite).
+  const std::array<double, 3> sunDirection{-0.353, 0.840, 0.462};
+  const auto directionForFacePixel = [](const int faceIndex, const double across, const double vertical) {
+    switch (faceIndex) {
+    case 0:
+      return std::array<double, 3>{1.0, vertical, -across};
+    case 1:
+      return std::array<double, 3>{-1.0, vertical, across};
+    case 2:
+      return std::array<double, 3>{across, 1.0, -vertical};
+    case 3:
+      return std::array<double, 3>{across, -1.0, vertical};
+    case 4:
+      return std::array<double, 3>{across, vertical, 1.0};
+    default:
+      return std::array<double, 3>{-across, vertical, -1.0};
+    }
+  };
+  auto* cubemap = Texture::Builder()
+                      .width(faceSize)
+                      .height(faceSize)
+                      .depth(6)
+                      .levels(7)
+                      .sampler(Texture::Sampler::SAMPLER_CUBEMAP)
+                      .usage(Texture::Usage::SAMPLEABLE | Texture::Usage::UPLOADABLE | Texture::Usage::GEN_MIPMAPPABLE)
+                      .format(Texture::InternalFormat::SRGB8_A8)
+                      .build(engine);
+  if (cubemap == nullptr) {
+    return nullptr;
+  }
+  const std::array<double, 3> zenithColor{0.30, 0.52, 0.85};
+  const std::array<double, 3> horizonColor{0.82, 0.89, 0.96};
+  const std::array<double, 3> groundColor{0.42, 0.46, 0.38};
+  for (int faceIndex = 0; faceIndex < directionCount; ++faceIndex) {
+    auto* facePixels = new uint8_t[static_cast<std::size_t>(faceSize) * faceSize * 4];
+    for (uint32_t row = 0; row < faceSize; ++row) {
+      const double vertical = 1.0 - (2.0 * (static_cast<double>(row) + 0.5) / static_cast<double>(faceSize) - 1.0);
+      for (uint32_t column = 0; column < faceSize; ++column) {
+        const double across = 2.0 * (static_cast<double>(column) + 0.5) / static_cast<double>(faceSize) - 1.0;
+        std::array<double, 3> direction = directionForFacePixel(faceIndex, across, vertical);
+        const double directionLength = std::sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+        for (double& component : direction) {
+          component /= directionLength;
+        }
+        std::array<double, 3> color;
+        if (direction[1] >= 0.0) {
+          const double blend = smoothstepOf(0.0, 0.75, direction[1]);
+          for (int channel = 0; channel < 3; ++channel) {
+            color[static_cast<std::size_t>(channel)] =
+                horizonColor[static_cast<std::size_t>(channel)] * (1.0 - blend) + zenithColor[static_cast<std::size_t>(channel)] * blend;
+          }
+        } else {
+          const double blend = smoothstepOf(0.0, 0.25, -direction[1]);
+          for (int channel = 0; channel < 3; ++channel) {
+            color[static_cast<std::size_t>(channel)] =
+                horizonColor[static_cast<std::size_t>(channel)] * (1.0 - blend) + groundColor[static_cast<std::size_t>(channel)] * blend;
+          }
+        }
+        const double sunAmount = direction[0] * sunDirection[0] + direction[1] * sunDirection[1] + direction[2] * sunDirection[2];
+        if (sunAmount > 0.0) {
+          const double glow = std::pow(sunAmount, 350.0) * 8.0 + std::pow(sunAmount, 8.0) * 0.18;
+          color[0] = std::min(1.0, color[0] + glow);
+          color[1] = std::min(1.0, color[1] + glow * 0.92);
+          color[2] = std::min(1.0, color[2] + glow * 0.78);
+        }
+        const std::size_t pixelIndex = static_cast<std::size_t>((row * faceSize + column) * 4);
+        facePixels[pixelIndex] = static_cast<uint8_t>(std::clamp(color[0], 0.0, 1.0) * 255.0);
+        facePixels[pixelIndex + 1] = static_cast<uint8_t>(std::clamp(color[1], 0.0, 1.0) * 255.0);
+        facePixels[pixelIndex + 2] = static_cast<uint8_t>(std::clamp(color[2], 0.0, 1.0) * 255.0);
+        facePixels[pixelIndex + 3] = 255;
+      }
+    }
+    cubemap->setImage(engine, 0, 0, 0, static_cast<uint32_t>(faceIndex), faceSize, faceSize, 1,
+                      Texture::PixelBufferDescriptor(
+                          facePixels, static_cast<std::size_t>(faceSize) * faceSize * 4, Texture::Format::RGBA, Texture::Type::UBYTE,
+                          [](void* bufferData, size_t /*size*/, void* /*userData*/) { delete[] static_cast<uint8_t*>(bufferData); },
+                          nullptr));
+  }
+  cubemap->generateMipmaps(engine);
+  return cubemap;
+}
+
+std::vector<uint8_t> readAllBytes(const std::filesystem::path& filePath) {
+  std::ifstream inputStream(filePath, std::ios::binary);
+  return std::vector<uint8_t>((std::istreambuf_iterator<char>(inputStream)), std::istreambuf_iterator<char>());
+}
+
+Material* loadMaterialPackage(Engine& engine, const std::filesystem::path& materialPath, const char* materialName) {
+  const std::vector<uint8_t> materialBytes = readAllBytes(materialPath);
+  if (materialBytes.empty()) {
+    return nullptr;
+  }
+  (void)materialName;
+  return Material::Builder().package(materialBytes.data(), materialBytes.size()).build(engine);
+}
+
+} // namespace
+
+RenderEngine::~RenderEngine() {
+  if (engine_ == nullptr) {
+    return;
+  }
+  engine_->flushAndWait();
+  if (carModel_ != nullptr) {
+    carModel_->removeFromScene(*scene_);
+    carModel_->destroyAssets();
+    carModel_.reset();
+  }
+  trackResources_.destroy(*engine_);
+  if (userInterfaceRenderer_ != nullptr) {
+    userInterfaceRenderer_.reset();
+  }
+  if (userInterfaceMaterial_ != nullptr) {
+    engine_->destroy(userInterfaceMaterial_);
+    userInterfaceMaterial_ = nullptr;
+  }
+  if (skybox_ != nullptr) {
+    engine_->destroy(skybox_);
+    skybox_ = nullptr;
+  }
+  if (indirectLight_ != nullptr) {
+    engine_->destroy(indirectLight_);
+    indirectLight_ = nullptr;
+  }
+  if (skyCubemapTexture_ != nullptr) {
+    engine_->destroy(skyCubemapTexture_);
+    skyCubemapTexture_ = nullptr;
+  }
+  if (!sunEntity_.isNull()) {
+    engine_->destroy(sunEntity_);
+    sunEntity_ = {};
+  }
+  if (view_ != nullptr) {
+    engine_->destroy(view_);
+    view_ = nullptr;
+  }
+  if (userInterfaceView_ != nullptr) {
+    engine_->destroy(userInterfaceView_);
+    userInterfaceView_ = nullptr;
+  }
+  if (scene_ != nullptr) {
+    engine_->destroy(scene_);
+    scene_ = nullptr;
+  }
+  if (userInterfaceScene_ != nullptr) {
+    engine_->destroy(userInterfaceScene_);
+    userInterfaceScene_ = nullptr;
+  }
+  if (!cameraEntity_.isNull()) {
+    engine_->destroyCameraComponent(cameraEntity_);
+    utils::EntityManager::get().destroy(cameraEntity_);
+    cameraEntity_ = {};
+  }
+  if (!userInterfaceCameraEntity_.isNull()) {
+    engine_->destroyCameraComponent(userInterfaceCameraEntity_);
+    utils::EntityManager::get().destroy(userInterfaceCameraEntity_);
+    userInterfaceCameraEntity_ = {};
+  }
+  if (swapChain_ != nullptr) {
+    engine_->destroy(swapChain_);
+    swapChain_ = nullptr;
+  }
+  if (renderer_ != nullptr) {
+    engine_->destroy(renderer_);
+    renderer_ = nullptr;
+  }
+  if (sceneColorGrading_ != nullptr) {
+    engine_->destroy(sceneColorGrading_);
+    sceneColorGrading_ = nullptr;
+  }
+  if (userInterfaceColorGrading_ != nullptr) {
+    engine_->destroy(userInterfaceColorGrading_);
+    userInterfaceColorGrading_ = nullptr;
+  }
+  Engine::destroy(&engine_);
+  engine_ = nullptr;
+}
+
+std::expected<std::unique_ptr<RenderEngine>, std::string> RenderEngine::create(const RenderEngineOptions& options) {
+  auto renderEngine = std::make_unique<RenderEngine>();
+  renderEngine->options_ = options;
+  renderEngine->nativeWindowHandle_ = options.nativeWindowHandle;
+  renderEngine->widthPixels_ = options.widthPixels;
+  renderEngine->heightPixels_ = options.heightPixels;
+
+  renderEngine->engine_ = Engine::create(graphicsBackendOf(options.backend));
+  if (renderEngine->engine_ == nullptr) {
+    return std::unexpected(std::string("não foi possível criar o motor Filament (backend gráfico indisponível)"));
+  }
+  Engine& engine = *renderEngine->engine_;
+  renderEngine->renderer_ = engine.createRenderer();
+  if (options.nativeWindowHandle != 0) {
+    // Filament takes the native window as a void*: on this desktop it is the X11 window number from SDL.
+    // PRUMO:ESCAPE_HATCH[filament-window] the native handle crosses the C API boundary as an opaque pointer.
+    void* nativeWindow = reinterpret_cast<void*>(options.nativeWindowHandle); // NOLINT(performance-no-int-to-ptr)
+    // No CONFIG_READABLE on the windowed swap chain: nothing reads it back, and the readable path
+    // costs present bandwidth/latency on every frame. Only the offscreen chain below needs it.
+    renderEngine->swapChain_ = engine.createSwapChain(nativeWindow);
+  } else {
+    // Offscreen: headless captures read this swap chain back, which requires CONFIG_READABLE.
+    renderEngine->swapChain_ = engine.createSwapChain(options.widthPixels, options.heightPixels, SwapChain::CONFIG_READABLE);
+  }
+  // Pace to every display refresh (interval 1). This restates the default on purpose: the windowed
+  // loop relies on Filament's pacing instead of a manual budget sleep, so the intent belongs here.
+  Renderer::FrameRateOptions frameRateOptions;
+  frameRateOptions.interval = 1;
+  renderEngine->renderer_->setFrameRateOptions(frameRateOptions);
+  renderEngine->scene_ = engine.createScene();
+  renderEngine->userInterfaceScene_ = engine.createScene();
+  renderEngine->view_ = engine.createView();
+  renderEngine->userInterfaceView_ = engine.createView();
+  renderEngine->view_->setScene(renderEngine->scene_);
+  renderEngine->view_->setViewport(Viewport{0, 0, options.widthPixels, options.heightPixels});
+  // The default color grading is the ACES legacy tone mapper; the UI view keeps it too (white stays white).
+  renderEngine->view_->setAntiAliasing(View::AntiAliasing::FXAA);
+  renderEngine->view_->setShadowingEnabled(true);
+  renderEngine->userInterfaceView_->setScene(renderEngine->userInterfaceScene_);
+  renderEngine->userInterfaceView_->setViewport(Viewport{0, 0, options.widthPixels, options.heightPixels});
+  renderEngine->userInterfaceView_->setShadowingEnabled(false);
+  // Translucent views do not clear the render target, so the UI composites over the 3D view instead of replacing it.
+  renderEngine->userInterfaceView_->setBlendMode(BlendMode::TRANSLUCENT);
+  // Linear tone mapping: the UI shader converts its sRGB colours to linear, so the output reproduces the RCSS hex values.
+  filament::LinearToneMapper linearToneMapper;
+  renderEngine->userInterfaceColorGrading_ = filament::ColorGrading::Builder().toneMapper(&linearToneMapper).build(engine);
+  renderEngine->userInterfaceView_->setColorGrading(renderEngine->userInterfaceColorGrading_);
+  // Views drawn after the first do not clear again, so the UI view composites over the scene.
+  Renderer::ClearOptions clearOptions;
+  clearOptions.clearColor = math::double4{0.35, 0.5, 0.7, 1.0};
+  clearOptions.clear = true;
+  renderEngine->renderer_->setClearOptions(clearOptions);
+
+  renderEngine->cameraEntity_ = utils::EntityManager::get().create();
+  renderEngine->camera_ = engine.createCamera(renderEngine->cameraEntity_);
+  renderEngine->view_->setCamera(renderEngine->camera_);
+  renderEngine->userInterfaceCameraEntity_ = utils::EntityManager::get().create();
+  renderEngine->userInterfaceCamera_ = engine.createCamera(renderEngine->userInterfaceCameraEntity_);
+  renderEngine->userInterfaceView_->setCamera(renderEngine->userInterfaceCamera_);
+  renderEngine->updateUserInterfaceCameraProjection();
+
+  // Sun with shadows (physical intensities, as in the proven smoke render).
+  renderEngine->sunEntity_ = utils::EntityManager::get().create();
+  LightManager::Builder(LightManager::Type::SUN)
+      .color({1.0F, 0.97F, 0.92F})
+      .intensity(100000.0F)
+      .direction({0.42F, -1.0F, -0.55F})
+      .castShadows(true)
+      .build(engine, renderEngine->sunEntity_);
+  renderEngine->scene_->addEntity(renderEngine->sunEntity_);
+
+  // Image-based lighting and sky from a procedurally generated gradient cubemap (no external environment asset).
+  renderEngine->skyCubemapTexture_ = makeGradientSkyCubemap(engine);
+  if (renderEngine->skyCubemapTexture_ != nullptr) {
+    renderEngine->indirectLight_ = IndirectLight::Builder()
+                                       .reflections(renderEngine->skyCubemapTexture_)
+                                       .irradiance(renderEngine->skyCubemapTexture_)
+                                       .intensity(30000.0F)
+                                       .build(engine);
+    renderEngine->scene_->setIndirectLight(renderEngine->indirectLight_);
+    renderEngine->skybox_ = Skybox::Builder().environment(renderEngine->skyCubemapTexture_).intensity(1.0F).build(engine);
+  } else {
+    renderEngine->skybox_ = Skybox::Builder().color({0.35F, 0.5F, 0.7F, 1.0F}).build(engine);
+  }
+  renderEngine->scene_->setSkybox(renderEngine->skybox_);
+
+  renderEngine->userInterfaceMaterial_ = loadMaterialPackage(engine, options.materialsDirectory / "ui-unlit.filamat", "UiUnlit");
+  if (renderEngine->userInterfaceMaterial_ == nullptr) {
+    return std::unexpected(std::string("material da interface (ui-unlit.filamat) não encontrado em ") +
+                           options.materialsDirectory.string());
+  }
+  renderEngine->userInterfaceRenderer_ =
+      std::make_unique<RmlRenderInterface>(engine, *renderEngine->userInterfaceScene_, *renderEngine->userInterfaceMaterial_);
+  renderEngine->userInterfaceRenderer_->setViewportSize(static_cast<int>(options.widthPixels), static_cast<int>(options.heightPixels));
+  renderEngine->userInterfaceRenderer_->setScissorOriginAtTop(options.backend == GraphicsBackendKind::Vulkan);
+  return renderEngine;
+}
+
+void RenderEngine::updateUserInterfaceCameraProjection() {
+  // Pixel space with the origin at the top-left, matching RmlUi coordinates: x right, y down.
+  const double width = static_cast<double>(widthPixels_);
+  const double height = static_cast<double>(heightPixels_);
+  const math::mat4 projection = math::mat4::ortho(0.0, width, height, 0.0, -1.0, 1.0);
+  userInterfaceCamera_->setCustomProjection(projection, -1.0, 1.0);
+}
+
+void RenderEngine::setCircuitScene(const world::CircuitDefinition& circuit) {
+  trackResources_.destroy(*engine_);
+  trackResources_ = buildTrackScene(*engine_, *scene_, circuit, options_.materialsDirectory);
+}
+
+std::expected<void, std::string> RenderEngine::loadCarFromGlbFile(const std::filesystem::path& glbPath) {
+  const std::vector<uint8_t> glbBytes = readAllBytes(glbPath);
+  if (glbBytes.empty()) {
+    return std::unexpected(std::string("não foi possível ler o GLB '") + glbPath.string() + "'");
+  }
+  auto carModelResult = CarModel::load(*engine_, glbBytes);
+  if (!carModelResult) {
+    return std::unexpected(carModelResult.error());
+  }
+  if (carModel_ != nullptr) {
+    carModel_->removeFromScene(*scene_);
+    carModel_->destroyAssets();
+    carModel_.reset();
+  }
+  carModel_ = std::move(*carModelResult);
+  carModel_->addToScene(*scene_);
+  return {};
+}
+
+void RenderEngine::applyCarPose(const sim::CarPose& pose, const world::VehicleDefinition& vehicle) {
+  if (carModel_ != nullptr) {
+    carModel_->applyPose(*engine_, pose, vehicle);
+  }
+}
+
+void RenderEngine::setCamera(const sim::CameraPose& cameraPose) {
+  camera_->setProjection(static_cast<float>(cameraPose.fieldOfViewDegrees),
+                         static_cast<double>(widthPixels_) / static_cast<double>(heightPixels_), 0.1, 1200.0);
+  camera_->lookAt({static_cast<float>(cameraPose.positionMeters[0]), static_cast<float>(cameraPose.positionMeters[1]),
+                   static_cast<float>(cameraPose.positionMeters[2])},
+                  {static_cast<float>(cameraPose.targetMeters[0]), static_cast<float>(cameraPose.targetMeters[1]),
+                   static_cast<float>(cameraPose.targetMeters[2])},
+                  {0.0F, 1.0F, 0.0F});
+}
+
+bool RenderEngine::beginFrame() {
+  userInterfaceRenderer_->uploadPendingTextures();
+  const bool shouldDrawFrame = renderer_->beginFrame(swapChain_);
+  if (!shouldDrawFrame) {
+    frameSkipCount_ += 1;
+  }
+  return shouldDrawFrame;
+}
+
+std::vector<FrameTimingSnapshot> RenderEngine::recentFrameTimings(const size_t historySize) {
+  std::vector<FrameTimingSnapshot> timings;
+  const auto history = renderer_->getFrameInfoHistory(historySize);
+  timings.reserve(history.size());
+  for (const Renderer::FrameInfo& frameInfo : history) {
+    timings.push_back(FrameTimingSnapshot{frameInfo.frameId, frameInfo.beginFrame, frameInfo.endFrame, frameInfo.vsync,
+                                          frameInfo.gpuFrameComplete, frameInfo.displayPresent, frameInfo.displayPresentInterval});
+  }
+  return timings;
+}
+
+void RenderEngine::setClearColor(const float red, const float green, const float blue, const float alpha) {
+  Renderer::ClearOptions clearOptions;
+  clearOptions.clearColor = math::double4{red, green, blue, alpha};
+  clearOptions.clear = true;
+  renderer_->setClearOptions(clearOptions);
+}
+
+void RenderEngine::setSceneRenderingEnabled(const bool isEnabled) {
+  view_->setScene(isEnabled ? scene_ : nullptr);
+}
+
+void RenderEngine::renderScene() {
+  renderer_->render(view_);
+}
+
+void RenderEngine::renderUserInterface() {
+  userInterfaceRenderer_->flush(*engine_);
+  renderer_->render(userInterfaceView_);
+}
+
+void RenderEngine::endFrame() {
+  renderer_->endFrame();
+}
+
+std::vector<uint8_t> RenderEngine::readPixelsRgba() {
+  std::vector<uint8_t> pixels(static_cast<std::size_t>(widthPixels_) * heightPixels_ * 4);
+  renderer_->readPixels(
+      0, 0, widthPixels_, heightPixels_,
+      backend::PixelBufferDescriptor(pixels.data(), pixels.size(), backend::PixelDataFormat::RGBA, backend::PixelDataType::UBYTE));
+  return pixels;
+}
+
+void RenderEngine::resize(const uint32_t widthPixels, const uint32_t heightPixels) {
+  widthPixels_ = widthPixels;
+  heightPixels_ = heightPixels;
+  view_->setViewport(Viewport{0, 0, widthPixels, heightPixels});
+  userInterfaceView_->setViewport(Viewport{0, 0, widthPixels, heightPixels});
+  updateUserInterfaceCameraProjection();
+  userInterfaceRenderer_->setViewportSize(static_cast<int>(widthPixels), static_cast<int>(heightPixels));
+  if (swapChain_ != nullptr) {
+    engine_->destroy(swapChain_);
+  }
+  if (nativeWindowHandle_ != 0) {
+    // PRUMO:ESCAPE_HATCH[filament-window] opaque native handle across the C API boundary (see create()).
+    void* nativeWindow = reinterpret_cast<void*>(nativeWindowHandle_); // NOLINT(performance-no-int-to-ptr)
+    swapChain_ = engine_->createSwapChain(nativeWindow);
+  } else {
+    swapChain_ = engine_->createSwapChain(widthPixels, heightPixels, SwapChain::CONFIG_READABLE);
+  }
+}
+
+} // namespace vehiclecraft::render

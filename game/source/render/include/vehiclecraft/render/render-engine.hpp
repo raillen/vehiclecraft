@@ -1,0 +1,137 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+// car-model.hpp (and the world headers inside it) first: Filament's utils/debug.h defines an
+// `assert_invariant` macro that would break nlohmann/json if they were parsed afterwards.
+#include "vehiclecraft/render/car-model.hpp"
+
+#include <filament/Camera.h>
+#include <filament/ColorGrading.h>
+#include <filament/Engine.h>
+#include <filament/IndirectLight.h>
+#include <filament/Material.h>
+#include <filament/Renderer.h>
+#include <filament/Scene.h>
+#include <filament/Skybox.h>
+#include <filament/SwapChain.h>
+#include <filament/Texture.h>
+#include <filament/ToneMapper.h>
+#include <filament/View.h>
+#include <utils/Entity.h>
+
+#include "vehiclecraft/render/rml-render-interface.hpp"
+#include "vehiclecraft/render/track-scene.hpp"
+
+namespace vehiclecraft::render {
+
+enum class GraphicsBackendKind { Vulkan, OpenGL };
+
+// One entry of the renderer's frame-timing history (steady-clock nanoseconds; negative values are
+// Filament's INVALID/PENDING sentinels when the backend cannot report that timestamp — on the
+// Linux Vulkan backend displayPresent comes back INVALID, so measurements use gpuFrameComplete
+// and displayPresentInterval instead).
+struct FrameTimingSnapshot {
+  uint32_t frameIdentifier = 0;
+  int64_t beginFrameNanoseconds = -1;
+  int64_t endFrameNanoseconds = -1;
+  int64_t vsyncNanoseconds = -1;
+  int64_t gpuFrameCompleteNanoseconds = -1;
+  int64_t displayPresentNanoseconds = -1;
+  int64_t displayPresentIntervalNanoseconds = 0;
+};
+
+struct RenderEngineOptions {
+  GraphicsBackendKind backend = GraphicsBackendKind::Vulkan;
+  uint32_t widthPixels = 1280;
+  uint32_t heightPixels = 720;
+  // Native window handle for the swap chain (X11 window number on this desktop); 0 builds an offscreen swap chain.
+  uintptr_t nativeWindowHandle = 0;
+  std::filesystem::path materialsDirectory;
+};
+
+// RAII owner of the Filament engine, both views (3D + UI), the track scene resources and the car model.
+class RenderEngine {
+public:
+  RenderEngine() = default;
+  ~RenderEngine();
+
+  RenderEngine(const RenderEngine&) = delete;
+  RenderEngine& operator=(const RenderEngine&) = delete;
+
+  static std::expected<std::unique_ptr<RenderEngine>, std::string> create(const RenderEngineOptions& options);
+
+  void setCircuitScene(const world::CircuitDefinition& circuit);
+  std::expected<void, std::string> loadCarFromGlbFile(const std::filesystem::path& glbPath);
+  void applyCarPose(const sim::CarPose& pose, const world::VehicleDefinition& vehicle);
+  void setCamera(const sim::CameraPose& cameraPose);
+
+  // Returns false when Filament's frame pacing says to skip this frame (GPU behind the CPU);
+  // the caller must not render or call endFrame() for a skipped frame.
+  bool beginFrame();
+  [[nodiscard]] uint64_t frameSkipCount() const {
+    return frameSkipCount_;
+  }
+  std::vector<FrameTimingSnapshot> recentFrameTimings(size_t historySize);
+  void flushAndWait() {
+    engine_->flushAndWait();
+  }
+  // Linear-space clear color of the frame (before any scene/UI render).
+  void setClearColor(float red, float green, float blue, float alpha);
+  // False clears the frame to the clear color without drawing the 3D scene (HUD demo backdrop).
+  void setSceneRenderingEnabled(bool isEnabled);
+  void renderScene();
+  void renderUserInterface();
+  void endFrame();
+
+  // Must be called between beginFrame() and endFrame(), after the renders. Rows come out top row first.
+  std::vector<uint8_t> readPixelsRgba();
+
+  void resize(uint32_t widthPixels, uint32_t heightPixels);
+  [[nodiscard]] uint32_t widthPixels() const {
+    return widthPixels_;
+  }
+  [[nodiscard]] uint32_t heightPixels() const {
+    return heightPixels_;
+  }
+  RmlRenderInterface& userInterfaceRenderer() {
+    return *userInterfaceRenderer_;
+  }
+
+private:
+  void updateUserInterfaceCameraProjection();
+
+  filament::Engine* engine_ = nullptr;
+  filament::Renderer* renderer_ = nullptr;
+  filament::SwapChain* swapChain_ = nullptr;
+  filament::Scene* scene_ = nullptr;
+  filament::Scene* userInterfaceScene_ = nullptr;
+  filament::View* view_ = nullptr;
+  filament::View* userInterfaceView_ = nullptr;
+  filament::Camera* camera_ = nullptr;
+  filament::Camera* userInterfaceCamera_ = nullptr;
+  utils::Entity cameraEntity_;
+  utils::Entity userInterfaceCameraEntity_;
+  utils::Entity sunEntity_;
+  filament::IndirectLight* indirectLight_ = nullptr;
+  filament::Skybox* skybox_ = nullptr;
+  filament::ColorGrading* sceneColorGrading_ = nullptr;
+  filament::ColorGrading* userInterfaceColorGrading_ = nullptr;
+  filament::Texture* skyCubemapTexture_ = nullptr;
+  filament::Material* userInterfaceMaterial_ = nullptr;
+  std::unique_ptr<RmlRenderInterface> userInterfaceRenderer_;
+  TrackSceneResources trackResources_;
+  std::unique_ptr<CarModel> carModel_;
+  uint64_t frameSkipCount_ = 0;
+  uintptr_t nativeWindowHandle_ = 0;
+  uint32_t widthPixels_ = 0;
+  uint32_t heightPixels_ = 0;
+  RenderEngineOptions options_;
+};
+
+} // namespace vehiclecraft::render

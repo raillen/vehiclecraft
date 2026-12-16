@@ -1,0 +1,372 @@
+/* HUD de corrida: quadro de referência 2000x1125 escalado pela altura (unidades dp do RmlUi).
+   Valores medidos de docs/game/referencias/hud/race-hud-only.jpg; ver docs/game/hud-corrida.md. */
+
+body {
+    font-family: Roboto;
+    color: #ffffff;
+    width: 2000dp;
+    height: 1125dp;
+    margin: 0;
+    padding: 0;
+}
+
+.race-primary-text {
+    color: #ffffff;
+    font-weight: 500;
+}
+
+.race-secondary-text {
+    color: #c6c7cb;
+    font-weight: 500;
+}
+
+/* Bloco 1: posição, volta e classificação — superior esquerdo. */
+.race-position-block {
+    display: block;
+    position: absolute;
+    left: 73dp;
+    top: 67dp;
+    width: 800dp;
+}
+
+.race-position-line {
+    display: block;
+    font-size: 41dp;
+    font-weight: 500;
+    line-height: 43dp;
+    color: #ffffff;
+}
+
+.race-classification-line {
+    display: block;
+    font-size: 22dp;
+    height: 23dp;
+    margin-top: 14dp;
+    color: #ffffff;
+}
+
+.race-classification-entry {
+    font-weight: 500;
+}
+
+.race-entry-index {
+    color: #c6c7cb;
+    font-weight: 500;
+}
+
+.race-entry-name {
+    color: #ffffff;
+    font-weight: 500;
+}
+
+.race-entry-gap {
+    color: #c8c9cd;
+    font-weight: 400;
+}
+
+.race-entry-separator {
+    color: #9da0a5;
+    font-weight: 400;
+}
+
+.race-player-entry {
+    color: #64c5da;
+    font-weight: 500;
+}
+
+/* Bloco 2: bandeira e setor — superior central. */
+.race-flag-block {
+    display: block;
+    position: absolute;
+    left: 50%;
+    margin-left: -210dp;
+    top: 66dp;
+    width: 420dp;
+    text-align: center;
+    font-size: 22dp;
+    font-weight: 500;
+}
+
+.race-flag-icon {
+    display: inline-block;
+    width: 23dp;
+    height: 24dp;
+    margin-right: 8dp;
+}
+
+.race-flag-pole {
+    display: inline-block;
+    width: 2dp;
+    height: 24dp;
+    vertical-align: top;
+    background-color: #67a57c;
+}
+
+.race-flag-cloth {
+    display: inline-block;
+    width: 19dp;
+    height: 16dp;
+    margin-left: 2dp;
+    margin-top: 1dp;
+    vertical-align: top;
+    background-color: #67a57c;
+}
+
+.flag-green .race-flag-text {
+    color: #67a57c;
+}
+
+.flag-yellow .race-flag-pole,
+.flag-yellow .race-flag-cloth {
+    background-color: #e3b505;
+}
+
+.flag-yellow .race-flag-text {
+    color: #e3b505;
+}
+
+.flag-white .race-flag-pole,
+.flag-white .race-flag-cloth {
+    background-color: #edeef0;
+}
+
+.flag-white .race-flag-text {
+    color: #edeef0;
+}
+
+.flag-chequered .race-flag-pole,
+.flag-chequered .race-flag-cloth {
+    background-color: #ffffff;
+}
+
+.flag-chequered .race-flag-text {
+    color: #ffffff;
+}
+
+.race-flag-separator {
+    color: #9da0a5;
+}
+
+.race-sector-text {
+    color: #b6b8bd;
+}
+
+/* Bloco 3: minimapa — superior direito. */
+.race-minimap {
+    position: absolute;
+    right: 257dp;
+    top: 71dp;
+    width: 210dp;
+    height: 131dp;
+}
+
+/* Bloco 4: tempo de volta e delta — superior direito, alinhado à direita. */
+.race-lap-time-block {
+    display: block;
+    position: absolute;
+    right: 73dp;
+    top: 67dp;
+    width: 300dp;
+    text-align: right;
+}
+
+.race-lap-time-text {
+    display: block;
+    font-size: 41dp;
+    font-weight: 500;
+    line-height: 41dp;
+    color: #ffffff;
+}
+
+.race-delta-text {
+    display: block;
+    font-size: 41dp;
+    font-weight: 500;
+    line-height: 41dp;
+    margin-top: 9dp;
+}
+
+.delta-negative {
+    color: #65b37a;
+}
+
+.delta-positive {
+    color: #d8615e;
+}
+
+/* Bloco 6: combustível e escorregamento — inferior esquerdo. */
+.race-fuel-block {
+    display: block;
+    position: absolute;
+    left: 78dp;
+    top: 1032dp;
+    width: 340dp;
+    font-size: 22dp;
+}
+
+.race-fuel-icon {
+    display: inline-block;
+    position: relative;
+    width: 20dp;
+    height: 21dp;
+    vertical-align: -4dp;
+}
+
+.race-fuel-body {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 13dp;
+    height: 20dp;
+    background-color: #b6b8bd;
+}
+
+.race-fuel-window {
+    display: block;
+    position: absolute;
+    left: 2dp;
+    top: 2dp;
+    width: 9dp;
+    height: 7dp;
+    background-color: #16191e;
+}
+
+/* Mangueira em laço aberto para a direita, como na referência. */
+.race-fuel-nozzle {
+    display: block;
+    position: absolute;
+    left: 12dp;
+    top: 2dp;
+    width: 4dp;
+    height: 9dp;
+    border-width: 2dp;
+    border-left-width: 0;
+    border-color: #b6b8bd;
+    border-radius: 0 5dp 5dp 0;
+}
+
+.race-fuel-label {
+    color: #b6b8bd;
+    font-weight: 400;
+}
+
+.race-fuel-value {
+    color: #ffffff;
+    font-weight: 500;
+}
+
+.race-fuel-separator {
+    display: inline-block;
+    margin-left: 3dp;
+    margin-right: 3dp;
+    color: #9da0a5;
+    font-weight: 400;
+}
+
+/* Bloco 5: asas, marcha e velocidade — inferior central. */
+/* Envolve o bloco inteiro para girar como holograma preso ao carro; em repouso não muda as coordenadas. */
+.race-speed-cluster {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 2000dp;
+    height: 1125dp;
+    transform-origin: 1000dp 1022dp;
+}
+
+.race-speed-wings {
+    position: absolute;
+    left: 50%;
+    margin-left: -192dp;
+    top: 976dp;
+    width: 384dp;
+    height: 64dp;
+}
+
+.race-gear-text {
+    display: block;
+    position: absolute;
+    left: 50%;
+    margin-left: -75dp;
+    top: 974dp;
+    width: 150dp;
+    text-align: center;
+    font-size: 70dp;
+    font-weight: 500;
+    line-height: 70dp;
+    color: #c6f6fa;
+    transform: scaleX(1.32);
+    font-effect: glow(1dp 2dp #59d1e5);
+}
+
+.race-speed-block {
+    display: block;
+    position: absolute;
+    left: 50%;
+    margin-left: -100dp;
+    top: 1036dp;
+    width: 200dp;
+    text-align: center;
+    font-size: 30dp;
+}
+
+.race-speed-value {
+    color: #cff6f8;
+    font-weight: 500;
+}
+
+.race-speed-unit {
+    color: #b0c0c6;
+    font-weight: 400;
+    font-size: 24dp;
+    margin-left: 2dp;
+}
+
+/* Bloco 7: telemetria do veículo — inferior direito, desligada por padrão. */
+.race-telemetry-panel {
+    display: block;
+    position: absolute;
+    right: 60dp;
+    top: 850dp;
+    width: 380dp;
+    text-align: center;
+    font-size: 22dp;
+    color: #b6b8bd;
+}
+
+.race-telemetry-tire-line {
+    display: block;
+    margin-top: 8dp;
+}
+
+.race-telemetry-tire-right {
+    margin-left: 120dp;
+}
+
+.race-telemetry-footer {
+    display: block;
+    margin-top: 12dp;
+    font-size: 20dp;
+}
+
+.tire-cold {
+    color: #64c5da;
+    font-weight: 500;
+}
+
+.tire-operating {
+    color: #65b37a;
+    font-weight: 500;
+}
+
+.tire-hot {
+    color: #d8615e;
+    font-weight: 500;
+}
+
+/* Fica por último: vence regras de display de mesma especificidade definidas antes. */
+.is-hidden {
+    display: none;
+}

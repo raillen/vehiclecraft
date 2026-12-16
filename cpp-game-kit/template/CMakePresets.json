@@ -1,0 +1,30 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 28, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "clang-libcxx",
+      "displayName": "Clang 18 + libc++ 18 (kit toolchain)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/clang-libcxx",
+      "toolchainFile": "${sourceDir}/../toolchain/clang-libcxx.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "VEHICLECRAFT_CPP_KIT_ROOT": "${sourceDir}/.."
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "clang-libcxx",
+      "configurePreset": "clang-libcxx"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "clang-libcxx",
+      "configurePreset": "clang-libcxx",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

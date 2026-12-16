@@ -1,0 +1,22 @@
+<rml>
+<head>
+  <link type="text/rcss" href="style.rcss" />
+  <title>Pausa</title>
+</head>
+<body>
+  <div class="screen">
+    <div class="panel pause-column">
+      <h1>Pausa</h1>
+      <button id="pause-resume" class="primary">Continuar</button>
+      <button id="pause-restart">Reiniciar</button>
+      <button id="pause-gearbox-mode">Câmbio: automático</button>
+      <button id="pause-traction-control">Controle de tração: ligado</button>
+      <button id="pause-stability-control">Controle de estabilidade: ligado</button>
+      <button id="pause-antilock-braking">Freio assistido (ABS): ligado</button>
+      <button id="pause-change-car">Trocar carro</button>
+      <button id="pause-quit">Sair</button>
+      <p class="hint">Esc continua · R reinicia · C troca a câmera</p>
+    </div>
+  </div>
+</body>
+</rml>

@@ -1,0 +1,267 @@
+body {
+    font-family: Roboto;
+    color: #ffffff;
+    font-size: 16px;
+    width: 1280px;
+    height: 720px;
+    margin: 0;
+    padding: 0;
+}
+
+/* shortcut: explicit pixel geometry. The window/context is fixed at 1280x720 in v1 and
+   percent/right/bottom anchoring misplaced the panel and HUDs in captures.
+   Switch to relative units when the window becomes resizable. */
+.screen {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1280px;
+    height: 720px;
+}
+
+.panel {
+    position: absolute;
+    left: 355px;
+    top: 175px;
+    background-color: #0a0f16;
+    border-width: 1px;
+    border-color: #7d8ea3;
+    width: 520px;
+    padding: 24px;
+    text-align: center;
+}
+
+.panel h1 {
+    display: block;
+    font-size: 26px;
+    margin-top: 0;
+    margin-bottom: 14px;
+    color: #ffffff;
+}
+
+.panel p {
+    display: block;
+    margin-top: 10px;
+    margin-bottom: 6px;
+    color: #d7e0ea;
+}
+
+.panel div {
+    display: block;
+}
+
+.hint {
+    font-size: 13px;
+    color: #b9c6d4;
+}
+
+button {
+    display: block;
+    width: 430px;
+    margin-top: 4px;
+    margin-bottom: 4px;
+    margin-left: 45px;
+    background-color: #1d2733;
+    color: #ffffff;
+    border-width: 1px;
+    border-color: #7d8ea3;
+    padding: 9px 16px;
+    margin: 4px;
+    font-size: 15px;
+    font-family: Roboto;
+}
+
+button:hover {
+    background-color: #263445;
+}
+
+button:focus {
+    background-color: #33465e;
+    border-width: 2px;
+    border-color: #ffd166;
+}
+
+button.selected {
+    background-color: #14663f;
+    border-width: 2px;
+    border-color: #9fe8c0;
+}
+
+button.primary {
+    background-color: #ffb454;
+    border-width: 2px;
+    border-color: #ffe1b0;
+    color: #1a1206;
+    font-weight: bold;
+    font-size: 18px;
+    padding: 12px 28px;
+}
+
+button.primary:hover {
+    background-color: #ffc173;
+}
+
+button.primary:focus {
+    border-width: 3px;
+    border-color: #ffffff;
+}
+
+.car-option {
+    display: block;
+    width: 430px;
+    text-align: left;
+}
+
+.hud-topleft {
+    position: absolute;
+    top: 14px;
+    left: 440px;
+    width: 380px;
+    background-color: #0d141d;
+    border-width: 1px;
+    border-color: #7d8ea3;
+    padding: 8px 14px;
+    text-align: center;
+    font-size: 15px;
+    color: #ffffff;
+}
+
+.hud-bottomright {
+    position: absolute;
+    left: 1002px;
+    top: 548px;
+    width: 260px;
+    background-color: #0d141d;
+    border-width: 1px;
+    border-color: #7d8ea3;
+    padding: 12px 16px;
+    text-align: center;
+}
+
+.hud-speed {
+    display: block;
+    font-size: 44px;
+    font-weight: bold;
+    color: #ffffff;
+}
+
+.hud-gear-line {
+    display: block;
+    font-size: 17px;
+    color: #d7e0ea;
+    margin-top: 2px;
+}
+
+.rpm-track {
+    display: block;
+    width: 100%;
+    height: 12px;
+    background-color: #26303c;
+    border-width: 1px;
+    border-color: #7d8ea3;
+    margin-top: 8px;
+}
+
+.rpm-fill {
+    height: 12px;
+    width: 0%;
+    background-color: #ffb454;
+}
+
+.rpm-fill.redline {
+    background-color: #e5484d;
+}
+
+.nitro-track {
+    display: block;
+    width: 100%;
+    height: 10px;
+    background-color: #26303c;
+    border-width: 1px;
+    border-color: #7d8ea3;
+    margin-top: 4px;
+}
+
+.nitro-fill {
+    height: 10px;
+    width: 100%;
+    background-color: #4dc3e5;
+}
+
+.nitro-fill.active {
+    background-color: #b0ecff;
+}
+
+.hud-telemetry-line {
+    display: block;
+    font-size: 12px;
+    color: #d7e0ea;
+    margin-top: 6px;
+    opacity: 0.85;
+}
+
+.grip-track {
+    display: block;
+    width: 100%;
+    height: 8px;
+    background-color: #26303c;
+    border-width: 1px;
+    border-color: #7d8ea3;
+    margin-top: 4px;
+}
+
+.grip-fill {
+    height: 8px;
+    width: 0%;
+    background-color: #57c785;
+}
+
+.grip-fill.limit {
+    background-color: #ffb454;
+}
+
+.grip-fill.sliding {
+    background-color: #e5484d;
+}
+
+.hud-assist {
+    color: #5a6b7d;
+}
+
+.hud-assist.active {
+    color: #b0ecff;
+    font-weight: bold;
+}
+
+.hud-shift-light {
+    color: #5a6b7d;
+}
+
+.hud-shift-light.active {
+    color: #e5484d;
+    font-weight: bold;
+}
+
+.hud-bottomleft div {
+    display: block;
+}
+
+.hud-bottomleft {
+    position: absolute;
+    left: 18px;
+    top: 640px;
+    background-color: #0d141d;
+    border-width: 1px;
+    border-color: #7d8ea3;
+    padding: 10px 14px;
+    font-size: 14px;
+    color: #ffffff;
+}
+
+.pause-column button {
+    display: block;
+    width: 300px;
+    margin-top: 6px;
+    margin-bottom: 6px;
+    margin-left: 110px;
+}
