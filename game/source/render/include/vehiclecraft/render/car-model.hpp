@@ -6,6 +6,7 @@
 #include <vector>
 
 // World headers first: Filament's utils/debug.h defines an `assert_invariant` macro that would break nlohmann/json.
+#include "vehiclecraft/render/render-counters.hpp"
 #include "vehiclecraft/sim/car-pose.hpp"
 #include "vehiclecraft/world/vehicle-contract.hpp"
 
@@ -39,6 +40,10 @@ public:
   // Sets the root transform and the wheel pivot rotations from the posed state.
   void applyPose(filament::Engine& engine, const sim::CarPose& pose, const world::VehicleDefinition& vehicle);
 
+  [[nodiscard]] const GlbRenderStats& renderStats() const {
+    return renderStats_;
+  }
+
 private:
   struct WheelPivotNodes {
     std::string pivotIdentifier;
@@ -53,12 +58,13 @@ private:
   };
 
   filament::gltfio::AssetLoader* assetLoader_ = nullptr;
-  filament::gltfio::MaterialProvider* materialProvider_ = nullptr;
-  filament::gltfio::TextureProvider* textureProvider_ = nullptr;
-  utils::NameComponentManager* nameComponentManager_ = nullptr;
+  std::unique_ptr<filament::gltfio::MaterialProvider> materialProvider_;
+  std::unique_ptr<filament::gltfio::TextureProvider> textureProvider_;
+  std::unique_ptr<utils::NameComponentManager> nameComponentManager_;
   filament::gltfio::FilamentAsset* asset_ = nullptr;
   std::vector<WheelPivotNodes> wheelPivots_;
   std::vector<BrakeLightNode> brakeLightNodes_;
+  GlbRenderStats renderStats_;
   bool isBrakeLightOn_ = false;
 };
 

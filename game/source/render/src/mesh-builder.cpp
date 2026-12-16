@@ -53,7 +53,23 @@ std::pair<float, float> rotatedPoint(const float centerX, const float centerZ, c
   return std::pair<float, float>{centerX + localX * cosine + localZ * sine, centerZ - localX * sine + localZ * cosine};
 }
 
+struct GpuVertex {
+  float x = 0.0F;
+  float y = 0.0F;
+  float z = 0.0F;
+  float tangentX = 0.0F;
+  float tangentY = 0.0F;
+  float tangentZ = 0.0F;
+  float tangentW = 1.0F;
+  float uvX = 0.0F;
+  float uvY = 0.0F;
+};
+
 } // namespace
+
+std::size_t MeshBuilder::vertexBufferBytes() const {
+  return vertices_.size() * sizeof(GpuVertex);
+}
 
 void MeshBuilder::computeFlatNormalForQuad(Vertex* quadVertices) {
   const math::float3 normal = faceNormal(quadVertices[0], quadVertices[1], quadVertices[2]);
@@ -154,17 +170,6 @@ utils::Entity MeshBuilder::buildRenderable(Engine& engine, MaterialInstance& mat
     return entity;
   }
   // Filament encodes the normal (with an arbitrary tangent) as a TANGENTS quaternion.
-  struct GpuVertex {
-    float x = 0.0F;
-    float y = 0.0F;
-    float z = 0.0F;
-    float tangentX = 0.0F;
-    float tangentY = 0.0F;
-    float tangentZ = 0.0F;
-    float tangentW = 1.0F;
-    float uvX = 0.0F;
-    float uvY = 0.0F;
-  };
   const auto tangentQuaternionForNormal = [](const math::float3& normal) {
     const math::float3 referenceAxis = std::abs(normal.y) < 0.9F ? math::float3{0.0F, 1.0F, 0.0F} : math::float3{1.0F, 0.0F, 0.0F};
     const math::float3 tangentAxis = normalizeOf(crossOf(normal, referenceAxis));
@@ -193,7 +198,7 @@ utils::Entity MeshBuilder::buildRenderable(Engine& engine, MaterialInstance& mat
   };
   // shortcut: Filament takes ownership of the raw arrays through the BufferDescriptor callback, so the copy is heap-owned
   // and released by Filament itself; upgrade to BufferObject uploads if frame-time profiling ever flags this path.
-  auto* vertexData = new GpuVertex[vertices_.size()];
+  auto vertexData = std::make_unique<GpuVertex[]>(vertices_.size());
   for (std::size_t vertexIndex = 0; vertexIndex < vertices_.size(); ++vertexIndex) {
     const Vertex& vertex = vertices_[vertexIndex];
     const math::float4 tangentQuaternion = tangentQuaternionForNormal(math::float3{vertex.normalX, vertex.normalY, vertex.normalZ});
@@ -213,19 +218,23 @@ utils::Entity MeshBuilder::buildRenderable(Engine& engine, MaterialInstance& mat
           .build(engine);
   vertexBuffer->setBufferAt(engine, 0,
                             VertexBuffer::BufferDescriptor(
-                                vertexData, vertices_.size() * sizeof(GpuVertex),
-                                [](void* bufferData, size_t /*size*/, void* /*userData*/) { delete[] static_cast<GpuVertex*>(bufferData); },
+                                vertexData.release(), vertices_.size() * sizeof(GpuVertex),
+                                [](void* bufferData, size_t /*size*/, void* /*userData*/) {
+                                  std::unique_ptr<GpuVertex[]>{static_cast<GpuVertex*>(bufferData)}.reset();
+                                },
                                 nullptr));
   ownedVertexBuffers.push_back(vertexBuffer);
 
-  auto* indexData = new uint32_t[indices_.size()];
-  std::copy(indices_.begin(), indices_.end(), indexData);
+  auto indexData = std::make_unique<uint32_t[]>(indices_.size());
+  std::copy(indices_.begin(), indices_.end(), indexData.get());
   auto* indexBuffer =
       IndexBuffer::Builder().indexCount(static_cast<uint32_t>(indices_.size())).bufferType(IndexBuffer::IndexType::UINT).build(engine);
-  indexBuffer->setBuffer(
-      engine, IndexBuffer::BufferDescriptor(
-                  indexData, indices_.size() * sizeof(uint32_t),
-                  [](void* bufferData, size_t /*size*/, void* /*userData*/) { delete[] static_cast<uint32_t*>(bufferData); }, nullptr));
+  indexBuffer->setBuffer(engine, IndexBuffer::BufferDescriptor(
+                                     indexData.release(), indices_.size() * sizeof(uint32_t),
+                                     [](void* bufferData, size_t /*size*/, void* /*userData*/) {
+                                       std::unique_ptr<uint32_t[]>{static_cast<uint32_t*>(bufferData)}.reset();
+                                     },
+                                     nullptr));
   ownedIndexBuffers.push_back(indexBuffer);
 
   math::float3 boxMinimum{vertices_.front().x, vertices_.front().y, vertices_.front().z};

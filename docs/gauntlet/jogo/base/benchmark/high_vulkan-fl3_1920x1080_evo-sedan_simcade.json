@@ -1,0 +1,229 @@
+{
+  "agregado": {
+    "quadro_ms_p99_mediana_das_repeticoes": 5.0691
+  },
+  "build": {
+    "commit": "a0cd1b4f0bf9",
+    "otimizacao": "-O2",
+    "tipo": "Release"
+  },
+  "carregamento_ms": 350.8025,
+  "config": {
+    "backend": "vulkan",
+    "carro": "car.evo-sedan",
+    "estilo": "simcade",
+    "feature_level": 3,
+    "preset": "padrao",
+    "repeticoes": 5,
+    "resolucao": [
+      1920,
+      1080
+    ]
+  },
+  "contadores": {
+    "buffers_mb": 6.4217,
+    "draw_calls": 356,
+    "instancias_material": 175,
+    "materiais": 60,
+    "metodo": {
+      "buffers_mb": "derivado",
+      "draw_calls": "derivado",
+      "instancias_material": "derivado",
+      "materiais": "derivado",
+      "passes_sombra": "derivado",
+      "textura_mb": "derivado",
+      "triangulos": "derivado"
+    },
+    "passes_sombra": 1,
+    "textura_mb": 16.2826,
+    "triangulos": 112388
+  },
+  "esquema": 1,
+  "repeticoes": [
+    {
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.1069,
+          "p99": 1.9778
+        },
+        "sessao": {
+          "p50": 0.0021,
+          "p99": 0.0064
+        },
+        "sim": {
+          "p50": 0.0495,
+          "p99": 0.0946
+        },
+        "ui": {
+          "p50": 0.012,
+          "p99": 0.2692
+        }
+      },
+      "gpu_ms": {
+        "p50": 0.8325,
+        "p99": 0.9482
+      },
+      "load_average": [
+        6.6,
+        6.6
+      ],
+      "quadro_ms": {
+        "max": 14.0005,
+        "media": 1.5616,
+        "p50": 1.3739,
+        "p95": 2.6135,
+        "p99": 4.9823
+      },
+      "quadros": 2444,
+      "vsyncs_perdidos": null
+    },
+    {
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.1074,
+          "p99": 2.6071
+        },
+        "sessao": {
+          "p50": 0.0022,
+          "p99": 0.0051
+        },
+        "sim": {
+          "p50": 0.0495,
+          "p99": 0.0921
+        },
+        "ui": {
+          "p50": 0.0127,
+          "p99": 0.3047
+        }
+      },
+      "gpu_ms": {
+        "p50": 0.8356,
+        "p99": 0.9492
+      },
+      "load_average": [
+        6.6,
+        6.23
+      ],
+      "quadro_ms": {
+        "max": 10.0783,
+        "media": 1.5896,
+        "p50": 1.3881,
+        "p95": 2.8451,
+        "p99": 5.0691
+      },
+      "quadros": 2444,
+      "vsyncs_perdidos": null
+    },
+    {
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.1077,
+          "p99": 2.2957
+        },
+        "sessao": {
+          "p50": 0.0022,
+          "p99": 0.0063
+        },
+        "sim": {
+          "p50": 0.0492,
+          "p99": 0.0947
+        },
+        "ui": {
+          "p50": 0.013,
+          "p99": 0.5042
+        }
+      },
+      "gpu_ms": {
+        "p50": 0.8346,
+        "p99": 0.9482
+      },
+      "load_average": [
+        6.23,
+        5.73
+      ],
+      "quadro_ms": {
+        "max": 11.0164,
+        "media": 1.5914,
+        "p50": 1.3897,
+        "p95": 2.8774,
+        "p99": 4.9827
+      },
+      "quadros": 2444,
+      "vsyncs_perdidos": null
+    },
+    {
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.1079,
+          "p99": 2.3888
+        },
+        "sessao": {
+          "p50": 0.0021,
+          "p99": 0.0056
+        },
+        "sim": {
+          "p50": 0.0492,
+          "p99": 0.0936
+        },
+        "ui": {
+          "p50": 0.0124,
+          "p99": 0.4334
+        }
+      },
+      "gpu_ms": {
+        "p50": 0.8356,
+        "p99": 0.9482
+      },
+      "load_average": [
+        5.73,
+        6.48
+      ],
+      "quadro_ms": {
+        "max": 11.9104,
+        "media": 1.5859,
+        "p50": 1.379,
+        "p95": 2.8935,
+        "p99": 5.4264
+      },
+      "quadros": 2444,
+      "vsyncs_perdidos": null
+    },
+    {
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.1086,
+          "p99": 2.2862
+        },
+        "sessao": {
+          "p50": 0.0022,
+          "p99": 0.0062
+        },
+        "sim": {
+          "p50": 0.0493,
+          "p99": 0.097
+        },
+        "ui": {
+          "p50": 0.0126,
+          "p99": 0.3964
+        }
+      },
+      "gpu_ms": {
+        "p50": 0.8335,
+        "p99": 0.9523
+      },
+      "load_average": [
+        6.48,
+        5.96
+      ],
+      "quadro_ms": {
+        "max": 12.6959,
+        "media": 1.5974,
+        "p50": 1.3876,
+        "p95": 2.8522,
+        "p99": 5.7881
+      },
+      "quadros": 2444,
+      "vsyncs_perdidos": null
+    }
+  ]
+}

@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Verification for the native game: format check, strict build, clang-tidy, tests, sanitizers, sim include ban.
+# Verification for the native game: format, sim include ban, release build, clang-tidy,
+# tests, cppcheck, ASan/UBSan, TSan (audio thread) and the source policy / escape hatches.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 GAME_DIR="$(pwd)"
-REPO_DIR="$(dirname "$GAME_DIR")"
-TOOLCHAIN_FILE="$REPO_DIR/cpp-game-kit/toolchain/clang-libcxx.cmake"
 
 find_tool() {
   local tool_name="$1"
@@ -26,11 +25,7 @@ if [ -z "$CLANG_FORMAT" ]; then
   exit 1
 fi
 
-# 1. Format check over our own sources.
-echo "== clang-format (--dry-run --Werror) =="
-find source tests -name '*.cpp' -o -name '*.hpp' | sort | xargs "$CLANG_FORMAT" --dry-run --Werror
-
-# 2. Forbidden dependencies inside the simulation core (must stay stdlib-only).
+# 1. Forbidden dependencies inside the simulation core (must stay stdlib-only).
 echo "== sim sem dependências proibidas =="
 if grep -RInE '#include[[:space:]]*<(SDL3|filament|backend|RmlUi|nlohmann|GL/|vulkan|steam_|X11/)' source/sim; then
   echo "include proibido encontrado no sim" >&2
@@ -38,16 +33,42 @@ if grep -RInE '#include[[:space:]]*<(SDL3|filament|backend|RmlUi|nlohmann|GL/|vu
 fi
 echo "sim limpo"
 
-# 3. Configure and build with -Werror (already set per target in CMakeLists.txt).
-echo "== configurar e compilar (build/) =="
-nice -n 10 cmake -S . -B build -G Ninja --toolchain "$TOOLCHAIN_FILE"
-nice -n 10 cmake --build build -j 12
+# 2. Configure and build the release preset (warnings are errors per target).
+echo "== configurar e compilar (preset release, build-release/) =="
+nice -n 10 cmake --preset release
+nice -n 10 cmake --build --preset release -j 12
+
+# 3. Format check over the sources and tests compiled into the game targets
+# (from compile_commands.json; files not wired into the build are skipped).
+echo "== clang-format (--dry-run --Werror) =="
+mapfile -t FORMAT_FILES < <(python3 -c '
+import json, sys
+from pathlib import Path
+game_dir = Path.cwd().resolve()
+entries = json.loads((game_dir / "build-release" / "compile_commands.json").read_text(encoding="utf-8"))
+files = set()
+for entry in entries:
+    path = (Path(entry["directory"]) / entry["file"]).resolve()
+    try:
+        relative = path.relative_to(game_dir)
+    except ValueError:
+        continue
+    if relative.parts[0] in ("source", "tests") and path.suffix in (".cpp", ".hpp"):
+        files.add(str(path))
+print("\n".join(sorted(files)))
+')
+while IFS= read -r header_file; do
+  FORMAT_FILES+=("$header_file")
+done < <(find source tests -name '*.hpp' | sort)
+if [ "${#FORMAT_FILES[@]}" -gt 0 ]; then
+  "$CLANG_FORMAT" --dry-run --Werror "${FORMAT_FILES[@]}"
+fi
 
 # 4. clang-tidy over our sources (fails when a warning lands on our files).
 if [ -n "$RUN_CLANG_TIDY" ]; then
   echo "== clang-tidy =="
   export PATH="$(dirname "$RUN_CLANG_TIDY"):$HOME/.cache/vehiclecraft-cpp/sysroot/usr/bin:$PATH"
-  tidy_output="$(nice -n 10 "$RUN_CLANG_TIDY" -p build $(find source tests -name '*.cpp' | sort) 2>&1 || true)"
+  tidy_output="$(nice -n 10 "$RUN_CLANG_TIDY" -p build-release $(find source tests -name '*.cpp' | sort) 2>&1 || true)"
   own_warnings="$(printf '%s\n' "$tidy_output" | grep -E "^$GAME_DIR/(source|tests)/.*warning:" || true)"
   if [ -n "$own_warnings" ]; then
     printf '%s\n' "$own_warnings" >&2
@@ -59,21 +80,34 @@ else
   echo "run-clang-tidy não encontrado; pulando esta etapa" >&2
 fi
 
-# 5. Tests.
-echo "== ctest =="
-ctest --test-dir build --output-on-failure
+# 5. Tests (release preset).
+echo "== ctest (preset release) =="
+ctest --preset release --output-on-failure
 
-# 6. Sanitizers (ASan + UBSan) over the test binary (sim, world, session).
-# The flags go through *_FLAGS_INIT (with the toolchain's libc++ part repeated) because -DCMAKE_CXX_FLAGS
-# would suppress the toolchain's own INIT flags.
-echo "== build com sanitizers (build-sanitizer/) =="
-LIBCXX_INCLUDE_DIR="$HOME/.cache/vehiclecraft-cpp/sysroot/usr/lib/llvm-18/include/c++/v1"
-nice -n 10 cmake -S . -B build-sanitizer -G Ninja --toolchain "$TOOLCHAIN_FILE" \
-  -DCMAKE_CXX_FLAGS_INIT="-ffp-contract=off -nostdinc++ -isystem $LIBCXX_INCLUDE_DIR -fsanitize=address,undefined -fno-sanitize-recover=all" \
-  -DCMAKE_C_FLAGS_INIT="-ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all" \
-  -DCMAKE_EXE_LINKER_FLAGS_INIT="-nostdlib++ -fsanitize=address,undefined" \
-  -DCMAKE_SHARED_LINKER_FLAGS_INIT="-nostdlib++ -fsanitize=address,undefined"
-nice -n 10 cmake --build build-sanitizer --target vehiclecraft-tests -j 12
+# 6. cppcheck over source/ and tests/ using compile_commands.json. Only the
+# stylistic suppressions with a reason in scripts/cppcheck-suppressions.txt are allowed.
+echo "== cppcheck ($(cppcheck --version | sed 's/^Cppcheck //')) =="
+nice -n 10 cppcheck --project=build-release/compile_commands.json \
+  --file-filter='*source/*' --file-filter='*tests/*' \
+  --enable=warning,style,performance,portability --std=c++23 --inline-suppr \
+  --suppress=missingIncludeSystem --suppress=missingInclude \
+  --suppressions-list=scripts/cppcheck-suppressions.txt --error-exitcode=1 -q
+
+# 7. Sanitizers (ASan + UBSan) over the test binary through the sanitizer preset.
+echo "== build com sanitizers (preset sanitizer, build-sanitizer/) =="
+nice -n 10 cmake --preset sanitizer
+nice -n 10 cmake --build --preset sanitizer --target vehiclecraft-tests -j 12
 ./build-sanitizer/vehiclecraft-tests
+
+# 8. ThreadSanitizer over the audio tests (audio thread + atomic mailbox) and J00 tests.
+echo "== ThreadSanitizer (preset tsan, build-tsan/) =="
+nice -n 10 cmake --preset tsan
+nice -n 10 cmake --build --preset tsan --target vehiclecraft-tests -j 12
+./build-tsan/vehiclecraft-tests "[audio],[j00]"
+
+# 9. Escape hatches registry and forbidden constructions, including planted self-test.
+echo "== política de código (escape hatches e construções proibidas) =="
+python3 scripts/check-source-policy.py --self-test
+python3 scripts/check-source-policy.py
 
 echo "== verify.sh concluído: tudo verde =="

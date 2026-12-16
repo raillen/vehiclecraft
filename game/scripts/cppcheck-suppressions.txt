@@ -1,0 +1,19 @@
+# Supressões do cppcheck para o jogo C++ (versão de referência: 2.13.0).
+# Cada linha tem um motivo; só entram achados estilísticos sem defeito de memória,
+# concorrência ou comportamento. Achados novos fora desta lista derrubam o verify.sh.
+
+# Laços explícitos indexados são mais claros no código numérico/render e não têm
+# ganho de comportamento com std::transform/accumulate/find_if/any_of.
+useStlAlgorithm
+
+# Estruturas pequenas (BodyAttitude, ChaseState) passam por valor de propósito:
+# o chamador não as muta e a cópia evita aliasing com o estado da sessão.
+passedByValue
+
+# Lambdas/fachadas de render repassam o builder para a construção do renderable;
+# o parâmetro precisa de referência não-const porque buildRenderable consome o mesh.
+constParameterReference
+
+# RmlUi define RMLUI_RTTI_Define como macro de configuração própria; o cppcheck
+# não expande a macro sem a configuração do RmlUi e acusa "unknown macro".
+unknownMacro:source/render/src/race-hud-elements.cpp

@@ -52,7 +52,7 @@ TEST_CASE("o bloco inferior gira acompanhando o yaw do carro em relação à câ
   REQUIRE(race::speedClusterRotationDegrees(0.1, 0.0) == Catch::Approx(-5.72957795).margin(1e-5));
   REQUIRE(race::speedClusterRotationDegrees(0.0, 0.1) == Catch::Approx(5.72957795).margin(1e-5));
   // Cruzar ±π não provoca uma volta quase inteira: o ângulo fica no caminho curto.
-  REQUIRE(race::speedClusterRotationDegrees(-3.0, 3.0) == Catch::Approx(-16.237).margin(0.01));
+  REQUIRE(race::speedClusterRotationDegrees(-3.0, 3.0) == Catch::Approx(-16.2253).margin(0.01));
   REQUIRE(race::speedClusterRotationDegrees(std::nan(""), 0.0) == 0.0);
   REQUIRE(race::speedClusterRotationDegrees(0.0, std::numeric_limits<double>::infinity()) == 0.0);
 }

@@ -106,8 +106,8 @@ double speedClusterRotationDegrees(const double carHeadingRadians, const double 
   if (!std::isfinite(carHeadingRadians) || !std::isfinite(cameraViewYawRadians)) {
     return 0.0;
   }
-  const double differenceRadians = std::atan2(std::sin(carHeadingRadians - cameraViewYawRadians),
-                                              std::cos(carHeadingRadians - cameraViewYawRadians));
+  const double differenceRadians =
+      std::atan2(std::sin(carHeadingRadians - cameraViewYawRadians), std::cos(carHeadingRadians - cameraViewYawRadians));
   // O eixo X da tela cresce para a direita: o carro girando no sentido anti-horário na tela
   // é uma rotação negativa em CSS, por isso o sinal é invertido.
   return -differenceRadians * 180.0 / 3.14159265358979323846;

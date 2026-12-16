@@ -6,6 +6,51 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Release is -O2 -DNDEBUG (CMake's default is -O3). The toolchain keeps -ffp-contract=off in every preset.
+set(CMAKE_C_FLAGS_RELEASE "-O2 -DNDEBUG")
+set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG")
+
+option(VEHICLECRAFT_SANITIZER "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(VEHICLECRAFT_TSAN "Build with ThreadSanitizer" OFF)
+if(VEHICLECRAFT_SANITIZER AND VEHICLECRAFT_TSAN)
+  message(FATAL_ERROR "VEHICLECRAFT_SANITIZER e VEHICLECRAFT_TSAN nao podem ser usados juntos")
+endif()
+if(VEHICLECRAFT_SANITIZER)
+  # -fno-sanitize=vptr: libc++'s std::ostringstream in Catch2 trips a false vptr report.
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize=vptr -fno-sanitize-recover=all)
+  add_link_options(-fsanitize=address,undefined)
+elseif(VEHICLECRAFT_TSAN)
+  add_compile_options(-fsanitize=thread)
+  add_link_options(-fsanitize=thread)
+endif()
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  message(WARNING "CMAKE_BUILD_TYPE esta vazio: configure com um preset (por exemplo --preset release) ou defina -DCMAKE_BUILD_TYPE.")
+endif()
+
+if(CMAKE_BUILD_TYPE)
+  set(VEHICLECRAFT_BUILD_TYPE "${CMAKE_BUILD_TYPE}")
+else()
+  set(VEHICLECRAFT_BUILD_TYPE "desconhecido")
+endif()
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  set(VEHICLECRAFT_BUILD_OPTIMIZATION "-O2")
+elseif(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(VEHICLECRAFT_BUILD_OPTIMIZATION "-O2")
+elseif(CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
+  set(VEHICLECRAFT_BUILD_OPTIMIZATION "-Os")
+elseif(CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(VEHICLECRAFT_BUILD_OPTIMIZATION "-O0")
+else()
+  set(VEHICLECRAFT_BUILD_OPTIMIZATION "desconhecida")
+endif()
+execute_process(COMMAND git rev-parse --short=12 HEAD
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  OUTPUT_VARIABLE VEHICLECRAFT_GIT_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE
+  ERROR_QUIET RESULT_VARIABLE vehiclecraft_git_result)
+if(NOT vehiclecraft_git_result EQUAL 0 OR NOT VEHICLECRAFT_GIT_COMMIT)
+  set(VEHICLECRAFT_GIT_COMMIT "desconhecido")
+endif()
+
 # Pinned dependencies (Filament package in the cache, SDL3/RmlUi/json/Catch2 via FetchContent with hashes).
 include("${CMAKE_CURRENT_SOURCE_DIR}/../cpp-game-kit/toolchain/dependencies.cmake")
 declare_filament_target()
@@ -112,7 +157,8 @@ add_library(vehiclecraft-render STATIC
   source/render/src/track-scene.cpp
   source/render/src/car-model.cpp
   source/render/src/rml-render-interface.cpp
-  source/render/src/race-hud-elements.cpp)
+  source/render/src/race-hud-elements.cpp
+  source/render/src/render-counters.cpp)
 target_include_directories(vehiclecraft-render PUBLIC source/render/include PRIVATE source/render/src)
 target_link_libraries(vehiclecraft-render PUBLIC vehiclecraft-world vehiclecraft-sim vehiclecraft-race Filament::filament)
 target_link_libraries(vehiclecraft-render PRIVATE RmlUi::RmlUi)
@@ -124,7 +170,11 @@ target_compile_definitions(vehiclecraft-render PRIVATE
 # --- Application: SDL window, input, RmlUi documents, composition root. ---
 add_executable(vehiclecraft-game
   source/app/src/main.cpp
-  source/app/src/game-application.cpp)
+  source/app/src/game-application.cpp
+  source/app/src/command-line.cpp
+  source/app/src/benchmark.cpp
+  source/app/src/benchmark-assets.cpp
+  source/app/src/benchmark-measure.cpp)
 target_link_libraries(vehiclecraft-game PRIVATE
   vehiclecraft-race
   vehiclecraft-session
@@ -134,6 +184,10 @@ target_link_libraries(vehiclecraft-game PRIVATE
   SDL3::SDL3
   RmlUi::RmlUi
   Filament::filament)
+target_compile_definitions(vehiclecraft-game PRIVATE
+  "VEHICLECRAFT_BUILD_TYPE=\"${VEHICLECRAFT_BUILD_TYPE}\""
+  "VEHICLECRAFT_BUILD_OPTIMIZATION=\"${VEHICLECRAFT_BUILD_OPTIMIZATION}\""
+  "VEHICLECRAFT_GIT_COMMIT=\"${VEHICLECRAFT_GIT_COMMIT}\"")
 apply_strict_warnings(vehiclecraft-game)
 
 # Runtime assets next to the executable: exported cars/circuit, documents, font, IBL from the Filament package.
@@ -149,14 +203,21 @@ add_custom_command(TARGET vehiclecraft-game PRE_BUILD
 # --- Tests (Catch2): handling acceptance, determinism, contract validation. ---
 enable_testing()
 add_executable(vehiclecraft-tests
+  source/app/src/command-line.cpp
+  source/app/src/benchmark-assets.cpp
   tests/handling.test.cpp
   tests/sim-determinism.test.cpp
   tests/world-contract.test.cpp
   tests/drive-audio.test.cpp
-  tests/race-hud.test.cpp)
-target_link_libraries(vehiclecraft-tests PRIVATE vehiclecraft-session vehiclecraft-world vehiclecraft-sim vehiclecraft-audio vehiclecraft-race Catch2::Catch2WithMain)
+  tests/race-hud.test.cpp
+  tests/j00-infrastructure.test.cpp)
+target_link_libraries(vehiclecraft-tests PRIVATE vehiclecraft-session vehiclecraft-world vehiclecraft-sim vehiclecraft-audio vehiclecraft-race vehiclecraft-render RmlUi::RmlUi Catch2::Catch2WithMain)
+target_include_directories(vehiclecraft-tests PRIVATE source/app/src)
 target_compile_definitions(vehiclecraft-tests PRIVATE
   "VEHICLECRAFT_GENERATED_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/assets/generated\""
-  "VEHICLECRAFT_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
+  "VEHICLECRAFT_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
+  "VEHICLECRAFT_BUILD_TYPE=\"${VEHICLECRAFT_BUILD_TYPE}\""
+  "VEHICLECRAFT_BUILD_OPTIMIZATION=\"${VEHICLECRAFT_BUILD_OPTIMIZATION}\""
+  "VEHICLECRAFT_GIT_COMMIT=\"${VEHICLECRAFT_GIT_COMMIT}\"")
 apply_strict_warnings(vehiclecraft-tests)
 add_test(NAME vehiclecraft-tests COMMAND vehiclecraft-tests)

@@ -30,6 +30,10 @@ public:
 
   // Hands the latest block state to the audio thread through the mailbox. Lock-free, allocation-free.
   void publishState(const DriveAudioState& state);
+  // Reads the atomic mailbox without touching the device (safe from any thread; used by tests/diagnostics).
+  [[nodiscard]] DriveAudioState publishedState() const {
+    return loadMailboxState();
+  }
 
 private:
   static void SDLCALL audioStreamCallback(void* userdata, SDL_AudioStream* stream, int additionalAmount, int totalAmount);

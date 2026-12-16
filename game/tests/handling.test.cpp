@@ -201,7 +201,6 @@ TEST_CASE("4. tire relaxation reaches 63% at sigma over v", "[handling]") {
     motion.previousLateralAccelerationMetersPerSecondSquared = result.lateralAccelerationMetersPerSecondSquared;
   }
   motion.steerAngleRadians = 0.02;
-  double frontForceAtStep = 0.0;
   double steadyFrontForce = 0.0;
   std::vector<double> frontForces;
   for (int step = 0; step < 240; ++step) {
@@ -212,8 +211,7 @@ TEST_CASE("4. tire relaxation reaches 63% at sigma over v", "[handling]") {
     motion.gearIndex = result.gearIndex;
     motion.previousLongitudinalAccelerationMetersPerSecondSquared = result.longitudinalAccelerationMetersPerSecondSquared;
     motion.previousLateralAccelerationMetersPerSecondSquared = result.lateralAccelerationMetersPerSecondSquared;
-    frontForceAtStep = frontForces.back();
-    steadyFrontForce = frontForceAtStep;
+    steadyFrontForce = frontForces.back();
   }
   REQUIRE(steadyFrontForce > 0.0);
   const double tauSeconds = sim::kTireRelaxationLengthMeters / speedMetersPerSecond;

@@ -1,0 +1,31 @@
+HUD de corrida — APROVADO
+
+Caixas de tinta (tolerância de ±3 px por borda):
+  [OK   ] linha-posicao-volta: esperado x 75-361, y 72-104; medido x 75-358, y 74-105; erros px 0, 3, 2, 1
+  [OK   ] classificacao-frente: esperado x 76-447, y 128-149; medido x 75-447, y 128-150; erros px 1, 0, 0, 1
+  [OK   ] classificacao-jogador: esperado x 75-136, y 166-182; medido x 74-137, y 166-181; erros px 1, 1, 0, 1
+  [OK   ] classificacao-tras-1: esperado x 74-242, y 202-224; medido x 74-239, y 202-224; erros px 0, 3, 0, 0
+  [OK   ] classificacao-tras-2: esperado x 75-283, y 239-261; medido x 74-286, y 239-261; erros px 1, 3, 0, 0
+  [OK   ] bandeira-setor: esperado x 861-1138, y 66-89; medido x 861-1138, y 66-89; erros px 0, 0, 0, 0
+  [OK   ] minimapa: esperado x 1533-1743, y 71-202; medido x 1531-1745, y 69-203; erros px 2, 2, 2, 1
+  [OK   ] tempo-de-volta: esperado x 1770-1924, y 72-102; medido x 1770-1925, y 73-101; erros px 0, 1, 1, 1
+  [OK   ] delta: esperado x 1811-1923, y 121-150; medido x 1812-1925, y 123-151; erros px 1, 2, 2, 1
+  [OK   ] marcha: esperado x 978-1022, y 982-1033; medido x 978-1023, y 982-1034; erros px 0, 1, 0, 1
+  [OK   ] velocidade: esperado x 940-1058, y 1044-1066; medido x 940-1059, y 1044-1066; erros px 0, 1, 0, 0
+  [OK   ] asas: esperado x 830-1171, y 997-1037; medido x 829-1172, y 999-1036; erros px 1, 1, 2, 1
+  [OK   ] combustivel-slip: esperado x 78-321, y 1037-1057; medido x 78-319, y 1037-1056; erros px 0, 2, 0, 1
+
+Cores (ΔE < 5.0):
+  [OK   ] texto-principal (tempo de volta em branco): medido [250, 248, 248], ΔE 2.379
+  [OK   ] texto-secundario (resto da linha de posição em cinza secundário): medido [199, 200, 204], ΔE 0.361
+  [OK   ] jogador-ciano (linha do jogador em ciano): medido [104, 201, 224], ΔE 1.840
+  [OK   ] bandeira-verde (texto GREEN FLAG em verde): medido [103, 166, 125], ΔE 0.444
+  [OK   ] delta-verde (delta negativo em verde): medido [101, 179, 123], ΔE 0.546
+  [OK   ] marcha-nuclea (núcleo da marcha em ciano claro): medido [202, 242, 245], ΔE 2.661
+  [OK   ] velocidade (número da velocidade em ciano claro): medido [213, 244, 247], ΔE 2.675
+  [OK   ] traco-minimapa (traçado do minimapa em cinza): medido [164, 166, 171], ΔE 0.374
+  [OK   ] ponto-jogador-minimapa (ponto do jogador no minimapa em ciano forte): medido [67, 210, 230], ΔE 0.927
+
+sobreposição: /home/raillen/Documentos/Projetos/vehicle-craft/captures/jogo/sentinelas/20261216-142444/hud-comparacao/sobreposicao.png
+diferença: /home/raillen/Documentos/Projetos/vehicle-craft/captures/jogo/sentinelas/20261216-142444/hud-comparacao/diferenca.png
+relatório JSON: /home/raillen/Documentos/Projetos/vehicle-craft/captures/jogo/sentinelas/20261216-142444/hud-comparacao/relatorio.json

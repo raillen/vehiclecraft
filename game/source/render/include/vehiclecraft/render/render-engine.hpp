@@ -4,6 +4,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,9 @@ namespace vehiclecraft::render {
 
 enum class GraphicsBackendKind { Vulkan, OpenGL };
 
+// Checks a requested feature level against the values reported by the backend (Portuguese error when unsupported).
+std::expected<int, std::string> validateRequestedFeatureLevel(int requested, int supported, int active);
+
 // One entry of the renderer's frame-timing history (steady-clock nanoseconds; negative values are
 // Filament's INVALID/PENDING sentinels when the backend cannot report that timestamp — on the
 // Linux Vulkan backend displayPresent comes back INVALID, so measurements use gpuFrameComplete
@@ -40,6 +44,7 @@ struct FrameTimingSnapshot {
   uint32_t frameIdentifier = 0;
   int64_t beginFrameNanoseconds = -1;
   int64_t endFrameNanoseconds = -1;
+  int64_t gpuFrameDurationNanoseconds = -1;
   int64_t vsyncNanoseconds = -1;
   int64_t gpuFrameCompleteNanoseconds = -1;
   int64_t displayPresentNanoseconds = -1;
@@ -53,6 +58,8 @@ struct RenderEngineOptions {
   // Native window handle for the swap chain (X11 window number on this desktop); 0 builds an offscreen swap chain.
   uintptr_t nativeWindowHandle = 0;
   std::filesystem::path materialsDirectory;
+  // Requested Filament feature level (0..3). Empty keeps Filament's default.
+  std::optional<int> featureLevel;
 };
 
 // RAII owner of the Filament engine, both views (3D + UI), the track scene resources and the car model.
@@ -78,6 +85,10 @@ public:
     return frameSkipCount_;
   }
   std::vector<FrameTimingSnapshot> recentFrameTimings(size_t historySize);
+  [[nodiscard]] int activeFeatureLevel() const;
+  [[nodiscard]] int supportedFeatureLevel() const;
+  // Derived scene counters (see render-counters.hpp and docs/game/README.md).
+  [[nodiscard]] RenderCounters renderCounters() const;
   void flushAndWait() {
     engine_->flushAndWait();
   }
@@ -90,7 +101,9 @@ public:
   void endFrame();
 
   // Must be called between beginFrame() and endFrame(), after the renders. Rows come out top row first.
-  std::vector<uint8_t> readPixelsRgba();
+  // Issues a full-frame readback, ends the open frame and blocks until the pixels are copied.
+  // Call only right after a successful beginFrame()+render*, with no endFrame() afterwards.
+  std::vector<uint8_t> endFrameAndReadPixelsRgba();
 
   void resize(uint32_t widthPixels, uint32_t heightPixels);
   [[nodiscard]] uint32_t widthPixels() const {

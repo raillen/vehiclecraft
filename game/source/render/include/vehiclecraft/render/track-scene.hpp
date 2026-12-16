@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <vector>
 
@@ -25,6 +26,12 @@ struct TrackSceneResources {
   std::vector<utils::Entity> entities;
   std::vector<filament::VertexBuffer*> vertexBuffers;
   std::vector<filament::IndexBuffer*> indexBuffers;
+  uint64_t primitiveCount = 0;
+  uint64_t triangleCount = 0;
+  uint64_t vertexBufferBytes = 0;
+  uint64_t indexBufferBytes = 0;
+  uint64_t textureBytes = 0;
+  uint64_t materialCount = 0;
 
   void destroy(filament::Engine& engine);
 };

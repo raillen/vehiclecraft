@@ -121,12 +121,14 @@ void RmlRenderInterface::uploadPendingTextures() {
     if (texture == nullptr) {
       continue;
     }
-    auto* pixelCopy = new Rml::byte[pending.pixelData.size()];
-    std::copy_n(pending.pixelData.data(), pending.pixelData.size(), pixelCopy);
+    auto pixelCopy = std::make_unique<Rml::byte[]>(pending.pixelData.size());
+    std::copy_n(pending.pixelData.data(), pending.pixelData.size(), pixelCopy.get());
     texture->setImage(engine_, 0,
                       filament::Texture::PixelBufferDescriptor(
-                          pixelCopy, pending.pixelData.size(), filament::Texture::Format::RGBA, filament::Texture::Type::UBYTE,
-                          [](void* bufferData, size_t /*size*/, void* /*userData*/) { delete[] static_cast<Rml::byte*>(bufferData); },
+                          pixelCopy.release(), pending.pixelData.size(), filament::Texture::Format::RGBA, filament::Texture::Type::UBYTE,
+                          [](void* bufferData, size_t /*size*/, void* /*userData*/) {
+                            std::unique_ptr<Rml::byte[]>{static_cast<Rml::byte*>(bufferData)}.reset();
+                          },
                           nullptr));
     texturesByHandle_[handle] = texture;
   }
@@ -183,7 +185,7 @@ void RmlRenderInterface::flush(filament::Engine& engine) {
     DrawSlot& slot = acquireSlot(drawIndex);
 
     // Bake/bake-transform the vertices on the CPU: positions stay in RmlUi pixels, the UI camera projection maps them to NDC.
-    auto* vertexData = new UiVertex[geometry.vertices.size()];
+    auto vertexData = std::make_unique<UiVertex[]>(geometry.vertices.size());
     for (std::size_t vertexIndex = 0; vertexIndex < geometry.vertices.size(); ++vertexIndex) {
       const Rml::Vertex& sourceVertex = geometry.vertices[vertexIndex];
       float positionX = sourceVertex.position.x + draw.translation.x;
@@ -220,12 +222,14 @@ void RmlRenderInterface::flush(filament::Engine& engine) {
                             .attribute(filament::VertexAttribute::CUSTOM0, 0, filament::VertexBuffer::AttributeType::FLOAT4,
                                        static_cast<uint32_t>(offsetof(UiVertex, colorRed)), static_cast<uint8_t>(sizeof(UiVertex)))
                             .build(engine);
-    slot.vertexBuffer->setBufferAt(
-        engine, 0,
-        filament::VertexBuffer::BufferDescriptor(
-            vertexData, geometry.vertices.size() * sizeof(UiVertex),
-            [](void* bufferData, size_t /*size*/, void* /*userData*/) { delete[] static_cast<UiVertex*>(bufferData); }, nullptr));
-    auto* indexData = new uint32_t[geometry.indices.size()];
+    slot.vertexBuffer->setBufferAt(engine, 0,
+                                   filament::VertexBuffer::BufferDescriptor(
+                                       vertexData.release(), geometry.vertices.size() * sizeof(UiVertex),
+                                       [](void* bufferData, size_t /*size*/, void* /*userData*/) {
+                                         std::unique_ptr<UiVertex[]>{static_cast<UiVertex*>(bufferData)}.reset();
+                                       },
+                                       nullptr));
+    auto indexData = std::make_unique<uint32_t[]>(geometry.indices.size());
     for (std::size_t indexIndex = 0; indexIndex < geometry.indices.size(); ++indexIndex) {
       indexData[indexIndex] = static_cast<uint32_t>(geometry.indices[indexIndex]);
     }
@@ -233,10 +237,12 @@ void RmlRenderInterface::flush(filament::Engine& engine) {
                            .indexCount(static_cast<uint32_t>(geometry.indices.size()))
                            .bufferType(filament::IndexBuffer::IndexType::UINT)
                            .build(engine);
-    slot.indexBuffer->setBuffer(
-        engine, filament::IndexBuffer::BufferDescriptor(
-                    indexData, geometry.indices.size() * sizeof(uint32_t),
-                    [](void* bufferData, size_t /*size*/, void* /*userData*/) { delete[] static_cast<uint32_t*>(bufferData); }, nullptr));
+    slot.indexBuffer->setBuffer(engine, filament::IndexBuffer::BufferDescriptor(
+                                            indexData.release(), geometry.indices.size() * sizeof(uint32_t),
+                                            [](void* bufferData, size_t /*size*/, void* /*userData*/) {
+                                              std::unique_ptr<uint32_t[]>{static_cast<uint32_t*>(bufferData)}.reset();
+                                            },
+                                            nullptr));
 
     filament::Texture* drawTexture = draw.texture != 0 ? textureFromHandle(draw.texture) : nullptr;
     slot.materialInstance->setParameter("useTexture", drawTexture != nullptr ? 1.0F : 0.0F);

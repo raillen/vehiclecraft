@@ -66,6 +66,10 @@ public:
   [[nodiscard]] const std::vector<uint32_t>& indices() const {
     return indices_;
   }
+  [[nodiscard]] std::size_t vertexBufferBytes() const;
+  [[nodiscard]] std::size_t indexBufferBytes() const {
+    return indices_.size() * sizeof(uint32_t);
+  }
 
   // Builds a renderable entity with one primitive from this geometry. Caller owns the entity and the buffers:
   // the returned entity gets its material instance; buffers are tracked by the caller for destruction.

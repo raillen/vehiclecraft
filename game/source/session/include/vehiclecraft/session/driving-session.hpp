@@ -46,6 +46,8 @@ public:
   // `interpolation` is the share of the next fixed step already accumulated (0 = previous step, 1 = the current state; the default).
   CarPose carPose(double interpolation = 1.0) const;
   CameraPose cameraPose(CameraMode cameraMode, double dtSeconds, double interpolation = 1.0);
+  // Advances the orbit camera angle only when the caller wants that frame to count for the orbit animation.
+  void advanceOrbitCamera(double dtSeconds);
   // Visual interpolation fraction between the previous and the current 120 Hz state (0..1).
   double interpolationFraction() const;
 

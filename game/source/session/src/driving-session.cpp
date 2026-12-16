@@ -228,18 +228,18 @@ int DrivingSession::advance(const sim::DriveInput& input, const double elapsedSe
 
 CarPose DrivingSession::carPose(const double interpolation) const {
   const double share = interpolation < 0.0 ? 0.0 : (interpolation > 1.0 ? 1.0 : interpolation);
-  sim::DriveState state = interpolateDriveState(previousState_, state_, share);
-  state.heightMeters = previousVisualHeightMeters_ + (visualHeightMeters_ - previousVisualHeightMeters_) * share;
-  const sim::BodyAttitude bodyAttitude = interpolateBodyAttitude(previousBodyAttitude_, bodyAttitude_, share);
+  sim::DriveState interpolatedState = interpolateDriveState(previousState_, state_, share);
+  interpolatedState.heightMeters = previousVisualHeightMeters_ + (visualHeightMeters_ - previousVisualHeightMeters_) * share;
+  const sim::BodyAttitude interpolatedBodyAttitude = interpolateBodyAttitude(previousBodyAttitude_, bodyAttitude_, share);
   const double wheelTravelRadians = previousWheelTravelRadians_ + (wheelTravelRadians_ - previousWheelTravelRadians_) * share;
   const std::array<double, 2> forwardVector = sim::forwardVectorOf(vehicleDefinition_->forwardAxis);
   const double forwardX = forwardVector[0];
   const double forwardZ = forwardVector[1];
-  const double yawRadians = state.headingRadians - sim::arcTangentTwoOf(forwardX, forwardZ);
+  const double yawRadians = interpolatedState.headingRadians - sim::arcTangentTwoOf(forwardX, forwardZ);
   // Yaw about +Y, then pitch about the car's own left axis: nose up on the way onto a bump.
-  const Quaternion levelQuaternion =
-      multiplyQuaternions(axisAngleQuaternion(std::array<double, 3>{0.0, 1.0, 0.0}, yawRadians),
-                          axisAngleQuaternion(std::array<double, 3>{forwardZ, 0.0, -forwardX}, -sim::arcTangentOf(state.groundSlope)));
+  const Quaternion levelQuaternion = multiplyQuaternions(
+      axisAngleQuaternion(std::array<double, 3>{0.0, 1.0, 0.0}, yawRadians),
+      axisAngleQuaternion(std::array<double, 3>{forwardZ, 0.0, -forwardX}, -sim::arcTangentOf(interpolatedState.groundSlope)));
   // The physics tracks the middle of the car; the asset origin may be elsewhere (pivot modes).
   const std::array<double, 3> boundsMiddle{(vehicleDefinition_->boundsMinimum[0] + vehicleDefinition_->boundsMaximum[0]) / 2.0,
                                            vehicleDefinition_->boundsMinimum[1],
@@ -255,66 +255,66 @@ CarPose DrivingSession::carPose(const double interpolation) const {
   }
   // Roll about the car's forward axis (left side up when positive), then pitch about its left axis (nose down when positive).
   const Quaternion tiltQuaternion =
-      multiplyQuaternions(axisAngleQuaternion(std::array<double, 3>{forwardX, 0.0, forwardZ}, bodyAttitude.rollRadians),
-                          axisAngleQuaternion(std::array<double, 3>{forwardZ, 0.0, -forwardX}, bodyAttitude.pitchRadians));
+      multiplyQuaternions(axisAngleQuaternion(std::array<double, 3>{forwardX, 0.0, forwardZ}, interpolatedBodyAttitude.rollRadians),
+                          axisAngleQuaternion(std::array<double, 3>{forwardZ, 0.0, -forwardX}, interpolatedBodyAttitude.pitchRadians));
   const Quaternion rootQuaternion = multiplyQuaternions(levelQuaternion, tiltQuaternion);
   // The body leans on its springs about a point on the ground (ADR-29): shift the root so the spring pivot stays put.
   const std::array<double, 3> pivotAtLevel = rotateVectorByQuaternion(springPivot, levelQuaternion);
   const std::array<double, 3> pivotAtTilt = rotateVectorByQuaternion(springPivot, rootQuaternion);
   CarPose pose;
-  pose.positionMeters = std::array<double, 3>{state.xMeters - rotatedMiddle[0] + pivotAtLevel[0] - pivotAtTilt[0],
-                                              state.heightMeters - rotatedMiddle[1] + pivotAtLevel[1] - pivotAtTilt[1],
-                                              state.zMeters - rotatedMiddle[2] + pivotAtLevel[2] - pivotAtTilt[2]};
+  pose.positionMeters = std::array<double, 3>{interpolatedState.xMeters - rotatedMiddle[0] + pivotAtLevel[0] - pivotAtTilt[0],
+                                              interpolatedState.heightMeters - rotatedMiddle[1] + pivotAtLevel[1] - pivotAtTilt[1],
+                                              interpolatedState.zMeters - rotatedMiddle[2] + pivotAtLevel[2] - pivotAtTilt[2]};
   pose.quaternionXyzw = std::array<double, 4>{rootQuaternion.x, rootQuaternion.y, rootQuaternion.z, rootQuaternion.w};
   const Quaternion tiltInverse = conjugateQuaternion(tiltQuaternion);
   pose.tiltInverseQuaternionXyzw = std::array<double, 4>{tiltInverse.x, tiltInverse.y, tiltInverse.z, tiltInverse.w};
   pose.springPivotMeters = springPivot;
-  pose.xMeters = state.xMeters;
-  pose.zMeters = state.zMeters;
-  pose.groundHeightMeters = state.heightMeters;
-  pose.headingRadians = state.headingRadians;
-  pose.steerRadians = state.steerRadians;
-  pose.steerAngleLeftRadians = state.steerAngleLeftRadians;
-  pose.steerAngleRightRadians = state.steerAngleRightRadians;
+  pose.xMeters = interpolatedState.xMeters;
+  pose.zMeters = interpolatedState.zMeters;
+  pose.groundHeightMeters = interpolatedState.heightMeters;
+  pose.headingRadians = interpolatedState.headingRadians;
+  pose.steerRadians = interpolatedState.steerRadians;
+  pose.steerAngleLeftRadians = interpolatedState.steerAngleLeftRadians;
+  pose.steerAngleRightRadians = interpolatedState.steerAngleRightRadians;
   pose.wheelTravelRadians = wheelTravelRadians;
-  pose.velocityXMetersPerSecond = state.velocityXMetersPerSecond;
-  pose.velocityZMetersPerSecond = state.velocityZMetersPerSecond;
-  pose.forwardSpeedMetersPerSecond = sim::forwardSpeedOf(state);
+  pose.velocityXMetersPerSecond = interpolatedState.velocityXMetersPerSecond;
+  pose.velocityZMetersPerSecond = interpolatedState.velocityZMetersPerSecond;
+  pose.forwardSpeedMetersPerSecond = sim::forwardSpeedOf(interpolatedState);
   pose.isBrakeLightOn = (lastDriveInput_.isBrakePressed && pose.forwardSpeedMetersPerSecond > 0.3) || lastDriveInput_.isHandbrakeEngaged;
   return pose;
 }
 
 CameraPose DrivingSession::cameraPose(const CameraMode cameraMode, const double dtSeconds, const double interpolation) {
   const double share = interpolation < 0.0 ? 0.0 : (interpolation > 1.0 ? 1.0 : interpolation);
-  sim::DriveState state = interpolateDriveState(previousState_, state_, share);
-  state.heightMeters = previousVisualHeightMeters_ + (visualHeightMeters_ - previousVisualHeightMeters_) * share;
+  sim::DriveState interpolatedState = interpolateDriveState(previousState_, state_, share);
+  interpolatedState.heightMeters = previousVisualHeightMeters_ + (visualHeightMeters_ - previousVisualHeightMeters_) * share;
   CameraPose pose;
   if (cameraMode == CameraMode::Hood) {
-    const double forwardX = sim::sineOf(state.headingRadians);
-    const double forwardZ = sim::cosineOf(state.headingRadians);
+    const double forwardX = sim::sineOf(interpolatedState.headingRadians);
+    const double forwardZ = sim::cosineOf(interpolatedState.headingRadians);
     const double hoodOffsetMeters = body_.halfLengthMeters * 0.5;
-    pose.positionMeters = std::array<double, 3>{state.xMeters + forwardX * hoodOffsetMeters, state.heightMeters + kHoodHeightMeters,
-                                                state.zMeters + forwardZ * hoodOffsetMeters};
+    pose.positionMeters =
+        std::array<double, 3>{interpolatedState.xMeters + forwardX * hoodOffsetMeters, interpolatedState.heightMeters + kHoodHeightMeters,
+                              interpolatedState.zMeters + forwardZ * hoodOffsetMeters};
     pose.targetMeters = std::array<double, 3>{pose.positionMeters[0] + forwardX * 12.0, pose.positionMeters[1] - 0.4,
                                               pose.positionMeters[2] + forwardZ * 12.0};
     pose.fieldOfViewDegrees = kHoodFieldOfViewDegrees;
     return pose;
   }
   if (cameraMode == CameraMode::Orbit) {
-    orbitAngleRadians_ += dtSeconds * kOrbitAngularSpeedRadiansPerSecond;
-    pose.positionMeters =
-        std::array<double, 3>{state.xMeters + sim::sineOf(orbitAngleRadians_) * kOrbitRadiusMeters, state.heightMeters + kOrbitHeightMeters,
-                              state.zMeters + sim::cosineOf(orbitAngleRadians_) * kOrbitRadiusMeters};
-    pose.targetMeters = std::array<double, 3>{state.xMeters, state.heightMeters + 1.0, state.zMeters};
+    pose.positionMeters = std::array<double, 3>{interpolatedState.xMeters + sim::sineOf(orbitAngleRadians_) * kOrbitRadiusMeters,
+                                                interpolatedState.heightMeters + kOrbitHeightMeters,
+                                                interpolatedState.zMeters + sim::cosineOf(orbitAngleRadians_) * kOrbitRadiusMeters};
+    pose.targetMeters = std::array<double, 3>{interpolatedState.xMeters, interpolatedState.heightMeters + 1.0, interpolatedState.zMeters};
     pose.fieldOfViewDegrees = kOrbitFieldOfViewDegrees;
     return pose;
   }
-  const sim::ChaseCar chaseCar{state.xMeters,
-                               state.heightMeters,
-                               state.zMeters,
-                               state.headingRadians,
-                               state.velocityXMetersPerSecond,
-                               state.velocityZMetersPerSecond};
+  const sim::ChaseCar chaseCar{interpolatedState.xMeters,
+                               interpolatedState.heightMeters,
+                               interpolatedState.zMeters,
+                               interpolatedState.headingRadians,
+                               interpolatedState.velocityXMetersPerSecond,
+                               interpolatedState.velocityZMetersPerSecond};
   chaseState_ = sim::updateChaseCamera(chaseState_, chaseCar, cameraLook_, std::max(dtSeconds, 1e-3), true);
   if (!cameraLook_.isDragging) {
     cameraLook_.yawRadians = chaseState_.look.yawRadians;
@@ -325,6 +325,10 @@ CameraPose DrivingSession::cameraPose(const CameraMode cameraMode, const double 
   pose.targetMeters = chaseView.targetMeters;
   pose.fieldOfViewDegrees = chaseView.fieldOfViewDegrees;
   return pose;
+}
+
+void DrivingSession::advanceOrbitCamera(const double dtSeconds) {
+  orbitAngleRadians_ += dtSeconds * kOrbitAngularSpeedRadiansPerSecond;
 }
 
 namespace {

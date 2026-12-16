@@ -15,6 +15,7 @@
 #include <RmlUi/Core.h>
 #include <SDL3/SDL.h>
 
+#include "benchmark.hpp"
 #include "vehiclecraft/audio/drive-audio.hpp"
 #include "vehiclecraft/audio/sdl-audio-output.hpp"
 #include "vehiclecraft/race/race-consumables.hpp"
@@ -437,7 +438,7 @@ public:
 
 private:
   bool isHeadless() const {
-    return options_.captureFilePath.has_value() || options_.isAutopilotEnabled;
+    return options_.captureFilePath.has_value() || options_.isAutopilotEnabled || options_.isBenchmarkEnabled;
   }
 
   std::vector<race::NormalizedTrackPoint> buildMinimapTrace() const {
@@ -509,6 +510,7 @@ private:
     // Headless captures use an offscreen swap chain: a hidden native window may never present, which stalls the frame queue.
     engineOptions.nativeWindowHandle = isHeadless() ? 0 : static_cast<uintptr_t>(x11WindowNumber);
     engineOptions.materialsDirectory = materialsDirectory_;
+    engineOptions.featureLevel = options_.featureLevel;
     auto engineResult = render::RenderEngine::create(engineOptions);
     if (!engineResult) {
       std::fprintf(stderr, "Motor gráfico: %s\n", engineResult.error().c_str());
@@ -525,11 +527,21 @@ private:
     selectedStyle_ = options_.drivingStyle.value_or(sim::DrivingStyleKind::Arcade);
     selectedCarIndex_ = 0;
     if (options_.carIdentifier.has_value()) {
+      bool foundCar = false;
       for (std::size_t index = 0; index < vehicleChoices_.size(); ++index) {
         if (vehicleChoices_[index].identifier == *options_.carIdentifier) {
           selectedCarIndex_ = index;
+          foundCar = true;
           break;
         }
+      }
+      if (!foundCar) {
+        std::fprintf(stderr, "Carro `%s` não existe. Disponíveis:", options_.carIdentifier->c_str());
+        for (const VehicleChoice& choice : vehicleChoices_) {
+          std::fprintf(stderr, " %s", choice.identifier.c_str());
+        }
+        std::fprintf(stderr, "\n");
+        return false;
       }
     }
     if (!createSessionForSelectedCar()) {
@@ -632,7 +644,7 @@ private:
     }
     auto vehicleDefinition = std::make_unique<world::VehicleDefinition>(std::move(*vehicleResult));
     session_ = std::make_unique<session::DrivingSession>(std::move(vehicleDefinition), circuit_, selectedStyle_);
-    cameraMode_ = sim::CameraMode::Chase;
+    cameraMode_ = options_.cameraMode.value_or(sim::CameraMode::Chase);
     return true;
   }
 
@@ -1277,9 +1289,14 @@ private:
     const double interpolation = session_->interpolationFraction();
     const sim::CarPose pose = session_->carPose(interpolation);
     renderEngine_->applyCarPose(pose, session_->vehicle());
-    const sim::CameraPose cameraPose = screenKind_ == ScreenKind::Menu
-                                           ? session_->cameraPose(sim::CameraMode::Orbit, frameDeltaSeconds, interpolation)
-                                           : session_->cameraPose(cameraMode_, frameDeltaSeconds, interpolation);
+    // Why: the menu has no simulation clock, so the orbit must advance only on frames actually drawn
+    // (Filament skips startup frames) or captures differ with the number of skipped frames.
+    const bool isMenuOrbit = screenKind_ == ScreenKind::Menu;
+    if (!isMenuOrbit) {
+      session_->advanceOrbitCamera(frameDeltaSeconds);
+    }
+    const sim::CameraPose cameraPose = isMenuOrbit ? session_->cameraPose(sim::CameraMode::Orbit, frameDeltaSeconds, interpolation)
+                                                   : session_->cameraPose(cameraMode_, frameDeltaSeconds, interpolation);
     renderEngine_->setCamera(cameraPose);
     if (screenKind_ == ScreenKind::Drive && hudDocument_ != nullptr) {
       updateSpeedClusterRotation(pose.headingRadians, cameraPose);
@@ -1290,6 +1307,9 @@ private:
     }
     if (!renderEngine_->beginFrame()) {
       return false;
+    }
+    if (isMenuOrbit) {
+      session_->advanceOrbitCamera(frameDeltaSeconds);
     }
     renderEngine_->renderScene();
     if (context_ != nullptr) {
@@ -1435,9 +1455,8 @@ private:
       if (options_.quitAfterSeconds.has_value() && interactiveElapsedSeconds >= *options_.quitAfterSeconds) {
         break;
       }
-      if (isMeasuringInputLatency &&
-          (interactiveElapsedSeconds >= kMeasurementDurationCapSeconds ||
-           (measurements.size() >= kTargetMeasurementCount && !measurements.empty() && measurements.back().hasObservedFlush))) {
+      if (isMeasuringInputLatency && (interactiveElapsedSeconds >= kMeasurementDurationCapSeconds ||
+                                      (measurements.size() >= kTargetMeasurementCount && measurements.back().hasObservedFlush))) {
         break;
       }
       // One frame in flight: the previous submitted frame must finish on the GPU before this frame
@@ -1761,7 +1780,9 @@ private:
     }
     refreshHudIdentityTexts();
     hudIdentityStale_ = false;
-    uint64_t previousCounter = SDL_GetPerformanceCounter();
+    // Why: headless captures and lap runs use a fixed simulation step so identical arguments
+    // produce identical frames, independent of wall-clock jitter between rendered frames.
+    constexpr double kHeadlessSimulationStepSeconds = 1.0 / 60.0;
     double totalFrameSeconds = 0.0;
     double worstFrameSeconds = 0.0;
     int frameCount = 0;
@@ -1770,9 +1791,7 @@ private:
     bool lapCompleted = false;
     while (!shouldQuit_) {
       const uint64_t frameStartCounter = SDL_GetPerformanceCounter();
-      const double frameDeltaSeconds =
-          static_cast<double>(frameStartCounter - previousCounter) / static_cast<double>(SDL_GetPerformanceFrequency());
-      previousCounter = frameStartCounter;
+      const double frameDeltaSeconds = kHeadlessSimulationStepSeconds;
       if (screenKind_ == ScreenKind::Drive && session_ != nullptr) {
         const sim::DriveInput input = options_.isAutopilotEnabled ? session_->autopilotInput() : sim::kNoDriveInput;
         lastDriveInput_ = input;
@@ -1811,16 +1830,13 @@ private:
       }
       if (shouldCaptureNow) {
         // Retry while the readback comes back empty (dropped frames can blank one readback).
-        std::vector<uint8_t> pixels = renderEngine_->readPixelsRgba();
-        renderEngine_->endFrame();
+        std::vector<uint8_t> pixels = renderEngine_->endFrameAndReadPixelsRgba();
         bool capturedPixels = std::any_of(pixels.begin(), pixels.end(), [](const uint8_t byte) { return byte != 0; });
         for (int attempt = 0; attempt < 12 && !capturedPixels; ++attempt) {
-          renderEngine_->flushAndWait();
           if (!renderFrame(frameDeltaSeconds)) {
             continue;
           }
-          pixels = renderEngine_->readPixelsRgba();
-          renderEngine_->endFrame();
+          pixels = renderEngine_->endFrameAndReadPixelsRgba();
           capturedPixels = std::any_of(pixels.begin(), pixels.end(), [](const uint8_t byte) { return byte != 0; });
         }
         captureSaved = saveCapturePng(pixels);
@@ -1838,10 +1854,9 @@ private:
         frameCount += 1;
       }
       // Pace the hidden-window loop: submitting unbounded frames overflows the driver queue and starves readbacks.
-      constexpr double kHeadlessFrameBudgetSeconds = 1.0 / 60.0;
-      if (frameSeconds < kHeadlessFrameBudgetSeconds) {
+      if (frameSeconds < kHeadlessSimulationStepSeconds) {
         SDL_DelayNS(
-            static_cast<uint64_t>((kHeadlessFrameBudgetSeconds - frameSeconds) * static_cast<double>(SDL_GetPerformanceFrequency())));
+            static_cast<uint64_t>((kHeadlessSimulationStepSeconds - frameSeconds) * static_cast<double>(SDL_GetPerformanceFrequency())));
       }
       if (isLapRun && session_ != nullptr && (lapCompleted || session_->simulationTimeSeconds() > kMaximumAutopilotSeconds)) {
         break;
@@ -1963,187 +1978,10 @@ private:
 
 } // namespace
 
-std::expected<CommandLineOptions, std::string> parseCommandLine(const std::vector<std::string>& arguments) {
-  CommandLineOptions options;
-  for (std::size_t index = 0; index < arguments.size(); ++index) {
-    const std::string& argument = arguments[index];
-    const auto requireValue = [&arguments, index](const char* flagName) -> std::expected<std::string, std::string> {
-      if (index + 1 >= arguments.size()) {
-        return std::unexpected(std::string("a opção ") + flagName + " precisa de um valor");
-      }
-      return arguments[index + 1];
-    };
-    if (argument == "--help" || argument == "-h") {
-      options.showHelp = true;
-    } else if (argument == "--backend") {
-      auto valueResult = requireValue("--backend");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      if (*valueResult == "vulkan") {
-        options.backend = GraphicsBackendChoice::Vulkan;
-      } else if (*valueResult == "opengl") {
-        options.backend = GraphicsBackendChoice::OpenGL;
-      } else {
-        return std::unexpected("backend `" + *valueResult + "` não existe. Use vulkan ou opengl");
-      }
-    } else if (argument == "--car") {
-      auto valueResult = requireValue("--car");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      options.carIdentifier = *valueResult;
-    } else if (argument == "--style") {
-      auto valueResult = requireValue("--style");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      if (*valueResult == "arcade") {
-        options.drivingStyle = sim::DrivingStyleKind::Arcade;
-      } else if (*valueResult == "simcade") {
-        options.drivingStyle = sim::DrivingStyleKind::Simcade;
-      } else {
-        return std::unexpected("estilo `" + *valueResult + "` não existe. Use arcade ou simcade");
-      }
-    } else if (argument == "--quit-after-seconds") {
-      auto valueResult = requireValue("--quit-after-seconds");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      try {
-        options.quitAfterSeconds = std::stod(*valueResult);
-      } catch (const std::exception&) {
-        return std::unexpected("`--quit-after-seconds` precisa ser um número de segundos");
-      }
-      if (!(options.quitAfterSeconds.value_or(0.0) > 0.0)) {
-        return std::unexpected("`--quit-after-seconds` precisa ser maior que zero");
-      }
-    } else if (argument == "--autopilot") {
-      options.isAutopilotEnabled = true;
-    } else if (argument == "--mute") {
-      options.isMuted = true;
-    } else if (argument == "--hud-demo") {
-      options.isRaceHudDemoEnabled = true;
-    } else if (argument == "--window-size") {
-      auto valueResult = requireValue("--window-size");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      const std::size_t separator = valueResult->find('x');
-      bool isValid = separator != std::string::npos && separator > 0 && separator + 1 < valueResult->size();
-      int width = 0;
-      int height = 0;
-      if (isValid) {
-        try {
-          std::size_t parsedCharacters = 0;
-          width = std::stoi(valueResult->substr(0, separator), &parsedCharacters);
-          isValid = parsedCharacters == separator;
-          height = std::stoi(valueResult->substr(separator + 1), &parsedCharacters);
-          isValid = isValid && parsedCharacters == valueResult->size() - separator - 1;
-        } catch (const std::exception&) {
-          isValid = false;
-        }
-      }
-      if (!isValid || width <= 0 || height <= 0) {
-        return std::unexpected("`--window-size` precisa ser LARGURAxALTURA com dois inteiros positivos, ex.: 2000x1125");
-      }
-      options.windowSizePixels = std::make_pair(width, height);
-    } else if (argument == "--measure-input-latency") {
-      options.isInputLatencyMeasurementEnabled = true;
-    } else if (argument == "--latency-mode") {
-      auto valueResult = requireValue("--latency-mode");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      if (*valueResult == "low") {
-        options.latencyMode = LatencyModeChoice::Low;
-      } else if (*valueResult == "vsync") {
-        options.latencyMode = LatencyModeChoice::Vsync;
-      } else {
-        return std::unexpected("modo de latência `" + *valueResult + "` não existe. Use low ou vsync");
-      }
-    } else if (argument == "--capture") {
-      auto valueResult = requireValue("--capture");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      options.captureFilePath = std::filesystem::path(*valueResult);
-    } else if (argument == "--capture-seconds") {
-      auto valueResult = requireValue("--capture-seconds");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      try {
-        options.captureSeconds = std::stod(*valueResult);
-      } catch (const std::exception&) {
-        return std::unexpected("`--capture-seconds` precisa ser um número de segundos");
-      }
-      if (!(options.captureSeconds > 0.0)) {
-        return std::unexpected("`--capture-seconds` precisa ser maior que zero");
-      }
-    } else if (argument == "--capture-screen") {
-      auto valueResult = requireValue("--capture-screen");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      if (*valueResult == "menu") {
-        options.captureScreen = CaptureScreenKind::Menu;
-      } else if (*valueResult == "drive") {
-        options.captureScreen = CaptureScreenKind::Drive;
-      } else if (*valueResult == "pause") {
-        options.captureScreen = CaptureScreenKind::Pause;
-      } else {
-        return std::unexpected("tela de captura `" + *valueResult + "` não existe. Use menu, drive ou pause");
-      }
-    } else {
-      return std::unexpected("opção desconhecida `" + argument + "`");
-    }
+int runGameApplication(const CommandLineOptions& options, std::chrono::steady_clock::time_point processStart) {
+  if (options.isBenchmarkEnabled) {
+    return runBenchmark(options, processStart);
   }
-  return options;
-}
-
-std::string commandLineHelpText() {
-  return "VehicleCraft — Dirigir (jogo nativo C++)\n"
-         "\n"
-         "Uso: vehiclecraft-game [opções]\n"
-         "\n"
-         "  --help                     mostra esta ajuda\n"
-         "  --backend vulkan|opengl    backend gráfico (padrão: vulkan)\n"
-         "  --car <id>                 carro inicial (padrão: o primeiro exportado)\n"
-         "  --style arcade|simcade     estilo de direção (padrão: arcade)\n"
-         "  --autopilot                o piloto automático dirige sozinho; sem --capture,\n"
-         "                             roda até completar uma volta e sai\n"
-         "  --capture <arquivo.png>    salva uma imagem ao fim da simulação (modo sem janela)\n"
-         "  --capture-seconds <n>      segundos de simulação antes da captura (padrão: 6)\n"
-         "  --capture-screen menu|drive|pause\n"
-         "                             tela capturada (padrão: drive)\n"
-         "  --window-size <L>x<A>      tamanho inicial da janela/captura (padrão: 1280x720)\n"
-         "  --hud-demo                 demonstração do HUD de corrida: fundo liso e valores da referência\n"
-         "  --mute                     desliga o som procedural do motor, dos pneus e do nitro\n"
-         "  --quit-after-seconds <n>   fecha a janela interativa após n segundos (teste)\n"
-         "  --latency-mode low|vsync   ritmo do laço interativo: low = latch just-in-time antes do\n"
-         "                             vsync (padrão); vsync = slot fixo por quadro\n"
-         "  --measure-input-latency    mede a latência tecla→apresentação com 100 teclas sintéticas\n"
-         "                             (SDL_PushEvent, fases aleatórias, máx. 25 s); imprime min/mediana/p95/máx\n"
-         "\n"
-         "Controles: W/↑ acelera, S/↓ freia e dá ré, A/D ou ←/→ viram, Espaço freio de mão,\n"
-         "N ou Shift esquerdo é o nitro (arcade), E/Q sobem e descem marcha no câmbio manual (sim-cade),\n"
-         "R reinicia na largada, C troca a câmera, T mostra a telemetria de pneus/nitro/temperatura,\n"
-         "Esc pausa (lá ficam os toggles de assistência). Gamepad também funciona.\n"
-         "A tela inicial exige os arquivos exportados: rode `npm run game:assets` na raiz do "
-         "repositório.\n";
-}
-
-int runGameApplication(const CommandLineOptions& options) {
   GameApplication application(options);
   return application.run();
 }

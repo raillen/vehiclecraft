@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <numbers>
+#include <semaphore>
 
 #include <backend/PixelBufferDescriptor.h>
 #include <filament/LightManager.h>
@@ -64,7 +65,7 @@ Texture* makeGradientSkyCubemap(Engine& engine) {
   const std::array<double, 3> horizonColor{0.82, 0.89, 0.96};
   const std::array<double, 3> groundColor{0.42, 0.46, 0.38};
   for (int faceIndex = 0; faceIndex < directionCount; ++faceIndex) {
-    auto* facePixels = new uint8_t[static_cast<std::size_t>(faceSize) * faceSize * 4];
+    auto facePixels = std::make_unique<uint8_t[]>(static_cast<std::size_t>(faceSize) * faceSize * 4);
     for (uint32_t row = 0; row < faceSize; ++row) {
       const double vertical = 1.0 - (2.0 * (static_cast<double>(row) + 0.5) / static_cast<double>(faceSize) - 1.0);
       for (uint32_t column = 0; column < faceSize; ++column) {
@@ -104,8 +105,11 @@ Texture* makeGradientSkyCubemap(Engine& engine) {
     }
     cubemap->setImage(engine, 0, 0, 0, static_cast<uint32_t>(faceIndex), faceSize, faceSize, 1,
                       Texture::PixelBufferDescriptor(
-                          facePixels, static_cast<std::size_t>(faceSize) * faceSize * 4, Texture::Format::RGBA, Texture::Type::UBYTE,
-                          [](void* bufferData, size_t /*size*/, void* /*userData*/) { delete[] static_cast<uint8_t*>(bufferData); },
+                          facePixels.release(), static_cast<std::size_t>(faceSize) * faceSize * 4, Texture::Format::RGBA,
+                          Texture::Type::UBYTE,
+                          [](void* bufferData, size_t /*size*/, void* /*userData*/) {
+                            std::unique_ptr<uint8_t[]>{static_cast<uint8_t*>(bufferData)}.reset();
+                          },
                           nullptr));
   }
   cubemap->generateMipmaps(engine);
@@ -127,6 +131,17 @@ Material* loadMaterialPackage(Engine& engine, const std::filesystem::path& mater
 }
 
 } // namespace
+
+std::expected<int, std::string> validateRequestedFeatureLevel(const int requested, const int supported, const int active) {
+  if (requested < 0 || requested > 3) {
+    return std::unexpected(std::string("feature level ") + std::to_string(requested) + " não existe. Use 0, 1, 2 ou 3");
+  }
+  if (requested > supported || active != requested) {
+    return std::unexpected(std::string("o backend não suporta o feature level ") + std::to_string(requested) + " (suportado até " +
+                           std::to_string(supported) + "); feature level ativo: " + std::to_string(active));
+  }
+  return requested;
+}
 
 RenderEngine::~RenderEngine() {
   if (engine_ == nullptr) {
@@ -215,11 +230,42 @@ std::expected<std::unique_ptr<RenderEngine>, std::string> RenderEngine::create(c
   renderEngine->widthPixels_ = options.widthPixels;
   renderEngine->heightPixels_ = options.heightPixels;
 
-  renderEngine->engine_ = Engine::create(graphicsBackendOf(options.backend));
+  if (options.featureLevel.has_value()) {
+    if (*options.featureLevel < 0 || *options.featureLevel > 3) {
+      return std::unexpected(std::string("feature level ") + std::to_string(*options.featureLevel) + " não existe. Use 0, 1, 2 ou 3");
+    }
+    Engine::Builder engineBuilder;
+    engineBuilder.backend(graphicsBackendOf(options.backend));
+    engineBuilder.featureLevel(static_cast<Engine::FeatureLevel>(*options.featureLevel));
+    renderEngine->engine_ = engineBuilder.build();
+  } else {
+    renderEngine->engine_ = Engine::create(graphicsBackendOf(options.backend));
+  }
   if (renderEngine->engine_ == nullptr) {
     return std::unexpected(std::string("não foi possível criar o motor Filament (backend gráfico indisponível)"));
   }
   Engine& engine = *renderEngine->engine_;
+  if (options.featureLevel.has_value()) {
+    auto validation = validateRequestedFeatureLevel(*options.featureLevel, static_cast<int>(engine.getSupportedFeatureLevel()),
+                                                    static_cast<int>(engine.getActiveFeatureLevel()));
+    if (!validation) {
+      return std::unexpected(validation.error());
+    }
+  }
+  for (const char* materialFile : {"lit-textured.filamat", "ui-unlit.filamat"}) {
+    Material* material = loadMaterialPackage(engine, options.materialsDirectory / materialFile, materialFile);
+    if (material == nullptr) {
+      continue;
+    }
+    const int requiredLevel = static_cast<int>(material->getFeatureLevel());
+    const int activeLevel = static_cast<int>(engine.getActiveFeatureLevel());
+    engine.destroy(material);
+    if (requiredLevel > activeLevel) {
+      return std::unexpected(std::string("o feature level ") + std::to_string(activeLevel) +
+                             " não é suportado pelos materiais do jogo (mínimo " + std::to_string(requiredLevel) +
+                             "); use --feature-level " + std::to_string(requiredLevel));
+    }
+  }
   renderEngine->renderer_ = engine.createRenderer();
   if (options.nativeWindowHandle != 0) {
     // Filament takes the native window as a void*: on this desktop it is the X11 window number from SDL.
@@ -368,10 +414,44 @@ std::vector<FrameTimingSnapshot> RenderEngine::recentFrameTimings(const size_t h
   const auto history = renderer_->getFrameInfoHistory(historySize);
   timings.reserve(history.size());
   for (const Renderer::FrameInfo& frameInfo : history) {
-    timings.push_back(FrameTimingSnapshot{frameInfo.frameId, frameInfo.beginFrame, frameInfo.endFrame, frameInfo.vsync,
-                                          frameInfo.gpuFrameComplete, frameInfo.displayPresent, frameInfo.displayPresentInterval});
+    timings.push_back(FrameTimingSnapshot{frameInfo.frameId, frameInfo.beginFrame, frameInfo.endFrame, frameInfo.gpuFrameDuration,
+                                          frameInfo.vsync, frameInfo.gpuFrameComplete, frameInfo.displayPresent,
+                                          frameInfo.displayPresentInterval});
   }
   return timings;
+}
+
+int RenderEngine::activeFeatureLevel() const {
+  return engine_ != nullptr ? static_cast<int>(engine_->getActiveFeatureLevel()) : -1;
+}
+
+int RenderEngine::supportedFeatureLevel() const {
+  return engine_ != nullptr ? static_cast<int>(engine_->getSupportedFeatureLevel()) : -1;
+}
+
+RenderCounters RenderEngine::renderCounters() const {
+  RenderSceneStats stats;
+  stats.shadowCastingLightCount = 1;
+  // Sky cubemap: 6 faces x 64 x 64 x RGBA8, base level only (mip chain not counted).
+  stats.skyTextureBytes = 6ULL * 64ULL * 64ULL * 4ULL;
+  stats.trackPrimitiveCount = trackResources_.primitiveCount;
+  stats.trackTriangleCount = trackResources_.triangleCount;
+  stats.trackVertexBufferBytes = trackResources_.vertexBufferBytes;
+  stats.trackIndexBufferBytes = trackResources_.indexBufferBytes;
+  stats.trackTextureBytes = trackResources_.textureBytes;
+  stats.trackMaterialCount = trackResources_.materialCount;
+  stats.trackMaterialInstanceCount = trackResources_.materialInstances.size();
+  if (carModel_ != nullptr) {
+    const GlbRenderStats& carStats = carModel_->renderStats();
+    stats.carPrimitiveCount = carStats.primitiveCount;
+    stats.carTriangleCount = carStats.triangleCount;
+    stats.carVertexBufferBytes = carStats.vertexBufferBytes;
+    stats.carIndexBufferBytes = carStats.indexBufferBytes;
+    stats.carTextureBytes = carStats.textureBytes;
+    stats.carMaterialCount = carStats.materialCount;
+    stats.carMaterialInstanceCount = carStats.primitiveCount;
+  }
+  return deriveRenderCounters(stats);
 }
 
 void RenderEngine::setClearColor(const float red, const float green, const float blue, const float alpha) {
@@ -398,11 +478,21 @@ void RenderEngine::endFrame() {
   renderer_->endFrame();
 }
 
-std::vector<uint8_t> RenderEngine::readPixelsRgba() {
+std::vector<uint8_t> RenderEngine::endFrameAndReadPixelsRgba() {
   std::vector<uint8_t> pixels(static_cast<std::size_t>(widthPixels_) * heightPixels_ * 4);
+  std::binary_semaphore readbackDone{0};
+  struct ReadbackState {
+    std::binary_semaphore* semaphore;
+  } state{&readbackDone};
   renderer_->readPixels(
       0, 0, widthPixels_, heightPixels_,
-      backend::PixelBufferDescriptor(pixels.data(), pixels.size(), backend::PixelDataFormat::RGBA, backend::PixelDataType::UBYTE));
+      backend::PixelBufferDescriptor(
+          pixels.data(), pixels.size(), backend::PixelDataFormat::RGBA, backend::PixelDataType::UBYTE,
+          [](void* /*bufferData*/, size_t /*size*/, void* userData) { static_cast<ReadbackState*>(userData)->semaphore->release(); },
+          &state));
+  renderer_->endFrame();
+  engine_->flushAndWait();
+  readbackDone.acquire();
   return pixels;
 }
 

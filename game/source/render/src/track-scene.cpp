@@ -171,12 +171,14 @@ Texture* makeAsphaltTexture(Engine& engine) {
                       .format(Texture::InternalFormat::RGBA8)
                       .build(engine);
   // Filament takes ownership of the pixel copy through the callback (same shortcut as the mesh builder).
-  auto* pixelCopy = new uint8_t[pixels.size()];
-  std::copy(pixels.begin(), pixels.end(), pixelCopy);
+  auto pixelCopy = std::make_unique<uint8_t[]>(pixels.size());
+  std::copy(pixels.begin(), pixels.end(), pixelCopy.get());
   texture->setImage(engine, 0,
                     backend::PixelBufferDescriptor(
-                        pixelCopy, pixels.size(), backend::PixelDataFormat::RGBA, backend::PixelDataType::UBYTE,
-                        [](void* bufferData, size_t /*size*/, void* /*userData*/) { delete[] static_cast<uint8_t*>(bufferData); },
+                        pixelCopy.release(), pixels.size(), backend::PixelDataFormat::RGBA, backend::PixelDataType::UBYTE,
+                        [](void* bufferData, size_t /*size*/, void* /*userData*/) {
+                          std::unique_ptr<uint8_t[]>{static_cast<uint8_t*>(bufferData)}.reset();
+                        },
                         nullptr));
   texture->generateMipmaps(engine);
   return texture;
@@ -236,6 +238,8 @@ TrackSceneResources buildTrackScene(Engine& engine, Scene& scene, const world::C
   }
   Material& litMaterial = *resources.litMaterial;
   resources.asphaltTexture = makeAsphaltTexture(engine);
+  resources.textureBytes = 256ULL * 256ULL * 4ULL;
+  resources.materialCount = 1;
 
   auto* asphaltInstance = makeLitInstance(engine, resources, litMaterial, "asphalt", 0x70767C, 0.95F, 0.0F, resources.asphaltTexture, 1.0F);
   auto* grassInstance = makeLitInstance(engine, resources, litMaterial, "grass", 0x5C7A3A, 1.0F, 0.0F);
@@ -264,6 +268,10 @@ TrackSceneResources buildTrackScene(Engine& engine, Scene& scene, const world::C
     const utils::Entity entity = builder.buildRenderable(engine, *materialInstance, resources.vertexBuffers, resources.indexBuffers);
     scene.addEntity(entity);
     resources.entities.push_back(entity);
+    resources.primitiveCount += 1;
+    resources.triangleCount += builder.indices().size() / 3;
+    resources.vertexBufferBytes += builder.vertexBufferBytes();
+    resources.indexBufferBytes += builder.indexBufferBytes();
   };
 
   // Road ribbon.

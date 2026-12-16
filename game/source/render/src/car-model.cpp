@@ -58,9 +58,9 @@ CarModel::~CarModel() = default;
 
 std::expected<std::unique_ptr<CarModel>, std::string> CarModel::load(Engine& engine, const std::vector<uint8_t>& glbBytes) {
   auto carModel = std::make_unique<CarModel>();
-  carModel->materialProvider_ = gltfio::createUbershaderProvider(&engine, UBERARCHIVE_DEFAULT_DATA, UBERARCHIVE_DEFAULT_SIZE);
-  carModel->nameComponentManager_ = new utils::NameComponentManager(utils::EntityManager::get());
-  carModel->assetLoader_ = gltfio::AssetLoader::create({&engine, carModel->materialProvider_, carModel->nameComponentManager_});
+  carModel->materialProvider_.reset(gltfio::createUbershaderProvider(&engine, UBERARCHIVE_DEFAULT_DATA, UBERARCHIVE_DEFAULT_SIZE));
+  carModel->nameComponentManager_ = std::make_unique<utils::NameComponentManager>(utils::EntityManager::get());
+  carModel->assetLoader_ = gltfio::AssetLoader::create({&engine, carModel->materialProvider_.get(), carModel->nameComponentManager_.get()});
   if (carModel->assetLoader_ == nullptr) {
     return std::unexpected(std::string("não foi possível criar o carregador GLB"));
   }
@@ -72,11 +72,16 @@ std::expected<std::unique_ptr<CarModel>, std::string> CarModel::load(Engine& eng
   resourceConfig.engine = &engine;
   resourceConfig.normalizeSkinningWeights = false;
   gltfio::ResourceLoader resourceLoader(resourceConfig);
-  carModel->textureProvider_ = gltfio::createStbProvider(&engine);
-  resourceLoader.addTextureProvider("image/png", carModel->textureProvider_);
-  resourceLoader.addTextureProvider("image/jpeg", carModel->textureProvider_);
+  carModel->textureProvider_.reset(gltfio::createStbProvider(&engine));
+  resourceLoader.addTextureProvider("image/png", carModel->textureProvider_.get());
+  resourceLoader.addTextureProvider("image/jpeg", carModel->textureProvider_.get());
   resourceLoader.loadResources(carModel->asset_);
   carModel->asset_->releaseSourceData();
+  auto statsResult = extractGlbRenderStats(glbBytes);
+  if (!statsResult) {
+    return std::unexpected(statsResult.error());
+  }
+  carModel->renderStats_ = *statsResult;
   return carModel;
 }
 
@@ -97,17 +102,10 @@ void CarModel::destroyAssets() {
   }
   if (materialProvider_ != nullptr) {
     materialProvider_->destroyMaterials();
-    delete materialProvider_;
-    materialProvider_ = nullptr;
+    materialProvider_.reset();
   }
-  if (textureProvider_ != nullptr) {
-    delete textureProvider_;
-    textureProvider_ = nullptr;
-  }
-  if (nameComponentManager_ != nullptr) {
-    delete nameComponentManager_;
-    nameComponentManager_ = nullptr;
-  }
+  textureProvider_.reset();
+  nameComponentManager_.reset();
 }
 
 void CarModel::removeFromScene(Scene& scene) {

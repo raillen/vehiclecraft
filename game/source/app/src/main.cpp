@@ -1,10 +1,13 @@
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <vector>
 
+#include "build-info.hpp"
 #include "game-application.hpp"
 
 int main(int argc, char** argv) {
+  const auto processStart = std::chrono::steady_clock::now();
   try {
     std::vector<std::string> arguments;
     for (int argumentIndex = 1; argumentIndex < argc; ++argumentIndex) {
@@ -16,11 +19,15 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "%s", vehiclecraft::app::commandLineHelpText().c_str());
       return 2;
     }
+    if (optionsResult->showVersion) {
+      std::printf("%s\n", vehiclecraft::app::versionText().c_str());
+      return 0;
+    }
     if (optionsResult->showHelp) {
       std::printf("%s", vehiclecraft::app::commandLineHelpText().c_str());
       return 0;
     }
-    return vehiclecraft::app::runGameApplication(*optionsResult);
+    return vehiclecraft::app::runGameApplication(*optionsResult, processStart);
   } catch (const std::exception& exception) {
     std::fprintf(stderr, "Erro inesperado: %s\n", exception.what());
     return 1;
