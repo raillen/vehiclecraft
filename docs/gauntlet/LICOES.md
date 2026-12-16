@@ -1,0 +1,17 @@
+# Lições do gauntlet
+
+O que funcionou, o que falhou, técnicas descartadas e por quê. Uma entrada por lição, com a onda e a data.
+
+## Antes do gauntlet (15–16/12/2026)
+
+- **Manifold — `Mesh.merge()` devolve uma malha nova.** É ela que se passa a `new Manifold(...)`, não a original. Com a original, a importação falha com "Not manifold".
+- **Manifold — a casca do para-choque já é fechada.** O sweep com tampas é manifold depois do `merge`, então dá para cavar nichos direto nela (`carveMesh`).
+- **Medir recorte por volume, não por vértice.** O sweep do para-choque é grosso. Procurar vértices perto do furo não acha nada; a diferença de volume entre LOD 0 e LOD 1 mostra o recorte.
+- **`presetRecipe` recebe o objeto do preset**, não o id. Com o id, todas as sondas medem o mesmo carro.
+- **A página de captura precisa carregar o núcleo Manifold.** Sem `loadSolidKernel`, qualquer captura de LOD 0 com peça sólida (grade em colmeia, aro fundido, para-choque cavado) falha. Achado na Onda 0.
+
+## Onda 01 (16/12/2026)
+
+- **Fonte de página inicial não vale.** Loja ou fórum citado pela home não deixa o juiz conferir a medida (D08). Cite a página do produto ou marque a medida como hipótese.
+- **Mediana só com uma grandeza.** Misturar acervo de decalques com limite por carro inflou a meta de vinil (D01, D02). Antes de tirar a mediana, separe a unidade de cada número.
+- **Referência circular.** Usar as medidas do próprio código como referência de uma peça que o mantenedor reprovou (retrovisores) não serve de régua (D09).

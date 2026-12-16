@@ -1,0 +1,493 @@
+{
+  "meta": {
+    "schemaVersion": 1,
+    "language": "pt-BR",
+    "wave": "01-pesquisa-customizacao",
+    "description": "Catalogo taxonomico de pecas de customizacao: categorias, variantes, anatomia, dimensoes, eras e carrocerias compativeis. Fontes [S#] estao numeradas em README.md.",
+    "idRule": "ids em ingles, kebab-case, genericos, sem marca de peca ou fabricante.",
+    "dimensionRule": "Cada dimensao tem `source` (lista de ids S# ou o codigo `code`) ou `hypothesis: true`. Quando `hypothesis` e verdadeiro, `basis` (opcional) lista fontes que apenas inspiraram a faixa. Unidades: mm, in, deg, count, in2, pct.",
+    "sourceCodes": {
+      "S#": "ver README.md, lista de fontes",
+      "code": "valor contado no codigo do repositorio (schema da familia e modulos), nao de fonte externa"
+    },
+    "compatibilityRule": "`eras` e `bodyStyles` sao hipotese de design, salvo quando o campo `erasSource` aparece na variante.",
+    "existsTodayRule": "Texto `parametro=valor` do schema atual quando a variante ja existe; `null` quando nao existe. `notes` explica casos especiais.",
+    "eraIds": ["sixties", "eighties", "nineties", "two-thousands", "modern"],
+    "bodyStyleIds": ["hatch", "sedan", "wagon", "suv", "pickup"],
+    "legalLimitsNote": "Limites de regulamento de aerodinamica (S53) valem para as classes de competicao citadas e servem so como avisos didaticos no estudio."
+  },
+  "categories": [
+    {
+      "id": "front-bumper",
+      "label": "Para-choque dianteiro",
+      "ownerLayer": "family",
+      "proposal": "P03",
+      "dimensions": [
+        { "name": "projecao maxima do labio na classe de rua", "max": 76, "unit": "mm", "source": ["S53"] }
+      ],
+      "variants": [
+        { "id": "body-color", "label": "Na cor da carroceria", "anatomy": ["painel frontal", "entrada de ar inferior", "alojamento de farol de neblina"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.bumperStyle=body-color", "sources": [] },
+        { "id": "black-plastic", "label": "Plastico preto", "anatomy": ["painel frontal", "moldura inferior", "entrada de ar"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.bumperStyle=black-plastic", "sources": [] },
+        { "id": "chrome", "label": "Cromado", "anatomy": ["barra frontal cromada", "reforco central", "ponteiras laterais"], "dimensions": [], "eras": ["sixties", "eighties"], "bodyStyles": ["sedan", "wagon", "suv", "pickup"], "existsToday": "car.bumperStyle=chrome", "sources": [] },
+        { "id": "vintage-bar", "label": "Barra classica", "anatomy": ["barra transversal", "suportes verticais", "ponteiras"], "dimensions": [], "eras": ["sixties"], "bodyStyles": ["sedan", "wagon", "pickup"], "existsToday": "car.bumperStyle=vintage-bar", "sources": [] },
+        { "id": "sport-lip", "label": "Esportivo com labio", "anatomy": ["painel frontal", "labio inferior", "entradas laterais"], "dimensions": [ { "name": "projecao do labio", "min": 0, "max": 76, "unit": "mm", "source": ["S53"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": ["S53"], "notes": "A receita antiga `tuner-splitter` migra para este valor no traseiro (hipotese de mapeamento, ver P03)." },
+        { "id": "splitter-canards", "label": "Divisor com aletas laterais", "anatomy": ["painel frontal", "divisor inferior", "aletas laterais", "entradas de ar"], "dimensions": [ { "name": "projecao do divisor na classe de rua", "max": 127, "unit": "mm", "source": ["S53"] }, { "name": "quantidade de aletas laterais", "min": 0, "max": 4, "unit": "count", "source": ["S53"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": "car.bumperStyle=tuner-splitter", "sources": ["S53"], "notes": "Valor atual `tuner-splitter` migra para este na frente (hipotese de mapeamento, ver P03)." },
+        { "id": "track-aggressive", "label": "Agressivo de pista", "anatomy": ["painel frontal", "divisor largo", "dutos de freio", "ganchos de reboque"], "dimensions": [ { "name": "projecao do divisor", "min": 60, "max": 127, "unit": "mm", "hypothesis": true, "basis": ["S53"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": [] },
+        { "id": "rally-skid-plate", "label": "Rali com protetor", "anatomy": ["painel frontal alto", "protetor de carter", "ganchos de reboque", "entradas de ar"], "dimensions": [ { "name": "altura livre ao solo", "min": 180, "max": 260, "unit": "mm", "hypothesis": true } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "wagon", "suv", "pickup"], "existsToday": null, "sources": [] }
+      ]
+    },
+    {
+      "id": "rear-bumper",
+      "label": "Para-choque traseiro",
+      "ownerLayer": "family",
+      "proposal": "P03",
+      "dimensions": [],
+      "variants": [
+        { "id": "body-color", "label": "Na cor da carroceria", "anatomy": ["painel traseiro", "moldura de placa", "recorte de escapamento"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.bumperStyle=body-color", "sources": [] },
+        { "id": "black-plastic", "label": "Plastico preto", "anatomy": ["painel traseiro", "moldura inferior", "refletores"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.bumperStyle=black-plastic", "sources": [] },
+        { "id": "chrome", "label": "Cromado", "anatomy": ["barra traseira cromada", "reforco central", "ponteiras laterais"], "dimensions": [], "eras": ["sixties", "eighties"], "bodyStyles": ["sedan", "wagon", "suv", "pickup"], "existsToday": "car.bumperStyle=chrome", "sources": [] },
+        { "id": "vintage-bar", "label": "Barra classica", "anatomy": ["barra transversal", "suportes verticais", "ponteiras"], "dimensions": [], "eras": ["sixties"], "bodyStyles": ["sedan", "wagon", "pickup"], "existsToday": "car.bumperStyle=vintage-bar", "sources": [] },
+        { "id": "sport-lip", "label": "Esportivo com saia", "anatomy": ["painel traseiro", "saia inferior", "recortes de escapamento"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": "car.bumperStyle=tuner-splitter", "sources": ["S53"], "notes": "Mapeamento da migracao de `tuner-splitter` no traseiro e hipotese (P03)." },
+        { "id": "splitter-canards", "label": "Painel com difusor integrado", "anatomy": ["painel traseiro", "difusor integrado", "aletas laterais"], "dimensions": [ { "name": "altura do difusor na classe de rua", "max": 127, "unit": "mm", "source": ["S53"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": ["S53"] },
+        { "id": "track-aggressive", "label": "Agressivo de pista", "anatomy": ["painel traseiro", "difusor largo", "gancho de reboque", "luz de neblina traseira"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": [] },
+        { "id": "rally-skid-plate", "label": "Rali com protetor", "anatomy": ["painel traseiro alto", "protetor inferior", "gancho de reboque"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "wagon", "suv", "pickup"], "existsToday": null, "sources": [] }
+      ]
+    },
+    {
+      "id": "aero-addons",
+      "label": "Complementos aerodinamicos (labio, divisor, aletas, difusor)",
+      "ownerLayer": "family",
+      "proposal": "P03",
+      "dimensions": [
+        { "name": "altura maxima de aletas do difusor ao solo", "max": 40, "unit": "mm", "source": ["S78"], "notes": "fonte fraca, reaproveitada de customizacao-externa/README.md" }
+      ],
+      "variants": [
+        { "id": "front-lip", "label": "Labio frontal", "anatomy": ["borda inferior do para-choque", "extensao frontal"], "dimensions": [ { "name": "projecao na classe Enthusiast", "max": 76, "unit": "mm", "source": ["S53"] } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S53"], "notes": "Proposto como car.frontLipLengthMm (0 a 76 mm)." },
+        { "id": "front-splitter", "label": "Divisor frontal", "anatomy": ["placa plana frontal", "suportes ou hastes", "ponta lateral"], "dimensions": [ { "name": "projecao na classe Street", "max": 127, "unit": "mm", "source": ["S53"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": "car.bumperStyle=tuner-splitter", "sources": ["S53"] },
+        { "id": "canards", "label": "Aletas laterais do para-choque", "anatomy": ["aleta triangular", "base de fixacao"], "dimensions": [ { "name": "quantidade maxima", "max": 4, "unit": "count", "source": ["S53"] }, { "name": "tamanho maximo Enthusiast", "max": 127, "unit": "mm", "source": ["S53"] }, { "name": "tamanho maximo Street", "max": 178, "unit": "mm", "source": ["S53"] }, { "name": "area maxima SCCA", "max": 207, "unit": "in2", "source": ["S53"] }, { "name": "projecao maxima SCCA", "max": 102, "unit": "mm", "source": ["S53"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": ["S53"], "notes": "Proposto como car.canardCount (0, 2, 4)." },
+        { "id": "rear-diffuser-ramp", "label": "Difusor traseiro em rampa", "anatomy": ["rampa inferior", "borda de saida"], "dimensions": [ { "name": "altura na classe Street", "max": 127, "unit": "mm", "source": ["S53"] }, { "name": "altura na classe Limited", "max": 254, "unit": "mm", "source": ["S53"] }, { "name": "altura SCCA", "max": 152, "unit": "mm", "source": ["S53"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": ["S53"] },
+        { "id": "rear-diffuser-fins", "label": "Difusor traseiro com aletas", "anatomy": ["rampa inferior", "aletas verticais", "borda de saida"], "dimensions": [ { "name": "distancia das aletas ao solo", "max": 40, "unit": "mm", "source": ["S78"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": ["S53"], "notes": "A geometria de aletas existe no gerador (buildDiffuserStrakes), sem parametro proprio." }
+      ]
+    },
+    {
+      "id": "side-skirts",
+      "label": "Saias laterais",
+      "ownerLayer": "family",
+      "proposal": "P04",
+      "dimensions": [
+        { "name": "saliencia maxima para fora (SCCA)", "max": 76, "unit": "mm", "source": ["S53"] },
+        { "name": "recuo maximo para dentro (SCCA)", "max": 305, "unit": "mm", "source": ["S53"] },
+        { "name": "folga minima ao solo (SCCA)", "min": 76, "unit": "mm", "source": ["S53"] }
+      ],
+      "variants": [
+        { "id": "none", "label": "Sem saia", "anatomy": [], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.sideSkirtStyle=none", "sources": [] },
+        { "id": "sport-blade", "label": "Lamina esportiva", "anatomy": ["lamina inferior", "pontas frontal e traseira"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": "car.sideSkirtStyle=sport-blade", "sources": ["S53"] },
+        { "id": "tuner-vented", "label": "Com aberturas", "anatomy": ["lamina inferior", "aberturas de ar", "pontas"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": "car.sideSkirtStyle=tuner-vented", "sources": [] },
+        { "id": "wide-aero", "label": "Aerodinamica larga", "anatomy": ["painel largo", "aba inferior", "extensao de para-lama"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": "car.sideSkirtStyle=wide-aero", "sources": [] },
+        { "id": "sill-lip", "label": "Labio sob a soleira", "anatomy": ["borda inferior da soleira", "extensao curta"], "dimensions": [ { "name": "altura do labio", "min": 10, "max": 40, "unit": "mm", "hypothesis": true } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": [] },
+        { "id": "running-board", "label": "Estribo", "anatomy": ["degrau lateral", "suportes", "tapete antiderrapante"], "dimensions": [ { "name": "largura do degrau", "min": 100, "max": 160, "unit": "mm", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["suv", "pickup"], "existsToday": null, "sources": [], "notes": "So em suv e pickup (P04)." }
+      ]
+    },
+    {
+      "id": "hoods",
+      "label": "Capos",
+      "ownerLayer": "family",
+      "proposal": "P02",
+      "dimensions": [
+        { "name": "pinos de capo", "min": 2, "max": 4, "unit": "count", "hypothesis": true }
+      ],
+      "variants": [
+        { "id": "stock", "label": "Original liso", "anatomy": ["painel externo", "linha de abertura"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.hoodStyle=stock", "sources": [] },
+        { "id": "power-dome", "label": "Com abaulado central", "anatomy": ["painel externo", "abaulado central"], "dimensions": [ { "name": "altura do abaulado", "min": 10, "max": 60, "unit": "mm", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.hoodStyle=power-dome", "sources": ["S52"] },
+        { "id": "twin-scoop", "label": "Duas tomadas de ar", "anatomy": ["painel externo", "duas entradas de ar", "divisoria central"], "dimensions": [ { "name": "altura das tomadas", "min": 20, "max": 70, "unit": "mm", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["sedan", "suv", "pickup"], "existsToday": "car.hoodStyle=twin-scoop", "sources": ["S52", "S79"] },
+        { "id": "vented-tuner", "label": "Com saidas de ar", "anatomy": ["painel externo", "grade de saida", "moldura"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": "car.hoodStyle=vented-tuner", "sources": ["S52"] },
+        { "id": "carbon-tuner", "label": "Fibra de carbono com aberturas", "anatomy": ["painel externo", "trama aparente", "aberturas", "pinos"], "dimensions": [], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": "car.hoodStyle=carbon-tuner", "sources": ["S5"] },
+        { "id": "naca-duct", "label": "Duto de entrada rebaixado", "anatomy": ["painel externo", "duto rebaixado", "borda curva"], "dimensions": [ { "name": "profundidade do duto", "min": 10, "max": 25, "unit": "mm", "hypothesis": true } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": ["S52", "S79"] },
+        { "id": "cowl-induction", "label": "Tomada de ar elevada", "anatomy": ["painel externo", "caixa elevada", "abertura frontal"], "dimensions": [ { "name": "altura da caixa", "min": 40, "max": 100, "unit": "mm", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["sedan", "suv", "pickup"], "existsToday": null, "sources": ["S52", "S79"] },
+        { "id": "louvered", "label": "Com venezianas", "anatomy": ["painel externo", "fendas inclinadas"], "dimensions": [ { "name": "quantidade de venezianas", "min": 3, "max": 9, "unit": "count", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S52"] },
+        { "id": "ram-air-scoop", "label": "Tomada de ar frontal", "anatomy": ["painel externo", "bocal frontal", "conduto"], "dimensions": [ { "name": "altura do bocal", "min": 30, "max": 90, "unit": "mm", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["sedan", "suv", "pickup"], "existsToday": null, "sources": ["S52", "S79"] },
+        { "id": "long-bulge", "label": "Abaulado longo", "anatomy": ["painel externo", "abaulado longitudinal"], "dimensions": [ { "name": "altura do abaulado", "min": 10, "max": 60, "unit": "mm", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": [] },
+        { "id": "raised-center-ridge", "label": "Nervura central elevada", "anatomy": ["painel externo", "nervura central"], "dimensions": [ { "name": "altura da nervura", "min": 5, "max": 30, "unit": "mm", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": [] },
+        { "id": "flat-vented", "label": "Plano com saida ampla", "anatomy": ["painel externo plano", "grade ampla de saida"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S52"] }
+      ]
+    },
+    {
+      "id": "hood-latches",
+      "label": "Travas de capo",
+      "ownerLayer": "family",
+      "proposal": "P02",
+      "dimensions": [],
+      "variants": [
+        { "id": "none", "label": "Sem trava extra", "anatomy": [], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": [] },
+        { "id": "hood-pins", "label": "Pinos de capo", "anatomy": ["pino", "laco de retencao", "base"], "dimensions": [ { "name": "quantidade de pinos", "min": 2, "max": 4, "unit": "count", "hypothesis": true } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": ["S27"] },
+        { "id": "strap", "label": "Cinta de capo", "anatomy": ["cinta", "fivela", "ancora"], "dimensions": [], "eras": ["sixties", "eighties"], "bodyStyles": ["sedan", "pickup"], "existsToday": null, "sources": [] },
+        { "id": "bonnet-clips", "label": "Grampos de capo", "anatomy": ["grampo", "alca", "base"], "dimensions": [ { "name": "quantidade de grampos", "min": 2, "max": 4, "unit": "count", "hypothesis": true } ], "eras": ["sixties", "eighties"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": [] }
+      ]
+    },
+    {
+      "id": "spoilers",
+      "label": "Aerofolios",
+      "ownerLayer": "family",
+      "proposal": "P05",
+      "dimensions": [
+        { "name": "largura maxima da asa", "max": 100, "unit": "pct", "source": ["S53"], "notes": "ate a largura da carroceria" },
+        { "name": "altura maxima da asa acima do teto (Enthusiast)", "max": 76, "unit": "mm", "source": ["S53"] },
+        { "name": "altura maxima da asa em hatch (Street)", "max": 356, "unit": "mm", "source": ["S53"] },
+        { "name": "altura maxima de spoiler ou asa (SCCA)", "max": 254, "unit": "mm", "source": ["S53"] },
+        { "name": "corda de asa em classes de regulamento", "min": 8.5, "max": 12, "unit": "in", "source": ["S53"], "notes": "valores 8,5; 10,75; 12" },
+        { "name": "largura de asa em classes de regulamento", "min": 48.25, "max": 72, "unit": "in", "source": ["S53"] },
+        { "name": "altura maxima da lamina Gurney", "max": 12.7, "unit": "mm", "source": ["S53", "S66"] },
+        { "name": "chapa lateral de asa GT", "value": "239 x 434", "unit": "mm", "source": ["S67"] }
+      ],
+      "variants": [
+        { "id": "none", "label": "Sem aerofolio", "anatomy": [], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.spoiler=none", "sources": [] },
+        { "id": "roof-lip", "label": "Defletor de teto", "anatomy": ["borda superior do vidro traseiro", "labio"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "wagon", "suv"], "existsToday": "car.spoiler=roof-lip", "sources": ["S51"] },
+        { "id": "ducktail", "label": "Rabo de pato", "anatomy": ["borda elevada da tampa traseira"], "dimensions": [ { "name": "altura da borda", "min": 20, "max": 60, "unit": "mm", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": "car.spoiler=ducktail", "sources": ["S51", "S65"], "notes": "Tipo documentado em 1973 [S51]." },
+        { "id": "wing", "label": "Asa simples", "anatomy": ["perfil da asa", "suportes", "chapas laterais"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": "car.spoiler=wing", "sources": ["S65"] },
+        { "id": "gt-wing", "label": "Asa GT", "anatomy": ["perfil da asa", "pedestais", "chapas laterais", "lamina Gurney"], "dimensions": [ { "name": "corda", "min": 250, "max": 300, "unit": "mm", "source": ["S67", "S68"] }, { "name": "envergadura", "min": 1400, "max": 2000, "unit": "mm", "source": ["S67", "S68"] }, { "name": "angulo de ataque", "min": 0, "max": 15, "unit": "deg", "hypothesis": true, "basis": ["S66", "S67"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": "car.spoiler=gt-wing", "sources": ["S65", "S68"] },
+        { "id": "formula-wing", "label": "Asa de formula", "anatomy": ["perfil de dois elementos", "chapas laterais altas", "suporte central"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": "car.spoiler=formula-wing", "sources": [] },
+        { "id": "whale-tail", "label": "Rabo de baleia", "anatomy": ["bandeja arredondada", "borda de borracha"], "dimensions": [ { "name": "altura da borda", "min": 60, "max": 120, "unit": "mm", "hypothesis": true } ], "eras": ["sixties", "eighties"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S51"], "erasSource": ["S51"], "notes": "Datas de S51: 1973 a 1975. Na lista de eras do estudio, o mais proximo e sixties a eighties." },
+        { "id": "tea-tray", "label": "Bandeja", "anatomy": ["bandeja plana", "bordas elevadas"], "dimensions": [], "eras": ["sixties", "eighties"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S51"], "erasSource": ["S51"], "notes": "Data aproximada de S51: cerca de 1978." },
+        { "id": "pedestal", "label": "Asa com pedestal", "anatomy": ["perfil da asa", "dois pedestais", "base"], "dimensions": [ { "name": "altura dos pedestais", "min": 80, "max": 200, "unit": "mm", "hypothesis": true } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": ["S65"] },
+        { "id": "swan-neck", "label": "Asa com pescoco de cisne", "anatomy": ["perfil da asa", "dois suportes curvos", "chapas laterais"], "dimensions": [ { "name": "altura do suporte", "min": 225, "max": 275, "unit": "mm", "source": ["S67"] }, { "name": "corda", "min": 254, "max": 300, "unit": "mm", "source": ["S67", "S81"] } ], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S65", "S67"] },
+        { "id": "multi-element", "label": "Asa de varios elementos", "anatomy": ["elemento principal", "aba secundaria", "suportes", "chapas laterais"], "dimensions": [ { "name": "altura da aba secundaria", "value": 102, "unit": "mm", "source": ["S67"] } ], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S67"] },
+        { "id": "drift-wing", "label": "Asa alta de derrapagem", "anatomy": ["perfil largo", "suportes altos", "chapas laterais"], "dimensions": [ { "name": "corda", "min": 250, "max": 400, "unit": "mm", "hypothesis": true } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": [] }
+      ]
+    },
+    {
+      "id": "fender-flares",
+      "label": "Para-lamas e kit largo",
+      "ownerLayer": "family",
+      "proposal": "P06",
+      "dimensions": [
+        { "name": "saliencia da roda (poke)", "value": "largura x 25,4 / 2 - ET", "unit": "mm", "source": ["S74"], "notes": "exemplo: 18 x 8 ET45 resulta em 56,6 mm" }
+      ],
+      "variants": [
+        { "id": "none", "label": "Sem extensao", "anatomy": [], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.archFlareMeters", "sources": [], "notes": "Hoje a extensao e um slider continuo de -0,025 a +0,055 m, sem tipos." },
+        { "id": "molded-extension", "label": "Extensao moldada", "anatomy": ["borda do arco", "extensao suave"], "dimensions": [ { "name": "extensao por lado", "min": 5, "max": 25, "unit": "mm", "hypothesis": true } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.archFlareMeters", "sources": [] },
+        { "id": "bolt-on-overfender", "label": "Sobrepara-lama aparafusado", "anatomy": ["aba externa", "parafusos aparentes", "vedacao"], "dimensions": [ { "name": "extensao por lado", "min": 20, "max": 50, "unit": "mm", "source": ["S73"] }, { "name": "kit tipico dianteiro", "value": 65, "unit": "mm", "source": ["S73"] }, { "name": "kit tipico traseiro", "value": 85, "unit": "mm", "source": ["S73"] } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S73"] },
+        { "id": "riveted-overfender", "label": "Sobrepara-lama rebitado", "anatomy": ["aba externa", "rebites", "vedacao"], "dimensions": [ { "name": "extensao por lado", "min": 20, "max": 50, "unit": "mm", "source": ["S73"] }, { "name": "quantidade de rebites por arco", "min": 8, "max": 14, "unit": "count", "hypothesis": true } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S73"] },
+        { "id": "molded-widebody", "label": "Kit largo moldado", "anatomy": ["paineis laterais alargados", "arcos novos", "saia integrada"], "dimensions": [ { "name": "largura extra por lado", "min": 40, "max": 80, "unit": "mm", "source": ["S73"] }, { "name": "largura extra por lado, faixa ampla", "min": 30, "max": 120, "unit": "mm", "source": ["S85"] }, { "name": "offset tipico da roda", "min": -20, "max": 0, "unit": "mm", "source": ["S73", "S85"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "suv", "pickup"], "existsToday": null, "sources": ["S19", "S73", "S85"] }
+      ]
+    },
+    {
+      "id": "mirror-mounts",
+      "label": "Fixacao do retrovisor",
+      "ownerLayer": "family",
+      "proposal": "P01",
+      "dimensions": [
+        { "name": "projecao maxima alem da largura do carro", "max": 250, "unit": "mm", "source": ["S72"], "notes": "fonte fraca (tese)" }
+      ],
+      "variants": [
+        { "id": "door", "label": "Na porta", "anatomy": ["base na porta", "haste ou cabeca"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.mirrors", "sources": ["S49"] },
+        { "id": "fender", "label": "No para-lama", "anatomy": ["base no para-lama", "haste curta"], "dimensions": [], "eras": ["sixties", "eighties"], "bodyStyles": ["sedan", "wagon", "pickup"], "existsToday": null, "sources": ["S49"] },
+        { "id": "a-pillar", "label": "Na coluna A", "anatomy": ["base na coluna", "cabeca"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S49"] }
+      ]
+    },
+    {
+      "id": "mirrors",
+      "label": "Retrovisores",
+      "ownerLayer": "family",
+      "proposal": "P01",
+      "dimensions": [
+        { "name": "raio de curvatura do espelho convexo", "min": 889, "max": 1651, "unit": "mm", "source": ["S49"] },
+        { "name": "ajuste de angulo por adaptador", "value": "15 ou 25", "unit": "deg", "source": ["S80"], "notes": "fonte fraca (forum)" }
+      ],
+      "variants": [
+        { "id": "classic-box", "label": "Caixa classica", "anatomy": ["carcaca", "vidro", "haste curta", "base"], "dimensions": [ { "name": "largura x altura x profundidade", "value": "135 x 88 x 56", "unit": "mm", "source": ["code"] } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.mirrorStyle=classic", "sources": ["S49"] },
+        { "id": "aero-capsule", "label": "Capsula aerodinamica", "anatomy": ["carcaca em capsula", "vidro", "base", "pisca integrado (opcional)"], "dimensions": [ { "name": "largura x altura x profundidade", "value": "168 x 94 x 88", "unit": "mm", "source": ["code"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.mirrorStyle=aero", "sources": [], "notes": "Medidas da capsula de fabrica de fonte externa: lacuna." },
+        { "id": "fender-round", "label": "Redondo de para-lama", "anatomy": ["cabeca redonda", "haste", "base no para-lama"], "dimensions": [ { "name": "base", "value": "85 x 35", "unit": "mm", "source": ["S82"] }, { "name": "alcance", "value": 160, "unit": "mm", "source": ["S82"] }, { "name": "vidro", "value": "128 x 72", "unit": "mm", "source": ["S82"] } ], "eras": ["sixties", "eighties"], "bodyStyles": ["sedan", "wagon", "pickup"], "existsToday": null, "sources": ["S49", "S82"] },
+        { "id": "bullet", "label": "Bala", "anatomy": ["carcaca cilindrica", "vidro", "base", "cubo"], "dimensions": [ { "name": "vidro", "value": 89, "unit": "mm", "source": ["S69"] }, { "name": "base", "value": "3,75 x 1", "unit": "in", "source": ["S69"] }, { "name": "cubo", "value": 4.5, "unit": "in", "source": ["S69"] } ], "eras": ["sixties", "eighties", "nineties"], "bodyStyles": ["sedan", "pickup"], "existsToday": null, "sources": ["S69"] },
+        { "id": "swan-neck", "label": "Pescoco de cisne", "anatomy": ["cabeca", "braco curvo", "base"], "dimensions": [ { "name": "cabeca", "value": 102, "unit": "mm", "source": ["S69"] }, { "name": "braco", "value": 140, "unit": "mm", "source": ["S69"] } ], "eras": ["sixties", "eighties", "nineties"], "bodyStyles": ["sedan", "wagon", "pickup"], "existsToday": null, "sources": ["S69"] },
+        { "id": "racing-stalk", "label": "Haste de corrida", "anatomy": ["cabeca plana", "haste", "base"], "dimensions": [ { "name": "vidro", "value": "110 x 50", "unit": "mm", "source": ["S70"] }, { "name": "haste", "value": 60, "unit": "mm", "source": ["S70"] }, { "name": "versao em aluminio: vidro", "value": "115 x 45", "unit": "mm", "source": ["S70"] }, { "name": "versao em aluminio: haste", "value": 100, "unit": "mm", "source": ["S70"] } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S70"] },
+        { "id": "formula-pod", "label": "Vagem de formula", "anatomy": ["vagem estreita", "haste longa", "base"], "dimensions": [ { "name": "vidro", "value": "150 x 50", "unit": "mm", "source": ["S70"] }, { "name": "haste", "min": 95, "max": 210, "unit": "mm", "source": ["S70"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S70"] },
+        { "id": "truck-arm", "label": "Braco de caminhonete", "anatomy": ["cabeca retangular", "braco longo", "suporte duplo"], "dimensions": [ { "name": "alcance do braco", "min": 150, "max": 350, "unit": "mm", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["suv", "pickup"], "existsToday": null, "sources": [], "notes": "Sem fonte para medidas (lacuna em mundo-real.md)." }
+      ]
+    },
+    {
+      "id": "wheel-faces",
+      "label": "Desenho da face da roda",
+      "ownerLayer": "module",
+      "ownerModule": "wheels",
+      "proposal": "P07",
+      "dimensions": [
+        { "name": "diametro do aro", "min": 10, "max": 24, "unit": "in", "source": ["code"] },
+        { "name": "numero de raios nos estilos variaveis", "min": 6, "max": 12, "unit": "count", "source": ["code"] },
+        { "name": "largura do aro", "min": 6, "max": 12, "unit": "in", "hypothesis": true, "basis": ["S74"], "notes": "faixa em polegadas de largura J" },
+        { "name": "circulo de furacao comum", "value": "100, 112, 114,3", "unit": "mm", "source": ["S50"] }
+      ],
+      "variants": [
+        { "id": "steel-plain", "label": "Aco liso", "anatomy": ["disco de aco", "furos de ventilacao", "furos de parafuso"], "dimensions": [], "eras": ["sixties", "eighties", "nineties"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "wheels.rimStyle=steel-plain", "sources": ["S60"] },
+        { "id": "steel-hubcap", "label": "Aco com calota", "anatomy": ["disco de aco", "calota"], "dimensions": [], "eras": ["sixties", "eighties", "nineties"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "wheels.rimStyle=steel-hubcap", "sources": ["S60", "S83"] },
+        { "id": "five-spoke", "label": "Cinco raios", "anatomy": ["cubo", "cinco raios", "aro"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "wheels.rimStyle=five-spoke", "sources": [] },
+        { "id": "split-spoke", "label": "Raios divididos", "anatomy": ["cubo", "raios em forquilha", "aro"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "wheels.rimStyle=split-spoke", "sources": [] },
+        { "id": "deep-dish", "label": "Aro profundo", "anatomy": ["cubo", "raios curtos", "aro profundo", "labio degrau"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "wheels.rimStyle=deep-dish", "sources": ["S59"] },
+        { "id": "eight-spoke", "label": "Oito raios", "anatomy": ["cubo", "oito raios", "aro"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "wheels.rimStyle=eight-spoke", "sources": [] },
+        { "id": "multi-spoke", "label": "Muitos raios", "anatomy": ["cubo", "raios finos em numero alto", "aro"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "wheels.rimStyle=multi-spoke", "sources": [] },
+        { "id": "mesh", "label": "Malha", "anatomy": ["cubo", "malha cruzada", "aro"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "wheels.rimStyle=mesh", "sources": [] },
+        { "id": "aero-turbofan", "label": "Aerodinamica de laminas", "anatomy": ["cubo", "laminas curvas", "aro"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv"], "existsToday": "wheels.rimStyle=aero-turbofan", "sources": [] },
+        { "id": "wire-classic", "label": "Aramado classico", "anatomy": ["cubo", "raios de arame", "aro"], "dimensions": [], "eras": ["sixties"], "bodyStyles": ["sedan", "wagon"], "existsToday": "wheels.rimStyle=wire-classic", "sources": [] },
+        { "id": "three-spoke", "label": "Tres raios", "anatomy": ["cubo", "tres raios", "aro"], "dimensions": [ { "name": "numero de raios", "value": 3, "unit": "count", "hypothesis": true, "basis": ["S60"] } ], "eras": ["eighties", "nineties", "two-thousands"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S60"] },
+        { "id": "four-spoke", "label": "Quatro raios", "anatomy": ["cubo", "quatro raios", "aro"], "dimensions": [ { "name": "numero de raios", "value": 4, "unit": "count", "hypothesis": true, "basis": ["S60"] } ], "eras": ["sixties", "eighties", "nineties", "two-thousands"], "bodyStyles": ["hatch", "sedan", "suv", "pickup"], "existsToday": null, "sources": ["S60"] },
+        { "id": "y-spoke", "label": "Raios em Y", "anatomy": ["cubo", "raios bifurcados em Y", "aro"], "dimensions": [ { "name": "numero de raios", "min": 5, "max": 7, "unit": "count", "hypothesis": true } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv"], "existsToday": null, "sources": ["S60"] },
+        { "id": "star-spoke", "label": "Raios em estrela", "anatomy": ["cubo", "raios pontudos", "aro"], "dimensions": [ { "name": "numero de raios", "min": 5, "max": 10, "unit": "count", "hypothesis": true } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": ["S60"] },
+        { "id": "double-spoke", "label": "Raios duplos", "anatomy": ["cubo", "pares de raios", "aro"], "dimensions": [ { "name": "pares de raios", "min": 5, "max": 7, "unit": "count", "hypothesis": true } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv"], "existsToday": null, "sources": ["S60"] },
+        { "id": "five-double-spoke", "label": "Cinco pares de raios", "anatomy": ["cubo", "cinco pares de raios", "aro"], "dimensions": [ { "name": "pares de raios", "value": 5, "unit": "count", "hypothesis": true, "basis": ["S60"] } ], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv"], "existsToday": null, "sources": ["S60"] },
+        { "id": "split-double-spoke", "label": "Pares de raios divididos", "anatomy": ["cubo", "pares divididos", "aro"], "dimensions": [ { "name": "pares de raios", "min": 5, "max": 7, "unit": "count", "hypothesis": true } ], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv"], "existsToday": null, "sources": ["S60"] },
+        { "id": "directional-spoke", "label": "Raios direcionais", "anatomy": ["cubo", "raios inclinados em um sentido", "aro"], "dimensions": [ { "name": "numero de raios", "min": 5, "max": 10, "unit": "count", "hypothesis": true }, { "name": "versao esquerda e direita", "value": 2, "unit": "count", "hypothesis": true } ], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S60"], "notes": "Exige roda esquerda e direita diferentes." },
+        { "id": "cross-spoke", "label": "Raios cruzados", "anatomy": ["cubo", "raios cruzados em X", "aro"], "dimensions": [ { "name": "numero de raios", "min": 5, "max": 10, "unit": "count", "hypothesis": true } ], "eras": ["eighties", "nineties", "two-thousands"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S60"] },
+        { "id": "slotted-spoke", "label": "Raios com fendas", "anatomy": ["cubo", "raios com fendas", "aro"], "dimensions": [ { "name": "numero de raios", "min": 5, "max": 10, "unit": "count", "hypothesis": true } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "suv"], "existsToday": null, "sources": ["S60"] },
+        { "id": "coarse-mesh", "label": "Malha grossa", "anatomy": ["cubo", "malha larga", "aro"], "dimensions": [ { "name": "celulas da malha", "min": 12, "max": 40, "unit": "count", "hypothesis": true } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S60"] },
+        { "id": "ring-lattice", "label": "Aneis e trelica", "anatomy": ["cubo", "aneis concentricos", "trelica radial", "aro"], "dimensions": [ { "name": "aneis", "min": 2, "max": 3, "unit": "count", "hypothesis": true } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S60"] },
+        { "id": "rally-steel", "label": "Aco de rali", "anatomy": ["disco de aco furado", "aro estreito", "porcas expostas"], "dimensions": [ { "name": "furos de alivio", "min": 6, "max": 12, "unit": "count", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S60"] },
+        { "id": "full-wheel-cover", "label": "Tampao integral", "anatomy": ["disco", "tampao que cobre a roda inteira"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S60", "S83"] },
+        { "id": "aero-disc", "label": "Disco aerodinamico", "anatomy": ["disco fechado", "borda de aro"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S60"] },
+        { "id": "solid-disc", "label": "Disco solido", "anatomy": ["disco fechado liso", "furos de parafuso"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S60"] }
+      ]
+    },
+    {
+      "id": "wheel-construction",
+      "label": "Construcao da roda",
+      "ownerLayer": "module",
+      "ownerModule": "wheels",
+      "proposal": "P07",
+      "dimensions": [],
+      "variants": [
+        { "id": "monoblock", "label": "Peca unica", "anatomy": ["corpo inteiro"], "dimensions": [ { "name": "partes", "value": 1, "unit": "count", "source": ["S59"] } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S59", "S60"], "notes": "Todas as rodas de hoje equivalem a peca unica." },
+        { "id": "two-piece", "label": "Duas pecas", "anatomy": ["centro", "aro", "parafusos ou solda"], "dimensions": [ { "name": "partes", "value": 2, "unit": "count", "source": ["S59"] } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "suv", "pickup"], "existsToday": null, "sources": ["S59", "S60"] },
+        { "id": "three-piece", "label": "Tres pecas", "anatomy": ["centro", "aro interno", "aro externo", "parafusos ou rebites"], "dimensions": [ { "name": "partes", "value": 3, "unit": "count", "source": ["S59"] } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "suv", "pickup"], "existsToday": null, "sources": ["S59", "S60"] }
+      ]
+    },
+    {
+      "id": "wheel-face-profiles",
+      "label": "Perfil da face da roda",
+      "ownerLayer": "module",
+      "ownerModule": "wheels",
+      "proposal": "P07",
+      "dimensions": [
+        { "name": "referencia de aro", "value": 18, "unit": "in", "source": ["S74"] }
+      ],
+      "variants": [
+        { "id": "flat", "label": "Plana", "anatomy": ["face plana"], "dimensions": [ { "name": "largura J no aro de 18 pol.", "min": 8, "max": 8.5, "unit": "in", "source": ["S74"] } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S74"] },
+        { "id": "concave", "label": "Concava", "anatomy": ["face rebaixada", "labio externo"], "dimensions": [ { "name": "largura J no aro de 18 pol.", "min": 9, "max": 9.5, "unit": "in", "source": ["S74"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S74"] },
+        { "id": "deep-concave", "label": "Muito concava", "anatomy": ["face muito rebaixada", "labio externo profundo"], "dimensions": [ { "name": "largura J no aro de 18 pol.", "min": 10, "max": 11, "unit": "in", "source": ["S74"] } ], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "suv", "pickup"], "existsToday": null, "sources": ["S74"] }
+      ]
+    },
+    {
+      "id": "tire-treads",
+      "label": "Bandas de rodagem dos pneus",
+      "ownerLayer": "module",
+      "ownerModule": "wheels",
+      "proposal": "P08",
+      "dimensions": [
+        { "name": "altura do flanco", "value": "largura x perfil / 100", "unit": "mm", "source": ["S63"], "notes": "exemplo: 225/45 = 101,25 mm" },
+        { "name": "diametro externo", "value": "aro + 2 x flanco", "unit": "in", "source": ["S61"], "notes": "exemplo: 325/50R15 = 27,8 pol." }
+      ],
+      "variants": [
+        { "id": "street", "label": "Rua", "anatomy": ["banda com sulcos longitudinais", "ombro", "flanco"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "wheels.treadPattern=street", "sources": [] },
+        { "id": "semi-slick", "label": "Semi-slick", "anatomy": ["banda com poucos sulcos", "ombro largo"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": "wheels.treadPattern=semi-slick", "sources": [] },
+        { "id": "all-terrain", "label": "Todo-terreno", "anatomy": ["blocos medios", "ombro com garras", "flanco alto"], "dimensions": [ { "name": "perfil", "min": 65, "max": 75, "unit": "pct", "source": ["S62"] }, { "name": "vazio da banda", "min": 15, "max": 25, "unit": "pct", "source": ["S62"] }, { "name": "faixa de medidas", "value": "255/75R17 a 33x12,5R18", "unit": "mm", "source": ["S62"] } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["suv", "pickup", "wagon"], "existsToday": "wheels.treadPattern=all-terrain", "sources": ["S62"] },
+        { "id": "slick", "label": "Slick", "anatomy": ["banda lisa", "ombro"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": "wheels.treadPattern=slick", "sources": [] },
+        { "id": "drag-radial", "label": "Arrancada radial", "anatomy": ["banda larga quase lisa", "ombro reforcado", "flanco curto"], "dimensions": [ { "name": "perfil", "min": 40, "max": 60, "unit": "pct", "source": ["S61"] } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "pickup"], "existsToday": null, "sources": ["S61"] },
+        { "id": "mud-terrain", "label": "Lama", "anatomy": ["blocos grandes", "ombro com garras", "flanco alto"], "dimensions": [ { "name": "vazio da banda", "min": 35, "max": 45, "unit": "pct", "source": ["S62"] }, { "name": "faixa de medidas", "value": "31x10,5R15 a 37x13,5R20", "unit": "mm", "source": ["S62"] } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["suv", "pickup"], "existsToday": null, "sources": ["S62"] }
+      ]
+    },
+    {
+      "id": "tire-sidewalls",
+      "label": "Marcacao do flanco do pneu",
+      "ownerLayer": "module",
+      "ownerModule": "wheels",
+      "proposal": "P08",
+      "dimensions": [],
+      "variants": [
+        { "id": "plain", "label": "Liso", "anatomy": ["flanco preto"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "wheels.whitewall=false", "sources": ["S63"] },
+        { "id": "white-stripe", "label": "Faixa branca", "anatomy": ["faixa branca no flanco"], "dimensions": [], "eras": ["sixties", "eighties"], "bodyStyles": ["sedan", "wagon", "pickup"], "existsToday": "wheels.whitewall=true", "sources": ["S64"], "notes": "O whitewall atual migra para este valor (P08)." },
+        { "id": "raised-white-letters", "label": "Letras brancas em relevo", "anatomy": ["texto branco em relevo no flanco"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "suv", "pickup"], "existsToday": null, "sources": ["S63"], "notes": "Marcas brancas sao so estetica (S63)." }
+      ]
+    },
+    {
+      "id": "tire-fitments",
+      "label": "Encaixe do pneu no aro",
+      "ownerLayer": "module",
+      "ownerModule": "wheels",
+      "proposal": "P08",
+      "dimensions": [],
+      "variants": [
+        { "id": "normal", "label": "Normal", "anatomy": ["pneu na largura recomendada do aro"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S74"] },
+        { "id": "stretched", "label": "Esticado", "anatomy": ["pneu mais estreito que o aro", "flanco inclinado"], "dimensions": [ { "name": "diferenca entre largura do aro e do pneu", "min": 25.4, "max": 50.8, "unit": "mm", "source": ["S74"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S74"] }
+      ]
+    },
+    {
+      "id": "exhaust-layouts",
+      "label": "Disposicao do escapamento",
+      "ownerLayer": "module",
+      "ownerModule": "powertrain",
+      "proposal": "P09",
+      "dimensions": [
+        { "name": "saida para entrada de 1,75 a 2 pol.", "min": 2.5, "max": 3, "unit": "in", "source": ["S54"] },
+        { "name": "saida para entrada de 2,25 a 2,5 pol.", "min": 3, "max": 4, "unit": "in", "source": ["S54"] },
+        { "name": "saida para entrada de 4 a 5 pol.", "min": 5, "max": 7, "unit": "in", "source": ["S54"], "notes": "7 pol. ou mais" }
+      ],
+      "variants": [
+        { "id": "single", "label": "Simples", "anatomy": ["tubo", "ponteira"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "powertrain.exhaustLayout=single", "sources": ["S54"] },
+        { "id": "dual-side", "label": "Duplo lateral", "anatomy": ["dois tubos", "duas ponteiras laterais"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["sedan", "wagon", "suv", "pickup"], "existsToday": "powertrain.exhaustLayout=dual-side", "sources": ["S54"] },
+        { "id": "center-twin", "label": "Duplo central", "anatomy": ["dois tubos", "duas ponteiras centrais"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": "powertrain.exhaustLayout=center-twin", "sources": ["S54"] },
+        { "id": "quad-sport", "label": "Quadruplo esportivo", "anatomy": ["quatro ponteiras", "dois tubos"], "dimensions": [ { "name": "diametro maximo por ponteira (rua)", "max": 4, "unit": "in", "hypothesis": true, "basis": ["S54"] } ], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": "powertrain.exhaustLayout=quad-sport", "sources": ["S54"] },
+        { "id": "jdm-angled", "label": "Angulado de saida lateral", "anatomy": ["ponteira cortada em angulo", "saida lateral"], "dimensions": [ { "name": "angulo de saida lateral", "value": 45, "unit": "deg", "source": ["S78"], "notes": "fonte fraca, reaproveitada de customizacao-externa/README.md" } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": "powertrain.exhaustLayout=jdm-angled", "sources": [] }
+      ]
+    },
+    {
+      "id": "exhaust-tip-shapes",
+      "label": "Formato da ponteira de escapamento",
+      "ownerLayer": "module",
+      "ownerModule": "powertrain",
+      "proposal": "P09",
+      "dimensions": [
+        { "name": "diametro da ponteira", "min": 1, "max": 6, "unit": "in", "hypothesis": true, "basis": ["S54"], "notes": "hoje exhaustTipDiameterMm em milimetros" }
+      ],
+      "variants": [
+        { "id": "round", "label": "Redonda reta", "anatomy": ["tubo cilindrico", "corte reto"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "powertrain.exhaustTipDiameterMm", "sources": ["S54"] },
+        { "id": "slant-cut", "label": "Corte diagonal", "anatomy": ["tubo cilindrico", "corte inclinado"], "dimensions": [ { "name": "angulo do corte", "min": 15, "max": 30, "unit": "deg", "source": ["S54"] } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S54"] },
+        { "id": "rolled-edge", "label": "Borda enrolada", "anatomy": ["tubo cilindrico", "borda dobrada para dentro"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S54"] },
+        { "id": "double-wall", "label": "Parede dupla", "anatomy": ["tubo externo", "tubo interno"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S54"] },
+        { "id": "oval", "label": "Oval", "anatomy": ["tubo de secao oval"], "dimensions": [ { "name": "relacao entre eixos", "min": 1.5, "max": 2.5, "unit": "count", "hypothesis": true } ], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": ["S54"] },
+        { "id": "rectangular", "label": "Retangular", "anatomy": ["tubo de secao retangular"], "dimensions": [ { "name": "relacao entre lados", "min": 1.5, "max": 3, "unit": "count", "hypothesis": true } ], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon"], "existsToday": null, "sources": ["S54"] }
+      ]
+    },
+    {
+      "id": "exhaust-tip-finishes",
+      "label": "Acabamento da ponteira",
+      "ownerLayer": "module",
+      "ownerModule": "powertrain",
+      "proposal": "P09",
+      "dimensions": [],
+      "variants": [
+        { "id": "polished", "label": "Polido", "anatomy": ["superficie espelhada"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S54"] },
+        { "id": "burnt", "label": "Queimado", "anatomy": ["superficie azulada e dourada pelo calor"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S54"] }
+      ]
+    },
+    {
+      "id": "doors",
+      "label": "Tipos de porta",
+      "ownerLayer": "family",
+      "proposal": "P11",
+      "dimensions": [],
+      "variants": [
+        { "id": "conventional", "label": "Convencional", "anatomy": ["painel", "dobradica dianteira", "macaneta", "vidro"], "dimensions": [ { "name": "angulo de abertura", "min": 60, "max": 70, "unit": "deg", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "car.doorCount", "sources": ["S47"], "notes": "Hoje so existe a porta convencional, sem parametro de tipo." },
+        { "id": "suicide", "label": "Suicida (abre para tras)", "anatomy": ["painel", "dobradica traseira", "macaneta", "vidro"], "dimensions": [ { "name": "angulo de abertura", "min": 60, "max": 90, "unit": "deg", "hypothesis": true } ], "eras": ["sixties", "eighties"], "bodyStyles": ["sedan", "wagon", "pickup"], "existsToday": null, "sources": ["S47"] },
+        { "id": "gull-wing", "label": "Asa de gaivota", "anatomy": ["painel que inclui parte do teto", "dobradica no teto", "vidro"], "dimensions": [ { "name": "angulo de abertura", "min": 60, "max": 90, "unit": "deg", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S47", "S48"] },
+        { "id": "scissor", "label": "Tesoura", "anatomy": ["painel", "dobradica fixa na frente", "eixo horizontal", "vidro"], "dimensions": [ { "name": "angulo de abertura", "min": 90, "max": 130, "unit": "deg", "source": ["S48"], "notes": "fonte fraca" } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S47", "S48"] },
+        { "id": "butterfly", "label": "Borboleta", "anatomy": ["painel", "dobradica diagonal na coluna A", "vidro"], "dimensions": [ { "name": "angulo de abertura", "min": 70, "max": 85, "unit": "deg", "source": ["S48"], "notes": "fonte fraca" } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S47", "S48"] },
+        { "id": "dihedral", "label": "Diedro", "anatomy": ["painel", "dobradica inclinada", "vidro"], "dimensions": [ { "name": "angulo de abertura", "min": 60, "max": 90, "unit": "deg", "hypothesis": true } ], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S47"] },
+        { "id": "sliding", "label": "Deslizante", "anatomy": ["painel", "trilho superior", "trilho inferior", "vidro"], "dimensions": [ { "name": "curso do trilho", "min": 600, "max": 1100, "unit": "mm", "hypothesis": true } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["wagon", "suv", "pickup"], "existsToday": null, "sources": ["S47"] },
+        { "id": "canopy", "label": "Capota basculante", "anatomy": ["teto e para-brisa solidarios", "dobradica traseira ou frontal"], "dimensions": [ { "name": "angulo de abertura", "min": 30, "max": 60, "unit": "deg", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S47"] },
+        { "id": "falcon-wing", "label": "Asa de falcao (extra)", "anatomy": ["painel articulado em dois pontos", "dobradica no teto", "vidro"], "dimensions": [ { "name": "angulo de abertura", "min": 60, "max": 90, "unit": "deg", "hypothesis": true } ], "eras": ["modern"], "bodyStyles": ["suv"], "existsToday": null, "sources": ["S47"], "notes": "Extra, fora das 8 metas." },
+        { "id": "swan", "label": "Cisne (extra)", "anatomy": ["painel", "dobradica angulada na coluna", "eixo inclinado"], "dimensions": [ { "name": "angulo de abertura", "min": 60, "max": 90, "unit": "deg", "hypothesis": true } ], "eras": ["modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S47"], "notes": "Extra, fora das 8 metas." }
+      ]
+    },
+    {
+      "id": "seats",
+      "label": "Bancos dianteiros",
+      "ownerLayer": "module",
+      "ownerModule": "seating",
+      "proposal": "P10",
+      "dimensions": [
+        { "name": "largura da cinta do ombro (S76)", "value": 50, "unit": "mm", "source": ["S76"], "notes": "tolerancia de 5 mm" },
+        { "name": "largura da cinta de colo (S76)", "value": 75, "unit": "mm", "source": ["S76"], "notes": "tolerancia de 5 mm" },
+        { "name": "H-point em sedan", "min": 500, "max": 580, "unit": "mm", "source": ["S78"] },
+        { "name": "H-point em SUV", "min": 650, "max": 780, "unit": "mm", "source": ["S78"] },
+        { "name": "H-point em picape", "min": 850, "max": 1050, "unit": "mm", "source": ["S78"] }
+      ],
+      "variants": [
+        { "id": "bench", "label": "Banco corrido", "anatomy": ["assento largo", "encosto continuo", "apoio de cabeca opcional"], "dimensions": [], "eras": ["sixties", "eighties"], "bodyStyles": ["sedan", "wagon", "pickup"], "existsToday": "seating.frontStyle=bench", "sources": ["S58"] },
+        { "id": "bucket", "label": "Concha", "anatomy": ["assento", "encosto", "apoio de cabeca", "laterais"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": "seating.frontStyle=bucket", "sources": ["S58"] },
+        { "id": "sport", "label": "Esportivo", "anatomy": ["assento com abas", "encosto com abas", "apoio de cabeca integrado"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv"], "existsToday": "seating.frontStyle=sport", "sources": ["S58"] },
+        { "id": "fixed-racing-shell", "label": "Concha de corrida fixa", "anatomy": ["casco rigido", "encosto fixo", "abas altas"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S58", "S76"] },
+        { "id": "high-back-harness", "label": "Concha alta com furos de cinto", "anatomy": ["casco alto", "furos para cinto de 4 ou 6 pontos", "apoio de cabeca"], "dimensions": [ { "name": "angulo da cinta de ombro", "min": 10, "max": 25, "unit": "deg", "source": ["S76"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S58", "S76"] },
+        { "id": "suspension", "label": "Banco de suspensao", "anatomy": ["assento sobre molas", "encosto", "base de suspensao"], "dimensions": [ { "name": "curso da suspensao", "min": 40, "max": 100, "unit": "mm", "hypothesis": true } ], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["suv", "pickup"], "existsToday": null, "sources": ["S58"] }
+      ]
+    },
+    {
+      "id": "steering-wheels",
+      "label": "Volantes",
+      "ownerLayer": "module",
+      "ownerModule": "cockpit",
+      "proposal": "P10",
+      "dimensions": [
+        { "name": "diametro em 1956", "value": 508, "unit": "mm", "source": ["S77"] },
+        { "name": "diametro nos EUA nos anos 60", "value": 432, "unit": "mm", "source": ["S77"] },
+        { "name": "diametro entre 1971 e 1977", "value": 419, "unit": "mm", "source": ["S77"] },
+        { "name": "diametro entre 1978 e 1979", "min": 381, "max": 406, "unit": "mm", "source": ["S77"] },
+        { "name": "diametro moderno", "min": 350, "max": 395, "unit": "mm", "source": ["S77"] },
+        { "name": "diametro de esportivo compacto", "min": 340, "max": 350, "unit": "mm", "source": ["S77"] },
+        { "name": "diametro de alta performance", "min": 292, "max": 330, "unit": "mm", "source": ["S77"] },
+        { "name": "diametro de formula nos anos 50 e 60", "min": 350, "max": 400, "unit": "mm", "source": ["S77"] },
+        { "name": "diametro de formula nos anos 70 e 80", "min": 300, "max": 320, "unit": "mm", "source": ["S77"] },
+        { "name": "diametro de formula nos anos 90", "min": 280, "max": 300, "unit": "mm", "source": ["S77"] }
+      ],
+      "variants": [
+        { "id": "three-spoke", "label": "Tres raios", "anatomy": ["aro", "tres raios", "cubo central"], "dimensions": [ { "name": "diametro", "min": 350, "max": 395, "unit": "mm", "hypothesis": true, "basis": ["S77"] } ], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S77"] },
+        { "id": "four-spoke", "label": "Quatro raios", "anatomy": ["aro", "quatro raios", "cubo central"], "dimensions": [ { "name": "diametro", "min": 381, "max": 432, "unit": "mm", "hypothesis": true, "basis": ["S77"] } ], "eras": ["sixties", "eighties"], "bodyStyles": ["sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S77"] },
+        { "id": "thin-wood-rim", "label": "Aro fino de madeira", "anatomy": ["aro fino de madeira", "raios finos de metal", "cubo central"], "dimensions": [ { "name": "diametro", "min": 400, "max": 500, "unit": "mm", "source": ["S77", "S78"] } ], "eras": ["sixties"], "bodyStyles": ["sedan", "wagon", "pickup"], "existsToday": null, "sources": ["S77", "S78"] },
+        { "id": "flat-bottom", "label": "Fundo chato", "anatomy": ["aro com base achatada", "raios", "cubo central"], "dimensions": [ { "name": "diametro", "min": 340, "max": 350, "unit": "mm", "hypothesis": true, "basis": ["S77"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S77"] },
+        { "id": "competition", "label": "Competicao com botoes", "anatomy": ["aro pequeno", "botoes", "pegadas laterais"], "dimensions": [ { "name": "diametro", "min": 292, "max": 330, "unit": "mm", "source": ["S77"] } ], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S77"] },
+        { "id": "yoke", "label": "Meia-lua (yoke)", "anatomy": ["aro aberto em cima e embaixo", "pegadas laterais", "painel central"], "dimensions": [ { "name": "largura", "min": 300, "max": 380, "unit": "mm", "hypothesis": true } ], "eras": ["modern"], "bodyStyles": ["hatch", "sedan", "suv"], "existsToday": null, "sources": ["S77"] }
+      ]
+    },
+    {
+      "id": "dashboards",
+      "label": "Paineis de instrumentos",
+      "ownerLayer": "module",
+      "ownerModule": "cockpit",
+      "proposal": "P10",
+      "dimensions": [],
+      "variants": [
+        { "id": "flat-wood-chrome", "label": "Plano com madeira e cromo", "anatomy": ["painel plano", "moldura cromada", "mostradores redondos", "friso de madeira"], "dimensions": [], "eras": ["sixties"], "bodyStyles": ["sedan", "wagon", "pickup"], "existsToday": null, "sources": ["S55"], "notes": "Hoje ha um desenho automatico por era, sem parametro escolhivel." },
+        { "id": "padded", "label": "Acolchoado", "anatomy": ["painel de espuma", "aba sobre os mostradores", "saidas de ar"], "dimensions": [], "eras": ["eighties", "nineties"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S55"] },
+        { "id": "analog-gauges", "label": "Mostradores analogicos", "anatomy": ["conjunto de mostradores", "velocimetro", "conta-giros"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S55"] },
+        { "id": "digital-1980s", "label": "Digital dos anos 80", "anatomy": ["visor segmentado", "barras luminosas", "botoes"], "dimensions": [], "eras": ["eighties"], "bodyStyles": ["hatch", "sedan"], "existsToday": null, "sources": ["S55"] },
+        { "id": "lcd-tft", "label": "Tela LCD/TFT", "anatomy": ["tela do painel", "tela central", "saidas de ar"], "dimensions": [], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S55"] },
+        { "id": "virtual-cockpit", "label": "Cockpit virtual", "anatomy": ["tela larga unica", "moldura", "controles na tela"], "dimensions": [], "eras": ["modern"], "bodyStyles": ["hatch", "sedan", "suv"], "existsToday": null, "sources": ["S55"] }
+      ]
+    },
+    {
+      "id": "shifters",
+      "label": "Cambios",
+      "ownerLayer": "module",
+      "ownerModule": "cockpit",
+      "proposal": "P10",
+      "dimensions": [],
+      "variants": [
+        { "id": "floor-lever", "label": "Alavanca de piso", "anatomy": ["alavanca", "bola", "coifa", "grade de marchas"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S56"], "notes": "Dimensoes sem fonte (lacuna)." },
+        { "id": "column", "label": "Na coluna de direcao", "anatomy": ["alavanca na coluna", "ponta"], "dimensions": [], "eras": ["sixties", "eighties"], "bodyStyles": ["sedan", "wagon", "pickup"], "existsToday": null, "sources": ["S56"] },
+        { "id": "dash-mounted", "label": "No painel", "anatomy": ["alavanca curta", "base no painel"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S56"] },
+        { "id": "rotary-selector", "label": "Seletor rotativo", "anatomy": ["botao giratorio", "anel de modos"], "dimensions": [], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv"], "existsToday": null, "sources": ["S56"] },
+        { "id": "push-buttons", "label": "Botoes", "anatomy": ["botoes P, R, N, D"], "dimensions": [], "eras": ["sixties", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv"], "existsToday": null, "sources": ["S56"] },
+        { "id": "paddle-shifters", "label": "Aletas no volante", "anatomy": ["aleta esquerda", "aleta direita"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv"], "existsToday": null, "sources": ["S56"] }
+      ]
+    },
+    {
+      "id": "consoles",
+      "label": "Consoles centrais",
+      "ownerLayer": "module",
+      "ownerModule": "cockpit",
+      "proposal": "P10",
+      "dimensions": [],
+      "variants": [
+        { "id": "full-tunnel", "label": "Tunel completo", "anatomy": ["tunel entre bancos", "porta-objetos", "apoio de braco"], "dimensions": [], "eras": ["eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S57"], "notes": "Dimensoes sem fonte (lacuna); 3 variantes sao hipotese." },
+        { "id": "minimal", "label": "Minimo", "anatomy": ["moldura baixa", "alojamento do cambio"], "dimensions": [], "eras": ["sixties", "eighties", "nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "pickup"], "existsToday": null, "sources": ["S57"] },
+        { "id": "center-armrest", "label": "Apoio de braco central", "anatomy": ["apoio de braco articulado", "compartimento"], "dimensions": [], "eras": ["nineties", "two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S57"] }
+      ]
+    },
+    {
+      "id": "roof-accessories",
+      "label": "Acessorios de teto (opcional)",
+      "ownerLayer": "family",
+      "proposal": "none",
+      "dimensions": [],
+      "variants": [
+        { "id": "shark-fin-antenna", "label": "Antena barbatana", "anatomy": ["carcaca baixa em forma de barbatana", "base"], "dimensions": [ { "name": "altura", "min": 60, "max": 82, "unit": "mm", "source": ["S75"], "notes": "fonte fraca (loja)" } ], "eras": ["two-thousands", "modern"], "bodyStyles": ["hatch", "sedan", "wagon", "suv", "pickup"], "existsToday": null, "sources": ["S75"] }
+      ]
+    }
+  ]
+}
