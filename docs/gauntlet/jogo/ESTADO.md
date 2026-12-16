@@ -1,17 +1,18 @@
 # Estado do gauntlet do jogo
 Atualizado: 16/12/2026 · Modelo: Opus 5.5 (orquestrador) · Commit: `2f4bde4` (linha de base do jogo) + docs deste trilho
 
-- **Onda atual:** J00 — infraestrutura · Iteração: 1 · Estado: em andamento (implementador despachado). A J01 (pesquisa) está em fila e roda em paralelo quando houver vaga de subagente.
+- **Onda atual:** J00 — infraestrutura · Iteração: 1 · Estado: em andamento (implementador despachado). A J01 (pesquisa) roda em paralelo.
 - **Última nota:** nenhuma; ainda não houve veredito.
 - **Próxima ação concreta:**
   1. Receber o `RELATORIO-1.md` da J00 em `ondas/J00-infraestrutura/`.
   2. Conferir a lista de arquivos tocados e fazer o commit local `gauntlet-jogo(J00.1): …` só com eles.
   3. Despachar um juiz Opus 5.5 high **novo** para o VEREDITO-1 da J00, que inclui a auditoria de linha de base dos 12 critérios.
   4. Transformar os defeitos graves da auditoria em itens do BACKLOG.
-  5. Despachar o pesquisador da J01 assim que houver vaga.
+  5. Quando a J01 entregar o dossiê, despachar o juiz da J01.
 - **Ondas fechadas:** nenhuma. **Estacionadas:** nenhuma.
 - **Bloqueios abertos:** B-01 (perfil de hardware), B-02 (confirmador), B-03 (concorrência com outras threads). Todos seguindo com o padrão. Ver [BLOQUEIOS](BLOQUEIOS.md).
-- **Implementador:** `opencode` · `opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214), variante `high` (B-04 resolvido).
+- **Implementador:** DeepSeek V4.1 Flash 1214, variante `high`, pela rota `opencode` · `qwen-token-plan/deepseek-v4.1-flash-1214`. A rota `opencode-go/deepseek-v4.1-flash` atingiu o limite mensal em 16/12 (B-04).
+- **Em execução:** implementador J00.1 e pesquisador J01 (Sonnet 5.5 xhigh). São os 2 subagentes permitidos.
 
 ## Desempenho do perfil mínimo
 

@@ -23,6 +23,7 @@ Perguntas ao mantenedor que pausam **só** o trabalho que depende delas. O ciclo
 ### B-04 Identificador do DeepSeek V4.1 Flash 1214 — resolvido em 16/12/2026
 - `orchestrator_capabilities` (busca "deepseek") lista o provedor `opencode` com `opencode-go/deepseek-v4.1-flash`, rótulo "DeepSeek V4.1 Flash 1214" (favorito, variantes `low|high|max`). Também existe `qwen-token-plan/deepseek-v4.1-flash-1214` com o mesmo rótulo.
 - **Decisão:** implementador em `opencode-go/deepseek-v4.1-flash`, variante `high`. A rota `qwen-token-plan` é o mesmo modelo e serve de reserva.
+- **16/12/2026, J00.1:** a rota `opencode-go` falhou com "OpenCode Go monthly usage limit reached". O implementador foi redespachado pela rota `qwen-token-plan/deepseek-v4.1-flash-1214` (variante `high`), que é o mesmo modelo. A rota `opencode-go` volta quando o limite renovar ou o mantenedor ligar o Extra Usage.
 
 ## Validações humanas pendentes
 
