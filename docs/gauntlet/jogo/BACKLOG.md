@@ -11,7 +11,7 @@ Razão da ordem: medir antes de otimizar, refatorar antes de espalhar, e o perfi
 | J02 | decomposicao-app | aberta | `game-application.cpp` (2151 linhas) vira módulos coesos, sem mudar comportamento: capturas e benchmark idênticos. Inclui os demais arquivos fora do `sim` acima de 350 linhas (ver nota 1) | J00 | P8 |
 | J03 | opengl-janela | aberta | Spike → solução do `BadMatch` do GLX sob XWayland; matriz Vulkan × OpenGL | J00 | P1 |
 | J04 | orcamento-carro | aberta | Atlas de texturas, fusão por material, LODs pelo contrato (ADR + bump se preciso), clearcoat por preset | J01, J02 | P1, P2 |
-| J05 | escalabilidade | aberta | Presets baixo, médio e alto; resolução dinâmica; sombras (cascatas, tamanho, atualização por célula); pacing | J01, J03 | P1, P2 |
+| J05 | escalabilidade | aberta | Presets baixo, médio e alto (o PLANO da J05 define o médio, que o README do trilho não traz; lacuna apontada pela J01); resolução dinâmica; sombras (cascatas, tamanho, atualização por célula); pacing | J01, J03 | P1, P2 |
 | J06 | grafico-mundo | aberta | Céu e IBL (resolver o ruído do KTX), pista PBR assada, cenário, pós-processamento barato, color grading | J05 | P2 |
 | J07 | grafico-carro | aberta | Pintura, vidro, cromo, pneus, sombra de contato, reflexos, por preset | J04, J05 | P2 |
 | J08 | fisica-dirigibilidade | aberta | Lacunas P1/P2 do backlog de física; todos os carros × estilos; aceites numéricos novos na handling-spec. Inclui dividir os arquivos do `sim` acima de 350 linhas (nota 1) | J00 | P3 |
