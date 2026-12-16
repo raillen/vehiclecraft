@@ -10,7 +10,7 @@ Atualizado: 16/12/2026 · Modelo: Opus 5.5 (orquestrador) · Commit: `5845416` (
 - **Escopo da física (P9, 16/12/2026):** por ordem do mantenedor, J08–J10 mexem só no sim-cade, em todos os carros. O arcade fica congelado como não-regressão até a onda J11, que só começa com J00–J10 fechadas. Todo despacho de implementador repete essa regra.
 - **Ondas fechadas:** nenhuma. **Estacionadas:** nenhuma.
 - **Bloqueios abertos:** B-01 (perfil de hardware), B-02 (confirmador), B-03 (concorrência com outras threads), B-05 (limite de uso trava os juízes; o reset das 15h destravou, mas pode voltar). Todos seguindo com o padrão. Ver [BLOQUEIOS](BLOQUEIOS.md).
-- **Implementador:** DeepSeek V4.1 Flash 1214, variante `high`, pela rota `opencode` · `qwen-token-plan/deepseek-v4.1-flash-1214`. A rota `opencode-go/deepseek-v4.1-flash` atingiu o limite mensal em 16/12 (B-04).
+- **Implementador:** DeepSeek V4.1 Flash 1214, variante `high`, pela rota `opencode/deepseek-v4.1-flash-free`. As rotas `opencode-go` (limite mensal) e `qwen-token-plan` (cota mensal até 29/12) esgotaram em 16/12 (B-04). A J00.2 roda num worktree isolado por causa do trabalho não commitado de outra frente nos mesmos arquivos (B-03).
 - **Em execução:** implementador J00.2 (DeepSeek V4.1 Flash 1214) e juiz J01.3 (Opus 5.5 high). Limite de 2 ocupado.
 - **Orçamento proposto pela J01.2 (nota 7,6; contas conferidas pelo juiz):** preset baixo com GPU ≤ 14,0 ms na placa-alvo, **≤ 1,5 ms na RTX 3060** (14,0 ÷ 9,2, pior caso; 1,5–1,9 ms só sob o Time Spy), CPU ≤ 8,5 ms, ≤ 600 draws, ≤ 324 mil triângulos, ≤ 512 MB, 1 cascata de sombra a 1024, FXAA, ≤ 8 materiais. Nenhum carro atual cabe nele. Ver `docs/research/jogo/ORCAMENTO.md`.
 
