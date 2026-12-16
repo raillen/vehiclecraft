@@ -23,3 +23,4 @@ Texto original do mantenedor, copiado da seção 13 do prompt do gauntlet do jog
 | P6 | Continuar até a nota 10 (confirmada) | [README › O ciclo](README.md#o-ciclo) |
 | P7 | Todo modelo e estilo implementado segue a mesma rigidez | [README › Definição de pronto](README.md#definição-de-pronto) |
 | P8 | engineering-standards, clean-code e lang-cpp em toda implementação | Critério 10; portões |
+| P9 | (16/12/2026) "Iremos por agora mexer só na física de sim-cade; arcade vamos deixar para o futuro, quando tudo já estiver pronto." | Critérios 7 e 8 só no sim-cade; arcade congelado como não-regressão; onda J11 no [BACKLOG](BACKLOG.md) |

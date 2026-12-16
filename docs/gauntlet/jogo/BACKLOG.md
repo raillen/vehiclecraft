@@ -14,9 +14,10 @@ Razão da ordem: medir antes de otimizar, refatorar antes de espalhar, e o perfi
 | J05 | escalabilidade | aberta | Presets baixo, médio e alto (o PLANO da J05 define o médio, que o README do trilho não traz; lacuna apontada pela J01); resolução dinâmica; sombras (cascatas, tamanho, atualização por célula); pacing | J01, J03 | P1, P2 |
 | J06 | grafico-mundo | aberta | Céu e IBL (resolver o ruído do KTX), pista PBR assada, cenário, pós-processamento barato, color grading | J05 | P2 |
 | J07 | grafico-carro | aberta | Pintura, vidro, cromo, pneus, sombra de contato, reflexos, por preset | J04, J05 | P2 |
-| J08 | fisica-dirigibilidade | aberta | Lacunas P1/P2 do backlog de física; todos os carros × estilos; aceites numéricos novos na handling-spec. Inclui dividir os arquivos do `sim` acima de 350 linhas (nota 1) | J00 | P3 |
-| J09 | fisica-robustez | aberta | Colisão com muros (hoje 3 círculos), voo e pouso, superfícies, casos limite; custo do passo do sim medido | J08 | P3 |
+| J08 | fisica-dirigibilidade | aberta | Lacunas P1/P2 do backlog de física; **só sim-cade** (P9), em todos os carros; aceites numéricos novos na handling-spec. Inclui dividir os arquivos do `sim` acima de 350 linhas (nota 1) | J00 | P3 |
+| J09 | fisica-robustez | aberta | Só sim-cade (P9). Colisão com muros (hoje 3 círculos), voo e pouso, superfícies, casos limite; custo do passo do sim medido | J08 | P3 |
 | J10 | sensacao | aberta | Câmeras, áudio (voz do elétrico), latência de entrada (mediana ~15 ms e máximo ≤ 30 ms a 60 Hz FIFO), custo do HUD RmlUi | J02 | P2, P3 |
+| J11 | arcade | estacionada (P9) | Dirigibilidade e sensação do arcade em todos os carros. Só começa quando J00–J10 estiverem fechadas | J10 | P3, P9 |
 | final | auditoria-global | aberta | Todos os critérios, matriz completa (também a cada 3 ondas fechadas) | todas | todos |
 
 ## Notas da auditoria do orquestrador (16/12/2026)
@@ -45,3 +46,5 @@ Razão da ordem: medir antes de otimizar, refatorar antes de espalhar, e o perfi
 ## Reordenações
 
 Nenhuma ainda.
+
+**Regra do P9 (16/12/2026):** até a J11, o arcade não recebe ajuste, recurso novo nem retune. Ele vale como **não-regressão**: os testes do arcade que existem continuam verdes, e uma mudança comum aos dois estilos (por exemplo, colisão ou pouso) não pode quebrá-lo. Se uma correção do sim-cade obrigar a mexer no arcade, o implementador para e registra em BLOQUEIOS.

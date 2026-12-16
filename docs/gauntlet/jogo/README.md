@@ -3,7 +3,7 @@
 **O que é:** um ciclo de ondas que leva o jogo nativo em `game/` ao ápice em três eixos, nesta ordem de prioridade:
 1. **Desempenho** — rodar bem em placas de vídeo de 12 anos (dez/2014). É o critério soberano: nenhum ganho gráfico ou físico justifica piorar o perfil mínimo.
 2. **Qualidade gráfica** — iluminação, sombras, materiais, carros, pista e mundo.
-3. **Física e dirigibilidade** — arcade e sim-cade, em todos os carros.
+3. **Física e dirigibilidade** — sim-cade, em todos os carros. O arcade fica congelado até o resto estar pronto ([P9](PEDIDOS.md); onda J11).
 
 Cada iteração recebe nota de 0 a 10 de um **juiz independente**, pela [RUBRICA](RUBRICA.md). O ciclo só termina com um 10 dado pelo juiz e confirmado por um segundo juiz. Este trilho espelha o processo do [gauntlet do estúdio](../README.md); a rubrica é outra.
 

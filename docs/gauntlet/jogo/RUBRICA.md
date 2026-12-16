@@ -35,6 +35,8 @@ Os critérios fora do escopo da onda ficam de fora e os pesos são renormalizado
 
 A "seção 5" citada no critério 1 é o perfil de hardware alvo, reproduzido em [README › Perfil de hardware alvo](README.md#perfil-de-hardware-alvo).
 
+> **Nota do mantenedor (16/12/2026, [P9](PEDIDOS.md)):** até a onda J11, os critérios 7 e 8 são julgados **só no sim-cade**, em todos os carros. "Arcade e sim-cade com identidade clara" e "carros × estilos" ficam suspensos para o arcade. O arcade entra como não-regressão: um teste do arcade que existia e passou a falhar é defeito; a falta de ajuste no arcade não é.
+
 ## A.3 Portões (qualquer falha limita a nota da iteração a 3)
 
 - `bash game/scripts/verify.sh` verde (com TSan e cppcheck a partir da J00). Nenhum teste removido, pulado ou afrouxado sem justificativa aceita pelo juiz.
