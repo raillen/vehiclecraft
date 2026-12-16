@@ -5,13 +5,13 @@ Atualizado: 16/12/2026 · Modelo: Opus 5.5 (orquestrador) · Commit: veredito J0
 - **Última nota:** J01.1 = **6,3** (critério 2: 6; critério 12: 7; 1 grave, 6 médios, 7 leves). Ver [VEREDITO-1](ondas/J01-pesquisa/VEREDITO-1.md). A J00.1 ainda não tem veredito.
 - **Próxima ação concreta:**
   1. **J00.1:** juiz Opus 5.5 high despachado sobre o commit `d540ea5` (diff `c5912fd..d540ea5`), com a auditoria de linha de base nos 12 critérios.
-  2. **J01.2:** pesquisador despachado com o VEREDITO-1 como lista de trabalho (D1: limite da 3060 em 1,92/1,52 ms; D7: remover a constante GPL).
+  2. **J01.2:** dossiê corrigido (RELATORIO-2: 11 de 14 defeitos corrigidos, D2, D4 e D14 em parte); juiz novo despachado.
   3. Ao receber cada resultado: commit, ESTADO, LICOES; defeitos graves da auditoria viram itens do BACKLOG; nota abaixo de 10 → nova iteração com o veredito como lista de trabalho.
 - **Ondas fechadas:** nenhuma. **Estacionadas:** nenhuma.
 - **Bloqueios abertos:** B-01 (perfil de hardware), B-02 (confirmador), B-03 (concorrência com outras threads), B-05 (limite de uso trava os juízes; o reset das 15h destravou, mas pode voltar). Todos seguindo com o padrão. Ver [BLOQUEIOS](BLOQUEIOS.md).
 - **Implementador:** DeepSeek V4.1 Flash 1214, variante `high`, pela rota `opencode` · `qwen-token-plan/deepseek-v4.1-flash-1214`. A rota `opencode-go/deepseek-v4.1-flash` atingiu o limite mensal em 16/12 (B-04).
-- **Em execução:** juiz J00.1 (Opus 5.5 high) e pesquisador J01.2 (Sonnet 5.5 xhigh). Limite de 2 ocupado.
-- **Orçamento proposto pela J01 (nota 6,3; o limite de 2,3 ms na 3060 está errado, ver D1):** preset baixo com GPU ≤ 14,0 ms, CPU ≤ 8,5 ms, ≤ 600 draws, ≤ 324 mil triângulos, ≤ 512 MB, 1 cascata de sombra a 1024, FXAA, ≤ 8 materiais. Nenhum carro atual cabe nele. Ver `docs/research/jogo/ORCAMENTO.md`.
+- **Em execução:** juiz J00.1 e juiz J01.2 (ambos Opus 5.5 high). Limite de 2 ocupado.
+- **Orçamento proposto pela J01.2 (ainda não julgado):** preset baixo com GPU ≤ 14,0 ms na placa-alvo, **≤ 1,5 ms na RTX 3060** (14,0 ÷ 9,2, pior caso; 1,5–1,9 ms só sob o Time Spy), CPU ≤ 8,5 ms, ≤ 600 draws, ≤ 324 mil triângulos, ≤ 512 MB, 1 cascata de sombra a 1024, FXAA, ≤ 8 materiais. Nenhum carro atual cabe nele. Ver `docs/research/jogo/ORCAMENTO.md`.
 
 ## Desempenho do perfil mínimo
 

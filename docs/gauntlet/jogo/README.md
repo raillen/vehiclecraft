@@ -60,7 +60,7 @@ Padrão até resposta do mantenedor em [B-01](BLOQUEIOS.md).
 
 | Perfil | Hardware de referência | API | Meta |
 |---|---|---|---|
-| **Mínimo** | GTX 660 ou 750 Ti 2 GB / Radeon HD 7850 ou R7 265 2 GB; CPU 4 núcleos ~2012; 8 GB RAM | OpenGL 4.1 core ou Vulkan 1.0 | 1280×720 a 60 fps no preset baixo, **pior 1% dos quadros ≤ 16,7 ms**; 1080p60 como meta estendida |
+| **Mínimo** | GTX 660 ou 750 Ti 2 GB / Radeon HD 7850 ou R7 265 2 GB; CPU 4 núcleos ~2012; 8 GB RAM | OpenGL 4.1 core ou Vulkan 1.0 | 1280×720 a 60 fps no preset baixo, **pior 1% dos quadros ≤ 16,7 ms**; 1080p60 como meta estendida (orçamento em [ORCAMENTO](../../research/jogo/ORCAMENTO.md)) |
 | Integrado (estendido) | Intel HD 4600 | OpenGL | 1280×720 a 30 fps |
 | Alto | GPU atual | Vulkan | o melhor visual, sem quebrar o mínimo |
 

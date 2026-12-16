@@ -60,7 +60,7 @@ Custo da fusão: perde-se o culling por peça (hipótese: bom senso, sem fonte).
 | Técnica | Como funciona | Custo | Fonte |
 |---|---|---|---|
 | Cross-fade por dithering em espaço de tela | Na zona de transição, os dois LODs são desenhados, cada um com um padrão que se complementa | Os dois LODs custam draws e triângulos durante a transição; divergência de warp na GPU | Manual do Unity (<https://docs.unity.cn/Manual/class-LODGroup.html>); Unreal "Dithered LOD Transition" por material, UE 4.11 (<https://couchlearn.com/fading-between-lods-in-unreal-engine-4/>); DigitalRune ("screen-door blend" pode ser caro nas transições; <https://digitalrune.github.io/DigitalRune-Documentation/html/b320aebd-46a0-45d8-8edb-0c717152a56b.htm>); blog NVIDIA de LOD estocástico (<https://developer.nvidia.com/blog/implementing-stochastic-lod-with-microsoft-dxr>) |
-| Mesmo padrão nas passadas de profundidade, cor e sombra | Evita buracos ou halos entre passadas | — | crabbyengine, PR #100 (via busca). Nota de asset (LCFS): dithering pode criar artefatos na sombra |
+| Mesmo padrão nas passadas de profundidade, cor e sombra | Evita buracos ou halos entre passadas | — | `bozoslav/crabbyengine`, PR #100 "LOD groups with dithered crossfades" (fechado; Apache-2.0): <https://github.com/bozoslav/crabbyengine/pull/100>. A descrição do PR diz que a passada de profundidade, a principal e a de sombra aplicam o mesmo padrão (conferido na iteração 2). Nota de asset (LCFS): dithering pode criar artefatos na sombra |
 | Histerese de distância (trocar de LOD em distâncias diferentes ao ir e voltar) | Evita oscilação | sem custo extra | **hipótese**; sem fonte nesta pesquisa |
 
 Estado do projeto: o gerador produz 3 LODs que compartilham uma textura (ADR-02), mas **os GLB atuais não têm nós de LOD** e o jogo carrega só o LOD 0 (medido). O LOD só passa a existir no jogo depois de decidir como exportar e carregar os 3 níveis (lacuna para a J04/J06).
@@ -83,7 +83,7 @@ Aviso de custo: o cross-fade só vale quando a zona de transição é curta. No 
 
 | Fonte | Medida | Leitura |
 |---|---|---|
-| Engine própria (PR anima #190, via busca) | 10 000 árvores: 24,2 M de índices e 21 ms de GPU como malhas; 48 K de índices e 1,0 ms como impostores | Ganho enorme, mas GPU e resolução **não informadas** |
+| `Gondola-Bros-Entertainment/anima`, PR #190 (fechado; MIT): <https://github.com/Gondola-Bros-Entertainment/anima/pull/190> | 10 000 árvores: 24,2 M de índices e 21 ms de GPU como malhas; 48 K de índices e 1,0 ms como impostores | Ganho enorme. O ambiente das verificações do PR é macOS 26.6.2, Apple M2, MoltenVK 1.4.1, configuração Debug; a resolução dessa medição **não é informada** (outra medição do mesmo PR cita vistas 4K). Uma M2 não é GPU de 2014: a medição serve só como ordem de grandeza do ganho relativo, **não** como tempo na 750 Ti |
 | Fórum Unity (HLOD + impostores octaédricos; <https://forum.unity.com/threads/hlod-streaming-octahedral-impostors-using-megacity-subscenes.673390/>) | textura de impostor: 2048 base + 1024 de normal/profundidade; ≈ 600 draws olhando a ilha inteira | Memória não é grátis: 2048² RGBA8 = 16 MB sem mips (aritmética própria) |
 | vault80 (<https://vault80.com/blog/impostors-eight-quads/>) | um quad de palmeira ≈ 80 % vazio | Overdraw é o custo; os quads precisam de recorte |
 | R. Brucks, impostores octaédricos (2018; post canônico não aberto) | técnica | — |
@@ -100,13 +100,13 @@ Nenhum post-mortem de GDC com draw calls ou triângulos de corrida foi encontrad
 | Assetto Corsa, exemplo da comunidade (AccAkut, mesmo fórum) | LOD A 317 objetos ≈ 300 k tri; LOD B 114 objetos ≈ 85 k; LOD C 67 objetos ≈ 40 k | exemplo de modder |
 | Gran Turismo 5 (citação de Yamauchi no NeoGAF, <https://www.neogaf.com/threads/df-gran-turismo-5-tech-analysis.414187/page-3>) | ≈ 500 000 polígonos por carro premium; GT3/GT4 ≈ 4 000 | número de modo foto, duvidoso; via busca (página deu 403) |
 | Forza 3 "300–500 k" | sem fonte | descartado |
-| Monza em Three.js (hobby) | 153–165 draws, 256–343 k triângulos | amador; **só para ordem de grandeza** |
+| Monza em Three.js (hobby): issue #2631 de `brycejmurrin/f1-game`, "Draft plan: measure TLX road culling and mesh efficiency improvements" (<https://github.com/brycejmurrin/f1-game/issues/2631>; licença NOASSERTION, só números usados) | 153–165 draws, 255 827–342 723 triângulos (capturas de Monza) | amador; contadores **amostrados** do renderer, incluindo passadas auxiliares; sem GPU nem tempo de quadro nessa linha; **só para ordem de grandeza** |
 | Blog genérico (tigerabrodi.blog) | 5–30 M de triângulos e 2 000–10 000 draws por quadro em desktop | fraca; não é corrida |
 
 Leituras derivadas:
 
 - Os carros do jogo em LOD 0 (47–64 k) ficam **abaixo** do LOD A do exemplo do Assetto Corsa (125 k) e **bem acima** do LOD C (10–12 k).
-- Uma cena de ≈ 300 k triângulos e ≈ 160 draws em Three.js (Monza) mostra que a ordem de grandeza do preset baixo (`ORCAMENTO.md`) é viável em WebGL; **não prova** que feche em 16,7 ms numa GTX 750 Ti.
+- Uma cena de ≈ 300 k triângulos e ≈ 160 draws em Three.js (Monza) mostra que um jogo amador publica contadores nessa ordem de grandeza (o preset baixo de `ORCAMENTO.md` tem ≤ 600 draws); a fonte **não traz GPU nem tempo de quadro**, então não prova viabilidade em WebGL e **não prova** que feche em 16,7 ms numa GTX 750 Ti.
 
 ## 7. Lacunas
 

@@ -29,7 +29,7 @@ O que se sabe do controle em código:
 - O material informa o nível exigido em `inc/filament/Material.h:377` (`getFeatureLevel()`). O `lit-textured.mat` do jogo compila no **nível 1** (medido com `matinfo`, ver seção 6).
 - O contexto `forceGLES2Context` está em `Engine.h:435`.
 
-Efeitos do nível 0, pelo próprio header: o pós-processamento fica desligado (`View.h:355-391`, texto do `setAntiAliasing`/`setSampleCount`) e o MSAA é ignorado (`View.h:461-468`). O release notes lista suporte "limitado" a ES 2.0/nível 0 nas versões 1.36.0 e 1.44–1.49 (<https://github.com/google/filament/blob/main/RELEASE_NOTES.md>).
+Efeitos do nível 0, pelo próprio header: o pós-processamento fica desligado (`View.h:345-347`, texto de `setSampleCount`: "post-processing is disabled at FL0") e o MSAA é ignorado (`View.h:456-458`, texto de `setMultiSampleAntiAliasingOptions`: "MSAA is a post-processing effect, and post-processing is disabled at FL0"). Linhas conferidas por `grep`/`sed` nos headers da 1.82.0. O release notes lista suporte "limitado" a ES 2.0/nível 0 nas versões 1.36.0 e 1.44–1.49 (<https://github.com/google/filament/blob/main/RELEASE_NOTES.md>).
 
 **Conclusão (derivada):** para emular o perfil mínimo com OpenGL 4.1 core, o nível útil é o **1**. O nível 0 não representa a GPU alvo: GTX 660/750 Ti/HD 7850 suportam ES 3.x. Emular o nível 0 apenas apagaria recursos que o perfil mínimo tem de fato.
 
@@ -41,9 +41,9 @@ Efeitos do nível 0, pelo próprio header: o pós-processamento fica desligado (
 |---|---|---|
 | `View::setShadowingEnabled` | `inc/filament/View.h:301` | o jogo liga (`render-engine.cpp:247-248`) |
 | `View::setShadowType` | `View.h:675`; enum em `inc/filament/Options.h:750` | PCF; também VSM, DPCF (obsoleto), PCSS, PCFd |
-| `RenderableManager::Builder::castShadows` | `inc/filament/RenderableManager.h` ≈ 412 | falso |
-| `…::receiveShadows` | ≈ 417 | verdadeiro |
-| `View::setTighterShadowCasterCullingEnabled` | `View.h` ≈ 315 | — |
+| `RenderableManager::Builder::castShadows` | `inc/filament/RenderableManager.h:412` | falso |
+| `…::receiveShadows` | `RenderableManager.h:417` | verdadeiro |
+| `View::setTighterShadowCasterCullingEnabled` | `View.h:323` | — |
 | `…::screenSpaceContactShadows` (por renderable) | `RenderableManager.h:424` | — |
 
 ### 2.2 `LightManager::ShadowOptions` (`inc/filament/LightManager.h:238-425`)
@@ -52,7 +52,7 @@ Efeitos do nível 0, pelo próprio header: o pós-processamento fica desligado (
 |---|---|---|---|
 | `mapSize` | 1024 | 240 | lado do mapa de sombra. Memória = lado² × bytes por texel (formato **hipótese**; ver `hardware-2014.md` §1: 4/16/64 MB para 1024/2048/4096 a 4 bytes) |
 | `shadowCascades` | 1 | 251 | 1 a 4. Cada cascata é uma passada adicional de sombra (**hipótese**: uma por cascata) |
-| `cascadeSplitPositions` | {0,125; 0,25; 0,5} | ≈ 262 | frações do alcance por cascata |
+| `cascadeSplitPositions` | {0,125; 0,25; 0,5} | 276 | frações do alcance por cascata |
 | `constantBias` | 0,001 | 282 | evita acne |
 | `normalBias` | 1,0 | 288 | idem |
 | `shadowFar` | 0 | 296 | limita o alcance; menor = menos casters |
@@ -70,7 +70,7 @@ O jogo hoje (`game/source/render/src/render-engine.cpp:274-279`) tem **uma luz S
 
 ### 2.3 VSM × PCF
 
-- PCF é o padrão (`Options.h:750` e seguintes). VSM exige mais memória (com `elvsm`, o dobro) e **restringe renderables a só receber sombra** (`View.h` ≈ 665-682, texto de `setShadowType`). O release 1.82.0 informa que `variantFilter: [vsm]` mantém os shaders da passada de cor (RELEASE_NOTES).
+- PCF é o padrão (`Options.h:750` e seguintes). VSM exige mais memória (com `elvsm`, o dobro: `LightManager.h:392-395`, campo em `:400`). Com VSM, **todo renderable que participa de sombra deve ser receptor e projetor ao mesmo tempo**: o header diz que o VSM "impõe uma restrição" a marcar renderables como **só receptores** (receber sem projetar) e manda marcá-los como os dois (`View.h:667-671`, texto de `setShadowType`). Só quem garante não projetar sombra em si nem em outros, como um plano de chão, pode ficar sem projetar (`RenderableManager.h:406-410`). A frase anterior deste dossiê ("restringe a só receber") dizia o contrário do header e foi corrigida. O release 1.82.0 informa que `variantFilter: [vsm]` mantém os shaders da passada de cor (RELEASE_NOTES).
 - PCSS (sombras suaves por distância) aparece em `View.h:711-726` e exige `elvsm`.
 - **Custo medido de cada tipo em GPU fraca: não existe fonte.** A J00 mede `gpu_ms` com cada opção (hipótese de trabalho: PCF 1024 é o mais barato).
 
@@ -86,7 +86,7 @@ Sem fonte numérica. Cálculo aberto (hipótese de modelo):
 
 | Técnica | API (arquivo:linha) | Padrão | Observação |
 |---|---|---|---|
-| FXAA | `AntiAliasing` enum em `Options.h:729`; `setAntiAliasing` (obsoleto) em `View.h:383` | ligado por padrão (texto do header em `View.h:355-391`) | pós-processo em espaço de tela; ignorado se o pós-processamento estiver desligado |
+| FXAA | `AntiAliasing` enum em `Options.h:729`; `setAntiAliasing` (obsoleto) em `View.h:383` | ligado por padrão (`View.h:374`, "Enabled by default") | pós-processo em espaço de tela; ignorado se o pós-processamento estiver desligado |
 | MSAA | `MultiSampleAntiAliasingOptions` em `Options.h:539`; `setMultiSampleAntiAliasingOptions` em `View.h:461` | desligado; `sampleCount` = 4; "o número efetivo pode mudar conforme a GPU" | ignorado no nível 0 |
 | TAA | `TemporalAntiAliasingOptions` em `Options.h:569`; `setTemporalAntiAliasingOptions` em `View.h:398` | desligado | precisa de vetores de movimento (`setMotionVectorsOptions`); mais custo e fantasmas |
 
@@ -105,8 +105,8 @@ Regra do Filament para escalonamento: "FSR1 e SGSR exigem uma cena bem antialias
 - API: `View::setDynamicResolutionOptions` em `View.h:583`; struct em `Options.h:80`.
 - Padrões: `enabled = false`, `minScale` 0,5 × 0,5, `maxScale` 1 × 1, `sharpness` 0,9, `homogeneousScaling = false`, qualidade LOW.
 - **Limite do header (`Options.h:73-77`):** só funciona onde o tempo de GPU do quadro é medido com precisão; onde isso não vale, só pode ser ligada se `minScale == maxScale`. O tempo de GPU vem de `Renderer::FrameInfo` (`inc/filament/Renderer.h:92`, campo de duração de GPU ≈ linha 100; valores -1 = inválido, -2 = pendente) e `getFrameInfoHistory` (`Renderer.h:124`).
-- Controle: `Renderer::FrameRateOptions` (`Renderer.h` ≈ 155; `headRoomRatio` 0, `scaleRate` 1/8, histórico de 15 quadros, `interval` 1) e `setFrameRateOptions` (`Renderer.h:220`). O jogo configura `interval = 1` (`render-engine.cpp:237-239`).
-- Qualidade do upscale (`Options.h` ≈ 94-103): LOW = blit bilinear; MEDIUM = SGSR 1.0; HIGH = FSR1 otimizado para mobile; ULTRA = FSR1. Fica forçada em LOW se a View for translúcida. O comentário antigo de `Options.h:60-70` (1, 4, 9 taps) está **desatualizado** em relação ao da struct.
+- Controle: `Renderer::FrameRateOptions` (`Renderer.h:155`; `headRoomRatio` 0, `scaleRate` 1/8, histórico de 15 quadros, `interval` 1) e `setFrameRateOptions` (`Renderer.h:220`). O jogo configura `interval = 1` (`render-engine.cpp:237-239`).
+- Qualidade do upscale (`Options.h:95-105`): LOW = blit bilinear; MEDIUM = SGSR 1.0; HIGH = FSR1 otimizado para mobile; ULTRA = FSR1. Fica forçada em LOW se a View for translúcida. O comentário antigo de `Options.h:60-70` (1, 4, 9 taps) está **desatualizado** em relação ao da struct.
 - Histórico: FSR1 entrou no 1.12.3/1.12.4 (≈ 2 ms em 4K) e o controlador foi reescrito no 1.12.10 (RELEASE_NOTES).
 - **Não há medição de que o `FrameInfo` funcione no GL 4.1 da máquina**: a J00 precisa confirmar com `gpu_ms` não negativo.
 
@@ -145,7 +145,7 @@ Medição reproduzível (comando na seção 7). Material do jogo `LitTextured` (
 | Variantes de fragmento | `0x00`, `0x08` DEP, `0x18` DEP\|PCK, `0x20` S2D, `0x28` DEP\|MNT, `0x39` SSR |
 | Variantes de vértice | `0x00`, `0x01` STE, `0x04` SKN, `0x05` SKN\|STE, `0x08` DEP, `0x09` DEP\|STE, `0x0c` SKN\|DEP, `0x0d` SKN\|DEP\|STE, `0x28` DEP\|MNT, `0x29` DEP\|MNT\|STE, `0x2c` SKN\|DEP\|MNT, `0x2d` SKN\|DEP\|MNT\|STE |
 | Vulkan | 18 por perfil |
-| Metal | 36 por perfil |
+| Metal | 18 por perfil (36 no arquivo: 18 mobile + 18 desktop, `matinfo` lista #0 a #35 por backend; a versão anterior dizia "36 por perfil", o que contradizia a linha do GLSL) |
 | Tamanho dos blocos | GLSL 53 719 B; Metal 50 248 B; WGSL 25 755 B; arquivo `.filamat` 617 279 B |
 
 Os rótulos (DEP, PCK, S2D, MNT, SSR, SKN, STE) são os de `matinfo`; este documento **não interpreta** o significado além do texto da ferramenta.
