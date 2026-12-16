@@ -1,20 +1,39 @@
 // Dev-only verification page (not part of the app bundle): renders one preset in a fixed view so the
-// geometry can be compared against blueprints. Driven by scripts/capture.mjs through Chrome + SwiftShader.
+// geometry can be compared against blueprints. Driven by scripts/capture.mjs and scripts/gauntlet-capture.mjs
+// through Chrome + SwiftShader.
 // Query: ?preset=car.base&view=side&lod=0&style=realistic-pbr&open=0&w=1200&h=700 (open=1 opens every panel to 85 %;
 // open=<pivot id> opens just that pivot fully, e.g. open=headlamps)
 // Views: side, front, back, top (orthographic, blueprint-like), three-quarter, rear-three-quarter, interior, cabin, bay, cargo.
+// env=studio (default) or env=zebra (striped sky, painted parts as mirrors, to read surface continuity).
+// token=<n> is echoed in window.__CAPTURE__.token so the driver never reads the state of the previous page.
+// tools=1 renders nothing and only publishes window.__CAPTURE_TOOLS__ (contact sheets, image comparison).
 import * as THREE from 'three';
+import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
 import { createStudioAgent } from '../../src/agent/commands';
+import { loadSolidKernel } from '../../src/generators/shared/solid';
 import type { AssetResult, NamedPivot } from '../../src/model/assets/contract';
+import { findPreset } from '../../src/model/presets';
 import { buildPartsGroup } from '../../src/rendering/adapters/mesh-adapter';
 import { createMaterialFactory } from '../../src/rendering/materials/material-factory';
 import { bakeAutomotiveStudioEnvironment } from '../../src/rendering/viewport/viewport';
+import { createCaptureTools, type CaptureTools } from './capture-tools';
+import { applyZebraMirror, createZebraEnvironment } from './zebra';
+
+interface CaptureState {
+  readonly ready: boolean;
+  readonly error: string | null;
+  readonly info: Record<string, unknown>;
+  readonly token: string | null;
+}
 
 declare global {
   interface Window {
-    __CAPTURE__?: { readonly ready: boolean; readonly error: string | null; readonly info: Record<string, unknown> };
+    __CAPTURE__?: CaptureState;
+    __CAPTURE_TOOLS__?: CaptureTools;
   }
 }
+
+const ENVIRONMENTS = ['studio', 'zebra'] as const;
 
 const params = new URLSearchParams(window.location.search);
 const presetId = params.get('preset') ?? 'car.base';
@@ -27,6 +46,9 @@ const openOnly = openParam === '1' ? null : openParam;
 const width = Number(params.get('w') ?? '1200');
 const height = Number(params.get('h') ?? '700');
 const patch = params.get('patch');
+const environmentParam = params.get('env') ?? 'studio';
+const token = params.get('token');
+const toolsOnly = params.get('tools') === '1';
 /** Comma-separated part ids (or id prefixes ending in *) to hide, for isolating a defect. */
 const hidden = (params.get('hide') ?? '').split(',').filter(Boolean);
 /** Free camera (eye=x,y,z&at=x,y,z) for the perspective views, to aim at one seam. */
@@ -38,22 +60,31 @@ const eyeOverride = vector('eye');
 const atOverride = vector('at');
 
 function fail(message: string): void {
-  window.__CAPTURE__ = { ready: true, error: message, info: {} };
+  window.__CAPTURE__ = { ready: true, error: message, info: {}, token };
 }
 
+/**
+ * Builds the preset recipe by hand instead of dispatching preset.apply: that command refuses presets still
+ * calibrating (car.fusca, car.gol-bolinha...), and the gauntlet has to see them. Same recipe as recipeFromPreset.
+ */
 function buildAsset(): AssetResult | null {
-  const agent = createStudioAgent();
-  const applied = agent.registry.dispatch('preset.apply', { presetId });
-  if (!applied.ok) {
-    fail(`preset.apply: ${JSON.stringify(applied.diagnostics)}`);
+  const preset = findPreset(presetId);
+  if (!preset) {
+    fail(`Preset desconhecido: ${presetId}. Use um id de src/model/presets.ts.`);
     return null;
   }
-  const recipe = agent.getSnapshot().recipe;
-  const parameters = patch ? { ...recipe.parameters, ...(JSON.parse(patch) as Record<string, unknown>) } : recipe.parameters;
-  const next = { ...recipe, lod, ...(style ? { style } : {}), parameters };
-  const created = agent.registry.dispatch('recipe.import', { json: JSON.stringify(next) });
+  const agent = createStudioAgent();
+  const created = agent.registry.dispatch('recipe.create', { familyId: preset.familyId, seed: preset.seed, lod });
   if (!created.ok) {
-    fail(`recipe.import: ${JSON.stringify(created.diagnostics)}`);
+    fail(`recipe.create: ${JSON.stringify(created.diagnostics)}`);
+    return null;
+  }
+  const base = agent.getSnapshot().recipe;
+  const overrides = patch ? (JSON.parse(patch) as Record<string, unknown>) : {};
+  const next = { ...base, lod, style: style ?? preset.style, presetId: preset.id, parameters: { ...base.parameters, ...preset.parameters, ...overrides } };
+  const imported = agent.registry.dispatch('recipe.import', { json: JSON.stringify(next) });
+  if (!imported.ok) {
+    fail(`recipe.import: ${JSON.stringify(imported.diagnostics)}`);
     return null;
   }
   return agent.getSnapshot().asset;
@@ -140,12 +171,18 @@ function placeCamera(box: THREE.Box3, asset: AssetResult): THREE.Camera {
 }
 
 function render(): void {
+  if (!(ENVIRONMENTS as readonly string[]).includes(environmentParam)) {
+    fail(`env desconhecido: ${environmentParam}. Use ${ENVIRONMENTS.join(' ou ')}.`);
+    return;
+  }
+  const isZebra = environmentParam === 'zebra';
   const asset = buildAsset();
   if (!asset) return;
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
   renderer.setSize(width, height);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // The zebra keeps its stripes pure white and black: no tone curve and no direct light, only the reflected sky.
+  renderer.toneMapping = isZebra ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.94;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   document.body.appendChild(renderer.domElement);
@@ -153,12 +190,14 @@ function render(): void {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#e9eef3');
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = bakeAutomotiveStudioEnvironment(pmrem);
-  const key = new THREE.DirectionalLight(0xfff8f0, 1.18);
-  key.position.set(4.4, 6.6, 4.6);
-  const rim = new THREE.DirectionalLight(0xcbe2ff, 0.58);
-  rim.position.set(-4, 3.2, -4.4);
-  scene.add(key, rim, new THREE.HemisphereLight(0xf2f6ff, 0x3b4454, 0.3));
+  scene.environment = isZebra ? createZebraEnvironment(pmrem) : bakeAutomotiveStudioEnvironment(pmrem);
+  if (!isZebra) {
+    const key = new THREE.DirectionalLight(0xfff8f0, 1.18);
+    key.position.set(4.4, 6.6, 4.6);
+    const rim = new THREE.DirectionalLight(0xcbe2ff, 0.58);
+    rim.position.set(-4, 3.2, -4.4);
+    scene.add(key, rim, new THREE.HemisphereLight(0xf2f6ff, 0x3b4454, 0.3));
+  }
   const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshStandardMaterial({ color: '#dfe6ee', roughness: 0.9 }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.002;
@@ -166,6 +205,7 @@ function render(): void {
 
   const materials = createMaterialFactory();
   const group = buildPartsGroup(asset.parts, asset.recipe.style, materials, asset.metadata.pivots);
+  const mirroredParts = isZebra ? applyZebraMirror(asset.parts, group.parts) : 0;
   for (const [partId, mesh] of group.parts) {
     if (hidden.some((rule) => (rule.endsWith('*') ? partId.startsWith(rule.slice(0, -1)) : partId === rule))) mesh.visible = false;
   }
@@ -178,12 +218,30 @@ function render(): void {
   window.__CAPTURE__ = {
     ready: true,
     error: null,
-    info: { preset: presetId, view, triangles: counts, parts: asset.parts.length, dimensions: asset.metadata.dimensions, diagnostics: asset.diagnostics.map((d) => `${d.severity}:${d.code}`) },
+    token,
+    info: {
+      preset: presetId,
+      view,
+      lod,
+      style: asset.recipe.style,
+      environment: environmentParam,
+      mirroredParts,
+      triangles: counts,
+      parts: asset.parts.length,
+      dimensions: asset.metadata.dimensions,
+      diagnostics: asset.diagnostics.map((d) => `${d.severity}:${d.code}`),
+    },
   };
 }
 
-try {
+async function main(): Promise<void> {
+  window.__CAPTURE_TOOLS__ = createCaptureTools();
+  if (toolsOnly) {
+    window.__CAPTURE__ = { ready: true, error: null, info: {}, token };
+    return;
+  }
+  await loadSolidKernel(manifoldWasmUrl);
   render();
-} catch (error) {
-  fail(error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error));
 }
+
+main().catch((error: unknown) => fail(error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error)));

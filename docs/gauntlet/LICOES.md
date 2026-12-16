@@ -15,3 +15,9 @@ O que funcionou, o que falhou, técnicas descartadas e por quê. Uma entrada por
 - **Fonte de página inicial não vale.** Loja ou fórum citado pela home não deixa o juiz conferir a medida (D08). Cite a página do produto ou marque a medida como hipótese.
 - **Mediana só com uma grandeza.** Misturar acervo de decalques com limite por carro inflou a meta de vinil (D01, D02). Antes de tirar a mediana, separe a unidade de cada número.
 - **Referência circular.** Usar as medidas do próprio código como referência de uma peça que o mantenedor reprovou (retrovisores) não serve de régua (D09).
+
+## Onda 00 (16/12/2026)
+
+- **Mudança plantada precisa mudar todos os alvos.** As paletas nomeadas (`base.palette`) têm precedência sobre `base.primaryColor`; o patch só com a cor detectou 12/36. Use `{"base.palette":"custom","base.primaryColor":"#d0021b"}`.
+- **Ruído 0 não calibra o limite.** Com SwiftShader determinístico, o limite precisa ser calibrado pela menor mudança que importa (retrovisor +10 mm, maçaneta +5 mm), não pelo ruído (O2).
+- **`open=0` não é "nenhuma abertura".** Na captura, `open=0` virava filtro `openOnly='0'` e fechava a porta da vista `interior` (O1).

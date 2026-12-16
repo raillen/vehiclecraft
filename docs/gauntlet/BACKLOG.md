@@ -4,10 +4,13 @@ Ordem das ondas e estado de cada uma: `aberta`, `em andamento`, `estacionada` ou
 
 | Onda | Slug | Estado | Pedido coberto |
 | --- | --- | --- | --- |
-| 00 | infraestrutura | em andamento | ciclo do gauntlet |
-| — | ondas de base | a definir pela auditoria da Onda 0 | qualidade da base |
+| 00 | infraestrutura | em andamento (it. 2) | ciclo do gauntlet |
 | 01 | pesquisa-customizacao | em andamento (paralela à 00) | itens 5 e 6 (pesquisa) |
+| B1 | base-estufa-tumblehome | aberta | qualidade da base (B1, B6) |
 | 02 | retrovisores | aberta | item 4.1 (urgente) |
+| B2 | base-superficies-zebra | aberta | qualidade da base (B5, B7, B9, B10) |
+| B3 | base-fidelidade-presets | aberta | qualidade da base (B4, B13–B15) |
+| B4 | base-robustez-aleatorio | aberta | qualidade da base (B11) |
 | 02b | meshoptimizer-export | aberta | item 2 |
 | 03 | aberturas-unificadas | aberta | item 1 |
 | 04 | kits-aero-rodas | aberta | item 6 (peças) |
@@ -19,6 +22,13 @@ Ordem das ondas e estado de cada uma: `aberta`, `em andamento`, `estacionada` ou
 
 ## Reordenações
 
+- **16/12/2026 — ondas de base B1–B4 inseridas.** A auditoria de base da Onda 00 deu 4,0 ([VEREDITO-1](ondas/00-infraestrutura/VEREDITO-1.md), seção "Auditoria de base"). Os defeitos graves viraram ondas na ordem que o juiz sugeriu.
+  - **B1 (estufa e tumblehome) vem antes dos retrovisores.** O retrovisor se apoia na estufa; desenhá-lo sobre uma estufa que vai mudar significaria refazê-lo.
+  - **Defeito B2 (retrovisores) é a própria Onda 02.**
+  - **Defeito B3 (cabine pobre, elétrico com alavanca manual) entra na Onda 05 (interior)**, que já cobre a cabine; depende do defeito O1 (captura `interior` com porta aberta) corrigido na Onda 00.
+  - **Defeito B8 (motor-caixa)** vai para a Onda 08. **Defeito B12 (grade repetida)** vai para a Onda 04 (kits).
+  - **B4 (robustez do aleatório)** cobre as faces invertidas da seed juiz-316 e as 9 receitas acima de 20 000 triângulos no LOD 1.
+
 - **16/12/2026 — 02b e 08 inseridas.** As respostas "sim" aos itens 2 e 5 aprovaram o meshoptimizer no export e a pesquisa visual do motor ([DECISOES-INICIAIS](DECISOES-INICIAIS.md)). O prompt do gauntlet não tinha onda para nenhum dos dois.
   - A 02b vem logo depois dos retrovisores: a ordem aprovada em 15/12 punha o meshoptimizer em 2º lugar, ele não depende de nenhuma outra onda e só age no export.
   - A 08 fica por último: a ordem aprovada põe carroceria e interior antes do motor, e a ficha do motor depende da pesquisa visual.
@@ -28,6 +38,14 @@ Ordem das ondas e estado de cada uma: `aberta`, `em andamento`, `estacionada` ou
 ### Onda 00 — Infraestrutura do gauntlet e linha de base (sem mudar geometria)
 
 Plano detalhado em [ondas/00-infraestrutura/PLANO.md](ondas/00-infraestrutura/PLANO.md).
+
+### Ondas de base (auditoria da Onda 00)
+
+Cada uma fecha os defeitos listados do [VEREDITO-1 da Onda 00](ondas/00-infraestrutura/VEREDITO-1.md#auditoria-de-base), nos 3 estilos e em todos os LODs, sem regressão nas sentinelas.
+- **B1 — estufa e tumblehome:** a estufa afunila para dentro; nenhum preset lê como caixa ou van nas vistas front/back (B1); o vidro traseiro fica rente à moldura, sem "quadro" (B6).
+- **B2 — superfícies:** o zebra não mostra facetas nem dobras na lateral do sedan e no capô do hot-hatch (B5); nariz do hot-hatch sem bulbo e aerofólio apoiado (B7); sem artefatos brancos no retro-ps1 (B9) nem "veias" na pintura (B10).
+- **B3 — fidelidade por preset:** Fusca, RX-7, SUV e picape leem como o que são (B4); placa do elétrico fora do teto (B13); lábio do tuner dentro da carroceria e moldura do para-brisa do conversível com espessura real (B14); porta-malas do sedan e roda do LOD 2 (B15).
+- **B4 — robustez do aleatório:** 0 erros e 0 receitas acima do orçamento numa varredura de 500 seeds (B11).
 
 ### Onda 01 — Pesquisa profunda (itens 5 e 6)
 

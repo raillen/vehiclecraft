@@ -32,7 +32,7 @@ Estado: em andamento · Aberta em 16/12/2026 · **Não muda geometria nem `gener
    - `--compare` compara cada tomada da matriz com a base aprovada em `docs/gauntlet/base/<matriz>/`;
    - `--approve` grava a base (JPEG) e só deve ser usado junto com uma justificativa no RELATORIO;
    - a métrica é uma função pura, testada em `tests/`, e documentada com o limite no README do gauntlet;
-   - uma mudança plantada (`--patch '{"base.primaryColor":"#d0021b"}'`) precisa ser detectada.
+   - uma mudança plantada (`--patch '{"base.palette":"custom","base.primaryColor":"#d0021b"}'`) precisa ser detectada. *Correção do orquestrador em 16/12, depois do VEREDITO-1: o patch original só com `base.primaryColor` não muda os presets com paleta nomeada (12/36); o objetivo do item continua o mesmo.*
 6. **Linha de base:** auditoria global (todos os 13 critérios) pelo juiz, com a lista de defeitos. Os defeitos graves viram **ondas de base** no BACKLOG, antes das ondas que dependem deles. Já conhecidos pelo ROADMAP:
    - janelas laterais fixas (quarter) sem furo exato;
    - os 6 defeitos de gerador do Fusca e a cauda baixa;
