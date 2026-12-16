@@ -63,14 +63,14 @@ Efeitos do nível 0, pelo próprio header: o pós-processamento fica desligado (
 | `screenSpaceContactShadows` | falso | 363 | passo extra em espaço de tela |
 | `stepCount` | 8 | 372 | passos do contact shadow |
 | `maxShadowDistance` | 0,3 | 382 | alcance do contact shadow |
-| `vsm.elvsm` | falso | 400 | "dobra a memória do mapa" (doc, 400-407) |
+| `vsm.elvsm` | falso | 400 | o header diz que ligar o ELVSM "para um único mapa de sombra" **dobra a memória de todos os mapas de sombra** ("doubles the memory usage of all shadow maps", `LightManager.h:394`; doc em `:392-398`). Não é só o mapa em que se liga |
 | `shadowBulbRadius` | — | 418 | só PCSS |
 
 O jogo hoje (`game/source/render/src/render-engine.cpp:274-279`) tem **uma luz SUN** com `castShadows(true)` e **nenhum** `ShadowOptions`. Portanto usa os padrões: 1 cascata, 1024, PCF.
 
 ### 2.3 VSM × PCF
 
-- PCF é o padrão (`Options.h:750` e seguintes). VSM exige mais memória (com `elvsm`, o dobro: `LightManager.h:392-395`, campo em `:400`). Com VSM, **todo renderable que participa de sombra deve ser receptor e projetor ao mesmo tempo**: o header diz que o VSM "impõe uma restrição" a marcar renderables como **só receptores** (receber sem projetar) e manda marcá-los como os dois (`View.h:667-671`, texto de `setShadowType`). Só quem garante não projetar sombra em si nem em outros, como um plano de chão, pode ficar sem projetar (`RenderableManager.h:406-410`). A frase anterior deste dossiê ("restringe a só receber") dizia o contrário do header e foi corrigida. O release 1.82.0 informa que `variantFilter: [vsm]` mantém os shaders da passada de cor (RELEASE_NOTES).
+- PCF é o padrão (`Options.h:750` e seguintes). VSM exige mais memória (com `elvsm`, o dobro **da memória de todos os mapas de sombra**: `LightManager.h:394`, doc em `:392-398`, campo em `:400`). Com VSM, **todo renderable que participa de sombra deve ser receptor e projetor ao mesmo tempo**: o header diz que o VSM "impõe uma restrição" a marcar renderables como **só receptores** (receber sem projetar) e manda marcá-los como os dois (`View.h:667-671`, texto de `setShadowType`). Só quem garante não projetar sombra em si nem em outros, como um plano de chão, pode ficar sem projetar (`RenderableManager.h:406-410`). A frase anterior deste dossiê ("restringe a só receber") dizia o contrário do header e foi corrigida. O release 1.82.0 informa que `variantFilter: [vsm]` mantém os shaders da passada de cor (RELEASE_NOTES).
 - PCSS (sombras suaves por distância) aparece em `View.h:711-726` e exige `elvsm`.
 - **Custo medido de cada tipo em GPU fraca: não existe fonte.** A J00 mede `gpu_ms` com cada opção (hipótese de trabalho: PCF 1024 é o mais barato).
 
@@ -86,7 +86,7 @@ Sem fonte numérica. Cálculo aberto (hipótese de modelo):
 
 | Técnica | API (arquivo:linha) | Padrão | Observação |
 |---|---|---|---|
-| FXAA | `AntiAliasing` enum em `Options.h:729`; `setAntiAliasing` (obsoleto) em `View.h:383` | ligado por padrão (`View.h:374`, "Enabled by default") | pós-processo em espaço de tela; ignorado se o pós-processamento estiver desligado |
+| FXAA | `AntiAliasing` enum em `Options.h:729`; `setAntiAliasing` em `View.h:383` (**não** é obsoleto: o `UTILS_DEPRECATED` do header está em `setSampleCount`, `View.h:360`, e em `getSampleCount`, `View.h:370`) | ligado por padrão (`View.h:374`, "Enabled by default") | pós-processo em espaço de tela; ignorado se o pós-processamento estiver desligado |
 | MSAA | `MultiSampleAntiAliasingOptions` em `Options.h:539`; `setMultiSampleAntiAliasingOptions` em `View.h:461` | desligado; `sampleCount` = 4; "o número efetivo pode mudar conforme a GPU" | ignorado no nível 0 |
 | TAA | `TemporalAntiAliasingOptions` em `Options.h:569`; `setTemporalAntiAliasingOptions` em `View.h:398` | desligado | precisa de vetores de movimento (`setMotionVectorsOptions`); mais custo e fantasmas |
 
