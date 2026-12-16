@@ -1,0 +1,33 @@
+# Bloqueios e validações humanas — trilho do jogo
+
+Perguntas ao mantenedor que pausam **só** o trabalho que depende delas. O ciclo segue com o padrão indicado. Quando houver resposta, registre a data e a decisão e mova a entrada para "Resolvidos".
+
+## Abertos (seguindo com o padrão)
+
+### B-01 Perfil de hardware alvo
+- **Contexto:** a meta de desempenho depende do hardware de referência de dez/2014.
+- **Padrão em uso:** a tabela de [README › Perfil de hardware alvo](README.md#perfil-de-hardware-alvo) (GTX 660/750 Ti 2 GB ou HD 7850/R7 265 2 GB, 720p60 no preset baixo, pior 1% ≤ 16,7 ms).
+- **Pergunta:** confirma esse perfil, ou o alvo é outro (por exemplo, integrada Intel HD 4600 como mínimo)?
+
+### B-02 Juiz confirmador
+- **Padrão em uso:** Sonnet 5.5 xhigh (modelo diferente do juiz Opus 5.5 high).
+- **Pergunta:** confirma, ou prefere outro modelo?
+
+### B-03 Concorrência com o gauntlet do estúdio e outras threads
+- **Padrão em uso:** o limite de 2 subagentes simultâneos é dividido entre os dois trilhos. Este trilho pode rodar numa thread própria.
+- **Fato de 16/12/2026 14:49:** a thread "CAR PHYSICS" tinha um subagente DeepSeek rodando na mesma árvore ("Alinhamento diegético do HUD ao carro"). Ele não é deste trilho nem do gauntlet do estúdio, então não conta no limite; mas pode editar `game/` ao mesmo tempo. Mitigação: o implementador usa diretórios de build próprios dos presets, não reverte mudanças que não fez e lista os arquivos que tocou; o orquestrador faz o commit só com eles.
+- **Pergunta:** essa thread deve pausar enquanto uma iteração do gauntlet do jogo roda?
+
+## Resolvidos
+
+### B-04 Identificador do DeepSeek V4.1 Flash 1214 — resolvido em 16/12/2026
+- `orchestrator_capabilities` (busca "deepseek") lista o provedor `opencode` com `opencode-go/deepseek-v4.1-flash`, rótulo "DeepSeek V4.1 Flash 1214" (favorito, variantes `low|high|max`). Também existe `qwen-token-plan/deepseek-v4.1-flash-1214` com o mesmo rótulo.
+- **Decisão:** implementador em `opencode-go/deepseek-v4.1-flash`, variante `high`. A rota `qwen-token-plan` é o mesmo modelo e serve de reserva.
+
+## Validações humanas pendentes
+
+Não contam contra a nota e não travam o ciclo, mas aparecem em todo ENCERRAMENTO.
+
+- Desempenho em GPU real do perfil mínimo (GTX 660/750 Ti, HD 7850/R7 265) e da integrada (HD 4600). Os números deste trilho vêm de uma RTX 3060 com perfil emulado.
+- Sensação ao volante em GPU real e com controle físico.
+- Timbre do áudio procedural (o agente não ouve).
