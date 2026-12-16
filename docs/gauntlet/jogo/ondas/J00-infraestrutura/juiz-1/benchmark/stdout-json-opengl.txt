@@ -1,0 +1,127 @@
+] clearCoatRoughnessMap
+[8] clearCoatNormalMap
+sampler parameters not set in MaterialInstance "engine-metal_aluminum-machined" or Material "base_lit_opaque_nocc":
+[6] clearCoatMap
+[7] clearCoatRoughnessMap
+[8] clearCoatNormalMap
+sampler parameters not set in MaterialInstance "engine-plastic_plastic-trim" or Material "base_lit_opaque_nocc":
+[6] clearCoatMap
+[7] clearCoatRoughnessMap
+[8] clearCoatNormalMap
+sampler parameters not set in MaterialInstance "curbWhite" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "tireBlack" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "seats" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "concrete" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "curbRed" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "lineWhite" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "guardrail" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "trunk" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "foliage" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "foliageLight" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "tirePainted" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "pole" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "lampHead" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "grass" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "stone" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "bronze" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "buildingsA" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "buildingsB" or Material "LitTextured":
+[1] albedoMap
+{
+  "agregado": {
+    "quadro_ms_p99_mediana_das_repeticoes": 5.0531
+  },
+  "build": {
+    "commit": "d540ea5955ba",
+    "otimizacao": "-O2",
+    "tipo": "Release"
+  },
+  "carregamento_ms": 293.7865,
+  "config": {
+    "backend": "opengl",
+    "carro": "car.evo-sedan",
+    "estilo": "arcade",
+    "feature_level": 1,
+    "preset": "padrao",
+    "repeticoes": 1,
+    "resolucao": [
+      640,
+      360
+    ]
+  },
+  "contadores": {
+    "buffers_mb": 6.4217,
+    "draw_calls": 356,
+    "instancias_material": 175,
+    "materiais": 60,
+    "metodo": {
+      "buffers_mb": "derivado",
+      "draw_calls": "derivado",
+      "instancias_material": "derivado",
+      "materiais": "derivado",
+      "passes_sombra": "derivado",
+      "textura_mb": "derivado",
+      "triangulos": "derivado"
+    },
+    "passes_sombra": 1,
+    "textura_mb": 16.2826,
+    "triangulos": 112388
+  },
+  "esquema": 1,
+  "repeticoes": [
+    {
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.0895,
+          "p99": 2.0462
+        },
+        "sessao": {
+          "p50": 0.0019,
+          "p99": 0.0077
+        },
+        "sim": {
+          "p50": 0.0402,
+          "p99": 0.083
+        },
+        "ui": {
+          "p50": 0.0098,
+          "p99": 0.8594
+        }
+      },
+      "gpu_ms": {
+        "p50": 0.468,
+        "p99": 0.9236
+      },
+      "load_average": [
+        10.19,
+        9.61
+      ],
+      "quadro_ms": {
+        "max": 19.2865,
+        "media": 1.1297,
+        "p50": 0.9236,
+        "p95": 1.6942,
+        "p99": 5.0531
+      },
+      "quadros": 2948,
+      "vsyncs_perdidos": null
+    }
+  ]
+}

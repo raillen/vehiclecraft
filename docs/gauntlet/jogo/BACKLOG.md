@@ -43,6 +43,20 @@ Razão da ordem: medir antes de otimizar, refatorar antes de espalhar, e o perfi
 2. **Número de desempenho anterior não vale** como base: o build não tinha `CMAKE_BUILD_TYPE` (efetivamente `-O0`).
 3. A única GPU disponível é uma RTX 3060; todo número do perfil mínimo é proxy (README › Perfil de hardware alvo).
 
+## Defeitos de linha de base (auditoria J00.1, 16/12/2026)
+
+Auditoria do jogo inteiro em `d540ea5`, nota 3,0 pela fórmula A.4 (média ponderada 5,07; ver [VEREDITO-1 da J00](ondas/J00-infraestrutura/VEREDITO-1.md)). Cada grave entra no PLANO da onda indicada como aceite obrigatório.
+
+| ID | Critério | Defeito | Onda |
+|---|---|---|---|
+| A-G1 | 1 | Picos de quadro acima de 2× a mediana fora do carregamento (máx. 16–18 ms com p50 1,2 ms) | J05 (pacing); investigar a causa já na J02 |
+| A-G2 | 2 | 60 materiais para um limite de 8, nenhum LOD | J04 |
+| A-G3 | 6 | Sem presets nem resolução dinâmica | J05 |
+| A-G4 | 4/9 | A câmera hood esconde a pista com o capô | J10 (câmeras) |
+| A-G5 | 5 | Mundo de caixas com sombreamento plano, grama sem textura | J06 |
+
+Médios: avisos de sampler sem textura em pista e carro (J06/J07); HUD pequeno e com pouco contraste a 720p (J10); serrilhado das zebras com FXAA (J05/J06); determinismo testado por subconjunto de campos, sem `memcmp` (J09); `game-application.cpp` com 1989 linhas (J02).
+
 ## Reordenações
 
 Nenhuma ainda.

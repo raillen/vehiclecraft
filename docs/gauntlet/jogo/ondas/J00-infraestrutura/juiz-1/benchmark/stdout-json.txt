@@ -1,0 +1,81 @@
+{
+  "agregado": {
+    "quadro_ms_p99_mediana_das_repeticoes": 3.5736
+  },
+  "build": {
+    "commit": "d540ea5955ba",
+    "otimizacao": "-O2",
+    "tipo": "Release"
+  },
+  "carregamento_ms": 388.2685,
+  "config": {
+    "backend": "vulkan",
+    "carro": "car.popular-classico",
+    "estilo": "arcade",
+    "feature_level": 1,
+    "preset": "padrao",
+    "repeticoes": 1,
+    "resolucao": [
+      640,
+      360
+    ]
+  },
+  "contadores": {
+    "buffers_mb": 5.6991,
+    "draw_calls": 282,
+    "instancias_material": 138,
+    "materiais": 54,
+    "metodo": {
+      "buffers_mb": "derivado",
+      "draw_calls": "derivado",
+      "instancias_material": "derivado",
+      "materiais": "derivado",
+      "passes_sombra": "derivado",
+      "textura_mb": "derivado",
+      "triangulos": "derivado"
+    },
+    "passes_sombra": 1,
+    "textura_mb": 15.907,
+    "triangulos": 95676
+  },
+  "esquema": 1,
+  "repeticoes": [
+    {
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.0805,
+          "p99": 0.9915
+        },
+        "sessao": {
+          "p50": 0.0019,
+          "p99": 0.0059
+        },
+        "sim": {
+          "p50": 0.0391,
+          "p99": 0.0797
+        },
+        "ui": {
+          "p50": 0.01,
+          "p99": 0.0901
+        }
+      },
+      "gpu_ms": {
+        "p50": 0.2683,
+        "p99": 0.3185
+      },
+      "load_average": [
+        10.91,
+        11.08
+      ],
+      "quadro_ms": {
+        "max": 10.0691,
+        "media": 0.8367,
+        "p50": 0.6947,
+        "p95": 1.4675,
+        "p99": 3.5736
+      },
+      "quadros": 7213,
+      "vsyncs_perdidos": null
+    }
+  ]
+}

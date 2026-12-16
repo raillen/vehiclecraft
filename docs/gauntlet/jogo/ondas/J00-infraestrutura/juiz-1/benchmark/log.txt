@@ -1,0 +1,146 @@
+vehiclecraft-game d540ea5955ba (build Release, otimização -O2)
+load antes a: 20.97 15.90 8.89 22/3301 3769368
+] clearCoatRoughnessMap
+[8] clearCoatNormalMap
+sampler parameters not set in MaterialInstance "engine-metal_aluminum-machined" or Material "base_lit_opaque_nocc":
+[6] clearCoatMap
+[7] clearCoatRoughnessMap
+[8] clearCoatNormalMap
+sampler parameters not set in MaterialInstance "engine-plastic_plastic-trim" or Material "base_lit_opaque_nocc":
+[6] clearCoatMap
+[7] clearCoatRoughnessMap
+[8] clearCoatNormalMap
+sampler parameters not set in MaterialInstance "curbWhite" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "tireBlack" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "seats" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "concrete" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "curbRed" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "lineWhite" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "guardrail" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "trunk" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "foliage" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "foliageLight" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "tirePainted" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "pole" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "lampHead" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "grass" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "stone" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "bronze" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "buildingsA" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "buildingsB" or Material "LitTextured":
+[1] albedoMap
+exit a=0  load depois: 23.81 17.34 9.77 41/3093 3771624
+load antes b: 23.81 17.34 9.77 37/3093 3771625
+] clearCoatRoughnessMap
+[8] clearCoatNormalMap
+sampler parameters not set in MaterialInstance "engine-metal_aluminum-machined" or Material "base_lit_opaque_nocc":
+[6] clearCoatMap
+[7] clearCoatRoughnessMap
+[8] clearCoatNormalMap
+sampler parameters not set in MaterialInstance "engine-plastic_plastic-trim" or Material "base_lit_opaque_nocc":
+[6] clearCoatMap
+[7] clearCoatRoughnessMap
+[8] clearCoatNormalMap
+sampler parameters not set in MaterialInstance "curbWhite" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "tireBlack" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "seats" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "concrete" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "curbRed" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "lineWhite" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "guardrail" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "trunk" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "foliage" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "foliageLight" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "tirePainted" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "pole" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "lampHead" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "grass" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "stone" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "bronze" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "buildingsA" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "buildingsB" or Material "LitTextured":
+[1] albedoMap
+exit b=0  load depois: 24.52 18.79 10.78 17/3250 3773897
+load antes opala: 24.52 18.79 10.78 8/3250 3773898
+[8] clearCoatNormalMap
+sampler parameters not set in MaterialInstance "curbWhite" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "tireBlack" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "seats" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "concrete" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "curbRed" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "lineWhite" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "guardrail" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "trunk" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "foliage" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "foliageLight" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "tirePainted" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "pole" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "lampHead" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "grass" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "stone" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "bronze" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "buildingsA" or Material "LitTextured":
+[1] albedoMap
+sampler parameters not set in MaterialInstance "buildingsB" or Material "LitTextured":
+[1] albedoMap
+exit opala=0
+load antes vk: 16.52 17.52 10.70 23/3027 3774869
+exit vk=0 load: 12.70 16.53 10.55 15/2950 3775253
+FEngine feature level: 0
+exit fl0=0
+feature level `9` não existe. Use 0, 1, 2 ou 3
+Benchmark: carro `car.xpto` não existe. Disponíveis: car.evo-sedan, car.opala, car.popular-classico
+Benchmark: o benchmark exige um build otimizado (atual: Debug, otimização -O0). Use `cmake --preset release && cmake --build --preset release`
+vehiclecraft-game d540ea5955ba (build Debug, otimização -O0)
+load antes c: 9.83 12.37 9.91 1/3280 3784201
+exit c=0 load depois: 8.28 11.81 9.79 5/3489 3785168
