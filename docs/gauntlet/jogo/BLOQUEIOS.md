@@ -18,6 +18,12 @@ Perguntas ao mantenedor que pausam **só** o trabalho que depende delas. O ciclo
 - **Fato de 16/12/2026 14:49:** a thread "CAR PHYSICS" tinha um subagente DeepSeek rodando na mesma árvore ("Alinhamento diegético do HUD ao carro"). Ele não é deste trilho nem do gauntlet do estúdio, então não conta no limite; mas pode editar `game/` ao mesmo tempo. Mitigação: o implementador usa diretórios de build próprios dos presets, não reverte mudanças que não fez e lista os arquivos que tocou; o orquestrador faz o commit só com eles.
 - **Pergunta:** essa thread deve pausar enquanto uma iteração do gauntlet do jogo roda?
 
+### B-05 Limite de uso da conta Claude trava os juízes
+- **Fato (16/12/2026):** o juiz da J01 (Opus 5.5 high) falhou com "Claude API rate limit reached · You've hit your 5-hour limit · resets 3pm (America/Sao_Paulo)".
+- **Efeito:** os vereditos da J00.1 e da J01.1 esperam o reset. O juiz não troca de modelo (README › Papéis), e a iteração seguinte não começa sem veredito, porque o veredito é a lista de trabalho.
+- **Ação:** tarefa agendada para 16/12/2026 às 15h10 (horário de Brasília), nesta thread, que despacha os dois juízes.
+- **Pergunta:** se o limite voltar a travar, prefere esperar o reset ou aprovar outro modelo para o juiz?
+
 ## Resolvidos
 
 ### B-04 Identificador do DeepSeek V4.1 Flash 1214 — resolvido em 16/12/2026

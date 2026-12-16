@@ -1,27 +1,29 @@
 # Estado do gauntlet do jogo
-Atualizado: 16/12/2026 · Modelo: Opus 5.5 (orquestrador) · Commit: `2f4bde4` (linha de base do jogo) + docs deste trilho
+Atualizado: 16/12/2026 · Modelo: Opus 5.5 (orquestrador) · Commit: `d540ea5` (J00.1)
 
 - **Onda atual:** J00 — infraestrutura · Iteração: 1 · Estado: em andamento (implementador despachado). A J01 (pesquisa) roda em paralelo.
 - **Última nota:** nenhuma; ainda não houve veredito.
-- **Próxima ação concreta:**
-  1. Receber o `RELATORIO-1.md` da J00 em `ondas/J00-infraestrutura/`.
-  2. Conferir a lista de arquivos tocados e fazer o commit local `gauntlet-jogo(J00.1): …` só com eles.
-  3. Despachar um juiz Opus 5.5 high **novo** para o VEREDITO-1 da J00, que inclui a auditoria de linha de base dos 12 critérios.
-  4. Transformar os defeitos graves da auditoria em itens do BACKLOG.
-  5. J01: dossiê entregue (commit `203e4b1`); juiz da J01 despachado. Ao receber o VEREDITO-1: commit, ESTADO, LICOES; se a nota não for 10, redespachar o pesquisador com o veredito como lista de trabalho.
+- **Próxima ação concreta:** às 15h10 (horário de Brasília) de 16/12, a tarefa agendada despacha os dois juízes pendentes (B-05):
+  1. **J00.1:** RELATORIO-1 entregue; commit `d540ea5` (diff `c5912fd..d540ea5`). O juiz faz também a auditoria de linha de base nos 12 critérios.
+  2. **J01.1:** dossiê no commit `203e4b1` (diff `da9ff84..203e4b1`). O juiz anterior caiu no limite de uso sem escrever veredito.
+  3. Ao receber cada VEREDITO: commit `gauntlet-jogo(JNN.1): … — nota X,X`, ESTADO, LICOES; defeitos graves da auditoria viram itens do BACKLOG; se a nota não for 10, redespachar o implementador ou o pesquisador com o veredito como lista de trabalho.
 - **Ondas fechadas:** nenhuma. **Estacionadas:** nenhuma.
-- **Bloqueios abertos:** B-01 (perfil de hardware), B-02 (confirmador), B-03 (concorrência com outras threads). Todos seguindo com o padrão. Ver [BLOQUEIOS](BLOQUEIOS.md).
+- **Bloqueios abertos:** B-01 (perfil de hardware), B-02 (confirmador), B-03 (concorrência com outras threads), B-05 (limite de uso trava os juízes). Todos seguindo com o padrão. Ver [BLOQUEIOS](BLOQUEIOS.md).
 - **Implementador:** DeepSeek V4.1 Flash 1214, variante `high`, pela rota `opencode` · `qwen-token-plan/deepseek-v4.1-flash-1214`. A rota `opencode-go/deepseek-v4.1-flash` atingiu o limite mensal em 16/12 (B-04).
-- **Em execução:** implementador J00.1 e juiz J01.1 (Opus 5.5 high). São os 2 subagentes permitidos.
+- **Em execução:** nenhum subagente (esperando o reset do limite).
 - **Orçamento proposto pela J01 (ainda não julgado):** preset baixo com GPU ≤ 14,0 ms, CPU ≤ 8,5 ms, ≤ 600 draws, ≤ 324 mil triângulos, ≤ 512 MB, 1 cascata de sombra a 1024, FXAA, ≤ 8 materiais. Nenhum carro atual cabe nele. Ver `docs/research/jogo/ORCAMENTO.md`.
 
 ## Desempenho do perfil mínimo
 
-Ainda sem número válido: tudo o que foi medido antes da J00 era build `-O0` e não serve de base. A J00 grava a base em `base/benchmark/`.
+Base da J00.1, **ainda não julgada**. Release `-O2`, RTX 3060, 5 repetições, load average 5,73–8,20 (máquina não livre). Medianas por repetição, em ms. Fonte: `base/benchmark/*.json` e o RELATORIO-1 da J00.
 
-| Perfil | Preset | Backend | Resolução | p50 | p95 | p99 | máx | CPU ms (sim/sessão/render/UI) | GPU ms | draws | tris | MB textura |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| mínimo emulado | padrão | OpenGL | 1280×720 | — | — | — | — | — | — | — | — | — |
+| Perfil | Preset | Backend | Resolução | Carro × estilo | p50 | p95 | p99 | máx | CPU ms (sim/sessão/render/UI) | GPU ms p50/p99 | draws | tris | MB textura |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| mínimo emulado | padrão | OpenGL FL1 | 1280×720 | evo-sedan × arcade | 1,209 | 2,014 | 5,007 | 15,995 | 0,041/0,002/0,093/0,011 | 0,737/0,990 | 356 | 112 388 | 16,3 |
+| mínimo emulado | padrão | OpenGL FL1 | 1280×720 | opala × arcade | 1,164 | 1,609 | 4,452 | 18,725 | 0,044/0,002/0,084/0,011 | 0,737/0,925 | 274 | 98 663 | 15,9 |
+| alto | padrão | Vulkan FL3 | 1920×1080 | evo-sedan × arcade | 1,390 | 2,805 | 5,191 | 10,499 | 0,048/0,002/0,109/0,012 | 0,829/0,952 | 356 | 112 388 | 16,3 |
+
+O FL0 não roda com os materiais atuais (mínimo FL1). Contadores derivados, não medidos pelo Filament.
 
 ## Verificar o estado
 
