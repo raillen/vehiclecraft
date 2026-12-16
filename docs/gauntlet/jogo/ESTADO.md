@@ -1,5 +1,5 @@
 # Estado do gauntlet do jogo
-Atualizado: 16/12/2026 · Modelo: Opus 5.5 (orquestrador) · Commit: veredito J01.1
+Atualizado: 16/12/2026 · Modelo: Opus 5.5 (orquestrador) · Commit: `5845416` (veredito J01.2)
 
 - **Onda atual:** J00 — infraestrutura · Iteração: 1 · Estado: em julgamento. A J01 (pesquisa) roda em paralelo, na iteração 2.
 - **Última nota:** J01.2 = **7,6** (critério 2: 8; critério 12: 7; 0 graves, 1 médio, 10 leves; era 6,3). Ver [VEREDITO-2](ondas/J01-pesquisa/VEREDITO-2.md). A J00.1 ainda não tem veredito.

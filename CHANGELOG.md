@@ -4,6 +4,12 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## Não publicada — 12–15/12/2026
 
+### Adicionado — gauntlet do jogo C++: trilho, infraestrutura de medição e dossiê de orçamento (J00/J01, 16/12/2026)
+
+- **O que mudou:** novo trilho de qualidade para `game/` em [docs/gauntlet/jogo/](docs/gauntlet/jogo/README.md), com rubrica e instruções do juiz congeladas, backlog J00–J10 e placar. J00.1 (infraestrutura): presets CMake, `--benchmark` determinístico com JSON, contadores de render, perfil mínimo emulado (OpenGL FL1, 720p), matriz de capturas sentinela com comparação e `verify.sh` com cppcheck, TSan e escape hatches. J01 (pesquisa): dossiê em [docs/research/jogo/](docs/research/jogo/ORCAMENTO.md) com hardware de 2014, Filament em hardware fraco, técnicas de orçamento, referências e orçamento por preset — no baixo, GPU ≤ 14,0 ms na placa-alvo, ≤ 1,5 ms na RTX 3060 (14,0 ÷ 9,2, pior caso), ≤ 600 draws, ≤ 324 mil triângulos, ≤ 512 MB.
+- **Evidência:** commits `d540ea5` (J00.1), `203e4b1` e `b7aca74` (J01.1 e J01.2); vereditos de juiz independente: J01.1 = 6,3, J01.2 = 7,6 (`docs/gauntlet/jogo/placar.json`). Linha de base J00.1 (não julgada): evo-sedan no mínimo emulado p50 1,209 ms, GPU p50 0,737 ms, 356 draws, 112 388 triângulos.
+- **Não verificado:** nenhuma GPU de 2014 disponível; a razão de força entre a 3060 e as placas-alvo é hipótese. A J00.1 aguarda veredito.
+
 ### Adicionado — estilos de direção Arcade e Sim-cade (ADR-30, 15/12/2026)
 
 - **O que mudou** ([ADR-30](docs/decisoes/adr-30-modos-de-direcao.md)): o menu de pausa do Dirigir ganha "Estilo de direção" com **Arcade** (padrão) e **Sim-cade**. No Arcade o drift é um estado: freio de mão + uma direção, acima da velocidade mínima do ESC e sem freio, entra; enquanto a mesma direção fica apertada a carroceria segura ~30° numa trajetória cuja guinada é limitada pelo grip da superfície (`ω = μ·g·0,9/v`, no máximo 1,5 rad/s); soltar, a outra direção, freio ou pouca velocidade encerram, e a carroceria volta a alinhar. Freio de mão com a outra direção vira o drift. O volante mostra o contraesterço. O Sim-cade é o modelo do ADR-28 sem mudança.
