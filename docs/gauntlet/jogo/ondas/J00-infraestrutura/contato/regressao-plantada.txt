@@ -1,19 +1,16 @@
 === Caso 1: desvio global +4 em direcao_chase_car.evo-sedan_arcade.png ===
 exit=1
-[compare] FALHA direcao_chase_car.evo-sedan_arcade: média=4.191 (limite 3.0) pixels>40=0.005% (limite 1.0%)
+[compare] FALHA direcao_chase_car.evo-sedan_arcade: média=4.192 (limite 3.0) pixels>40=0.005% (limite 1.0%)
 
 === Caso 2: faixa magenta 1280x140 no topo de direcao_chase_car.evo-sedan_arcade.png ===
 exit=1
-[compare] FALHA direcao_chase_car.evo-sedan_arcade: média=25.120 (limite 3.0) pixels>40=19.444% (limite 1.0%)
+[compare] FALHA direcao_chase_car.evo-sedan_arcade: média=25.120 (limite 3.0) pixels>40=19.445% (limite 1.0%)
 
 === Caso 3: captura restaurada (--captures-dir com --game-binary) ===
 exit=0
-[compare] ok direcao_orbit_car.popular-classico_simcade: média=1.402 (limite 3.0) pixels>40=0.006% (limite 1.0%)
-[compare] ok pausa_car.popular-classico_simcade: média=1.327 (limite 3.0) pixels>40=0.008% (limite 1.0%)
-[compare] 26 capturas dentro dos limites
+[compare] ok direcao_orbit_car.evo-sedan_arcade: média=1.266 (limite 3.0) pixels>40=0.006% (limite 1.0%)
+[compare] ok direcao_orbit_car.evo-sedan_simcade: média=1.141 (limite 3.0) pixels>40=0.006% (limite 1.0%)
+[compare] ok direcao_orbit_car.opala_arcade: média=1.517 (limite 3.0) pixels>40=0.044% (limite 1.0%)
 
 === Caso 4: base ausente (--base-dir inexistente) ===
 exit=1
-[compare] FALHA menu: base ausente em docs/gauntlet/jogo/base/inexistente/menu.jpg
-[compare] FALHA hud-demo: base ausente em docs/gauntlet/jogo/base/inexistente/hud-demo.jpg
-[compare] FALHA direcao_chase_car.evo-sedan_arcade: base ausente em docs/gauntlet/jogo/base/inexistente/direcao_chase_car.evo-sedan_arcade.jpg

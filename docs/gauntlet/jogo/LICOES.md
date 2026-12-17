@@ -48,3 +48,11 @@ O que funcionou, o que falhou e por quê. Uma entrada por lição, com data e on
 ## 17/12/2026 — J01.9 (veredito 9,3 — critério 12 = 10, J01 estacionada)
 
 - **Parser HTML corrige células faltantes/extras por construção (`VEREDITO-9` observação).** Testar apenas `html_mismatches=0` no HTML gerado por `markdown_it` ou `marked` não detecta célula partida no Markdown bruto porque a especificação GFM normaliza cada `<tr>`. Lição: juntar sempre (1) contagem de pipes não escapados no Markdown bruto e (2) execução direta dos comandos extraídos do HTML renderizado.
+
+## 17/12/2026 — J00.2 (integração no `main` após `limit-resume`)
+
+- **`std::cout` precisa de `flush` antes de desfazer `dup2`.** O `slog` do Filament escreve no fluxo C++ em buffer enquanto `stdout` está redirecionado para `stderr`; sem `std::fflush(stdout)` e `std::cout.flush()` antes do `dup2`, avisos tardios vazam após a restauração e quebram o JSON puro em OpenGL sem `--benchmark-out`.
+- **Sampler `albedoMap` não pode ficar sem bind em material que o declara.** A pista deixava `albedoMap` sem textura nos elementos sem textura dedicada; sempre vincular textura válida na criação da instância zera os avisos `LitTextured` em `--benchmark` e captura.
+- **Estado de câmera no modo leitura deve ser puro (`const`).** Separar `cameraPose(..., previewPendingOrbitStep)` (`const`) de `commitCameraFrame(...)` impede mutação de estado em quadros pulados.
+- **Mailbox de áudio por snapshot com buffer triplo fecha rasgo lógico no SPSC.** Substituir atômicos isolados relaxed por `AudioStateMailbox` SPSC lock-free entrega snapshot inteiro ao callback SDL real sem rasgo sob TSan.
+- **Medição oficial no `main` só entra com `load_average` controlado e código já commitado.** Recolher os JSONs em dois tempos (primeiro commit do código C++/CMake, depois coleta com `load < 4,0` e commit da base/documentação) garante proveniência exata do `commit` nos JSONs e elimina divergência de worktree paralelo com `main`.

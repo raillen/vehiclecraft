@@ -29,16 +29,13 @@ Perguntas ao mantenedor que pausam **só** o trabalho que depende delas. O ciclo
 - **Terceira vez (17/12/2026, 01h44 BRT):** o pesquisador da J01.5 (Sonnet 5.5) e a sessão anterior deste orquestrador caíram juntos no limite de 5 h ("resets 6am America/Sao_Paulo" = `09:00 UTC`). O pesquisador já havia gravado `docs/research/jogo/` e `RELATORIO-5.md` (commitados em `3d661ec`), faltando apenas ajustar 4 contagens/linhas da conferência final (corrigidas pelo orquestrador com nota factual no relatório). A thread orquestradora foi retomada em Gemini 4 Hydrogen (XHigh); `claudeAgent_wasdst` é a única instância Claude habilitada em `orchestrator_capabilities`, então o **Juiz J01.5 (Opus 5.5 high)** aguarda o reset das 06h00 BRT com tarefa agendada para 06h05 BRT (`2026-12-17T09:05:00.000Z`).
 - **Pergunta:** se o limite voltar a travar, prefere esperar o reset ou aprovar outro modelo para o juiz?
 
-### B-06 DeepSeek V4.1 Flash 1214 e contas extra de Hydrogen indisponíveis (parado)
+### B-06 Rotas do DeepSeek V4.1 Flash 1214 esgotadas (substituto temporário Hydrogen em vigor)
 - **Fato 1 (17/12/2026, ~01h — DeepSeek):** `opencode-go/deepseek-v4.1-flash` (limite mensal), `qwen-token-plan/deepseek-v4.1-flash-1214` (cota mensal até 29/12/2026 16h UTC) e `opencode/deepseek-v4.1-flash-free` ("Free usage limit reached") recusam.
 - **Decisão do mantenedor (17/12/2026 05h18 BRT):** *"utilize algum modelo hydrogen extra que tiver disponivel para substituir o depseek v4.1 falsh 1214 por enquanto"*.
-- **Fato 2 (17/12/2026 05h22–05h24 BRT — contas extra de Hydrogen):** todas as 3 instâncias extra de `gemini-4-hydrogen` em `orchestrator_capabilities` falharam ao iniciar a J00.2:
-  - `antigravity_ORI` (`Anti_ORI`): `"Individual quota reached"` (`Resets in 4h59m31s`, ~10h22 BRT);
-  - `antigravity_anti_poly` (`Anti_POLY`): `"This service has been disabled in this account for violation of Terms of Service"`;
-  - `antigravity` (`Anti_AIPO`): `"Individual quota reached"` (`Resets in 7h13m28s`, ~12h38 BRT).
-  Não disparei na instância do próprio orquestrador (`antigravity_wasd`) sem autorização explícita (não é conta extra e pode consumir a cota usada às 06h05 BRT para despachar o Juiz J01.5), nem troquei de modelo por conta própria.
-- **Efeito na J00.2:** nenhuma onda de código avança até nova decisão ou reset. O trabalho parcial anterior segue intacto como referência somente leitura em `/home/raillen/.t3/worktrees/vehicle-craft/t3-28f44bc4-1669d6358fcb768f` (`612cbe1`, 31 arquivos, sem RELATORIO-2). O Juiz J01.5 (06h05 BRT) não depende do implementador e segue agendado.
-- **Pergunta ao mantenedor:** (a) aguardar o reset da `antigravity_ORI` (~10h22 BRT); (b) ligar o Extra Usage do OpenCode Go para voltar ao DeepSeek V4.1 Flash 1214; (c) autorizar o uso da própria conta `antigravity_wasd` para o implementador (ciente do risco na cota do orquestrador); ou (d) escolher outro provedor ativo em `orchestrator_capabilities` (ex.: `cursor/grok-4.7`).
+- **Fato 2 (17/12/2026 05h22–05h24 BRT):** ao disparar a J00.2 nas 3 instâncias extra de `gemini-4-hydrogen`, `antigravity_anti_poly` (`Anti_POLY`) recusou por ToS e `antigravity_ORI` (`Anti_ORI`) / `antigravity` (`Anti_AIPO`) atingiram cota individual com auto-retentativa (`limit-resume`) armada pelo `t3`.
+- **Fato 3 (17/12/2026 10h22–14h07 BRT):** ambas as execuções extra de `gemini-4-hydrogen` retomaram após o reset de cota e concluíram a J00.2 em worktrees separados (`t3/a79daf8a` @ `74fcee3` em `antigravity_ORI` e `t3/eccb667f` @ `ce631f0` em `antigravity`). O orquestrador comparou as duas entregas, selecionou `t3/eccb667f` (`ce631f0`) e integrou ao `main` em `5965662`.
+- **Efeito atual:** a J00.2 avançou e segue para o juiz; porém o implementador padrão (DeepSeek V4.1 Flash 1214) segue esgotado até renovação ou decisão do mantenedor. O worktree legado anterior `t3-28f44bc4` (`612cbe1`) continua obsoleto pela entrega integrada no `main`.
+- **Pergunta ao mantenedor (para próximas iterações/J02):** (a) manter o substituto temporário `gemini-4-hydrogen` (`antigravity_ORI` / `antigravity`) quando precisar de implementador; (b) ligar o Extra Usage do OpenCode Go para voltar ao DeepSeek V4.1 Flash 1214; ou (c) escolher outro provedor ativo em `orchestrator_capabilities`.
 
 ## Resolvidos
 
