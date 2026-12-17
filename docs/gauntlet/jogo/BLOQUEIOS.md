@@ -29,10 +29,16 @@ Perguntas ao mantenedor que pausam **só** o trabalho que depende delas. O ciclo
 - **Terceira vez (17/12/2026, 01h44 BRT):** o pesquisador da J01.5 (Sonnet 5.5) e a sessão anterior deste orquestrador caíram juntos no limite de 5 h ("resets 6am America/Sao_Paulo" = `09:00 UTC`). O pesquisador já havia gravado `docs/research/jogo/` e `RELATORIO-5.md` (commitados em `3d661ec`), faltando apenas ajustar 4 contagens/linhas da conferência final (corrigidas pelo orquestrador com nota factual no relatório). A thread orquestradora foi retomada em Gemini 4 Hydrogen (XHigh); `claudeAgent_wasdst` é a única instância Claude habilitada em `orchestrator_capabilities`, então o **Juiz J01.5 (Opus 5.5 high)** aguarda o reset das 06h00 BRT com tarefa agendada para 06h05 BRT (`2026-12-17T09:05:00.000Z`).
 - **Pergunta:** se o limite voltar a travar, prefere esperar o reset ou aprovar outro modelo para o juiz?
 
-### B-06 As três rotas do DeepSeek V4.1 Flash 1214 esgotaram (substituto temporário em vigor)
-- **Fato (17/12/2026, ~01h):** `opencode-go/deepseek-v4.1-flash` (limite mensal), `qwen-token-plan/deepseek-v4.1-flash-1214` (cota mensal até 29/12/2026 16h UTC) e `opencode/deepseek-v4.1-flash-free` ("Free usage limit reached") recusam.
-- **Decisão do mantenedor (17/12/2026 05h18 BRT):** *"utilize algum modelo hydrogen extra que tiver disponivel para substituir o depseek v4.1 falsh 1214 por enquanto"*. Substituto temporário adotado: **`gemini-4-hydrogen`** (`thought_level: xhigh`) via instância extra **`antigravity_ORI`** (`Anti_ORI`), separada da instância orquestradora (`antigravity_wasd`).
-- **Efeito na J00.2:** o trabalho parcial anterior permanece intacto como referência somente leitura em `/home/raillen/.t3/worktrees/vehicle-craft/t3-28f44bc4-1669d6358fcb768f` (`612cbe1`, 31 arquivos, sem RELATORIO-2), enquanto a J00.2 avança num worktree novo sobre o `main` atual (`3d661ec` + correções J01.5) para evitar dupla integração. Quando a cota do DeepSeek V4.1 Flash 1214 retornar (ou o mantenedor optar pelo Extra Usage do OpenCode Go), o implementador volta ao modelo original.
+### B-06 DeepSeek V4.1 Flash 1214 e contas extra de Hydrogen indisponíveis (parado)
+- **Fato 1 (17/12/2026, ~01h — DeepSeek):** `opencode-go/deepseek-v4.1-flash` (limite mensal), `qwen-token-plan/deepseek-v4.1-flash-1214` (cota mensal até 29/12/2026 16h UTC) e `opencode/deepseek-v4.1-flash-free` ("Free usage limit reached") recusam.
+- **Decisão do mantenedor (17/12/2026 05h18 BRT):** *"utilize algum modelo hydrogen extra que tiver disponivel para substituir o depseek v4.1 falsh 1214 por enquanto"*.
+- **Fato 2 (17/12/2026 05h22–05h24 BRT — contas extra de Hydrogen):** todas as 3 instâncias extra de `gemini-4-hydrogen` em `orchestrator_capabilities` falharam ao iniciar a J00.2:
+  - `antigravity_ORI` (`Anti_ORI`): `"Individual quota reached"` (`Resets in 4h59m31s`, ~10h22 BRT);
+  - `antigravity_anti_poly` (`Anti_POLY`): `"This service has been disabled in this account for violation of Terms of Service"`;
+  - `antigravity` (`Anti_AIPO`): `"Individual quota reached"` (`Resets in 7h13m28s`, ~12h38 BRT).
+  Não disparei na instância do próprio orquestrador (`antigravity_wasd`) sem autorização explícita (não é conta extra e pode consumir a cota usada às 06h05 BRT para despachar o Juiz J01.5), nem troquei de modelo por conta própria.
+- **Efeito na J00.2:** nenhuma onda de código avança até nova decisão ou reset. O trabalho parcial anterior segue intacto como referência somente leitura em `/home/raillen/.t3/worktrees/vehicle-craft/t3-28f44bc4-1669d6358fcb768f` (`612cbe1`, 31 arquivos, sem RELATORIO-2). O Juiz J01.5 (06h05 BRT) não depende do implementador e segue agendado.
+- **Pergunta ao mantenedor:** (a) aguardar o reset da `antigravity_ORI` (~10h22 BRT); (b) ligar o Extra Usage do OpenCode Go para voltar ao DeepSeek V4.1 Flash 1214; (c) autorizar o uso da própria conta `antigravity_wasd` para o implementador (ciente do risco na cota do orquestrador); ou (d) escolher outro provedor ativo em `orchestrator_capabilities` (ex.: `cursor/grok-4.7`).
 
 ## Resolvidos
 
