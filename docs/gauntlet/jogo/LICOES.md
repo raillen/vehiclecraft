@@ -36,3 +36,7 @@ O que funcionou, o que falhou e por quê. Uma entrada por lição, com data e on
 
 - **Pipe em tabela Markdown divide a célula mesmo dentro de crases (`VEREDITO-6` L1).** Em GFM, a quebra de colunas roda antes dos trechos `` `...` ``: `ORCAMENTO.md | sort -u` sem escape criou uma 5.ª célula descartada na renderização de `referencias-visuais.md:180`. Lição: sempre escapar pipes de comandos/regex como `\|` em células e checar contagem de colunas por linha.
 - **Referência cruzada a código precisa citar o commit exato que já contém os arquivos (`VEREDITO-6` L2).** `a0cd1b4f0bf9` era anterior à J00.1 commitada (`d540ea5`), então os arquivos de benchmark só entraram no `d540ea5`. Ao inferir comportamento em código sobre JSON antigo, explicitar o commit que introduziu o arquivo e conferir `git diff <commit> HEAD`.
+
+## 17/12/2026 — J01.7 (veredito 9,0)
+
+- **Escape `\|` dentro de crase em tabela GFM some no texto renderizado (`VEREDITO-7` L1).** A divisão de tabela roda antes do código inline e consome a barra invertida antes do pipe. Um comando BRE com `\(h\|cpp\)` renderiza como `\(h|cpp\)` e devolve 0 em vez de 23. Lição: usar `-E` (`\.(h\|cpp)`) quando precisar de alternância em tabela (ou evitar `\|` dentro de regex usando `-e`) e sempre **rodar a string exatamente como ela aparece renderizada no HTML/GFM**, em vez de apenas contar células.
