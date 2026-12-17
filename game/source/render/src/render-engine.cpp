@@ -308,6 +308,21 @@ void buildFullscreenQuad(Engine& engine, VertexBuffer*& vertexBuffer, IndexBuffe
                                      nullptr));
 }
 
+template <typename Handle> void destroyFilamentHandle(Engine& engine, Handle*& handle) {
+  if (handle != nullptr) {
+    engine.destroy(handle);
+    handle = nullptr;
+  }
+}
+
+void destroyCameraEntity(Engine& engine, utils::Entity& entity) {
+  if (!entity.isNull()) {
+    engine.destroyCameraComponent(entity);
+    utils::EntityManager::get().destroy(entity);
+    entity = {};
+  }
+}
+
 } // namespace
 
 std::expected<int, std::string> validateRequestedFeatureLevel(const int requested, const int supported, const int active) {
@@ -328,81 +343,48 @@ RenderEngine::~RenderEngine() {
   }
   engine_->flushAndWait();
   destroyMotionBlurResources();
+  destroySceneAssets();
+  destroyLightingAndSky();
+  destroyViewsAndCameras();
+  destroySwapChainAndEngine();
+}
+
+void RenderEngine::destroySceneAssets() {
   if (carModel_ != nullptr) {
     carModel_->removeFromScene(*scene_);
     carModel_->destroyAssets();
     carModel_.reset();
   }
   trackResources_.destroy(*engine_);
-  if (userInterfaceRenderer_ != nullptr) {
-    userInterfaceRenderer_.reset();
-  }
-  if (userInterfaceMaterial_ != nullptr) {
-    engine_->destroy(userInterfaceMaterial_);
-    userInterfaceMaterial_ = nullptr;
-  }
-  if (litMaterial_ != nullptr) {
-    engine_->destroy(litMaterial_);
-    litMaterial_ = nullptr;
-  }
-  if (skybox_ != nullptr) {
-    engine_->destroy(skybox_);
-    skybox_ = nullptr;
-  }
-  if (indirectLight_ != nullptr) {
-    engine_->destroy(indirectLight_);
-    indirectLight_ = nullptr;
-  }
-  if (skyCubemapTexture_ != nullptr) {
-    engine_->destroy(skyCubemapTexture_);
-    skyCubemapTexture_ = nullptr;
-  }
+  userInterfaceRenderer_.reset();
+  destroyFilamentHandle(*engine_, userInterfaceMaterial_);
+  destroyFilamentHandle(*engine_, litMaterial_);
+}
+
+void RenderEngine::destroyLightingAndSky() {
+  destroyFilamentHandle(*engine_, skybox_);
+  destroyFilamentHandle(*engine_, indirectLight_);
+  destroyFilamentHandle(*engine_, skyCubemapTexture_);
   if (!sunEntity_.isNull()) {
     engine_->destroy(sunEntity_);
     sunEntity_ = {};
   }
-  if (view_ != nullptr) {
-    engine_->destroy(view_);
-    view_ = nullptr;
-  }
-  if (userInterfaceView_ != nullptr) {
-    engine_->destroy(userInterfaceView_);
-    userInterfaceView_ = nullptr;
-  }
-  if (scene_ != nullptr) {
-    engine_->destroy(scene_);
-    scene_ = nullptr;
-  }
-  if (userInterfaceScene_ != nullptr) {
-    engine_->destroy(userInterfaceScene_);
-    userInterfaceScene_ = nullptr;
-  }
-  if (!cameraEntity_.isNull()) {
-    engine_->destroyCameraComponent(cameraEntity_);
-    utils::EntityManager::get().destroy(cameraEntity_);
-    cameraEntity_ = {};
-  }
-  if (!userInterfaceCameraEntity_.isNull()) {
-    engine_->destroyCameraComponent(userInterfaceCameraEntity_);
-    utils::EntityManager::get().destroy(userInterfaceCameraEntity_);
-    userInterfaceCameraEntity_ = {};
-  }
-  if (swapChain_ != nullptr) {
-    engine_->destroy(swapChain_);
-    swapChain_ = nullptr;
-  }
-  if (renderer_ != nullptr) {
-    engine_->destroy(renderer_);
-    renderer_ = nullptr;
-  }
-  if (sceneColorGrading_ != nullptr) {
-    engine_->destroy(sceneColorGrading_);
-    sceneColorGrading_ = nullptr;
-  }
-  if (userInterfaceColorGrading_ != nullptr) {
-    engine_->destroy(userInterfaceColorGrading_);
-    userInterfaceColorGrading_ = nullptr;
-  }
+}
+
+void RenderEngine::destroyViewsAndCameras() {
+  destroyFilamentHandle(*engine_, view_);
+  destroyFilamentHandle(*engine_, userInterfaceView_);
+  destroyFilamentHandle(*engine_, scene_);
+  destroyFilamentHandle(*engine_, userInterfaceScene_);
+  destroyCameraEntity(*engine_, cameraEntity_);
+  destroyCameraEntity(*engine_, userInterfaceCameraEntity_);
+}
+
+void RenderEngine::destroySwapChainAndEngine() {
+  destroyFilamentHandle(*engine_, swapChain_);
+  destroyFilamentHandle(*engine_, renderer_);
+  destroyFilamentHandle(*engine_, sceneColorGrading_);
+  destroyFilamentHandle(*engine_, userInterfaceColorGrading_);
   Engine::destroy(&engine_);
   engine_ = nullptr;
 }

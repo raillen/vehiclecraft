@@ -53,11 +53,11 @@ Alternativa para o passo 1: a variável de ambiente `VEHICLECRAFT_GAME_ASSETS` p
 ```
 
 - Roda uma volta completa no piloto automático em modo headless (swapchain offscreen, sem vsync: `vsyncs_perdidos: null`), com passo fixo de 1/60 s (2 passos de 120 Hz por quadro; limite explícito de 300 s — volta incompleta falha com código diferente de 0) — mesmos argumentos dão os mesmos `quadros` e `contadores`.
-- **Mitigação provisória de B-03 até a J05:** `--benchmark` aplica internamente `VisualQualityPreset::Performance` ao `RenderEngine` (mantendo `"preset": "padrao"` no JSON de esquema `1` e preservando `VisualQualityPreset::Qualidade` como padrão do modo interativo), para não inflar o perfil mínimo antes da entrega dos presets na J05.
-- `--benchmark-repeats N` (padrão 5) repete a volta; cada repetição grava `/proc/loadavg` no início e no fim (`load_average: [inicio_1min, fim_1min]`), marca `carga_alta: true` se qualquer leitura ultrapassar `limite_carga_alta` (`4.0`, emitindo aviso em `stderr`) e consolida `agregado.carga_aceitavel`.
-- `quadro_ms` vai do latch do quadro até a conclusão do `flushAndWait` (inclui GPU e contabiliza o tempo total quando há quadros pulados pelo `beginFrame`, cujo total sai em `frames_skipped`). `cpu_ms` tem `sim`, `sessao`, `render_submissao` e `ui` (p50/p99). `gpu_ms` vem do `FrameInfo.gpuFrameDuration` do Filament 1.82 (p50/p99); se o backend não fornecer, sai `null`.
-- `carregamento_ms` mede do início do processo até o primeiro quadro submetido da primeira volta. O `build` (`tipo`, `otimizacao`, `commit` com sufixo `-dirty` quando há alterações locais) acompanha o JSON; o benchmark recusa rodar em build sem otimização (`Debug`/`-O0`), com mensagem em português e código diferente de 0. Erros de argumento ou falha ao gravar o JSON também saem em português com código diferente de 0.
-- O warm-up faz readback síncrono e verifica que o quadro não está em branco (até 12 tentativas); se o backend offscreen (OpenGL às vezes) devolver quadro vazio, o benchmark reporta o erro em vez de medir pixels vazios. O redirecionamento temporário de `stdout` → `stderr` durante a inicialização descarrega ambos os fluxos (`fflush`/`std::cout.flush`) antes de restaurar `stdout`, mantendo o JSON sem `--benchmark-out` limpo.
+- **Mitigação provisória de B-03 até a J05:** `--benchmark` aplica internamente `VisualQualityPreset::Performance` ao `RenderEngine` (mantendo `"preset": "padrao"` no esquema `1` e gravando `"preset_visual": "desempenho"` em `config`, enquanto o modo interativo preserva `VisualQualityPreset::Qualidade` como padrão), para não inflar o perfil mínimo antes da entrega dos presets na J05.
+- `--benchmark-repeats N` (padrão 5) repete a volta; cada repetição grava `/proc/loadavg` no início e no fim (`load_average: [inicio_1min, fim_1min]`), marca `carga_alta: true` se qualquer leitura ultrapassar `limite_carga_alta` (`1.2`, emitindo aviso em `stderr`) e consolida `agregado.carga_aceitavel`.
+- `quadro_ms` vai do latch do quadro até a conclusão do `flushAndWait` (inclui GPU; tentativas em que `beginFrame()` retorna falso acumulam o tempo gasto em `pendingSkippedMilliseconds` e somam-se ao próximo quadro desenhado, contando como engasgo com total de pulos em `frames_skipped`). `cpu_ms` tem `sim`, `sessao`, `render_submissao` e `ui` (p50/p99). `gpu_ms` vem do `FrameInfo.gpuFrameDuration` do Filament 1.82 (p50/p99); se o backend não fornecer, sai `null`.
+- `carregamento_ms` mede do início do processo até o primeiro quadro submetido da primeira volta. O `build` (`tipo`, `otimizacao`, `commit` com sufixo `-dirty` quando há alterações locais) acompanha o JSON; o benchmark recusa rodar em build sem otimização (`Debug`/`-O0`), com mensagem em português e código diferente de 0. Quando `--benchmark-out` é informado, a escrita no caminho de saída é validada antes das voltas (sem truncar arquivos existentes nem criar arquivo vazio em erro). Erros de argumento ou falha ao gravar o JSON também saem em português com código diferente de 0.
+- O warm-up faz readback síncrono e verifica que o quadro não está vazio nem uniforme na cor de limpeza (`isBlankOrUniformFrame`, até 12 tentativas); se o backend offscreen (OpenGL às vezes) devolver quadro vazio ou sólido sem cena, o benchmark reporta o erro em vez de medir pixels vazios. O redirecionamento temporário de `stdout` → `stderr` durante a inicialização descarrega ambos os fluxos (`fflush`/`std::cout.flush`) antes de restaurar `stdout`, mantendo o JSON sem `--benchmark-out` limpo.
 
 Esquema JSON (`"esquema": 1`):
 
@@ -66,7 +66,7 @@ Esquema JSON (`"esquema": 1`):
   "esquema": 1,
   "build": {"tipo": "Release", "otimizacao": "-O2", "commit": "<hash ou desconhecido>"},
   "config": {"carro": "car.evo-sedan", "estilo": "arcade", "backend": "opengl", "feature_level": 1,
-             "resolucao": [1280, 720], "preset": "padrao", "repeticoes": 5, "limite_carga_alta": 4.0},
+             "resolucao": [1280, 720], "preset": "padrao", "preset_visual": "desempenho", "repeticoes": 5, "limite_carga_alta": 1.2},
   "carregamento_ms": 0.0,
   "repeticoes": [
     {"load_average": [0.0, 0.0], "carga_alta": false, "volta_completa": true,
@@ -96,7 +96,7 @@ O Filament 1.82 não expõe na API pública um contador de draw calls/triângulo
 | `passes_sombra` | `shadowCascadeCount` das luzes direcionais com sombra (1 em `Desempenho`, 3 em `Qualidade`) |
 | `renderables_visiveis` | contagem direta de renderables visíveis na view via `filament::View::getVisibleRenderableCount()` (`medido`) |
 | `materiais` | materiais da pista + materiais do carro |
-| `instancias_material` | instâncias de material da pista + malhas do carro (contagem real do modelo) |
+| `instancias_material` | instâncias de material distintas da pista + carro (`CarModel::materialInstanceCount()`, método `derivado`) |
 
 Os valores são determinísticos e há teste de cena conhecida (`tests/j00-infrastructure.test.cpp`) e de entrada inválida (resolução zero, carro inexistente, feature level inexistente/câmera inexistente — todos com mensagem em português e código ≠ 0).
 
@@ -119,7 +119,7 @@ python3 game/scripts/capture-matrix.py --compare --captures-dir captures/jogo/se
 python3 game/scripts/capture-matrix.py --game-binary game/build-release/vehiclecraft-game  # aponta para binário alternativo (ou VEHICLECRAFT_GAME_BINARY)
 ```
 
-A matriz `sentinelas` usa Vulkan e 1280×720: menu (uma vez), os três carros × dois estilos × direção a 4 s de piloto automático nas câmeras chase/hood/orbit e pausa, e `--hud-demo` uma vez a 2000×1125. A saída fica em `captures/jogo/sentinelas/<data-hora>/` (fora do git), com `<nome>.console.log` por captura e uma folha de contato `contato.jpg` de até 400 KB. O script falha se qualquer captura sair com código ≠ 0 ou emitir linha de erro no console, conta e resume avisos de shader/render no relatório, e ao final roda `compare-race-hud.py` sobre `hud-demo.png` (falhando se reprovar).
+A matriz `sentinelas` usa Vulkan e 1280×720: menu (uma vez), os três carros × dois estilos × direção a 4 s de piloto automático nas câmeras chase/hood/orbit e pausa, e `--hud-demo` uma vez a 2000×1125. A saída fica em `captures/jogo/sentinelas/<data-hora>/` (fora do git), com `<nome>.console.log` por captura e uma folha de contato `contato.jpg` de até 400 KB. O script falha se qualquer captura sair com código ≠ 0 ou emitir linha de erro no console, conta e resume avisos de shader/render no relatório (incluindo `sampler parameters not set` e `Descriptor set ... was set between begin/endRenderPass` normalizados por handle), e ao final roda `compare-race-hud.py` sobre `hud-demo.png` (falhando se reprovar).
 
 A comparação contra a base (JPEG em `docs/gauntlet/jogo/base/sentinelas/`) reprova (código 1) quando: **diferença média absoluta por canal > 3,0** (0–255) **ou** a **fração de pixels com diferença máxima de canal > 40/255 passa de 1%**. Os limites absorvem compressão JPEG/serrilhado sem esconder mudança visível de carro, câmera, HUD ou céu. Base ausente também sai com código 1. `--update-base` grava a base candidata; ela só vira base aprovada quando o veredito da J00 não apontar defeito nela. Detalhes e limiares em [docs/gauntlet/jogo/base/README.md](../gauntlet/jogo/base/README.md).
 

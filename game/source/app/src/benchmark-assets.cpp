@@ -25,6 +25,60 @@ bool isVehicleContractFile(const std::filesystem::path& path) {
   return path.filename().string().ends_with(kVehicleContractSuffix);
 }
 
+struct VehicleContractEntry {
+  std::string identifier;
+  std::filesystem::path path;
+};
+
+std::expected<void, std::string> validateAssetsDirectory(const std::filesystem::path& directory) {
+  std::error_code statusError;
+  const std::filesystem::file_status status = std::filesystem::status(directory, statusError);
+  if (statusError) {
+    if (statusError == std::errc::no_such_file_or_directory) {
+      return std::unexpected("pasta de ativos `" + directory.string() + "` não existe; rode `npm run game:assets`");
+    }
+    return std::unexpected("não foi possível acessar a pasta de ativos `" + directory.string() + "`: " + statusError.message());
+  }
+  if (!std::filesystem::exists(status)) {
+    return std::unexpected("pasta de ativos `" + directory.string() + "` não existe; rode `npm run game:assets`");
+  }
+  if (!std::filesystem::is_directory(status)) {
+    return std::unexpected("caminho de ativos `" + directory.string() + "` não é um diretório");
+  }
+  return {};
+}
+
+std::expected<std::vector<VehicleContractEntry>, std::string> loadVehicleContractEntries(const std::filesystem::path& generatedDirectory) {
+  if (const auto directoryCheck = validateAssetsDirectory(generatedDirectory); !directoryCheck) {
+    return std::unexpected(directoryCheck.error());
+  }
+  std::error_code directoryError;
+  std::filesystem::directory_iterator iterator(generatedDirectory, directoryError);
+  if (directoryError) {
+    return std::unexpected("não foi possível listar a pasta de ativos `" + generatedDirectory.string() + "`: " + directoryError.message());
+  }
+  std::vector<VehicleContractEntry> entries;
+  for (; iterator != std::filesystem::directory_iterator(); iterator.increment(directoryError)) {
+    if (directoryError) {
+      return std::unexpected("não foi possível ler a pasta de ativos `" + generatedDirectory.string() + "`: " + directoryError.message());
+    }
+    const std::filesystem::path& entryPath = iterator->path();
+    if (!isVehicleContractFile(entryPath)) {
+      continue;
+    }
+    auto vehicleResult = world::loadVehicleContractFile(entryPath);
+    if (!vehicleResult) {
+      return std::unexpected("veículo inválido em " + entryPath.string() + ": " + vehicleResult.error().message);
+    }
+    entries.push_back(VehicleContractEntry{vehicleResult->identifier, entryPath});
+  }
+  if (directoryError) {
+    return std::unexpected("não foi possível ler a pasta de ativos `" + generatedDirectory.string() + "`: " + directoryError.message());
+  }
+  std::ranges::sort(entries, {}, &VehicleContractEntry::identifier);
+  return entries;
+}
+
 } // namespace
 
 std::expected<std::filesystem::path, std::string> findGeneratedDirectoryForBenchmark() {
@@ -65,44 +119,30 @@ std::expected<std::filesystem::path, std::string> findMaterialsDirectoryForBench
 }
 
 std::expected<std::string, std::string> findDefaultCarIdentifier(const std::filesystem::path& generatedDirectory) {
-  std::string smallest;
-  std::error_code directoryError;
-  for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(generatedDirectory, directoryError)) {
-    if (!isVehicleContractFile(entry.path())) {
-      continue;
-    }
-    auto vehicleResult = world::loadVehicleContractFile(entry.path());
-    if (vehicleResult && (smallest.empty() || vehicleResult->identifier < smallest)) {
-      smallest = vehicleResult->identifier;
-    }
+  const auto entries = loadVehicleContractEntries(generatedDirectory);
+  if (!entries) {
+    return std::unexpected(entries.error());
   }
-  if (smallest.empty()) {
+  if (entries->empty()) {
     return std::unexpected(std::string("nenhum carro exportado encontrado; rode `npm run game:assets`"));
   }
-  return smallest;
+  return entries->front().identifier;
 }
 
 std::expected<std::filesystem::path, std::string> findVehicleContractPath(const std::filesystem::path& generatedDirectory,
                                                                           const std::string& carIdentifier) {
-  std::vector<std::string> available;
-  std::error_code directoryError;
-  for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(generatedDirectory, directoryError)) {
-    if (!isVehicleContractFile(entry.path())) {
-      continue;
-    }
-    auto vehicleResult = world::loadVehicleContractFile(entry.path());
-    if (!vehicleResult) {
-      return std::unexpected("veículo inválido em " + entry.path().string() + ": " + vehicleResult.error().message);
-    }
-    available.push_back(vehicleResult->identifier);
-    if (vehicleResult->identifier == carIdentifier) {
-      return entry.path();
-    }
+  const auto entries = loadVehicleContractEntries(generatedDirectory);
+  if (!entries) {
+    return std::unexpected(entries.error());
   }
-  std::sort(available.begin(), available.end());
+  const auto found =
+      std::ranges::find_if(*entries, [&carIdentifier](const VehicleContractEntry& entry) { return entry.identifier == carIdentifier; });
+  if (found != entries->end()) {
+    return found->path;
+  }
   std::string list;
-  for (const std::string& identifier : available) {
-    list += (list.empty() ? "" : ", ") + identifier;
+  for (const VehicleContractEntry& entry : *entries) {
+    list += (list.empty() ? "" : ", ") + entry.identifier;
   }
   return std::unexpected("carro `" + carIdentifier + "` não existe. Disponíveis: " + (list.empty() ? "nenhum" : list));
 }

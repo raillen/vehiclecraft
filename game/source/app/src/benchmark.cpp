@@ -25,6 +25,10 @@ namespace {
 
 using json = nlohmann::json;
 
+// Provisional B-03 mitigation until J05 defines presets: benchmark runs Performance (no expensive MSAA/AO/Bloom/3-cascade/blur)
+// while keeping schema v1 `"preset": "padrao"` and recording `"preset_visual": "desempenho"`.
+constexpr settings::VisualQualityPreset kBenchmarkVisualPreset = settings::VisualQualityPreset::Performance;
+
 struct LoadedContracts {
   std::shared_ptr<const world::CircuitDefinition> circuit;
   world::VehicleDefinition vehicle;
@@ -89,9 +93,9 @@ std::expected<std::unique_ptr<render::RenderEngine>, std::string> createBenchmar
   if (!engineResult) {
     return std::unexpected("motor gráfico: " + engineResult.error());
   }
-  // Provisional B-03 mitigation until J05 defines presets: benchmark runs Performance (no expensive MSAA/AO/Bloom/3-cascade/blur)
+  // Provisional B-03 mitigation until J05 defines presets: benchmark applies kBenchmarkVisualPreset (Performance)
   // while keeping schema v1 `"preset": "padrao"`, preserving the interactive Qualidade default.
-  (*engineResult)->applyVisualSettings(settings::visualSettingsForPreset(settings::VisualQualityPreset::Performance));
+  (*engineResult)->applyVisualSettings(settings::visualSettingsForPreset(kBenchmarkVisualPreset));
   return std::move(*engineResult);
 }
 
@@ -160,6 +164,27 @@ std::expected<BenchmarkResolution, std::string> resolveBenchmarkResolution(const
   return BenchmarkResolution{widthPixels, heightPixels};
 }
 
+struct BenchmarkPrerequisites {
+  BuildInfo build;
+  BenchmarkResolution resolution;
+};
+
+std::expected<BenchmarkPrerequisites, std::string> validateBenchmarkPrerequisites(const CommandLineOptions& options) {
+  const BuildInfo build = buildInfo();
+  if (isUnoptimizedBuild(build)) {
+    return std::unexpected("o benchmark exige um build otimizado (atual: " + build.type + ", otimização " + build.optimization +
+                           "). Use `cmake --preset release && cmake --build --preset release`");
+  }
+  if (const auto outputCheck = validateBenchmarkOutputPath(options.benchmarkOutputPath); !outputCheck) {
+    return std::unexpected(outputCheck.error());
+  }
+  const auto resolution = resolveBenchmarkResolution(options);
+  if (!resolution) {
+    return std::unexpected(resolution.error());
+  }
+  return BenchmarkPrerequisites{build, *resolution};
+}
+
 std::expected<BenchmarkMeasurements, std::string> measureBenchmarkScene(BenchmarkScene& scene, const CommandLineOptions& options,
                                                                         const std::chrono::steady_clock::time_point processStart) {
   if (!warmUpWithBlankRetry(*scene.renderEngine, *scene.drivingSession, scene.cameraMode)) {
@@ -177,14 +202,9 @@ std::expected<BenchmarkMeasurements, std::string> measureBenchmarkScene(Benchmar
 
 std::expected<json, std::string> buildBenchmarkDocument(const CommandLineOptions& options,
                                                         const std::chrono::steady_clock::time_point processStart) {
-  const BuildInfo build = buildInfo();
-  if (isUnoptimizedBuild(build)) {
-    return std::unexpected("o benchmark exige um build otimizado (atual: " + build.type + ", otimização " + build.optimization +
-                           "). Use `cmake --preset release && cmake --build --preset release`");
-  }
-  const auto resolution = resolveBenchmarkResolution(options);
-  if (!resolution) {
-    return std::unexpected(resolution.error());
+  const auto prerequisites = validateBenchmarkPrerequisites(options);
+  if (!prerequisites) {
+    return std::unexpected(prerequisites.error());
   }
   const auto generatedResult = findGeneratedDirectoryForBenchmark();
   if (!generatedResult) {
@@ -194,8 +214,8 @@ std::expected<json, std::string> buildBenchmarkDocument(const CommandLineOptions
   if (!materialsResult) {
     return std::unexpected(materialsResult.error());
   }
-  auto sceneResult = loadBenchmarkScene(options, static_cast<uint32_t>(resolution->widthPixels),
-                                        static_cast<uint32_t>(resolution->heightPixels), *generatedResult, *materialsResult);
+  auto sceneResult = loadBenchmarkScene(options, static_cast<uint32_t>(prerequisites->resolution.widthPixels),
+                                        static_cast<uint32_t>(prerequisites->resolution.heightPixels), *generatedResult, *materialsResult);
   if (!sceneResult) {
     return std::unexpected(sceneResult.error());
   }
@@ -203,14 +223,15 @@ std::expected<json, std::string> buildBenchmarkDocument(const CommandLineOptions
   if (!measurements) {
     return std::unexpected(measurements.error());
   }
-  const BenchmarkReportMetadata metadata{build,
+  const BenchmarkReportMetadata metadata{prerequisites->build,
                                          sceneResult->carIdentifier,
                                          sceneResult->style,
                                          options.backend,
                                          sceneResult->renderEngine->activeFeatureLevel(),
-                                         resolution->widthPixels,
-                                         resolution->heightPixels,
-                                         options.benchmarkRepeats};
+                                         prerequisites->resolution.widthPixels,
+                                         prerequisites->resolution.heightPixels,
+                                         options.benchmarkRepeats,
+                                         kBenchmarkVisualPreset};
   return buildBenchmarkJson(metadata, measurements->counters, measurements->series);
 }
 

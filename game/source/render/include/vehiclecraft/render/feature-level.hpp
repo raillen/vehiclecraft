@@ -2,6 +2,7 @@
 
 #include <expected>
 #include <string>
+#include <string_view>
 
 namespace vehiclecraft::render {
 
@@ -10,9 +11,32 @@ namespace vehiclecraft::render {
 inline constexpr int kMinimumFeatureLevel = 0;
 inline constexpr int kMaximumFeatureLevel = 3;
 
+inline std::string formatFeatureLevelRange(const std::string_view separator, const std::string_view lastSeparator) {
+  std::string text;
+  for (int level = kMinimumFeatureLevel; level <= kMaximumFeatureLevel; ++level) {
+    if (!text.empty()) {
+      text += (level == kMaximumFeatureLevel) ? lastSeparator : separator;
+    }
+    text += std::to_string(level);
+  }
+  return text;
+}
+
+inline std::string validFeatureLevelListText() {
+  return formatFeatureLevelRange(", ", " ou ");
+}
+
+inline std::string validFeatureLevelPipeText() {
+  return formatFeatureLevelRange("|", "|");
+}
+
+inline std::string invalidFeatureLevelMessage(const std::string_view rawLevelText) {
+  return "feature level `" + std::string(rawLevelText) + "` não existe. Use " + validFeatureLevelListText();
+}
+
 inline std::expected<void, std::string> validateFeatureLevelRange(const int level) {
   if (level < kMinimumFeatureLevel || level > kMaximumFeatureLevel) {
-    return std::unexpected("feature level " + std::to_string(level) + " não existe. Use 0, 1, 2 ou 3");
+    return std::unexpected(invalidFeatureLevelMessage(std::to_string(level)));
   }
   return {};
 }

@@ -11,6 +11,7 @@
 #include "build-info.hpp"
 #include "command-line.hpp"
 #include "vehiclecraft/render/render-counters.hpp"
+#include "vehiclecraft/settings/visual-settings.hpp"
 
 namespace vehiclecraft::app {
 
@@ -23,6 +24,7 @@ struct BenchmarkReportMetadata {
   int widthPixels = 0;
   int heightPixels = 0;
   int repeatCount = 0;
+  settings::VisualQualityPreset visualPreset = settings::VisualQualityPreset::Performance;
 };
 
 struct BenchmarkRepetitionSeries {
@@ -38,6 +40,7 @@ nlohmann::json countersJson(const render::RenderCounters& counters);
 nlohmann::json repetitionJson(const FrameSamples& samples, LoadAverage loadStart, LoadAverage loadEnd);
 nlohmann::json buildBenchmarkJson(const BenchmarkReportMetadata& metadata, const render::RenderCounters& counters,
                                   const BenchmarkRepetitionSeries& series);
+std::expected<void, std::string> validateBenchmarkOutputPath(const std::optional<std::filesystem::path>& outputPath);
 int writeBenchmarkDocument(const std::optional<std::filesystem::path>& outputPath, const nlohmann::json& document);
 
 } // namespace vehiclecraft::app

@@ -1,8 +1,10 @@
 #include "benchmark-measure.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <numeric>
 
@@ -32,16 +34,6 @@ void appendGpuSample(render::RenderEngine& renderEngine, FrameSamples& samples) 
   if (latest->gpuFrameDurationNanoseconds > 0) {
     samples.gpuMilliseconds.push_back(static_cast<double>(latest->gpuFrameDurationNanoseconds) / 1.0e6);
   }
-}
-
-void recordFrame(const render::RenderEngine& renderEngine, const double elapsedMilliseconds, const bool isDrawn, FrameSamples& samples) {
-  samples.frameMilliseconds.push_back(elapsedMilliseconds);
-  if (!isDrawn) {
-    samples.skippedFrameCount += 1;
-    return;
-  }
-  samples.frameCount += 1;
-  samples.visibleRenderables = renderEngine.visibleRenderableCount();
 }
 
 struct FramePhases {
@@ -79,15 +71,16 @@ void measureFrame(render::RenderEngine& renderEngine, session::DrivingSession& d
   samples.simMilliseconds.push_back(millisecondsBetween(simStart, simEnd));
   samples.sessionMilliseconds.push_back(millisecondsBetween(sessionStart, sessionEnd));
   if (!renderEngine.beginFrame()) {
-    // A skipped frame still cost the wall time of the whole attempt: keep it as a stutter sample.
-    recordFrame(renderEngine, millisecondsBetween(latchStart, Clock::now()), false, samples);
+    // Skipped frames delay presentation: fold this attempt's wall time into the next drawn frame.
+    recordFrameAttempt(millisecondsBetween(latchStart, Clock::now()), false, samples);
     return;
   }
   drivingSession.commitCameraFrame(cameraMode, kFixedFrameSeconds, interpolation, false);
   const FramePhases phases = renderAndTimePhases(renderEngine);
   renderEngine.flushAndWait();
   const auto latchEnd = Clock::now();
-  recordFrame(renderEngine, millisecondsBetween(latchStart, latchEnd), true, samples);
+  recordFrameAttempt(millisecondsBetween(latchStart, latchEnd), true, samples);
+  samples.visibleRenderables = renderEngine.visibleRenderableCount();
   samples.uiMilliseconds.push_back(phases.uiMilliseconds);
   samples.submitMilliseconds.push_back(phases.submitSceneMilliseconds + phases.submitTailMilliseconds);
   appendGpuSample(renderEngine, samples);
@@ -149,6 +142,41 @@ TwoPercentiles summarizeTwo(const std::vector<double>& samples) {
   return TwoPercentiles{true, percentileOf(samples, 50.0), percentileOf(samples, 99.0)};
 }
 
+void recordFrameAttempt(const double elapsedMilliseconds, const bool isDrawn, FrameSamples& samples) {
+  if (!isDrawn) {
+    samples.skippedFrameCount += 1;
+    samples.pendingSkippedMilliseconds += elapsedMilliseconds;
+    return;
+  }
+  samples.frameMilliseconds.push_back(elapsedMilliseconds + samples.pendingSkippedMilliseconds);
+  samples.pendingSkippedMilliseconds = 0.0;
+  samples.frameCount += 1;
+}
+
+void finalizePendingSkippedMilliseconds(FrameSamples& samples) {
+  if (samples.pendingSkippedMilliseconds > 0.0 && !samples.frameMilliseconds.empty()) {
+    samples.frameMilliseconds.back() += samples.pendingSkippedMilliseconds;
+    samples.pendingSkippedMilliseconds = 0.0;
+  }
+}
+
+bool isBlankOrUniformFrame(const std::vector<uint8_t>& rgbaPixels) {
+  if (rgbaPixels.size() < 8 || rgbaPixels.size() % 4 != 0) {
+    return true;
+  }
+  constexpr int kUniformChannelTolerance = 4;
+  const std::array<int, 3> referenceRgb{rgbaPixels[0], rgbaPixels[1], rgbaPixels[2]};
+  for (std::size_t offset = 4; offset < rgbaPixels.size(); offset += 4) {
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+      const int delta = std::abs(static_cast<int>(rgbaPixels[offset + channel]) - referenceRgb[channel]);
+      if (delta > kUniformChannelTolerance) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 bool warmUpWithBlankRetry(render::RenderEngine& renderEngine, session::DrivingSession& drivingSession, const sim::CameraMode cameraMode) {
   for (int attempt = 0; attempt < kMaxBlankWarmupAttempts; ++attempt) {
     renderEngine.applyCarPose(drivingSession.carPose(1.0), drivingSession.vehicle());
@@ -160,7 +188,7 @@ bool warmUpWithBlankRetry(render::RenderEngine& renderEngine, session::DrivingSe
     renderEngine.renderScene();
     renderEngine.renderUserInterface();
     const std::vector<uint8_t> pixels = renderEngine.endFrameAndReadPixelsRgba();
-    if (std::any_of(pixels.begin(), pixels.end(), [](const uint8_t byte) { return byte != 0; })) {
+    if (!isBlankOrUniformFrame(pixels)) {
       return true;
     }
   }
@@ -178,6 +206,7 @@ FrameSamples runBenchmarkLap(render::RenderEngine& renderEngine, session::Drivin
       awaitingFirstFrame = false;
     }
   }
+  finalizePendingSkippedMilliseconds(samples);
   samples.isLapComplete = drivingSession.lastLapTimeSeconds().has_value();
   return samples;
 }

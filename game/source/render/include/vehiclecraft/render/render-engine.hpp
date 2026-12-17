@@ -137,6 +137,10 @@ private:
   void createCameras();
   void createLightingAndSky();
   void createUserInterfaceAndBlur(const RenderEngineOptions& options);
+  void destroySceneAssets();
+  void destroyLightingAndSky();
+  void destroyViewsAndCameras();
+  void destroySwapChainAndEngine();
   void ensureMotionBlurResources();
   void destroyMotionBlurResources();
   void updateMotionBlurVector(const sim::CameraPose& cameraPose);

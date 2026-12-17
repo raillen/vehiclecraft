@@ -117,7 +117,7 @@ uint64_t readCountField(const json& object, const char* key) {
 
 uint64_t pngPixelBytes(const std::vector<uint8_t>& bytes, const uint64_t offset, const uint64_t length) {
   constexpr std::array<uint8_t, 8> pngSignature{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
-  if (length < kPngIhdrMinimumBytes || offset + kPngIhdrMinimumBytes > bytes.size()) {
+  if (length < kPngIhdrMinimumBytes || offset > bytes.size() || kPngIhdrMinimumBytes > bytes.size() - offset) {
     return 0;
   }
   if (!std::equal(pngSignature.begin(), pngSignature.end(), bytes.begin() + static_cast<std::ptrdiff_t>(offset))) {

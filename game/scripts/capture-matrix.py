@@ -47,7 +47,10 @@ PIXEL_DELTA_THRESHOLD = 40
 CONSOLE_ERROR_PATTERN = re.compile(
     r"(?i)(^|[\s\[\(:])(error|fatal|erro inesperado|falha ao|assertion failed|uncaught exception|segmentation fault|abort)\b"
 )
-CONSOLE_WARNING_PATTERN = re.compile(r"(?i)\bwarn(?:ing)?\b|sampler parameters not set")
+CONSOLE_WARNING_PATTERN = re.compile(
+    r"(?i)\bwarn(?:ing)?\b|sampler parameters not set|Descriptor set .* was set between begin/endRenderPass"
+)
+DESCRIPTOR_HANDLE_PATTERN = re.compile(r"Descriptor set \(handle=\d+\)")
 
 
 def capture_specs():
@@ -87,10 +90,14 @@ def capture_command(spec, output_path, game_binary):
     ]
 
 
+def normalize_warning_line(line):
+    return DESCRIPTOR_HANDLE_PATTERN.sub("Descriptor set (handle=<id>)", line)
+
+
 def report_console(name, output_dir, console_text, returncode):
     lines = console_text.splitlines()
     errors = [line for line in lines if CONSOLE_ERROR_PATTERN.search(line)]
-    warnings = collections.Counter(line for line in lines if CONSOLE_WARNING_PATTERN.search(line))
+    warnings = collections.Counter(normalize_warning_line(line) for line in lines if CONSOLE_WARNING_PATTERN.search(line))
     warning_total = sum(warnings.values())
     if warning_total > 0:
         print(f"  [avisos] {name}: {warning_total} ocorrência(s) ({len(warnings)} única(s))", flush=True)

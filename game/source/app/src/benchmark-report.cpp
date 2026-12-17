@@ -1,8 +1,14 @@
 #include "benchmark-report.hpp"
 
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
+#include <system_error>
 
 namespace vehiclecraft::app {
 namespace {
@@ -32,6 +38,53 @@ std::string backendName(const GraphicsBackendChoice backend) {
 
 std::string styleName(const sim::DrivingStyleKind style) {
   return style == sim::DrivingStyleKind::Simcade ? "simcade" : "arcade";
+}
+
+std::string visualPresetName(const settings::VisualQualityPreset preset) {
+  switch (preset) {
+  case settings::VisualQualityPreset::Quality:
+    return "qualidade";
+  case settings::VisualQualityPreset::Balanced:
+    return "equilibrado";
+  case settings::VisualQualityPreset::Performance:
+    return "desempenho";
+  }
+  return "desempenho";
+}
+
+std::expected<void, std::string> validateExistingOutputTarget(const std::filesystem::path& outputPath,
+                                                              const std::filesystem::file_status& targetStatus) {
+  if (std::filesystem::is_directory(targetStatus)) {
+    return std::unexpected("não foi possível abrir '" + outputPath.string() + "' para escrita (o caminho é um diretório)");
+  }
+  // Open O_WRONLY | O_APPEND | O_NONBLOCK so permissions/read-only mounts are checked without truncating existing data.
+  const int descriptor = ::open(outputPath.c_str(), O_WRONLY | O_APPEND | O_NONBLOCK);
+  if (descriptor < 0) {
+    return std::unexpected("não foi possível abrir '" + outputPath.string() + "' para escrita: " + std::strerror(errno));
+  }
+  ::close(descriptor);
+  return {};
+}
+
+std::expected<void, std::string> validateMissingOutputTarget(const std::filesystem::path& outputPath) {
+  const std::filesystem::path parentDirectory = outputPath.has_parent_path() ? outputPath.parent_path() : std::filesystem::path(".");
+  std::error_code parentError;
+  const std::filesystem::file_status parentStatus = std::filesystem::status(parentDirectory, parentError);
+  if (parentError == std::errc::no_such_file_or_directory || (!parentError && !std::filesystem::exists(parentStatus))) {
+    return std::unexpected("não foi possível gravar '" + outputPath.string() + "': o diretório '" + parentDirectory.string() +
+                           "' não existe");
+  }
+  if (parentError) {
+    return std::unexpected("não foi possível acessar o diretório de saída '" + parentDirectory.string() + "': " + parentError.message());
+  }
+  if (!std::filesystem::is_directory(parentStatus)) {
+    return std::unexpected("não foi possível gravar '" + outputPath.string() + "': '" + parentDirectory.string() + "' não é um diretório");
+  }
+  if (::access(parentDirectory.c_str(), W_OK | X_OK) != 0) {
+    return std::unexpected("não foi possível criar '" + outputPath.string() + "': sem permissão de escrita em '" +
+                           parentDirectory.string() + "'");
+  }
+  return {};
 }
 
 } // namespace
@@ -106,6 +159,7 @@ json buildBenchmarkJson(const BenchmarkReportMetadata& metadata, const render::R
                 {"feature_level", metadata.featureLevel},
                 {"resolucao", {metadata.widthPixels, metadata.heightPixels}},
                 {"preset", "padrao"},
+                {"preset_visual", visualPresetName(metadata.visualPreset)},
                 {"repeticoes", metadata.repeatCount},
                 {"limite_carga_alta", kMaximumAcceptableLoadAverage}}},
               {"carregamento_ms", roundMetric(series.loadingMilliseconds)},
@@ -114,6 +168,24 @@ json buildBenchmarkJson(const BenchmarkReportMetadata& metadata, const render::R
               {"agregado",
                {{"quadro_ms_p99_mediana_das_repeticoes", roundMetric(series.p99MedianMilliseconds)},
                 {"carga_aceitavel", series.isLoadAcceptable}}}};
+}
+
+std::expected<void, std::string> validateBenchmarkOutputPath(const std::optional<std::filesystem::path>& outputPath) {
+  if (!outputPath.has_value()) {
+    return {};
+  }
+  if (outputPath->empty()) {
+    return std::unexpected(std::string("caminho de `--benchmark-out` não pode ser vazio"));
+  }
+  std::error_code statusError;
+  const std::filesystem::file_status targetStatus = std::filesystem::status(*outputPath, statusError);
+  if (!statusError) {
+    return validateExistingOutputTarget(*outputPath, targetStatus);
+  }
+  if (statusError != std::errc::no_such_file_or_directory) {
+    return std::unexpected("não foi possível validar o caminho de saída '" + outputPath->string() + "': " + statusError.message());
+  }
+  return validateMissingOutputTarget(*outputPath);
 }
 
 int writeBenchmarkDocument(const std::optional<std::filesystem::path>& outputPath, const json& document) {

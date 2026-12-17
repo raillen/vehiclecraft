@@ -231,6 +231,7 @@ add_executable(vehiclecraft-tests
   tests/world-contract.test.cpp
   tests/drive-audio.test.cpp
   tests/race-hud.test.cpp
+  tests/j00-audio-tsan.test.cpp
   tests/j00-infrastructure.test.cpp
   tests/j00-benchmark-session.test.cpp
   tests/visual-settings.test.cpp)

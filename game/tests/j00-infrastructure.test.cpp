@@ -1,26 +1,25 @@
 // J00 infrastructure: CLI arguments, build info, feature-level validation, render counters,
-// audio mailbox coherence, SDL audio thread callback, and stdout flushing.
+// PNG/GLB bounds, vehicle contract lookup, and stdout flushing.
 #include <fcntl.h>
 #include <unistd.h>
 
 #include <atomic>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <string>
-#include <thread>
 #include <vector>
 
-#include <SDL3/SDL.h>
 #include <catch2/catch_test_macros.hpp>
 
 #include "benchmark-assets.hpp"
 #include "benchmark.hpp"
 #include "build-info.hpp"
 #include "command-line.hpp"
-#include "vehiclecraft/audio/sdl-audio-output.hpp"
+#include "vehiclecraft/render/feature-level.hpp"
 #include "vehiclecraft/render/render-counters.hpp"
 #include "vehiclecraft/render/render-engine.hpp"
 
@@ -33,29 +32,74 @@ std::vector<uint8_t> littleEndian32(const uint32_t value) {
           static_cast<uint8_t>((value >> 24U) & 0xFFU)};
 }
 
-std::vector<uint8_t> makeSingleChunkGlb(const std::string& jsonText) {
-  std::string padded = jsonText;
-  while (padded.size() % 4 != 0) {
-    padded.push_back(' ');
+std::vector<uint8_t> makeGlbWithBinary(const std::string& jsonText, const std::vector<uint8_t>& binaryChunk) {
+  std::string paddedJson = jsonText;
+  while (paddedJson.size() % 4 != 0) {
+    paddedJson.push_back(' ');
   }
+  std::vector<uint8_t> paddedBinary = binaryChunk;
+  while (paddedBinary.size() % 4 != 0) {
+    paddedBinary.push_back(0);
+  }
+  const uint32_t totalBytes = static_cast<uint32_t>(12 + 8 + paddedJson.size() + (paddedBinary.empty() ? 0 : 8 + paddedBinary.size()));
   std::vector<uint8_t> glb = littleEndian32(0x46546C67U);
-  const std::vector<uint8_t> version = littleEndian32(2U);
-  glb.insert(glb.end(), version.begin(), version.end());
-  const std::vector<uint8_t> total = littleEndian32(static_cast<uint32_t>(12 + 8 + padded.size()));
-  glb.insert(glb.end(), total.begin(), total.end());
-  const std::vector<uint8_t> jsonLength = littleEndian32(static_cast<uint32_t>(padded.size()));
-  glb.insert(glb.end(), jsonLength.begin(), jsonLength.end());
-  const std::vector<uint8_t> jsonType = littleEndian32(0x4E4F534AU);
-  glb.insert(glb.end(), jsonType.begin(), jsonType.end());
-  glb.insert(glb.end(), padded.begin(), padded.end());
+  const auto appendWords = [&glb](const std::vector<uint8_t>& bytes) { glb.insert(glb.end(), bytes.begin(), bytes.end()); };
+  appendWords(littleEndian32(2U));
+  appendWords(littleEndian32(totalBytes));
+  appendWords(littleEndian32(static_cast<uint32_t>(paddedJson.size())));
+  appendWords(littleEndian32(0x4E4F534AU));
+  glb.insert(glb.end(), paddedJson.begin(), paddedJson.end());
+  if (!paddedBinary.empty()) {
+    appendWords(littleEndian32(static_cast<uint32_t>(paddedBinary.size())));
+    appendWords(littleEndian32(0x004E4942U));
+    glb.insert(glb.end(), paddedBinary.begin(), paddedBinary.end());
+  }
   return glb;
 }
 
-bool statesMatch(const audio::DriveAudioState& left, const audio::DriveAudioState& right) {
-  return left.revolutionsPerMinute == right.revolutionsPerMinute && left.idleRevolutionsPerMinute == right.idleRevolutionsPerMinute &&
-         left.redlineRevolutionsPerMinute == right.redlineRevolutionsPerMinute && left.cylinderCount == right.cylinderCount &&
-         left.throttleFraction == right.throttleFraction && left.isIgnitionCut == right.isIgnitionCut &&
-         left.isNitroActive == right.isNitroActive && left.surfaceKind == right.surfaceKind;
+std::vector<uint8_t> makeSingleChunkGlb(const std::string& jsonText) {
+  return makeGlbWithBinary(jsonText, {});
+}
+
+std::filesystem::path uniqueTempPath(const std::string& prefix) {
+  static std::atomic<uint64_t> counter{0};
+  const uint64_t sequence = counter.fetch_add(1, std::memory_order_relaxed);
+  return std::filesystem::temp_directory_path() / (prefix + "-" + std::to_string(::getpid()) + "-" + std::to_string(sequence));
+}
+
+struct TempPathGuard {
+  std::filesystem::path path;
+  bool restorePermissions = false;
+  ~TempPathGuard() {
+    std::error_code error;
+    if (restorePermissions) {
+      std::filesystem::permissions(path, std::filesystem::perms::owner_all, error);
+    }
+    std::filesystem::remove_all(path, error);
+  }
+};
+
+std::string captureFlushedStdout(const std::function<void()>& writeAction) {
+  const TempPathGuard guard{uniqueTempPath("vehiclecraft-stdout-flush")};
+  const int savedStdout = ::dup(STDOUT_FILENO);
+  REQUIRE(savedStdout >= 0);
+  const int captureDescriptor = ::open(guard.path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (captureDescriptor < 0) {
+    ::close(savedStdout);
+    FAIL("não foi possível abrir arquivo temporário de captura");
+  }
+  const int redirected = ::dup2(captureDescriptor, STDOUT_FILENO);
+  ::close(captureDescriptor);
+  if (redirected < 0) {
+    ::close(savedStdout);
+    FAIL("não foi possível redirecionar stdout");
+  }
+  writeAction();
+  app::flushStandardOutput();
+  ::dup2(savedStdout, STDOUT_FILENO);
+  ::close(savedStdout);
+  std::ifstream capturedFile(guard.path);
+  return std::string((std::istreambuf_iterator<char>(capturedFile)), std::istreambuf_iterator<char>());
 }
 
 } // namespace
@@ -83,7 +127,11 @@ TEST_CASE("CLI rejeita argumentos novos inválidos em português", "[j00]") {
 
   const auto badLevel = app::parseCommandLine({"--feature-level", "9"});
   REQUIRE_FALSE(badLevel.has_value());
-  CHECK(badLevel.error().find("feature level") != std::string::npos);
+  CHECK(badLevel.error() == render::invalidFeatureLevelMessage("9"));
+
+  const auto nonNumericLevel = app::parseCommandLine({"--feature-level", "abc"});
+  REQUIRE_FALSE(nonNumericLevel.has_value());
+  CHECK(nonNumericLevel.error() == render::invalidFeatureLevelMessage("abc"));
 
   const auto badRepeats = app::parseCommandLine({"--benchmark-repeats", "0"});
   REQUIRE_FALSE(badRepeats.has_value());
@@ -106,7 +154,7 @@ TEST_CASE("CLI rejeita argumentos novos inválidos em português", "[j00]") {
   CHECK(badScreen.error().find("tela de captura") != std::string::npos);
 }
 
-TEST_CASE("CLI aceita as três câmeras", "[j00]") {
+TEST_CASE("CLI aceita as três câmeras e ajuda deriva faixa de feature level", "[j00]") {
   for (const auto& [name, expected] : std::vector<std::pair<std::string, sim::CameraMode>>{
            {"chase", sim::CameraMode::Chase}, {"hood", sim::CameraMode::Hood}, {"orbit", sim::CameraMode::Orbit}}) {
     const auto options = app::parseCommandLine({"--camera", name});
@@ -114,6 +162,8 @@ TEST_CASE("CLI aceita as três câmeras", "[j00]") {
     REQUIRE(options->cameraMode.has_value());
     CHECK(*options->cameraMode == expected);
   }
+  CHECK(render::validFeatureLevelListText() == "0, 1, 2 ou 3");
+  CHECK(app::commandLineHelpText().find("--feature-level " + render::validFeatureLevelPipeText()) != std::string::npos);
 }
 
 TEST_CASE("build-info reporta versão e detecta build sem otimização", "[j00]") {
@@ -123,7 +173,7 @@ TEST_CASE("build-info reporta versão e detecta build sem otimização", "[j00]"
   CHECK(app::versionText().find("otimização") != std::string::npos);
 }
 
-TEST_CASE("feature level valida contra o suporte do backend", "[j00]") {
+TEST_CASE("feature level valida contra o suporte do backend usando mensagem única", "[j00]") {
   const auto ok = render::validateRequestedFeatureLevel(1, 3, 1);
   REQUIRE(ok.has_value());
   CHECK(*ok == 1);
@@ -134,7 +184,7 @@ TEST_CASE("feature level valida contra o suporte do backend", "[j00]") {
 
   const auto outOfRange = render::validateRequestedFeatureLevel(4, 3, 3);
   REQUIRE_FALSE(outOfRange.has_value());
-  CHECK(outOfRange.error().find("não existe") != std::string::npos);
+  CHECK(outOfRange.error() == render::invalidFeatureLevelMessage("4"));
 }
 
 TEST_CASE("contadores de render derivam de cena conhecida e registram visíveis", "[j00]") {
@@ -207,12 +257,30 @@ TEST_CASE("extrator GLB conta primitivas e triângulos de um GLB mínimo", "[j00
   CHECK(result->materialCount == 1);
 }
 
+TEST_CASE("extrator GLB protege pngPixelBytes contra overflow de byteOffset e lê PNG IHDR", "[j00]") {
+  // byteOffset = UINT64_MAX - 15 wraps offset + 24 to 8 <= 32 if arithmetic overflows.
+  const std::vector<uint8_t> overflowGlb =
+      makeGlbWithBinary(R"({"bufferViews":[{"buffer":0,"byteOffset":18446744073709551600,"byteLength":24}],"images":[{"bufferView":0}]})",
+                        std::vector<uint8_t>(32, 0xAAU));
+  const auto overflowResult = render::extractGlbRenderStats(overflowGlb);
+  REQUIRE(overflowResult.has_value());
+  CHECK(overflowResult->textureBytes == 0);
+
+  const std::vector<uint8_t> pngIhdr{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+                                     'I',  'H',  'D',  'R',  0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x08};
+  const std::vector<uint8_t> validGlb =
+      makeGlbWithBinary(R"({"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":24}],"images":[{"bufferView":0}]})", pngIhdr);
+  const auto validResult = render::extractGlbRenderStats(validGlb);
+  REQUIRE(validResult.has_value());
+  CHECK(validResult->textureBytes == 16ULL * 8ULL * 4ULL);
+}
+
 TEST_CASE("carro inexistente e carro existente são resolvidos com erro em português", "[j00]") {
   const std::filesystem::path generatedDirectory(VEHICLECRAFT_GENERATED_DIR);
-  if (!std::filesystem::exists(generatedDirectory / "circuit.json")) {
-    WARN("ativos gerados ausentes; teste de carro ignorado");
-    return;
-  }
+  REQUIRE(std::filesystem::exists(generatedDirectory / "circuit.json"));
+  const auto defaultCar = app::findDefaultCarIdentifier(generatedDirectory);
+  REQUIRE(defaultCar.has_value());
+  CHECK(*defaultCar == "car.evo-sedan");
   const auto existing = app::findVehicleContractPath(generatedDirectory, "car.opala");
   REQUIRE(existing.has_value());
   const auto missing = app::findVehicleContractPath(generatedDirectory, "car.inexistente");
@@ -220,104 +288,39 @@ TEST_CASE("carro inexistente e carro existente são resolvidos com erro em portu
   CHECK(missing.error().find("carro `car.inexistente` não existe") != std::string::npos);
 }
 
-TEST_CASE("caixa triple-buffer do áudio entrega snapshots inteiros sem rasgo lógico (TSan)", "[j00][audio]") {
-  audio::DriveAudioState stateA;
-  stateA.revolutionsPerMinute = 2000.0;
-  stateA.idleRevolutionsPerMinute = 800.0;
-  stateA.redlineRevolutionsPerMinute = 6000.0;
-  stateA.cylinderCount = 4;
-  stateA.throttleFraction = 0.25;
-  stateA.isNitroActive = false;
-  stateA.surfaceKind = audio::AudioSurfaceKind::Asphalt;
+TEST_CASE("busca de contratos reporta diretório ausente, arquivo ou ilegível explicitamente", "[j00]") {
+  const std::filesystem::path missingDirectory = uniqueTempPath("vehiclecraft-missing-assets");
+  const auto missingDefault = app::findDefaultCarIdentifier(missingDirectory);
+  REQUIRE_FALSE(missingDefault.has_value());
+  CHECK(missingDefault.error().find("não existe") != std::string::npos);
+  const auto missingCar = app::findVehicleContractPath(missingDirectory, "car.opala");
+  REQUIRE_FALSE(missingCar.has_value());
+  CHECK(missingCar.error().find("pasta de ativos") != std::string::npos);
+  CHECK(missingCar.error().find("carro `car.opala` não existe") == std::string::npos);
 
-  audio::DriveAudioState stateB;
-  stateB.revolutionsPerMinute = 5500.0;
-  stateB.idleRevolutionsPerMinute = 1100.0;
-  stateB.redlineRevolutionsPerMinute = 7500.0;
-  stateB.cylinderCount = 6;
-  stateB.throttleFraction = 0.90;
-  stateB.isNitroActive = true;
-  stateB.surfaceKind = audio::AudioSurfaceKind::Grass;
-
-  audio::AudioStateMailbox mailbox(stateA);
-  std::atomic<bool> keepRunning{true};
-  std::atomic<uint64_t> tornCount{0};
-  std::atomic<uint64_t> readCount{0};
-  std::thread consumer([&]() {
-    while (keepRunning.load(std::memory_order_acquire)) {
-      const audio::DriveAudioState snapshot = mailbox.consume();
-      if (!statesMatch(snapshot, stateA) && !statesMatch(snapshot, stateB)) {
-        tornCount.fetch_add(1, std::memory_order_relaxed);
-      }
-      readCount.fetch_add(1, std::memory_order_relaxed);
-    }
-  });
-  for (int iteration = 0; iteration < 20000; ++iteration) {
-    mailbox.publish((iteration % 2 == 0) ? stateA : stateB);
+  const TempPathGuard fileGuard{uniqueTempPath("vehiclecraft-assets-file")};
+  {
+    std::ofstream regularFile(fileGuard.path);
+    regularFile << "nao-diretorio";
   }
-  keepRunning.store(false, std::memory_order_release);
-  consumer.join();
-  CHECK(tornCount.load() == 0);
-  CHECK(readCount.load() > 0);
+  const auto fileAsDir = app::findVehicleContractPath(fileGuard.path, "car.opala");
+  REQUIRE_FALSE(fileAsDir.has_value());
+  CHECK(fileAsDir.error().find("não é um diretório") != std::string::npos);
+
+  if (::geteuid() != 0) {
+    TempPathGuard unreadableGuard{uniqueTempPath("vehiclecraft-unreadable-assets"), true};
+    REQUIRE(std::filesystem::create_directory(unreadableGuard.path));
+    std::filesystem::permissions(unreadableGuard.path, std::filesystem::perms::none);
+    const auto unreadableResult = app::findVehicleContractPath(unreadableGuard.path, "car.opala");
+    REQUIRE_FALSE(unreadableResult.has_value());
+    CHECK(unreadableResult.error().find("não foi possível listar") != std::string::npos);
+  }
 }
 
-TEST_CASE("callback real do SDL consome a caixa de áudio entre threads (TSan)", "[j00][audio]") {
-  // Driver "dummy": abre um dispositivo real sem hardware para que a thread de áudio do SDL rode.
-  SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
-  SDL_SetHint(SDL_HINT_AUDIO_DUMMY_TIMESCALE, "0.05");
-  audio::SdlAudioOutput output(48000.0, 4);
-  std::string errorMessage;
-  REQUIRE(output.open(errorMessage));
-  REQUIRE(output.isOpen());
+TEST_CASE("flush do stdout descarrega fluxos C e C++ independentemente em caminho único", "[j00]") {
+  const std::string cppCaptured = captureFlushedStdout([]() { std::cout << "cpp-fluxo"; });
+  CHECK(cppCaptured == "cpp-fluxo");
 
-  audio::DriveAudioState state;
-  state.revolutionsPerMinute = 2500.0;
-  state.idleRevolutionsPerMinute = 900.0;
-  state.redlineRevolutionsPerMinute = 6500.0;
-  state.cylinderCount = 4;
-  state.throttleFraction = 0.7;
-  state.masterVolumeFraction = 1.0;
-  state.isNitroActive = true;
-  output.publishState(state);
-
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (output.renderedSampleFrameCount() == 0 && std::chrono::steady_clock::now() < deadline) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  }
-  CHECK(output.renderedSampleFrameCount() > 0);
-
-  for (int iteration = 0; iteration < 5000; ++iteration) {
-    state.revolutionsPerMinute = 1500.0 + static_cast<double>(iteration % 100);
-    output.publishState(state);
-  }
-  output.close();
-  const audio::DriveAudioState snapshot = output.publishedState();
-  CHECK(snapshot.cylinderCount == 4);
-  CHECK(snapshot.isNitroActive);
-  CHECK(snapshot.revolutionsPerMinute >= 1500.0);
-  CHECK(snapshot.revolutionsPerMinute < 1600.0);
-  CHECK(output.lastConsumedState().cylinderCount == 4);
-}
-
-TEST_CASE("flush do stdout entra no descritor redirecionado antes de restaurar", "[j00]") {
-  const std::filesystem::path capturePath = std::filesystem::temp_directory_path() / "vehiclecraft-stdout-flush.log";
-  const int savedStdout = ::dup(STDOUT_FILENO);
-  REQUIRE(savedStdout >= 0);
-  const int captureDescriptor = ::open(capturePath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-  REQUIRE(captureDescriptor >= 0);
-  REQUIRE(::dup2(captureDescriptor, STDOUT_FILENO) >= 0);
-  ::close(captureDescriptor);
-
-  std::cout << "marcador-cpp";
-  std::fputs("marcador-c", stdout);
-  app::flushStandardOutput();
-
-  REQUIRE(::dup2(savedStdout, STDOUT_FILENO) >= 0);
-  ::close(savedStdout);
-  std::ifstream capturedFile(capturePath);
-  const std::string captured((std::istreambuf_iterator<char>(capturedFile)), std::istreambuf_iterator<char>());
-  capturedFile.close();
-  std::filesystem::remove(capturePath);
-  CHECK(captured.find("marcador-cpp") != std::string::npos);
-  CHECK(captured.find("marcador-c") != std::string::npos);
+  const std::string stdioCaptured = captureFlushedStdout([]() { std::fputs("stdio-linha", stdout); });
+  CHECK(stdioCaptured == "stdio-linha");
 }

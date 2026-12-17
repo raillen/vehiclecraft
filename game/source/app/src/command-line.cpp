@@ -84,8 +84,11 @@ std::expected<void, std::string> applyCapture(Options& options, const std::strin
 
 std::expected<void, std::string> applyFeatureLevel(Options& options, const std::string& value) {
   const auto parsed = parseInteger(value);
-  if (!parsed || !render::validateFeatureLevelRange(*parsed)) {
-    return std::unexpected("feature level `" + value + "` não existe. Use 0, 1, 2 ou 3");
+  if (!parsed) {
+    return std::unexpected(render::invalidFeatureLevelMessage(value));
+  }
+  if (const auto range = render::validateFeatureLevelRange(*parsed); !range) {
+    return std::unexpected(range.error());
   }
   options.featureLevel = *parsed;
   return {};
@@ -276,7 +279,9 @@ std::string commandLineHelpText() {
          "\n"
          "  --help                     mostra esta ajuda\n"
          "  --version                  mostra tipo de build, otimização e commit\n"
-         "  --feature-level 0|1|2|3    nível de recursos do Filament (erro se o backend não suportar)\n"
+         "  --feature-level " +
+         render::validFeatureLevelPipeText() +
+         "    nível de recursos do Filament (erro se o backend não suportar)\n"
          "  --camera chase|hood|orbit  câmera inicial (padrão: chase)\n"
          "  --benchmark                roda uma volta completa no piloto automático com passo fixo e\n"
          "                             emite o JSON de desempenho (modo sem janela; exige build otimizado)\n"
