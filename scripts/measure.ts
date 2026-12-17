@@ -6,7 +6,10 @@ import { exportAssetToGlb } from '../src/export/glb';
 import { createGeneratorRegistry } from '../src/generators/registry';
 import type { AssetRecipe, PartMaterialSpec } from '../src/model/assets/contract';
 import { CAR_FAMILY_ID } from '../src/model/families/ground/car';
+import { loadSolidKernel } from '../src/generators/shared/solid';
 import { VEHICLE_PRESETS } from '../src/model/presets';
+
+await loadSolidKernel();
 
 const resolutionArg = process.argv.indexOf('--resolution');
 const resolution = resolutionArg >= 0 ? Number(process.argv[resolutionArg + 1]) : 512;

@@ -1,0 +1,34 @@
+<rml>
+<head>
+  <link type="text/rcss" href="style.rcss" />
+  <title>Configurações</title>
+</head>
+<body>
+  <div class="screen">
+    <div class="panel settings-window">
+      <h1>Configurações</h1>
+      <button id="settings-preset">Perfil: Qualidade</button>
+      <div class="settings-columns">
+        <div class="settings-column">
+          <p class="settings-group-title">Qualidade e nitidez</p>
+          <button id="settings-fxaa">FXAA: ligado</button>
+          <button id="settings-msaa-3d">MSAA 3D: 4x</button>
+          <button id="settings-msaa-ui">MSAA UI: 4x</button>
+          <button id="settings-taa">TAA: desligado</button>
+          <button id="settings-anisotropy">Anisotropia: 16x</button>
+        </div><div class="settings-column settings-column-right">
+          <p class="settings-group-title">Efeitos e movimento</p>
+          <button id="settings-bloom">Bloom: ligado</button>
+          <button id="settings-ao">Oclusão ambiente: ligado</button>
+          <button id="settings-shadows">Sombras: altas</button>
+          <button id="settings-motion-blur">Motion blur: ligado</button>
+          <p id="settings-motion-blur-intensity-label" class="settings-slider-label">Intensidade do blur: 50%</p>
+          <input id="settings-motion-blur-intensity" type="range" min="0" max="100" step="1" value="50" />
+        </div>
+      </div>
+      <button id="settings-back" class="primary">Voltar</button>
+      <p class="hint">Esc volta · setas/Enter também navegam</p>
+    </div>
+  </div>
+</body>
+</rml>

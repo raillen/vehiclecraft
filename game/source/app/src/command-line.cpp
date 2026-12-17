@@ -205,8 +205,10 @@ std::expected<CommandLineOptions, std::string> parseCommandLine(const std::vecto
         options.captureScreen = CaptureScreenKind::Drive;
       } else if (*valueResult == "pause") {
         options.captureScreen = CaptureScreenKind::Pause;
+      } else if (*valueResult == "settings") {
+        options.captureScreen = CaptureScreenKind::Settings;
       } else {
-        return std::unexpected("tela de captura `" + *valueResult + "` não existe. Use menu, drive ou pause");
+        return std::unexpected("tela de captura `" + *valueResult + "` não existe. Use menu, drive, pause ou settings");
       }
     } else {
       return std::unexpected("opção desconhecida `" + argument + "`");
@@ -235,7 +237,7 @@ std::string commandLineHelpText() {
          "                             roda até completar uma volta e sai\n"
          "  --capture <arquivo.png>    salva uma imagem ao fim da simulação (modo sem janela)\n"
          "  --capture-seconds <n>      segundos de simulação antes da captura (padrão: 6)\n"
-         "  --capture-screen menu|drive|pause\n"
+         "  --capture-screen menu|drive|pause|settings\n"
          "                             tela capturada (padrão: drive)\n"
          "  --window-size <L>x<A>      tamanho inicial da janela/captura (padrão: 1280x720)\n"
          "  --hud-demo                 demonstração do HUD de corrida: fundo liso e valores da referência\n"

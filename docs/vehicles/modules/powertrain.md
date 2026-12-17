@@ -33,7 +33,7 @@ Tipo de motorização e suas partes visíveis de fora: ponteiras de escapamento 
 
 ## Derivado
 
-`describePowertrainFeatures(parameters) → { hasExhaust, hasChargePort, needsCoolingIntake }`. Famílias usam para dicas semânticas, nunca para mudar escolhas do usuário.
+`describePowertrainFeatures(parameters) → { hasExhaust, exhaustSlots, hasChargePort, needsCoolingIntake }`. Famílias usam para dicas semânticas e para casar a carroceria com o módulo, nunca para mudar escolhas do usuário. `exhaustSlots` (16/12/2026) lista os sockets que as ponteiras ocupam (tabela `EXHAUST_LAYOUT_SLOTS` no modelo: `single` e `jdm-angled` → direita; `dual-side` e `quad-sport` → esquerda e direita; `center-twin` → centro; elétrico → nenhum). O `ground.car` abre o recorte do para-choque só nesses sockets. A tabela saiu do gerador para o modelo sem mudar a saída do módulo, por isso não houve bump de `POWERTRAIN_MODULE_VERSION`.
 
 ## Sockets consumidos
 
@@ -88,9 +88,21 @@ Esse socket **não consta em `SocketKind`** (`src/model/assets/contract.ts`), po
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `economy` | 60 | 110 | 3.500 | 5.800 | 850 | 6.300 | `dossie` — Hyundai HB20 1.0 12V flex: 58,8 kW / 100,0 N·m |
 | `standard` | 100 | 190 | 4.000 | 6.000 | 800 | 6.500 | `dossie` — VW 1.0 TSI (T-Cross 200 TSI etanol): 94 kW / 200 N·m |
-| `performance` | 180 | 340 | 3.000 | 6.200 | 850 | 7.000 | `dossie` — VW Golf GTI 2.0 TSI (169 kW / 350 N·m); Nissan RB26DETT (206 kW / 392 N·m) |
+| `performance` | 206 | 392 | 3.000 | 6.200 | 850 | 7.000 | `dossie` — VW Golf GTI 2.0 TSI (169 kW / 350 N·m); Nissan RB26DETT (206 kW / 392 N·m). **Em recalibração (16/12/2026):** era 180 / 340; ver nota abaixo |
 | `high-performance` | 330 | 540 | 4.800 | 7.000 | 900 | 7.800 | `dossie` — Ford Mustang GT 5.0 V8: 358 kW / 563 N·m |
 | `work` | 120 | 420 | 1.800 | 3.600 | 750 | 4.500 | `design-range` — Hilux 1GD-FTV 2.8 (150 kW / 500 N·m) fica +20 % / +16 % fora da banda |
+
+**Recalibração da classe `performance` em andamento (16/12/2026, escolha do mantenedor):** com a massa girante do [ADR-31](../../decisoes/adr-31-massa-girante.md), três presets esportivos passavam do limite de 6,5 s no 0–100: `car.evo-sedan` 6,68 s, `car.skyline-r34` 6,88 s e `car.conversivel-roadster` 6,87 s. Nenhum controle do preset resolvia (marchas, aro e aerofólio mudam ≤ 0,06 s), então a linha subiu para a ponta RB26 da própria âncora, 206 kW / 392 N·m. Resultado: Evo 5,78 s · R34 5,96 s · roadster 6,17 s · hot-hatch 4,98 s · RX-7 5,23 s · envelopado 6,09 s, e `tests/preset-powertrain.test.ts` passa.
+
+A mudança fica no código, mas **três testes ainda falham** e voltam a ser trabalhados depois da modelagem:
+
+| Teste | Falha | O que falta decidir |
+| --- | --- | --- |
+| `tests/physics-powertrain.test.ts:187` — `performance` rotulada `dossie` só a ±15 % da âncora primária | 206 kW fica 22 % acima do Golf GTI (169 kW), que é a âncora primária | trocar a âncora primária para o RB26 (206 kW / 392 N·m, então 0 %) ou rebaixar a linha para `design-range` |
+| `tests/drive-physics.test.ts:566` — drift com acelerador dura mais na tração traseira potente que na dianteira | traseira 1,43 s, dianteira 1,52 s | recalibrar o drift do [ADR-28](../../decisoes/adr-28-drift-tracao.md) para o torque maior |
+| `tests/drive-physics.test.ts:572` — drift de tração traseira seguro no ângulo e alinhado no fim | sobram 14,1° de deriva no fim | idem: com 392 N·m o acelerador mantém a deriva além do que o carro devolve |
+
+O modo Dirigir do estúdio está congelado nos ADR-21–31 (o jogo C++ é a fonte da verdade da física, [ADR-36](../../decisoes/adr-36-fisica-do-jogo-em-cpp.md)). Por isso o ajuste do drift precisa decidir se mexe no `src/model/play` ou só nos testes.
 
 **Elétrico:** torque constante até a rotação-base (`P / T`, em rpm), depois potência constante; marcha lenta 0; corte de 14.000 rpm para todas as classes (`design-range`: nenhuma ficha aberta de fabricante publica a rotação máxima).
 

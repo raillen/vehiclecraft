@@ -30,9 +30,27 @@ struct UiVertex {
 } // namespace
 
 RmlRenderInterface::RmlRenderInterface(filament::Engine& engine, filament::Scene& uiScene, filament::Material& uiMaterial)
-    : engine_(engine), uiScene_(uiScene), uiMaterial_(uiMaterial) {}
+    : engine_(engine), uiScene_(uiScene), uiMaterial_(uiMaterial) {
+  // Bound on untextured draws so UiUnlit never leaves its sampler slot unbound.
+  fallbackWhiteTexture_ = filament::Texture::Builder().width(1).height(1).format(filament::Texture::InternalFormat::RGBA8).build(engine_);
+  if (fallbackWhiteTexture_ != nullptr) {
+    auto whitePixel = std::make_unique<uint8_t[]>(4);
+    std::fill_n(whitePixel.get(), 4, static_cast<uint8_t>(255));
+    fallbackWhiteTexture_->setImage(engine_, 0,
+                                    filament::Texture::PixelBufferDescriptor(
+                                        whitePixel.release(), 4, filament::Texture::Format::RGBA, filament::Texture::Type::UBYTE,
+                                        [](void* bufferData, size_t /*size*/, void* /*userData*/) {
+                                          std::unique_ptr<uint8_t[]>{static_cast<uint8_t*>(bufferData)}.reset();
+                                        },
+                                        nullptr));
+  }
+}
 
 RmlRenderInterface::~RmlRenderInterface() {
+  if (fallbackWhiteTexture_ != nullptr) {
+    engine_.destroy(fallbackWhiteTexture_);
+    fallbackWhiteTexture_ = nullptr;
+  }
   for (const auto& [handle, texture] : texturesByHandle_) {
     (void)handle;
     engine_.destroy(texture);
@@ -191,9 +209,11 @@ void RmlRenderInterface::flush(filament::Engine& engine) {
       float positionX = sourceVertex.position.x + draw.translation.x;
       float positionY = sourceVertex.position.y + draw.translation.y;
       if (draw.transform.has_value()) {
+        // RmlUi 3D transforms (matrix3d) require the perspective divide; flat transforms keep w = 1.
         const Rml::Vector4f transformed = (*draw.transform) * Rml::Vector4f{positionX, positionY, 0.0F, 1.0F};
-        positionX = transformed.x;
-        positionY = transformed.y;
+        const float homogenousW = std::abs(transformed.w) > 1e-6F ? transformed.w : 1.0F;
+        positionX = transformed.x / homogenousW;
+        positionY = transformed.y / homogenousW;
       }
       vertexData[vertexIndex] = UiVertex{positionX,
                                          positionY,
@@ -246,10 +266,12 @@ void RmlRenderInterface::flush(filament::Engine& engine) {
 
     filament::Texture* drawTexture = draw.texture != 0 ? textureFromHandle(draw.texture) : nullptr;
     slot.materialInstance->setParameter("useTexture", drawTexture != nullptr ? 1.0F : 0.0F);
-    if (drawTexture != nullptr) {
-      const filament::TextureSampler sampler(filament::TextureSampler::MinFilter::LINEAR, filament::TextureSampler::MagFilter::LINEAR,
-                                             filament::TextureSampler::WrapMode::CLAMP_TO_EDGE);
-      slot.materialInstance->setParameter("map", drawTexture, sampler);
+    filament::Texture* boundTexture = drawTexture != nullptr ? drawTexture : fallbackWhiteTexture_;
+    if (boundTexture != nullptr) {
+      filament::TextureSampler sampler(filament::TextureSampler::MinFilter::LINEAR, filament::TextureSampler::MagFilter::LINEAR,
+                                       filament::TextureSampler::WrapMode::CLAMP_TO_EDGE);
+      sampler.setAnisotropy(textureAnisotropy_);
+      slot.materialInstance->setParameter("map", boundTexture, sampler);
     }
     slot.materialInstance->setParameter("useScissor", draw.isScissorEnabled ? 1.0F : 0.0F);
     if (draw.isScissorEnabled) {

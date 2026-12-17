@@ -1,0 +1,60 @@
+{
+  "id": "cpp-game-development",
+  "name": "C++ Game Development",
+  "version": 1,
+  "schema_version": 2,
+  "purpose": "Padrão único para desenvolver games em C++ (qualquer estilo): C++23 com Clang 18 + libc++ 18, Filament com gltfio, SDL3 para janela/entrada, RmlUi sobre Filament, núcleo de simulação determinístico sem engine em 120 Hz, multiplayer e Steam atrás de fronteiras explícitas.",
+  "risk_level": "medium",
+  "modes": ["implementation", "review", "research"],
+  "inputs": [
+    "Escopo da feature ou do jogo",
+    "Contrato de assets (GLB + vehicle JSON + circuit JSON) quando houver gerador",
+    "Critérios de aceite e orçamento de frame do projeto"
+  ],
+  "outputs": [
+    "Código C++23 seguro (RAII, sem new/delete crus), build estrito limpo",
+    "Testes de sim (unidade + paridade/comportamento) e fixtures visuais quando render",
+    "Relatório de verificação no template do kit"
+  ],
+  "requires": [
+    "engineering-standards",
+    "lang-cpp",
+    "clean-code",
+    "architecture-quality"
+  ],
+  "requires_any": [
+    "clang-context-indexing",
+    "accessibility",
+    "rendering-3d",
+    "rendering-2d"
+  ],
+  "conflicts": [],
+  "capabilities": ["filesystem.read", "filesystem.write", "process.spawn"],
+  "references": [
+    "references/stack.md",
+    "references/module-layout.md",
+    "references/physics-parity.md",
+    "references/determinism.md",
+    "references/asset-contract.md"
+  ],
+  "templates": ["templates/verify-report.md"],
+  "checks": ["checks/cpp-game-checklist.md"],
+  "scripts": [],
+  "examples": [],
+  "required_evidence": ["test", "lint", "build"],
+  "stop_conditions": [
+    "Task acceptance criteria satisfied with evidence",
+    "Token budget exhausted",
+    "Blocked on external dependency"
+  ],
+  "provenance": {
+    "origin": "vehicle-craft",
+    "license": "MIT",
+    "source": "local",
+    "version": "1.0.0",
+    "checksum": "",
+    "modified": "2026-12-15"
+  },
+  "core": true,
+  "tools": []
+}

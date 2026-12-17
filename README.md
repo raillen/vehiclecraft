@@ -14,6 +14,7 @@ Estúdio web para gerar veículos 3D procedurais, modulares, determinísticos e 
 - **Inspeção diegética:** pontos discretos sobre o viewport (portas, capô, rodas, faróis…) — hover mostra o nome, clique abre Inspecionar/Abrir·Fechar; botão "Pontos de inspeção" na barra de câmera liga/desliga.
 - **API:** 31 comandos headless (inclui `physics.describe` e `physics.dyno`); a UI é cliente do registro.
 - **Catálogo documentado:** 14 famílias com prioridade P0–P3 ([catálogo](docs/vehicles/README.md)).
+- **Game nativo em C++:** o jogo separado do estúdio ganhou kit próprio em C++23 + Filament + SDL3 ([cpp-game-kit](cpp-game-kit/README.md), [ADR-34](docs/decisoes/adr-34-stack-cpp-filament.md)); o gerador de veículos segue em TS, e o porte dele para C++ ([roadmap](docs/roadmap/gerador-cpp.md)) está adiado pelo [ADR-35](docs/decisoes/adr-35-geometria-solida-manifold.md), que traz o Manifold em WASM para motor, parte de baixo e interior. O ADR-33 (Rust) está substituído e o kit Rust foi removido.
 
 Detalhes e pendências: [ROADMAP](ROADMAP.md).
 
@@ -23,10 +24,11 @@ Detalhes e pendências: [ROADMAP](ROADMAP.md).
 npm install
 npm run dev        # http://127.0.0.1:3020
 npm test           # testes headless (node --test via tsx), incluindo golden de geometria/materiais
-GOLDEN_UPDATE=1 npx tsx --test tests/golden.test.ts   # regrava o golden quando a mudança visual é intencional
+GOLDEN_UPDATE=1 npx tsx --import ./tests/setup-solid-kernel.ts --test tests/golden.test.ts   # regrava o golden quando a mudança visual é intencional
 npx tsx scripts/measure.ts                            # triângulos por LOD, tamanho do GLB e tempo de bake
 npx tsx scripts/fetch-bh-streets.ts                   # baixa as camadas do BHMap e as ruas do OSM (rede)
 npx tsx scripts/generate-track.ts                     # gera a cidade do Dirigir a partir de docs/research/pista-bh/
+npx tsx scripts/spike-manifold.ts                     # spike do ADR-35: bloco de motor com Manifold (tempo e determinismo)
 npm run typecheck
 npm run build      # typecheck + bundle em dist/
 npm run preview
@@ -38,6 +40,18 @@ node scripts/capture.mjs --out captures --shot car.compacto-moderno:side --shot 
 Vistas da captura: `side`, `front`, `back`, `top` (ortográficas, comparáveis a blueprint), `three-quarter`, `rear-three-quarter`, `interior` e `cabin` (olho do motorista); `--hide <peça,prefixo*>` isola defeitos; o 4º campo do `--shot` abre tudo (`1`) ou só um pivô (ex.: `car.tuner-rx7:front:0:headlamps`); `--patch '{"chave":valor}'` altera parâmetros do preset.
 
 Requer Node `^20.19` ou `>=22.12`.
+
+## Jogo nativo (C++)
+
+Game de direção em C++23 (Filament + SDL3 + RmlUi, sem engine) em [`game/`](game/) — ADR-34. Ele consome os GLBs exportados pelo estúdio pelo contrato `vehiclecraft.vehicle`/`vehiclecraft.circuit` v1; especificação, comandos e limitações em [docs/game/README.md](docs/game/README.md).
+
+```bash
+npm run game:assets   # exporta carros + circuito para game/assets/generated/
+cmake -S game -B game/build -G Ninja --toolchain "$PWD/cpp-game-kit/toolchain/clang-libcxx.cmake"
+cmake --build game/build
+./game/build/vehiclecraft-game        # janela interativa
+bash game/scripts/verify.sh           # formato, build estrito, tidy, testes, sanitizers
+```
 
 ## Uso pela API
 
@@ -57,4 +71,6 @@ Lista completa com esquemas: `registry.list()`.
 
 - [AGENTS.md](AGENTS.md) — constituição e papéis de subagente.
 - [docs/](docs/README.md) — arquitetura, clean code, ADRs, fundação, fichas de módulos e famílias, materiais.
+- [cpp-game-kit/](cpp-game-kit/README.md) — kit do game em C++ (template, agentes, toolchain e `scripts/verify.sh`); skill mestre em `.agents/skills/cpp-game-development/`.
+- [docs/game/](docs/game/README.md) — o jogo nativo em `game/`: como rodar, o contrato com o estúdio, camadas e verificação.
 - [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

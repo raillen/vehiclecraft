@@ -32,12 +32,16 @@ struct TrackSceneResources {
   uint64_t indexBufferBytes = 0;
   uint64_t textureBytes = 0;
   uint64_t materialCount = 0;
+  float textureAnisotropy = 1.0F;
 
   void destroy(filament::Engine& engine);
 };
 
 // Builds the road, kerbs, walls, scenery and the Pirulito obelisk from the circuit contract, and adds them to the scene.
 TrackSceneResources buildTrackScene(filament::Engine& engine, filament::Scene& scene, const world::CircuitDefinition& circuit,
-                                    const std::filesystem::path& materialsDirectory);
+                                    const std::filesystem::path& materialsDirectory, float textureAnisotropy = 1.0F);
+
+// Re-binds the track texture sampler with a new anisotropy level without rebuilding the meshes.
+void applyTrackTextureAnisotropy(TrackSceneResources& resources, float anisotropy);
 
 } // namespace vehiclecraft::render

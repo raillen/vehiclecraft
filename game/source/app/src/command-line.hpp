@@ -13,7 +13,7 @@
 namespace vehiclecraft::app {
 
 enum class GraphicsBackendChoice { Vulkan, OpenGL };
-enum class CaptureScreenKind { Menu, Drive, Pause };
+enum class CaptureScreenKind { Menu, Drive, Pause, Settings };
 // Interactive frame pacing: Low latches input just-in-time before the next vsync (default);
 // Vsync is the plain slot-grid pacing (sleep to the next frame slot, then latch).
 enum class LatencyModeChoice { Low, Vsync };

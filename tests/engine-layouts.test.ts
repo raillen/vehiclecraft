@@ -131,7 +131,7 @@ describe('the powertrain.engineLayout parameter', () => {
     assert.ok(composed);
     for (const id of ENGINE_LAYOUT_IDS) assert.equal(validateParameterValue(composed, id, 'parameters.powertrain.engineLayout'), null, id);
     assert.ok(validateParameterValue(composed, 'v16', 'parameters.powertrain.engineLayout'));
-    assert.equal(CAR_GENERATOR_VERSION, 22);
+    assert.equal(CAR_GENERATOR_VERSION, 25);
   });
 
   it('pins the layout to the default while the car is electric, so the hidden control never leaves a stale value', () => {

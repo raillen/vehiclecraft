@@ -82,7 +82,25 @@ GLBs gerados pelos projetos irmãos do mesmo autor e restaurados para `public/tr
 
 Doze texturas de fachada geradas por IA em `public/facades/` (14/12/2026), a pedido do mantenedor, no Google Flow (Nano Banana 3) pela conta dele, só por texto e sem integração ao jogo ainda; prompts, limitações e a nota sobre os termos da ferramenta estão no `README.md` do diretório.
 
+## Bibliotecas C++ do game (ADR-34)
+
+Usadas hoje pelo `cpp-game-kit/` e pelo game. Versões fixadas por URL+SHA256 em `cpp-game-kit/toolchain/dependencies.cmake` (o Filament é pré-compilado e entra pela toolchain, sem vendorizar fonte). Licenças a confirmar ao adotar estão marcadas no ADR-34.
+
+- **Filament 1.82.0** (+ gltfio) — Apache-2.0. Renderização e leitura de GLB do game. Fonte: https://github.com/google/filament
+- **SDL3 3.4.22** — Zlib. Janela, entrada, gamepad, hápticos e áudio. Fonte: https://github.com/libsdl-org/SDL
+- **RmlUi 6.3** — MIT. UI com interface de render própria sobre o Filament. Fonte: https://github.com/mikke89/RmlUi
+- **nlohmann/json 3.12.0** — MIT. JSON dos contratos (`vehiclecraft.vehicle`/`vehiclecraft.circuit`). Fonte: https://github.com/nlohmann/json
+- **Catch2 3.16.1** — BSL-1.0. Testes do núcleo de simulação. Fonte: https://github.com/catchorg/Catch2
+- **FreeType** (sistema) — FTL. Fontes do RmlUi.
+- **Roboto Medium** — Apache-2.0. Fonte da UI do game (`game/assets/fonts/Roboto-Medium.ttf`, licença em `game/assets/fonts/Roboto-License.txt`).
+- **Roboto Regular** — Apache-2.0. Texto regular do HUD de corrida do game (`game/assets/fonts/Roboto-Regular.ttf`, obtida do repositório oficial `googlefonts/roboto`, mesma licença da Roboto Medium acima).
+- **libc++ 18 / libc++abi 18** (LLVM) — Apache-2.0 com exceção LLVM. Biblioteca padrão da toolchain Clang, mesma do Filament pré-compilado.
+- **Clang/LLVM 18, clang-tidy, clang-format** — Apache-2.0 com exceção LLVM. Ferramentas de build e verificação.
+
+Fases futuras (ainda não adotadas — ver ADR-34): GameNetworkingSockets 1.6.1 (BSD-3-Clause), libdatachannel 0.25.0 (MPL-2.0, só se houver multiplayer web), bitsery 5.2.5 (MIT), Opus 1.5.2, Tracy, glm 1.0.3, Manifold 4.0.0 (Apache-2.0), OpenSubdiv 3.8.0 (TOST-1.0), meshoptimizer 1.3 (MIT), tinygltf 3.1.0 (MIT), CLI11 2.7.2, stb_image_write. Tracy, Opus, CLI11, glm e stb: **licença a confirmar ao adotar**.
+
 ## Dependências npm (runtime)
 
 - three 0.187.0 — MIT
 - lucide 1.87.0 — ISC
+- manifold-3d 4.0.0 — Apache-2.0. Booleanas de sólidos fechados (motor, parte de baixo, interior), WASM; ver [ADR-35](docs/decisoes/adr-35-geometria-solida-manifold.md). Fonte: https://github.com/elalish/manifold

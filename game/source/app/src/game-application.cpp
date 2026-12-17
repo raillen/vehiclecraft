@@ -11,6 +11,8 @@
 #include <memory>
 #include <random>
 #include <set>
+#include <span>
+#include <string>
 
 #include <RmlUi/Core.h>
 #include <SDL3/SDL.h>
@@ -24,6 +26,7 @@
 #include "vehiclecraft/race/race-minimap.hpp"
 #include "vehiclecraft/race/race-state.hpp"
 #include "vehiclecraft/render/race-hud-elements.hpp"
+#include "vehiclecraft/settings/visual-settings.hpp"
 #include "vehiclecraft/sim/math-functions.hpp"
 
 namespace vehiclecraft::app {
@@ -40,6 +43,8 @@ constexpr double kMinimapBoxAspect = 210.0 / 131.0;
 constexpr double kDemoPlayerLapFraction = 0.1508;
 constexpr double kDemoSectorLapFraction = 0.653;
 constexpr std::array<double, 5> kDemoRivalLapFractions = {0.264, 0.585, 0.116, 0.211, 0.264};
+constexpr std::array<uint32_t, 4> kMsaaSampleOptions = {0, 2, 4, 8};
+constexpr std::array<uint32_t, 5> kAnisotropyOptions = {1, 2, 4, 8, 16};
 
 class SdlSystemInterface final : public Rml::SystemInterface {
 public:
@@ -63,18 +68,83 @@ public:
   }
 };
 
-class ButtonClickListener final : public Rml::EventListener {
+class ElementEventListener final : public Rml::EventListener {
 public:
-  explicit ButtonClickListener(std::function<void(const std::string&)> handler) : handler_(std::move(handler)) {}
+  ElementEventListener(std::string eventType, std::function<void(Rml::Event&)> handler)
+      : eventType_(std::move(eventType)), handler_(std::move(handler)) {}
   void ProcessEvent(Rml::Event& event) override {
-    if (event.GetType() == "click") {
-      handler_(event.GetCurrentElement()->GetId());
+    if (event.GetType() == eventType_) {
+      handler_(event);
     }
   }
 
 private:
-  std::function<void(const std::string&)> handler_;
+  std::string eventType_;
+  std::function<void(Rml::Event&)> handler_;
 };
+
+uint32_t nextCycledOption(const std::span<const uint32_t> options, const uint32_t current) {
+  const auto found = std::find(options.begin(), options.end(), current);
+  if (found == options.end() || found + 1 == options.end()) {
+    return options.front();
+  }
+  return *(found + 1);
+}
+
+std::string msaaLabel(const uint32_t sampleCount) {
+  return sampleCount == 0 ? "desligado" : std::to_string(sampleCount) + "x";
+}
+
+bool visualSettingsEqual(const settings::VisualSettings& left, const settings::VisualSettings& right) {
+  return left.isFxaaEnabled == right.isFxaaEnabled && left.msaaSamplesScene == right.msaaSamplesScene &&
+         left.msaaSamplesUserInterface == right.msaaSamplesUserInterface && left.anisotropyLevel == right.anisotropyLevel &&
+         left.isTemporalAntiAliasingEnabled == right.isTemporalAntiAliasingEnabled && left.isBloomEnabled == right.isBloomEnabled &&
+         left.isAmbientOcclusionEnabled == right.isAmbientOcclusionEnabled &&
+         left.isHighQualityShadowsEnabled == right.isHighQualityShadowsEnabled && left.isMotionBlurEnabled == right.isMotionBlurEnabled &&
+         std::abs(left.motionBlurIntensity - right.motionBlurIntensity) < 0.005;
+}
+
+std::optional<settings::VisualQualityPreset> detectVisualPreset(const settings::VisualSettings& settings) {
+  for (const auto preset :
+       {settings::VisualQualityPreset::Quality, settings::VisualQualityPreset::Balanced, settings::VisualQualityPreset::Performance}) {
+    if (visualSettingsEqual(settings, settings::visualSettingsForPreset(preset))) {
+      return preset;
+    }
+  }
+  return std::nullopt;
+}
+
+settings::VisualQualityPreset nextVisualPreset(const settings::VisualSettings& settings) {
+  const auto current = detectVisualPreset(settings);
+  if (current == settings::VisualQualityPreset::Quality) {
+    return settings::VisualQualityPreset::Balanced;
+  }
+  if (current == settings::VisualQualityPreset::Balanced) {
+    return settings::VisualQualityPreset::Performance;
+  }
+  return settings::VisualQualityPreset::Quality;
+}
+
+std::string visualPresetLabel(const settings::VisualSettings& settings) {
+  const auto current = detectVisualPreset(settings);
+  if (current == settings::VisualQualityPreset::Quality) {
+    return "Perfil: Qualidade";
+  }
+  if (current == settings::VisualQualityPreset::Balanced) {
+    return "Perfil: Equilibrado";
+  }
+  if (current == settings::VisualQualityPreset::Performance) {
+    return "Perfil: Desempenho";
+  }
+  return "Perfil: Personalizado";
+}
+
+double vehicleRearExtentMeters(const world::VehicleDefinition& vehicle) {
+  const std::size_t lengthAxis =
+      (vehicle.forwardAxis == sim::ForwardAxisKind::PositiveX || vehicle.forwardAxis == sim::ForwardAxisKind::NegativeX) ? 0 : 2;
+  const double lengthMeters = vehicle.boundsMaximum[lengthAxis] - vehicle.boundsMinimum[lengthAxis];
+  return (std::isfinite(lengthMeters) && lengthMeters > 0.0) ? 0.5 * lengthMeters : 2.35;
+}
 
 std::filesystem::path executableDirectory() {
   const char* basePath = SDL_GetBasePath();
@@ -181,7 +251,7 @@ int rmlMouseButtonIndex(const uint8_t sdlButton) {
   }
 }
 
-enum class ScreenKind { Menu, Drive, Paused };
+enum class ScreenKind { Menu, Drive, Paused, Settings };
 
 // Just-in-time pacing for the interactive loop: estimates the vsync phase from FrameInfo samples
 // (median of the last N phases modulo the display period) and keeps the rolling p95 of
@@ -522,6 +592,15 @@ private:
       renderEngine_->setClearColor(0x16 / 255.0F, 0x19 / 255.0F, 0x1E / 255.0F, 1.0F);
       renderEngine_->setSceneRenderingEnabled(false);
     }
+    visualSettingsFilePath_ = settings::defaultVisualSettingsFilePath();
+    if (std::error_code existsError; std::filesystem::exists(visualSettingsFilePath_, existsError)) {
+      if (auto loadedSettings = settings::loadVisualSettingsFile(visualSettingsFilePath_); loadedSettings) {
+        visualSettings_ = *loadedSettings;
+      } else {
+        std::fprintf(stderr, "Configurações visuais ignoradas: %s\n", loadedSettings.error().c_str());
+      }
+    }
+    renderEngine_->applyVisualSettings(visualSettings_);
 
     // Initial car/style selection (CLI wins, then the first exported car).
     selectedStyle_ = options_.drivingStyle.value_or(sim::DrivingStyleKind::Arcade);
@@ -575,7 +654,8 @@ private:
     startDocument_ = context_->LoadDocument((documentsDirectory_ / "start.rml").string());
     hudDocument_ = context_->LoadDocument((documentsDirectory_ / "race-hud.rml").string());
     pauseDocument_ = context_->LoadDocument((documentsDirectory_ / "pause.rml").string());
-    if (startDocument_ == nullptr || hudDocument_ == nullptr || pauseDocument_ == nullptr) {
+    settingsDocument_ = context_->LoadDocument((documentsDirectory_ / "settings.rml").string());
+    if (startDocument_ == nullptr || hudDocument_ == nullptr || pauseDocument_ == nullptr || settingsDocument_ == nullptr) {
       std::fprintf(stderr, "Não foi possível carregar os documentos em %s\n", documentsDirectory_.string().c_str());
       return false;
     }
@@ -584,12 +664,16 @@ private:
     attachButtonListeners();
     if (isHeadless_ && options_.captureScreen == CaptureScreenKind::Menu) {
       screenKind_ = ScreenKind::Menu;
+    } else if (isHeadless_ && options_.captureScreen == CaptureScreenKind::Settings) {
+      screenKind_ = ScreenKind::Settings;
+      screenBeforeSettings_ = ScreenKind::Menu;
     } else if (isHeadless_) {
       screenKind_ = ScreenKind::Drive;
     } else {
       screenKind_ = ScreenKind::Menu;
     }
     applyScreenVisibility();
+    refreshSettingsControls();
     refreshSelectionStyles();
     platformServices_ = std::make_unique<platform::StubPlatformServices>();
     if (!options_.isMuted) {
@@ -661,13 +745,17 @@ private:
     optionsElement->SetInnerRML(buttonsRml);
   }
 
-  void attachButtonListener(const char* elementId, Rml::ElementDocument* document) {
+  void attachElementListener(const char* elementId, Rml::ElementDocument* document, const char* eventType,
+                             std::function<void(Rml::Event&)> handler) {
     Rml::Element* element = document->GetElementById(elementId);
     if (element != nullptr) {
-      clickListeners_.push_back(
-          std::make_unique<ButtonClickListener>([this](const std::string& clickedId) { onButtonClicked(clickedId); }));
-      element->AddEventListener("click", clickListeners_.back().get());
+      eventListeners_.push_back(std::make_unique<ElementEventListener>(eventType, std::move(handler)));
+      element->AddEventListener(eventType, eventListeners_.back().get());
     }
+  }
+
+  void attachButtonListener(const char* elementId, Rml::ElementDocument* document) {
+    attachElementListener(elementId, document, "click", [this](Rml::Event& event) { onButtonClicked(event.GetCurrentElement()->GetId()); });
   }
 
   void attachButtonListeners() {
@@ -677,6 +765,7 @@ private:
     attachButtonListener("style-arcade", startDocument_);
     attachButtonListener("style-simcade", startDocument_);
     attachButtonListener("drive-start", startDocument_);
+    attachButtonListener("menu-settings", startDocument_);
     attachButtonListener("app-quit", startDocument_);
     attachButtonListener("pause-resume", pauseDocument_);
     attachButtonListener("pause-restart", pauseDocument_);
@@ -684,8 +773,24 @@ private:
     attachButtonListener("pause-traction-control", pauseDocument_);
     attachButtonListener("pause-stability-control", pauseDocument_);
     attachButtonListener("pause-antilock-braking", pauseDocument_);
+    attachButtonListener("pause-settings", pauseDocument_);
     attachButtonListener("pause-change-car", pauseDocument_);
     attachButtonListener("pause-quit", pauseDocument_);
+    attachButtonListener("settings-preset", settingsDocument_);
+    attachButtonListener("settings-fxaa", settingsDocument_);
+    attachButtonListener("settings-msaa-3d", settingsDocument_);
+    attachButtonListener("settings-msaa-ui", settingsDocument_);
+    attachButtonListener("settings-anisotropy", settingsDocument_);
+    attachButtonListener("settings-taa", settingsDocument_);
+    attachButtonListener("settings-bloom", settingsDocument_);
+    attachButtonListener("settings-ao", settingsDocument_);
+    attachButtonListener("settings-shadows", settingsDocument_);
+    attachButtonListener("settings-motion-blur", settingsDocument_);
+    attachButtonListener("settings-back", settingsDocument_);
+    attachElementListener("settings-motion-blur-intensity", settingsDocument_, "change", [this](Rml::Event& event) {
+      visualSettings_.motionBlurIntensity = static_cast<double>(event.GetParameter<float>("value", 0.0F)) / 100.0;
+      applyVisualSettingsChange();
+    });
   }
 
   void onButtonClicked(const std::string& elementId) {
@@ -744,6 +849,113 @@ private:
       screenKind_ = ScreenKind::Menu;
       applyScreenVisibility();
       focusElement(startDocument_, "drive-start");
+    } else if (elementId == "menu-settings" || elementId == "pause-settings") {
+      openSettingsScreen();
+    } else if (elementId == "settings-back") {
+      closeSettingsScreen();
+    } else if (elementId == "settings-preset") {
+      visualSettings_ = settings::visualSettingsForPreset(nextVisualPreset(visualSettings_));
+      applyVisualSettingsChange();
+    } else if (elementId == "settings-fxaa") {
+      visualSettings_.isFxaaEnabled = !visualSettings_.isFxaaEnabled;
+      applyVisualSettingsChange();
+    } else if (elementId == "settings-taa") {
+      visualSettings_.isTemporalAntiAliasingEnabled = !visualSettings_.isTemporalAntiAliasingEnabled;
+      applyVisualSettingsChange();
+    } else if (elementId == "settings-bloom") {
+      visualSettings_.isBloomEnabled = !visualSettings_.isBloomEnabled;
+      applyVisualSettingsChange();
+    } else if (elementId == "settings-ao") {
+      visualSettings_.isAmbientOcclusionEnabled = !visualSettings_.isAmbientOcclusionEnabled;
+      applyVisualSettingsChange();
+    } else if (elementId == "settings-shadows") {
+      visualSettings_.isHighQualityShadowsEnabled = !visualSettings_.isHighQualityShadowsEnabled;
+      applyVisualSettingsChange();
+    } else if (elementId == "settings-motion-blur") {
+      visualSettings_.isMotionBlurEnabled = !visualSettings_.isMotionBlurEnabled;
+      applyVisualSettingsChange();
+    } else if (elementId == "settings-msaa-3d") {
+      visualSettings_.msaaSamplesScene = nextCycledOption(kMsaaSampleOptions, visualSettings_.msaaSamplesScene);
+      applyVisualSettingsChange();
+    } else if (elementId == "settings-msaa-ui") {
+      visualSettings_.msaaSamplesUserInterface = nextCycledOption(kMsaaSampleOptions, visualSettings_.msaaSamplesUserInterface);
+      applyVisualSettingsChange();
+    } else if (elementId == "settings-anisotropy") {
+      visualSettings_.anisotropyLevel = nextCycledOption(kAnisotropyOptions, visualSettings_.anisotropyLevel);
+      applyVisualSettingsChange();
+    }
+  }
+
+  void openSettingsScreen() {
+    if (screenKind_ == ScreenKind::Settings) {
+      return;
+    }
+    screenBeforeSettings_ = screenKind_;
+    screenKind_ = ScreenKind::Settings;
+    applyScreenVisibility();
+    refreshSettingsControls();
+    focusElement(settingsDocument_, "settings-back");
+  }
+
+  void closeSettingsScreen() {
+    if (screenKind_ != ScreenKind::Settings) {
+      return;
+    }
+    if (screenBeforeSettings_ == ScreenKind::Paused) {
+      pauseDriving();
+      return;
+    }
+    screenKind_ = ScreenKind::Menu;
+    applyScreenVisibility();
+    focusElement(startDocument_, "drive-start");
+  }
+
+  void applyVisualSettingsChange() {
+    visualSettings_ = settings::sanitizedVisualSettings(visualSettings_);
+    if (renderEngine_ != nullptr) {
+      renderEngine_->applyVisualSettings(visualSettings_);
+    }
+    if (const auto saved = settings::saveVisualSettingsFile(visualSettingsFilePath_, visualSettings_); !saved) {
+      std::fprintf(stderr, "Não foi possível salvar as configurações visuais: %s\n", saved.error().c_str());
+    }
+    refreshSettingsControls();
+  }
+
+  void refreshSettingsControls() {
+    if (settingsDocument_ == nullptr) {
+      return;
+    }
+    const auto setButton = [this](const char* elementId, const std::string& text, const bool isSelected) {
+      if (Rml::Element* element = settingsDocument_->GetElementById(elementId)) {
+        element->SetInnerRML(text);
+        element->SetClass("selected", isSelected);
+      }
+    };
+    const auto setText = [this](const char* elementId, const std::string& text) {
+      if (Rml::Element* element = settingsDocument_->GetElementById(elementId)) {
+        element->SetInnerRML(text);
+      }
+    };
+    setButton("settings-preset", visualPresetLabel(visualSettings_), detectVisualPreset(visualSettings_).has_value());
+    setButton("settings-fxaa", visualSettings_.isFxaaEnabled ? "FXAA: ligado" : "FXAA: desligado", visualSettings_.isFxaaEnabled);
+    setButton("settings-taa", visualSettings_.isTemporalAntiAliasingEnabled ? "TAA: ligado" : "TAA: desligado",
+              visualSettings_.isTemporalAntiAliasingEnabled);
+    setButton("settings-msaa-3d", "MSAA 3D: " + msaaLabel(visualSettings_.msaaSamplesScene), visualSettings_.msaaSamplesScene > 0);
+    setButton("settings-msaa-ui", "MSAA UI: " + msaaLabel(visualSettings_.msaaSamplesUserInterface),
+              visualSettings_.msaaSamplesUserInterface > 0);
+    setButton("settings-anisotropy", "Anisotropia: " + std::to_string(visualSettings_.anisotropyLevel) + "x",
+              visualSettings_.anisotropyLevel > 1);
+    setButton("settings-bloom", visualSettings_.isBloomEnabled ? "Bloom: ligado" : "Bloom: desligado", visualSettings_.isBloomEnabled);
+    setButton("settings-ao", visualSettings_.isAmbientOcclusionEnabled ? "Oclusão ambiente: ligado" : "Oclusão ambiente: desligado",
+              visualSettings_.isAmbientOcclusionEnabled);
+    setButton("settings-shadows", visualSettings_.isHighQualityShadowsEnabled ? "Sombras: altas" : "Sombras: básicas",
+              visualSettings_.isHighQualityShadowsEnabled);
+    setButton("settings-motion-blur", visualSettings_.isMotionBlurEnabled ? "Motion blur: ligado" : "Motion blur: desligado",
+              visualSettings_.isMotionBlurEnabled);
+    const int intensityPercent = static_cast<int>(std::lround(visualSettings_.motionBlurIntensity * 100.0));
+    setText("settings-motion-blur-intensity-label", "Intensidade do blur: " + std::to_string(intensityPercent) + "%");
+    if (Rml::Element* slider = settingsDocument_->GetElementById("settings-motion-blur-intensity")) {
+      slider->SetAttribute("value", std::to_string(intensityPercent));
     }
   }
 
@@ -818,10 +1030,10 @@ private:
       }
     }
     if (hudDocument_ != nullptr) {
-      if (screenKind_ == ScreenKind::Menu) {
-        hudDocument_->Hide();
-      } else {
+      if (screenKind_ == ScreenKind::Drive || screenKind_ == ScreenKind::Paused) {
         hudDocument_->Show();
+      } else {
+        hudDocument_->Hide();
       }
     }
     if (pauseDocument_ != nullptr) {
@@ -830,6 +1042,16 @@ private:
       } else {
         pauseDocument_->Hide();
       }
+    }
+    if (settingsDocument_ != nullptr) {
+      if (screenKind_ == ScreenKind::Settings) {
+        settingsDocument_->Show();
+      } else {
+        settingsDocument_->Hide();
+      }
+    }
+    if (renderEngine_ != nullptr) {
+      renderEngine_->setMotionBlurScreenAllowed(screenKind_ == ScreenKind::Drive);
     }
   }
 
@@ -924,6 +1146,8 @@ private:
         pauseDriving();
       } else if (screenKind_ == ScreenKind::Paused) {
         resumeDriving();
+      } else if (screenKind_ == ScreenKind::Settings) {
+        closeSettingsScreen();
       } else {
         shouldQuit_ = true;
       }
@@ -1240,24 +1464,42 @@ private:
     updateMinimap(std::move(minimapView));
   }
 
-  // Gira asas, marcha e velocidade como um holograma preso ao carro: o ângulo visível é a
-  // diferença entre o rumo do carro e o olhar da câmera.
-  void updateSpeedClusterRotation(const double carHeadingRadians, const sim::CameraPose& cameraPose) {
-    if (options_.isRaceHudDemoEnabled) {
+  // Projeta o bloco inferior no chão atrás do carro com a câmera real, como um holograma deitado no
+  // asfalto; sem projeção válida (câmera no capô, degenerada) o bloco volta ao layout achatado.
+  void updateSpeedClusterGroundProjection(const sim::CarPose& carPose, const sim::CameraPose& cameraPose) {
+    if (options_.isRaceHudDemoEnabled || hudDocument_ == nullptr) {
       return;
     }
-    const double viewYawRadians = sim::arcTangentTwoOf(cameraPose.targetMeters[0] - cameraPose.positionMeters[0],
-                                                       cameraPose.targetMeters[2] - cameraPose.positionMeters[2]);
-    const double rotationDegrees = race::speedClusterRotationDegrees(carHeadingRadians, viewYawRadians);
-    if (std::abs(rotationDegrees - lastSpeedClusterRotationDegrees_) < 0.05) {
+    Rml::Element* cluster = hudDocument_->GetElementById("hud-race-speed-cluster");
+    if (cluster == nullptr) {
       return;
     }
-    lastSpeedClusterRotationDegrees_ = rotationDegrees;
-    if (Rml::Element* cluster = hudDocument_->GetElementById("hud-race-speed-cluster")) {
-      std::array<char, 32> transformText{};
-      std::snprintf(transformText.data(), transformText.size(), "rotate(%.2fdeg)", rotationDegrees);
-      cluster->SetProperty("transform", transformText.data());
+    const race::SpeedClusterCameraPose projectionCamera{cameraPose.positionMeters, cameraPose.targetMeters, cameraPose.fieldOfViewDegrees};
+    const race::SpeedClusterGroundAnchor groundAnchor{carPose.xMeters, carPose.zMeters, carPose.groundHeightMeters, carPose.headingRadians,
+                                                      vehicleRearExtentMeters(session_->vehicle())};
+    const double aspectRatio = static_cast<double>(windowWidthPixels_) / static_cast<double>(windowHeightPixels_);
+    const double densityRatio = static_cast<double>(windowHeightPixels_) / 1125.0;
+    const std::optional<std::array<double, 16>> projectedMatrix =
+        race::speedClusterGroundMatrix3d(projectionCamera, groundAnchor, aspectRatio, densityRatio);
+    constexpr std::array<double, 16> kIdentityMatrix = {1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+    const std::array<double, 16> targetMatrix = projectedMatrix.value_or(kIdentityMatrix);
+    bool isUnchanged = hasSpeedClusterMatrix_;
+    for (std::size_t index = 0; index < targetMatrix.size() && isUnchanged; ++index) {
+      isUnchanged = std::abs(targetMatrix[index] - lastSpeedClusterMatrix_[index]) < 1e-4;
     }
+    if (isUnchanged) {
+      return;
+    }
+    hasSpeedClusterMatrix_ = true;
+    lastSpeedClusterMatrix_ = targetMatrix;
+    std::string transformText = "matrix3d(";
+    for (std::size_t index = 0; index < targetMatrix.size(); ++index) {
+      std::array<char, 32> numberText{};
+      std::snprintf(numberText.data(), numberText.size(), index == 0 ? "%.6f" : ",%.6f", targetMatrix[index]);
+      transformText += numberText.data();
+    }
+    transformText += ")";
+    cluster->SetProperty("transform", transformText);
   }
 
   void setHudText(const char* elementId, const std::string& text) {
@@ -1291,7 +1533,8 @@ private:
     renderEngine_->applyCarPose(pose, session_->vehicle());
     // Why: the menu has no simulation clock, so the orbit must advance only on frames actually drawn
     // (Filament skips startup frames) or captures differ with the number of skipped frames.
-    const bool isMenuOrbit = screenKind_ == ScreenKind::Menu;
+    const bool isMenuOrbit =
+        screenKind_ == ScreenKind::Menu || (screenKind_ == ScreenKind::Settings && screenBeforeSettings_ == ScreenKind::Menu);
     if (!isMenuOrbit) {
       session_->advanceOrbitCamera(frameDeltaSeconds);
     }
@@ -1299,7 +1542,7 @@ private:
                                                    : session_->cameraPose(cameraMode_, frameDeltaSeconds, interpolation);
     renderEngine_->setCamera(cameraPose);
     if (screenKind_ == ScreenKind::Drive && hudDocument_ != nullptr) {
-      updateSpeedClusterRotation(pose.headingRadians, cameraPose);
+      updateSpeedClusterGroundProjection(pose, cameraPose);
     }
     // HUD layout update belongs with the pre-frame assembly, before beginFrame opens the frame.
     if (context_ != nullptr) {
@@ -1890,6 +2133,9 @@ private:
       gamepad_ = nullptr;
     }
     if (isRmlUiInitialized_) {
+      if (settingsDocument_ != nullptr) {
+        settingsDocument_->Close();
+      }
       if (pauseDocument_ != nullptr) {
         pauseDocument_->Close();
       }
@@ -1899,6 +2145,7 @@ private:
       if (startDocument_ != nullptr) {
         startDocument_->Close();
       }
+      settingsDocument_ = nullptr;
       pauseDocument_ = nullptr;
       hudDocument_ = nullptr;
       startDocument_ = nullptr;
@@ -1938,6 +2185,8 @@ private:
   std::filesystem::path documentsDirectory_;
   std::filesystem::path fontsDirectory_;
   std::filesystem::path materialsDirectory_;
+  std::filesystem::path visualSettingsFilePath_;
+  settings::VisualSettings visualSettings_;
   std::shared_ptr<const world::CircuitDefinition> circuit_;
   std::vector<VehicleChoice> vehicleChoices_;
   std::size_t selectedCarIndex_ = 0;
@@ -1953,7 +2202,8 @@ private:
   Rml::ElementDocument* startDocument_ = nullptr;
   Rml::ElementDocument* hudDocument_ = nullptr;
   Rml::ElementDocument* pauseDocument_ = nullptr;
-  std::vector<std::unique_ptr<ButtonClickListener>> clickListeners_;
+  Rml::ElementDocument* settingsDocument_ = nullptr;
+  std::vector<std::unique_ptr<ElementEventListener>> eventListeners_;
   std::set<SDL_Scancode> pressedScancodes_;
   std::map<std::string, std::string> hudTextCache_;
   std::vector<race::NormalizedTrackPoint> minimapTrace_;
@@ -1964,8 +2214,10 @@ private:
   race::RaceModel raceModel_;
   double lastHudSimulationSeconds_ = 0.0;
   int lastHudLapNumber_ = 1;
-  double lastSpeedClusterRotationDegrees_ = 0.0;
+  std::array<double, 16> lastSpeedClusterMatrix_{};
+  bool hasSpeedClusterMatrix_ = false;
   ScreenKind screenKind_ = ScreenKind::Menu;
+  ScreenKind screenBeforeSettings_ = ScreenKind::Menu;
   sim::CameraMode cameraMode_ = sim::CameraMode::Chase;
   bool gamepadLeftWasPressed_ = false;
   bool gamepadRightWasPressed_ = false;

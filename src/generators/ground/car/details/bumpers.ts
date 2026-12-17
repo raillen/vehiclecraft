@@ -2,6 +2,7 @@
 import { mergeMeshes, rotateMeshEulerXYZ, translateMesh } from '../../../../core/geometry/mesh-math';
 import type { MeshData, VectorTuple } from '../../../../model/assets/contract';
 import type { CarLayout } from '../../../../model/families/ground/car';
+import type { ExhaustSlot } from '../../../../model/modules/powertrain';
 import {
   ERA_BUMPER_FRONT_OFFSET,
   ERA_BUMPER_REAR_OFFSET,
@@ -17,8 +18,10 @@ import {
   ellipseOutline,
   normalize,
   roundedRectOutline,
+  toWorld,
   type OutlinePoint,
 } from '../../../shared/panel';
+import { carveMesh, type SolidPrismCut } from '../../../shared/solid';
 import { buildPathSweepMesh } from '../../../shared/sweep';
 import { bumperBaseY, bumperHeightFor, halfWidthAt, underbodyRiseAt } from '../sections';
 import { BUMPER_PROUD, buildHollowFrameSweep } from './shared';
@@ -34,11 +37,19 @@ export interface BumperMeshes {
   readonly reflectors: MeshData | null;
 }
 
+/** How far in front of the body line (zNose/zTail) the floor of a carved recess stays, so the body never shows through. */
+const RECESS_FLOOR_OUT = 0.002;
+/** Carving prisms reach this far outward: well past any bumper face. */
+const RECESS_CUT_HEIGHT = 0.2;
+/** Lateral position of the side exhaust sockets as a fraction of the tail half-width (sockets.ts). */
+const SIDE_EXHAUST_FRACTION = 0.55;
+
 export function buildBumpers(
   layout: CarLayout,
   cornerSteps: number,
-  lod: 0 | 1 | 2 = 0,
-  bumperStyle = 'body-color',
+  lod: 0 | 1 | 2,
+  bumperStyle: string,
+  exhaustSlots: readonly ExhaustSlot[],
 ): BumperMeshes {
   const frontFrames = bumperFrames(layout, 1, cornerSteps);
   const rearFrames = bumperFrames(layout, -1, cornerSteps);
@@ -48,6 +59,10 @@ export function buildBumpers(
   const intakePieces: MeshData[] = [];
   const accentPieces: MeshData[] = [];
   const reflectorPieces: MeshData[] = [];
+  // LOD0 carves real recesses in the shells (ADR-35); LOD1/2 keep the flat dark plates that stand in for them.
+  const carves = lod === 0;
+  const frontCuts: SolidPrismCut[] = [];
+  const rearCuts: SolidPrismCut[] = [];
   const cornerArc = lod === 0 ? 2 : 1;
 
   const yBase = bumperBaseY(layout, 1);
@@ -164,7 +179,14 @@ export function buildBumpers(
           ? roundedRectOutline(0.148, 0.068, 0.018, cornerArc)
           : roundedRectOutline(0.145, 0.066, 0.018, cornerArc);
       const podFrame = createSurfaceFrame(podCenter, podNormal, [0, 1, 0]);
-      intakePieces.push(buildExtrudedOutlineMesh({ outline: podOutline, frame: podFrame, depth: 0.005 }));
+      if (carves) {
+        const floor = -(podCenter[2] - layout.zNose - RECESS_FLOOR_OUT) / podNormal[2];
+        frontCuts.push({ outline: podOutline, frame: podFrame, floor, height: RECESS_CUT_HEIGHT });
+        const backFrame = createSurfaceFrame(toWorld(podFrame, 0, 0, floor - 0.002), podNormal, [0, 1, 0]);
+        intakePieces.push(buildExtrudedOutlineMesh({ outline: podOutline, frame: backFrame, depth: 0.003 }));
+      } else {
+        intakePieces.push(buildExtrudedOutlineMesh({ outline: podOutline, frame: podFrame, depth: 0.005 }));
+      }
       if (lod === 0) {
         intakePieces.push(
           buildHollowFrameSweep(podOutline, podCenter, podNormal, [[0, 0], [0.008, 0.002], [0.007, 0.01], [0, 0.009]]),
@@ -235,11 +257,17 @@ export function buildBumpers(
     [-exhaustCutW * 0.34, exhaustCutH * 0.48],
     [-exhaustCutW * 0.46, exhaustCutH * 0.18],
   ];
-  for (const side of [1, -1] as const) {
-    const cutX = side * tailHalf * 0.55;
-    // Deep dark recessed pocket tunnel extending forward into the lower bumper skirt
+  const cutXOf: Readonly<Record<ExhaustSlot, number>> = { left: tailHalf * SIDE_EXHAUST_FRACTION, center: 0, right: -tailHalf * SIDE_EXHAUST_FRACTION };
+  for (const slot of exhaustSlots) {
+    const cutX = cutXOf[slot];
     const pocketFrame = createSurfaceFrame([cutX, exhaustCutY, layout.zTail - 0.003], [0, 0, -1], [0, 1, 0]);
-    intakePieces.push(
+    if (carves) {
+      // The recess floor stays just proud of the body line; a dark lining covers it.
+      const floor = RECESS_FLOOR_OUT - 0.003;
+      rearCuts.push({ outline: exhaustCutOutline, frame: pocketFrame, floor, height: RECESS_CUT_HEIGHT });
+      const liningFrame = createSurfaceFrame(toWorld(pocketFrame, 0, 0, floor - 0.002), [0, 0, -1], [0, 1, 0]);
+      intakePieces.push(buildExtrudedOutlineMesh({ outline: exhaustCutOutline, frame: liningFrame, depth: 0.003 }));
+    } else intakePieces.push(
       buildExtrudedOutlineMesh({
         outline: exhaustCutOutline,
         frame: pocketFrame,
@@ -291,9 +319,13 @@ export function buildBumpers(
   }
 
   return {
-    shells: mergeMeshes([front, rear]),
+    shells: mergeMeshes([
+      frontCuts.length > 0 ? carveMesh(front, frontCuts) : front,
+      rearCuts.length > 0 ? carveMesh(rear, rearCuts) : rear,
+    ]),
     intakes: mergeMeshes(intakePieces),
     accents: accentPieces.length > 0 ? mergeMeshes(accentPieces) : null,
     reflectors: reflectorPieces.length > 0 ? mergeMeshes(reflectorPieces) : null,
   };
 }
+

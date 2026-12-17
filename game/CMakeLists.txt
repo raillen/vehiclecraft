@@ -109,6 +109,13 @@ target_include_directories(vehiclecraft-audio PUBLIC source/audio/include)
 target_link_libraries(vehiclecraft-audio PUBLIC vehiclecraft-sim SDL3::SDL3)
 apply_strict_warnings(vehiclecraft-audio)
 
+# --- Visual settings: pure JSON model, persistence and bounds (no Filament, no windowing). ---
+add_library(vehiclecraft-settings STATIC
+  source/settings/src/visual-settings.cpp)
+target_include_directories(vehiclecraft-settings PUBLIC source/settings/include)
+target_link_libraries(vehiclecraft-settings PUBLIC nlohmann_json::nlohmann_json)
+apply_strict_warnings(vehiclecraft-settings)
+
 # --- Platform boundary: interface plus stub only (no Steam SDK in this version). ---
 add_library(vehiclecraft-platform STATIC
   source/platform/src/platform-services.cpp)
@@ -134,7 +141,8 @@ endif()
 
 set(vehiclecraft_material_sources
   source/render/materials/lit-textured.mat
-  source/render/materials/ui-unlit.mat)
+  source/render/materials/ui-unlit.mat
+  source/render/materials/blur-post.mat)
 set(vehiclecraft_material_outputs "")
 foreach(material_source IN LISTS vehiclecraft_material_sources)
   get_filename_component(material_name "${material_source}" NAME_WE)
@@ -160,7 +168,7 @@ add_library(vehiclecraft-render STATIC
   source/render/src/race-hud-elements.cpp
   source/render/src/render-counters.cpp)
 target_include_directories(vehiclecraft-render PUBLIC source/render/include PRIVATE source/render/src)
-target_link_libraries(vehiclecraft-render PUBLIC vehiclecraft-world vehiclecraft-sim vehiclecraft-race Filament::filament)
+target_link_libraries(vehiclecraft-render PUBLIC vehiclecraft-world vehiclecraft-sim vehiclecraft-race vehiclecraft-settings Filament::filament)
 target_link_libraries(vehiclecraft-render PRIVATE RmlUi::RmlUi)
 apply_strict_warnings(vehiclecraft-render)
 add_dependencies(vehiclecraft-render vehiclecraft-materials)
@@ -177,6 +185,7 @@ add_executable(vehiclecraft-game
   source/app/src/benchmark-measure.cpp)
 target_link_libraries(vehiclecraft-game PRIVATE
   vehiclecraft-race
+  vehiclecraft-settings
   vehiclecraft-session
   vehiclecraft-render
   vehiclecraft-audio
@@ -210,8 +219,9 @@ add_executable(vehiclecraft-tests
   tests/world-contract.test.cpp
   tests/drive-audio.test.cpp
   tests/race-hud.test.cpp
-  tests/j00-infrastructure.test.cpp)
-target_link_libraries(vehiclecraft-tests PRIVATE vehiclecraft-session vehiclecraft-world vehiclecraft-sim vehiclecraft-audio vehiclecraft-race vehiclecraft-render RmlUi::RmlUi Catch2::Catch2WithMain)
+  tests/j00-infrastructure.test.cpp
+  tests/visual-settings.test.cpp)
+target_link_libraries(vehiclecraft-tests PRIVATE vehiclecraft-session vehiclecraft-world vehiclecraft-sim vehiclecraft-audio vehiclecraft-race vehiclecraft-settings vehiclecraft-render RmlUi::RmlUi Catch2::Catch2WithMain)
 target_include_directories(vehiclecraft-tests PRIVATE source/app/src)
 target_compile_definitions(vehiclecraft-tests PRIVATE
   "VEHICLECRAFT_GENERATED_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/assets/generated\""

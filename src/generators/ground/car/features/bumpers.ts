@@ -2,6 +2,7 @@
 import type { PartMaterialSpec } from '../../../../model/assets/contract';
 import { readString } from '../../../../model/assets/parameter-schema';
 import { CAR_FAMILY_ID as OWNER } from '../../../../model/families/ground/car';
+import { describePowertrainFeatures } from '../../../../model/modules/powertrain';
 import type { AddPartInput } from '../../../shared/assembly';
 import { createMaterial, createPaintMaterial, resolveSegments, type BuildContext } from '../../../shared/build-context';
 import { buildBumpers, buildDiffuserStrakes } from '../details';
@@ -17,7 +18,8 @@ export const buildBumpersFeature: CarFeatureBuilder = ({ build: context, layout,
   const { trim, brightChrome } = materials;
   const bumperStyle = readString(context.parameters, 'car.bumperStyle') || 'body-color';
   const parts: AddPartInput[] = [];
-  const bumpers = buildBumpers(layout, resolveSegments(context, 6, 2), context.lod, bumperStyle);
+  const { exhaustSlots } = describePowertrainFeatures(context.parameters);
+  const bumpers = buildBumpers(layout, resolveSegments(context, 6, 2), context.lod, bumperStyle, exhaustSlots);
   parts.push({ partId: 'body.bumpers', label: 'Para-choques', ownerModule: OWNER, tags: ['bumper'], materialSlot: 'bumper', material: bumperMaterial(context, bumperStyle, seed('bumper')), mesh: bumpers.shells });
   parts.push({ partId: 'body.bumper-intakes', label: 'Entradas de ar, difusor e recortes de escape', ownerModule: OWNER, tags: ['bumper'], materialSlot: 'trim', material: trim, mesh: bumpers.intakes });
   const strakes = buildDiffuserStrakes(layout, context.lod);

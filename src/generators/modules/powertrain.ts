@@ -16,14 +16,6 @@ import type { AddPartInput } from '../shared/assembly';
 import { createMaterial, createPaintMaterial, deriveComponentSeed, resolveSegments, type BuildContext, type ModuleBuildOutput } from '../shared/build-context';
 import { buildBoxMesh, buildExtrudedOutlineMesh, createSurfaceFrame, ellipseOutline, roundedRectOutline } from '../shared/panel';
 
-const LAYOUT_SLOTS: Readonly<Record<string, readonly ExhaustSocket['slot'][]>> = {
-  single: ['right'],
-  'dual-side': ['left', 'right'],
-  'center-twin': ['center'],
-  'quad-sport': ['left', 'right'],
-  'jdm-angled': ['right'],
-};
-
 /** Tip silhouette per layout: widths are relative to the diameter, `bevel` is the slope of a slanted mouth cut. */
 interface TipStyle {
   readonly scale: number;
@@ -222,7 +214,7 @@ export function buildPowertrain(context: BuildContext, sockets: PowertrainSocket
       shells.push(tip.shell);
       bores.push(tip.bore);
     };
-    for (const slot of LAYOUT_SLOTS[layout] ?? []) {
+    for (const slot of features.exhaustSlots) {
       const socket = exhaustSockets.find((candidate) => candidate.slot === slot);
       if (!socket) continue;
       if (slot === 'center') {

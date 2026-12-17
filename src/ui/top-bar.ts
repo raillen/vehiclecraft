@@ -54,7 +54,7 @@ export function createTopBar(options: TopBarOptions): TopBarController {
     'w-7 h-7 rounded-lg bg-[#0f6858] dark:bg-teal-600 text-white flex items-center justify-center shrink-0',
   );
   brandIcon.appendChild(createIcon(Box, 15));
-  const brandText = createEl('div', 'leading-tight');
+  const brandText = createEl('div', 'hidden sm:block leading-tight');
   const brandTitle = createEl(
     'div',
     'text-[12.5px] sm:text-[13px] tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap',

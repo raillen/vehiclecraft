@@ -47,7 +47,8 @@ export const COMBUSTION_ENGINE_SPECS: Readonly<Record<OutputClass, CombustionEng
   // VW 1.0 TSI ethanol (presskit T-Cross 200 TSI): 94 kW @ 5500 / 200 N·m @ 2000–3500.
   standard: { ...dossierRow('VW 1.0 TSI (T-Cross 200 TSI, etanol): 94 kW, 200 N·m'), targetPowerKilowatts: 100, peakTorqueNewtonMeters: 190, torquePeakRevolutionsPerMinute: 4000, powerPeakRevolutionsPerMinute: 6000, idleRevolutionsPerMinute: 800, redlineRevolutionsPerMinute: 6500 },
   // VW Golf GTI 2.0 TSI (presskit): 169 kW, 350 N·m; Nissan RB26DETT (Nissan Heritage): 206 kW, 392 N·m.
-  performance: { ...dossierRow('VW Golf GTI 2.0 TSI: 169 kW, 350 N·m; Nissan RB26DETT: 206 kW, 392 N·m'), targetPowerKilowatts: 180, peakTorqueNewtonMeters: 340, torquePeakRevolutionsPerMinute: 3000, powerPeakRevolutionsPerMinute: 6200, idleRevolutionsPerMinute: 850, redlineRevolutionsPerMinute: 7000 },
+  // Row at the RB26 end (15/12/2026): at 180 kW the rotating mass of ADR-31 left Evo, R34 and roadster above 6.5 s.
+  performance: { ...dossierRow('VW Golf GTI 2.0 TSI: 169 kW, 350 N·m; Nissan RB26DETT: 206 kW, 392 N·m'), targetPowerKilowatts: 206, peakTorqueNewtonMeters: 392, torquePeakRevolutionsPerMinute: 3000, powerPeakRevolutionsPerMinute: 6200, idleRevolutionsPerMinute: 850, redlineRevolutionsPerMinute: 7000 },
   // Ford Mustang GT 5.0 V8 (ford.com, 2026): 486 hp = 362 kW, 418 lb·ft = 567 N·m (480 hp = 358 kW, 563 N·m without the active exhaust).
   'high-performance': { ...dossierRow('Ford Mustang GT 5.0 V8: 358 kW, 563 N·m'), targetPowerKilowatts: 330, peakTorqueNewtonMeters: 540, torquePeakRevolutionsPerMinute: 4800, powerPeakRevolutionsPerMinute: 7000, idleRevolutionsPerMinute: 900, redlineRevolutionsPerMinute: 7800 },
   // Toyota Hilux 1GD-FTV (Toyota UK): 150 kW, 500 N·m is 20 % and 16 % above this row: outside the band, so it stays our own proposal.

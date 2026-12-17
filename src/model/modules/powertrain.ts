@@ -94,7 +94,7 @@ function engineLayoutRandomWeights(parameters: ParameterRecord): Readonly<Record
 
 export interface ExhaustSocket {
   readonly id: string;
-  readonly slot: 'left' | 'center' | 'right';
+  readonly slot: ExhaustSlot;
   readonly position: VectorTuple;
   /** Unit vector of the gas outflow. */
   readonly direction: VectorTuple;
@@ -124,8 +124,21 @@ export interface EngineBaySocket {
   readonly height: number;
 }
 
+export type ExhaustSlot = 'left' | 'center' | 'right';
+
+/** Which exhaust sockets each tip layout fills; families read it to open bumper cutouts only where a tip exits. */
+export const EXHAUST_LAYOUT_SLOTS: Readonly<Record<string, readonly ExhaustSlot[]>> = {
+  single: ['right'],
+  'dual-side': ['left', 'right'],
+  'center-twin': ['center'],
+  'quad-sport': ['left', 'right'],
+  'jdm-angled': ['right'],
+};
+
 export interface PowertrainFeatures {
   readonly hasExhaust: boolean;
+  /** Sockets the tips occupy: empty for electric. */
+  readonly exhaustSlots: readonly ExhaustSlot[];
   readonly hasChargePort: boolean;
   /** Combustion engines need a radiator opening; families use this for semantic hints. */
   readonly needsCoolingIntake: boolean;
@@ -135,6 +148,7 @@ export function describePowertrainFeatures(parameters: ParameterRecord): Powertr
   const type = readString(parameters, 'powertrain.type');
   return {
     hasExhaust: type !== 'electric',
+    exhaustSlots: type === 'electric' ? [] : EXHAUST_LAYOUT_SLOTS[readString(parameters, 'powertrain.exhaustLayout')] ?? [],
     hasChargePort: type !== 'combustion',
     needsCoolingIntake: type !== 'electric',
   };

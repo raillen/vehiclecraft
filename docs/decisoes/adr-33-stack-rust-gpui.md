@@ -1,6 +1,6 @@
 # ADR-33 — Stack Rust + GPUI para o game (padrão de games em Rust)
 
-- **Status:** aceita provisória (15/12/2026). O esqueleto compilou; faltam os spikes de integração (abaixo) e o julgamento em GPU real.
+- **Status:** substituída pelo [ADR-34](adr-34-stack-cpp-filament.md) (15/12/2026). Arquivo mantido como histórico; o kit Rust foi removido do repo. O esqueleto compilou; faltavam os spikes de integração (abaixo) e o julgamento em GPU real.
 - **Data:** 15/12/2026
 - **Complementa:** ADR-27 (Circuito do Pirulito como modo Dirigir atual), ADR-30 (estilos Arcade/Sim-cade).
 - **Revisar se:** o spike GPUI×wgpu exigir cópia de textura por frame cara demais, o alvo WASM do GPUI não vingar para o HUD, ou um gatilho de performance (VR, multiplayer grande, FFB nativo) mudar a conta entre web e nativo.

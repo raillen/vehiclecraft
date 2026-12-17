@@ -33,10 +33,24 @@ Use subagentes só para estas tarefas concretas. Cada um recebe apenas os arquiv
 | **Autor de módulo** | Uma família precisa de capacidade nova | FOUNDATION, ficha do módulo, skill `vehicle-module-authoring` | `model/modules/<id>.ts`, `generators/modules/<id>.ts`, ficha atualizada, testes de isolamento | Não importa nem cita famílias. Mudança de módulo existente = bump de versão e de `generatorVersion` das famílias consumidoras. |
 | **Revisor de contratos** | Antes de aceitar mudança em `model/assets/*`, módulos ou registro | Diff + ADR-01/05 + FOUNDATION | Lista de quebras de contrato, overrides que ampliam, chaves fora de namespace, pivôs fora da origem | Só lê; não edita código. |
 | **Verificador de docs** | Ao fim de cada entrega | Diff + docs afetados | Links quebrados, estado divergente entre ROADMAP/ficha/código, números sem evidência | Só lê; propõe correções. |
+| **Juiz do gauntlet** | Depois de cada iteração do [gauntlet](docs/gauntlet/README.md) | `docs/gauntlet/JUIZ.md`, `RUBRICA.md`, `PEDIDOS.md`, PLANO e RELATORIO da iteração, diff | `VEREDITO-k.md` + linha em `placar.json`, com capturas próprias | Instância nova a cada veredito; só lê e roda comandos; não edita código nem vê o raciocínio do implementador. |
+| **Juiz confirmador** | Quando um veredito dá 10 | As mesmas do juiz, sem o veredito anterior | `CONFIRMACAO.md` + linha em `placar.json` | Outra instância nova, de preferência de outro modelo; não vê a nota do primeiro juiz antes de dar a sua. |
+| **Pesquisador** | Ondas de pesquisa do gauntlet ou defeito travado | PLANO da onda + docs de pesquisa existentes | Dossiê em `docs/research/` com fonte por afirmação | Não altera código; número sem fonte é marcado como hipótese. |
+
+## Gauntlet
+
+O trabalho de qualidade segue o gauntlet: cada iteração é julgada por um juiz independente com nota de 0 a 10, até um 10 confirmado. A rubrica e as instruções do juiz de cada trilho são congeladas; só o mantenedor as altera. Há dois trilhos; **ao retomar, leia primeiro o ESTADO do trilho em que vai trabalhar**:
+
+| Trilho | Processo | Estado | Escopo |
+| --- | --- | --- | --- |
+| Estúdio (modelagem) | [docs/gauntlet/README.md](docs/gauntlet/README.md) | [docs/gauntlet/ESTADO.md](docs/gauntlet/ESTADO.md) | gerador TS, peças, estilos, LODs |
+| Jogo C++ (`game/`) | [docs/gauntlet/jogo/README.md](docs/gauntlet/jogo/README.md) | [docs/gauntlet/jogo/ESTADO.md](docs/gauntlet/jogo/ESTADO.md) | desempenho em GPU de 2014 (soberano), gráfico e física do jogo nativo |
+
+Os papéis de juiz, confirmador e pesquisador da tabela acima valem para os dois trilhos, cada um com os arquivos do próprio trilho. No trilho do jogo, o implementador é o DeepSeek V4.1 Flash 1214 e o juiz é o Opus 5.5 high. O limite de 2 subagentes simultâneos é somado entre os dois trilhos.
 
 ## Skills
 
-Em `.agents/skills/`: clean-code, lang-typescript, architecture-quality, refactoring, testing-quality, redesign-ui, accessibility, lang-css, nd-explain, docs-governance, living-docs-governance, generate-agents-md (copiadas do PolyCraft com apêndice do projeto) e as do projeto: **vehicle-family-authoring**, **vehicle-module-authoring**, **procedural-material-porting**, **part-card-thumbnails**, **rust-game-development** (padrão de games em Rust — stack do ADR-33 + template/agentes em `rust-game-kit/`; carregar sempre que o trabalho envolver o game em Rust).
+Em `.agents/skills/`: clean-code, lang-typescript, architecture-quality, refactoring, testing-quality, redesign-ui, accessibility, lang-css, nd-explain, docs-governance, living-docs-governance, generate-agents-md (copiadas do PolyCraft com apêndice do projeto), as do game C++ copiadas do sistema com o mesmo apêndice — engineering-standards, lang-cpp, clang-context-indexing, rendering-3d, rendering-2d, lang-c, lang-glsl, performance-native, memory-management, concurrency-quality, error-handling, benchmarking, game-engine-architecture, physics-tuning, physics-testing, physics-collision, shaders, shader-programming, asset-pipeline, input-systems, camera-systems, audio-engineering, game-ui-ux, multiplayer-networking, realtime-synchronization, serialization, steam-publish, supply-chain-security — e as do projeto: **vehicle-family-authoring**, **vehicle-module-authoring**, **procedural-material-porting**, **part-card-thumbnails**, **cpp-game-development** (padrão de games em C++ — stack do ADR-34 + template/agentes em `cpp-game-kit/`; carregar sempre que o trabalho envolver o game em C++).
 
 README = mapa e comandos; ROADMAP = estado e aceite; CHANGELOG = histórico factual; AGENTS = constituição; docs = especificações. Atualize os documentos afetados no mesmo trabalho.
 
@@ -46,4 +60,4 @@ README = mapa e comandos; ROADMAP = estado e aceite; CHANGELOG = histórico fact
 
 ## Padrão de engenharia
 
-Antes de escrever ou revisar código, carregue a skill `engineering-standards` (global, em `~/.claude/skills/`). As regras deste arquivo têm precedência; a skill preenche o que ele omite.
+Antes de escrever ou revisar código, carregue a skill `engineering-standards` (em `.agents/skills/engineering-standards/`). As regras deste arquivo têm precedência; a skill preenche o que ele omite.

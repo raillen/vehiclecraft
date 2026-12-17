@@ -82,7 +82,7 @@ describe('recipe migration between generator versions', () => {
     ];
     const older = Object.fromEntries(Object.entries(current.parameters).filter(([key]) => !NEW_SINCE_V16.includes(key)));
     const { agent, result } = importJson({ ...current, generatorVersion: 16, parameters: older });
-    assert.equal(CAR_GENERATOR_VERSION, 22);
+    assert.equal(CAR_GENERATOR_VERSION, 25);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const warning = result.diagnostics.find((diagnostic) => diagnostic.code === 'RECIPE_MIGRATED');
     assert.ok(warning && warning.severity === 'warning');
@@ -106,7 +106,7 @@ describe('recipe migration between generator versions', () => {
     ];
     const older = Object.fromEntries(Object.entries(current.parameters).filter(([key]) => !NEW_SINCE_V17.includes(key)));
     const { agent, result } = importJson({ ...current, generatorVersion: 17, parameters: older });
-    assert.equal(CAR_GENERATOR_VERSION, 22);
+    assert.equal(CAR_GENERATOR_VERSION, 25);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const warning = result.diagnostics.find((diagnostic) => diagnostic.code === 'RECIPE_MIGRATED');
     assert.ok(warning && warning.severity === 'warning');
@@ -121,7 +121,7 @@ describe('recipe migration between generator versions', () => {
     const NEW_IN_V19 = ['powertrain.engineLayout', 'powertrain.gearingProfile', 'powertrain.outputClass'];
     const older = Object.fromEntries(Object.entries(current.parameters).filter(([key]) => !NEW_IN_V19.includes(key)));
     const { agent, result } = importJson({ ...current, generatorVersion: 18, parameters: older });
-    assert.equal(CAR_GENERATOR_VERSION, 22);
+    assert.equal(CAR_GENERATOR_VERSION, 25);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const warning = result.diagnostics.find((diagnostic) => diagnostic.code === 'RECIPE_MIGRATED');
     assert.ok(warning && warning.severity === 'warning');
@@ -136,7 +136,7 @@ describe('recipe migration between generator versions', () => {
   it('upgrades a v19 recipe that already holds every parameter: only the version moves, and the warning says so', () => {
     const current = car.createDefaultRecipe(0);
     const { agent, result } = importJson({ ...current, generatorVersion: 19 });
-    assert.equal(CAR_GENERATOR_VERSION, 22);
+    assert.equal(CAR_GENERATOR_VERSION, 25);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const warning = result.diagnostics.find((diagnostic) => diagnostic.code === 'RECIPE_MIGRATED');
     assert.ok(warning && warning.severity === 'warning');

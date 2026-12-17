@@ -30,7 +30,7 @@ Modos sem janela (evidência e automação):
 # Captura uma imagem após 4 s de simulação com o piloto automático (dirigindo)
 ./game/build/vehiclecraft-game --backend vulkan --car car.evo-sedan --style arcade --autopilot --capture /tmp/dirigindo.png --capture-seconds 4
 
-# Outras telas: --capture-screen menu|drive|pause  ·  backend: --backend vulkan|opengl
+# Outras telas: --capture-screen menu|drive|pause|settings  ·  backend: --backend vulkan|opengl
 # HUD de corrida (2000×1125) em modo demonstração, com os valores da referência
 ./game/build/vehiclecraft-game --window-size 2000x1125 --hud-demo --capture /tmp/hud.png --mute
 # Comparador contra a referência (13 caixas ±3 px e 9 cores ΔE < 5); código 0 quando tudo passa
@@ -166,7 +166,7 @@ Os testes de contrato e o de piloto automático leem os assets exportados: rode 
 
 No menu de pausa ficam os toggles do sim-cade: câmbio automático/manual e as assistências TCS, ESC e ABS (ligadas por padrão; desligar adiciona o comportamento cru da ficha de dirigibilidade). No arcade as assistências ficam sempre ligadas e a garrafa de nitro aparece no HUD.
 
-Na tela inicial e no menu de pausa, `Tab`/setas movem o foco (visível) e `Enter`/`Espaço` ativam; no gamepad, o D-pad move e o botão de baixo (sul) ativa. No menu, `Esc` sai do jogo.
+Na tela inicial, configurações e menu de pausa, `Tab`/setas movem o foco (visível) e `Enter`/`Espaço` ativam; no gamepad, o D-pad move e o botão de baixo (sul) ativa. Na tela `Configurações` ficam os perfis rápidos (`Qualidade`, `Equilibrado`, `Desempenho`) e ajustes persistidos em `visual-settings.json` (`$XDG_CONFIG_HOME/vehiclecraft/` ou `~/.config/vehiclecraft/`): FXAA, MSAA 3D, MSAA UI, TAA, anisotropia, Bloom, oclusão ambiente (GTAO), sombras em cascata, Motion blur (radial periférico em alta velocidade + pan angular na direção, desligado em menus/pausa) e intensidade do blur. No menu, `Esc` sai do jogo.
 
 ## Arquitetura
 
@@ -175,7 +175,8 @@ game/source/sim        núcleo determinístico em double, 120 Hz, só biblioteca
                        (física própria do jogo C++ — ADR-36; Dirigir do TS congelado)
 game/source/world      leitura/validação dos contratos JSON → tipos do domínio
 game/source/session    sessão de direção: acumulador de passo fixo, pose, voltas, câmeras, piloto automático
-game/source/race       dados puros do HUD de corrida: classificação/rivais de ritmo, combustível, delta, térmica, minimapa, formatação
+game/source/race       dados puros do HUD de corrida: classificação/rivais de ritmo, combustível, delta, térmica, minimapa, formatação e projeção no chão
+game/source/settings   configurações visuais persistentes: perfis Qualidade/Equilibrado/Desempenho, leitura/gravação JSON e sanitização
 game/source/render     Filament (cena, GLB via gltfio, materiais .mat compilados com matc), RmlUi sobre Filament e elementos do HUD
 game/source/platform   PlatformServices (interface) + Stub — nenhuma SDK de Steam nesta versão
 game/source/audio      áudio procedural: síntese pura e determinística (motor/pneus/nitro) + ponte fina SDL3

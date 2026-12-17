@@ -1,0 +1,60 @@
+// Full-screen post-process material: speed-driven radial zoom blur + camera-pan motion blur.
+// The focal center around the car/horizon stays sharp inside a smooth deadzone so the vehicle
+// and ground-projected HUD remain readable while the road edges, curbs and scenery streak past.
+material {
+    name: BlurPost,
+    shadingModel: unlit,
+    blending: opaque,
+    parameters: [
+        { type: sampler2d, name: sceneMap },
+        { type: float2, name: panBlurVector },
+        { type: float, name: radialStrength },
+        { type: float, name: aspectRatio },
+        { type: float, name: flipSceneY }
+    ],
+    requires: [ uv0 ],
+    flipUV: false
+}
+fragment {
+    vec3 linearFromSrgb(vec3 srgb) {
+        bvec3 low = lessThan(srgb, vec3(0.04045));
+        return mix(pow((srgb + 0.055) / 1.055, vec3(2.4)), srgb / 12.92, low);
+    }
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        // With flipUV: false, uv runs top-down: (0,0) top-left, (1,1) bottom-right.
+        vec2 uv = getUV0();
+        vec2 focalPoint = vec2(0.5, 0.67);
+        vec2 delta = uv - focalPoint;
+        vec2 aspectDelta = vec2(delta.x * max(materialParams.aspectRatio, 0.1), delta.y);
+        float distanceFromFocal = length(aspectDelta);
+        float peripheralMask = smoothstep(0.24, 0.60, distanceFromFocal);
+        vec2 radialDirection = distanceFromFocal > 1e-4 ? (delta / distanceFromFocal) : vec2(0.0);
+
+        vec2 screenBlurVector = radialDirection * (materialParams.radialStrength * peripheralMask) +
+                                materialParams.panBlurVector * (0.25 + 0.75 * peripheralMask);
+        float blurMagnitude = length(screenBlurVector);
+        if (blurMagnitude > 0.085) {
+            screenBlurVector *= 0.085 / blurMagnitude;
+        }
+
+        // Vulkan scene targets store v=0 at the top; OpenGL FBOs store v=0 at the bottom.
+        vec2 mapUv = vec2(uv.x, mix(uv.y, 1.0 - uv.y, materialParams.flipSceneY));
+        if (blurMagnitude < 1e-4) {
+            vec3 sharpSample = texture(materialParams_sceneMap, clamp(mapUv, vec2(0.001), vec2(0.999))).rgb;
+            material.baseColor = vec4(linearFromSrgb(sharpSample), 1.0);
+            return;
+        }
+
+        vec2 mapBlurVector = vec2(screenBlurVector.x, mix(screenBlurVector.y, -screenBlurVector.y, materialParams.flipSceneY));
+        vec3 accumulated = vec3(0.0);
+        const int tapCount = 12;
+        for (int tap = 0; tap < tapCount; ++tap) {
+            float offset = (float(tap) + 0.5) / float(tapCount) - 0.5;
+            vec2 sampleUv = clamp(mapUv + mapBlurVector * offset, vec2(0.001), vec2(0.999));
+            vec3 sampled = texture(materialParams_sceneMap, sampleUv).rgb;
+            accumulated += linearFromSrgb(sampled);
+        }
+        material.baseColor = vec4(accumulated / float(tapCount), 1.0);
+    }
+}

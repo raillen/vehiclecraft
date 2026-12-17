@@ -13,6 +13,7 @@
       <button id="pause-traction-control">Controle de tração: ligado</button>
       <button id="pause-stability-control">Controle de estabilidade: ligado</button>
       <button id="pause-antilock-braking">Freio assistido (ABS): ligado</button>
+      <button id="pause-settings">Configurações</button>
       <button id="pause-change-car">Trocar carro</button>
       <button id="pause-quit">Sair</button>
       <p class="hint">Esc continua · R reinicia · C troca a câmera</p>

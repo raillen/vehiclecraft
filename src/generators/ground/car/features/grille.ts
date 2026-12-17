@@ -19,11 +19,20 @@ export const buildGrilleFeature: CarFeatureBuilder = ({ build: context, layout, 
     material:
       grilleStyle === 'closed'
         ? createPaintMaterial(context, { color: context.palette.primary, textureSeed: paintSeed, zone: 'detail', applyWrap: false })
-        : grilleStyle === 'mesh'
+        : grille.insertHasHoles
+          ? glossBlack
+          : grilleStyle === 'mesh'
           ? createMaterial(context, { preset: 'grille-mesh', textureSeed: seed('grille'), textureScaleMeters: 0.22 })
           : createMaterial(context, { preset: 'interior-dark', textureSeed: seed('grille') }),
     mesh: grille.insert,
   });
+  if (grille.backing) {
+    parts.push({
+      partId: 'grille.radiator', label: 'Radiador atrás da grade', ownerModule: OWNER, tags: ['grille'], materialSlot: 'grille-radiator',
+      material: createMaterial(context, { preset: 'interior-dark', textureSeed: seed('grille.radiator') }),
+      mesh: grille.backing,
+    });
+  }
   if (grille.bar) {
     parts.push({
       partId: 'grille.bars', label: 'Frisos da grade', ownerModule: OWNER, tags: ['grille'], materialSlot: 'grille-bars',

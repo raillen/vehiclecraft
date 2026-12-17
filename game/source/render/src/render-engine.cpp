@@ -1,6 +1,8 @@
 #include "vehiclecraft/render/render-engine.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <numbers>
@@ -8,8 +10,11 @@
 
 #include <backend/PixelBufferDescriptor.h>
 #include <filament/LightManager.h>
+#include <filament/RenderableManager.h>
+#include <filament/TextureSampler.h>
 #include <filament/Viewport.h>
 #include <math/mat4.h>
+#include <math/vec2.h>
 #include <utils/EntityManager.h>
 
 namespace vehiclecraft::render {
@@ -26,6 +31,73 @@ Engine::Backend graphicsBackendOf(const GraphicsBackendKind backendKind) {
 double smoothstepOf(const double edge0, const double edge1, const double value) {
   const double fraction = std::clamp((value - edge0) / (edge1 - edge0), 0.0, 1.0);
   return fraction * fraction * (3.0 - 2.0 * fraction);
+}
+
+float computeRadialMotionBlurStrength(const double speedMetersPerSecond, const double intensity) {
+  if (!(intensity > 0.0) || !(speedMetersPerSecond > 8.0)) {
+    return 0.0F;
+  }
+  const double clampedIntensity = std::clamp(intensity, 0.0, 1.0);
+  const double speedRamp = smoothstepOf(8.0, 42.0, speedMetersPerSecond);
+  constexpr double kMaximumRadialStrength = 0.095;
+  return static_cast<float>(kMaximumRadialStrength * speedRamp * clampedIntensity);
+}
+
+void applyScenePostProcessEffects(View& sceneView, const bool supportsMsaa, const settings::VisualSettings& settings) {
+  TemporalAntiAliasingOptions temporalAntiAliasing;
+  temporalAntiAliasing.enabled = settings.isTemporalAntiAliasingEnabled;
+  temporalAntiAliasing.sharpness = 0.25F;
+  sceneView.setTemporalAntiAliasingOptions(temporalAntiAliasing);
+
+  BloomOptions bloom;
+  bloom.enabled = settings.isBloomEnabled;
+  bloom.strength = 0.08F;
+  bloom.resolution = 384;
+  bloom.levels = 6;
+  bloom.blendMode = BloomOptions::BlendMode::ADD;
+  bloom.threshold = true;
+  bloom.highlight = 1000.0F;
+  bloom.quality = QualityLevel::MEDIUM;
+  sceneView.setBloomOptions(bloom);
+
+  AmbientOcclusionOptions ambientOcclusion;
+  ambientOcclusion.aoType = AmbientOcclusionOptions::AmbientOcclusionType::GTAO;
+  ambientOcclusion.enabled = supportsMsaa && settings.isAmbientOcclusionEnabled;
+  ambientOcclusion.radius = 0.55F;
+  ambientOcclusion.power = 1.15F;
+  ambientOcclusion.intensity = 1.1F;
+  ambientOcclusion.resolution = 0.5F;
+  ambientOcclusion.quality = QualityLevel::MEDIUM;
+  ambientOcclusion.lowPassFilter = QualityLevel::MEDIUM;
+  ambientOcclusion.upsampling = QualityLevel::LOW;
+  sceneView.setAmbientOcclusionOptions(ambientOcclusion);
+}
+
+void applySunShadowSettings(Engine& engine, const utils::Entity sunEntity, const bool highQualityShadows) {
+  if (sunEntity.isNull()) {
+    return;
+  }
+  auto& lightManager = engine.getLightManager();
+  const auto sunInstance = lightManager.getInstance(sunEntity);
+  if (!sunInstance.isValid()) {
+    return;
+  }
+  LightManager::ShadowOptions shadowOptions;
+  if (highQualityShadows) {
+    shadowOptions.mapSize = 2048;
+    shadowOptions.shadowCascades = 3;
+    shadowOptions.cascadeSplitPositions[0] = 0.10F;
+    shadowOptions.cascadeSplitPositions[1] = 0.30F;
+    shadowOptions.cascadeSplitPositions[2] = 0.65F;
+    shadowOptions.shadowFar = 180.0F;
+    shadowOptions.screenSpaceContactShadows = true;
+  } else {
+    shadowOptions.mapSize = 1024;
+    shadowOptions.shadowCascades = 1;
+    shadowOptions.shadowFar = 0.0F;
+    shadowOptions.screenSpaceContactShadows = false;
+  }
+  lightManager.setShadowOptions(sunInstance, shadowOptions);
 }
 
 Texture* makeGradientSkyCubemap(Engine& engine) {
@@ -130,6 +202,44 @@ Material* loadMaterialPackage(Engine& engine, const std::filesystem::path& mater
   return Material::Builder().package(materialBytes.data(), materialBytes.size()).build(engine);
 }
 
+// Full-screen clip-space quad (z = 0) for the motion blur pass: positions in [-1, 1], UVs with v = 0 at the top.
+void buildFullscreenQuad(Engine& engine, VertexBuffer*& vertexBuffer, IndexBuffer*& indexBuffer) {
+  struct QuadVertex {
+    float position[3];
+    float uv[2];
+  };
+  constexpr std::array<QuadVertex, 4> vertices = {{{{-1.0F, -1.0F, 0.0F}, {0.0F, 1.0F}},
+                                                   {{1.0F, -1.0F, 0.0F}, {1.0F, 1.0F}},
+                                                   {{1.0F, 1.0F, 0.0F}, {1.0F, 0.0F}},
+                                                   {{-1.0F, 1.0F, 0.0F}, {0.0F, 0.0F}}}};
+  constexpr std::array<uint32_t, 6> indices = {0, 1, 2, 0, 2, 3};
+  vertexBuffer = VertexBuffer::Builder()
+                     .bufferCount(1)
+                     .vertexCount(static_cast<uint32_t>(vertices.size()))
+                     .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3, 0, sizeof(QuadVertex))
+                     .attribute(VertexAttribute::UV0, 0, VertexBuffer::AttributeType::FLOAT2, sizeof(float) * 3, sizeof(QuadVertex))
+                     .build(engine);
+  auto vertexCopy = std::make_unique<QuadVertex[]>(vertices.size());
+  std::copy_n(vertices.data(), vertices.size(), vertexCopy.get());
+  vertexBuffer->setBufferAt(engine, 0,
+                            VertexBuffer::BufferDescriptor(
+                                vertexCopy.release(), vertices.size() * sizeof(QuadVertex),
+                                [](void* bufferData, size_t /*size*/, void* /*userData*/) {
+                                  std::unique_ptr<QuadVertex[]>{static_cast<QuadVertex*>(bufferData)}.reset();
+                                },
+                                nullptr));
+  indexBuffer =
+      IndexBuffer::Builder().indexCount(static_cast<uint32_t>(indices.size())).bufferType(IndexBuffer::IndexType::UINT).build(engine);
+  auto indexCopy = std::make_unique<uint32_t[]>(indices.size());
+  std::copy_n(indices.data(), indices.size(), indexCopy.get());
+  indexBuffer->setBuffer(engine, IndexBuffer::BufferDescriptor(
+                                     indexCopy.release(), indices.size() * sizeof(uint32_t),
+                                     [](void* bufferData, size_t /*size*/, void* /*userData*/) {
+                                       std::unique_ptr<uint32_t[]>{static_cast<uint32_t*>(bufferData)}.reset();
+                                     },
+                                     nullptr));
+}
+
 } // namespace
 
 std::expected<int, std::string> validateRequestedFeatureLevel(const int requested, const int supported, const int active) {
@@ -148,6 +258,7 @@ RenderEngine::~RenderEngine() {
     return;
   }
   engine_->flushAndWait();
+  destroyMotionBlurResources();
   if (carModel_ != nullptr) {
     carModel_->removeFromScene(*scene_);
     carModel_->destroyAssets();
@@ -349,7 +460,226 @@ std::expected<std::unique_ptr<RenderEngine>, std::string> RenderEngine::create(c
       std::make_unique<RmlRenderInterface>(engine, *renderEngine->userInterfaceScene_, *renderEngine->userInterfaceMaterial_);
   renderEngine->userInterfaceRenderer_->setViewportSize(static_cast<int>(options.widthPixels), static_cast<int>(options.heightPixels));
   renderEngine->userInterfaceRenderer_->setScissorOriginAtTop(options.backend == GraphicsBackendKind::Vulkan);
+
+  // Motion blur is optional: a missing or unsupported package falls back to the direct render path.
+  Material* blurMaterial = loadMaterialPackage(engine, options.materialsDirectory / "blur-post.filamat", "BlurPost");
+  if (blurMaterial != nullptr && static_cast<int>(blurMaterial->getFeatureLevel()) <= static_cast<int>(engine.getActiveFeatureLevel())) {
+    renderEngine->blurMaterial_ = blurMaterial;
+    renderEngine->ensureMotionBlurResources();
+  } else if (blurMaterial != nullptr) {
+    engine.destroy(blurMaterial);
+  }
+  renderEngine->applyVisualSettings(settings::defaultVisualSettings());
   return renderEngine;
+}
+
+void RenderEngine::ensureMotionBlurResources() {
+  if (engine_ == nullptr || blurMaterial_ == nullptr || widthPixels_ == 0 || heightPixels_ == 0) {
+    return;
+  }
+  if (blurRenderTarget_ != nullptr) {
+    engine_->destroy(blurRenderTarget_);
+    blurRenderTarget_ = nullptr;
+  }
+  if (blurTexture_ != nullptr) {
+    engine_->destroy(blurTexture_);
+    blurTexture_ = nullptr;
+  }
+  blurTexture_ = Texture::Builder()
+                     .width(widthPixels_)
+                     .height(heightPixels_)
+                     .levels(1)
+                     .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE)
+                     .format(Texture::InternalFormat::RGBA8)
+                     .build(*engine_);
+  if (blurTexture_ == nullptr) {
+    return;
+  }
+  blurRenderTarget_ = RenderTarget::Builder().texture(RenderTarget::AttachmentPoint::COLOR0, blurTexture_).build(*engine_);
+  if (blurRenderTarget_ == nullptr) {
+    engine_->destroy(blurTexture_);
+    blurTexture_ = nullptr;
+    return;
+  }
+  if (blurView_ != nullptr) {
+    return;
+  }
+  blurScene_ = engine_->createScene();
+  blurView_ = engine_->createView();
+  blurCameraEntity_ = utils::EntityManager::get().create();
+  blurCamera_ = engine_->createCamera(blurCameraEntity_);
+  blurCamera_->setCustomProjection(math::mat4::ortho(-1.0, 1.0, -1.0, 1.0, -1.0, 1.0), -1.0, 1.0);
+  blurView_->setScene(blurScene_);
+  blurView_->setCamera(blurCamera_);
+  blurView_->setViewport(Viewport{0, 0, widthPixels_, heightPixels_});
+  blurView_->setShadowingEnabled(false);
+  filament::LinearToneMapper linearToneMapper;
+  blurColorGrading_ = filament::ColorGrading::Builder().toneMapper(&linearToneMapper).build(*engine_);
+  blurView_->setColorGrading(blurColorGrading_);
+  blurMaterialInstance_ = blurMaterial_->createInstance();
+  buildFullscreenQuad(*engine_, blurVertexBuffer_, blurIndexBuffer_);
+  blurQuadEntity_ = utils::EntityManager::get().create();
+  filament::Box boundingBox;
+  boundingBox.set(math::float3{-1.0F, -1.0F, -1.0F}, math::float3{1.0F, 1.0F, 1.0F});
+  (void)RenderableManager::Builder(1)
+      .boundingBox(boundingBox)
+      .culling(false)
+      .material(0, blurMaterialInstance_)
+      .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, blurVertexBuffer_, blurIndexBuffer_, 0, 6)
+      .build(*engine_, blurQuadEntity_);
+  blurScene_->addEntity(blurQuadEntity_);
+}
+
+void RenderEngine::destroyMotionBlurResources() {
+  if (engine_ == nullptr) {
+    return;
+  }
+  if (blurScene_ != nullptr && !blurQuadEntity_.isNull()) {
+    blurScene_->removeEntities(&blurQuadEntity_, 1);
+  }
+  if (!blurQuadEntity_.isNull()) {
+    engine_->destroy(blurQuadEntity_);
+    blurQuadEntity_ = {};
+  }
+  if (blurVertexBuffer_ != nullptr) {
+    engine_->destroy(blurVertexBuffer_);
+    blurVertexBuffer_ = nullptr;
+  }
+  if (blurIndexBuffer_ != nullptr) {
+    engine_->destroy(blurIndexBuffer_);
+    blurIndexBuffer_ = nullptr;
+  }
+  if (blurMaterialInstance_ != nullptr) {
+    engine_->destroy(blurMaterialInstance_);
+    blurMaterialInstance_ = nullptr;
+  }
+  if (blurMaterial_ != nullptr) {
+    engine_->destroy(blurMaterial_);
+    blurMaterial_ = nullptr;
+  }
+  if (blurView_ != nullptr) {
+    engine_->destroy(blurView_);
+    blurView_ = nullptr;
+  }
+  if (!blurCameraEntity_.isNull()) {
+    engine_->destroyCameraComponent(blurCameraEntity_);
+    utils::EntityManager::get().destroy(blurCameraEntity_);
+    blurCameraEntity_ = {};
+    blurCamera_ = nullptr;
+  }
+  if (blurScene_ != nullptr) {
+    engine_->destroy(blurScene_);
+    blurScene_ = nullptr;
+  }
+  if (blurRenderTarget_ != nullptr) {
+    engine_->destroy(blurRenderTarget_);
+    blurRenderTarget_ = nullptr;
+  }
+  if (blurTexture_ != nullptr) {
+    engine_->destroy(blurTexture_);
+    blurTexture_ = nullptr;
+  }
+  if (blurColorGrading_ != nullptr) {
+    engine_->destroy(blurColorGrading_);
+    blurColorGrading_ = nullptr;
+  }
+}
+
+bool RenderEngine::isMotionBlurActive() const {
+  return visualSettings_.isMotionBlurEnabled && isMotionBlurScreenAllowed_ && blurRenderTarget_ != nullptr &&
+         blurMaterialInstance_ != nullptr && isSceneRenderingEnabled_;
+}
+
+void RenderEngine::setMotionBlurScreenAllowed(const bool isAllowed) {
+  if (isMotionBlurScreenAllowed_ != isAllowed) {
+    isMotionBlurScreenAllowed_ = isAllowed;
+    hasPreviousCameraPose_ = false;
+    panBlurU_ = 0.0F;
+    panBlurV_ = 0.0F;
+  }
+}
+
+void RenderEngine::updateMotionBlurVector(const sim::CameraPose& cameraPose) {
+  const std::array<double, 3> position = cameraPose.positionMeters;
+  std::array<double, 3> forward{};
+  for (std::size_t axis = 0; axis < 3; ++axis) {
+    forward[axis] = cameraPose.targetMeters[axis] - position[axis];
+  }
+  const double forwardLength = std::sqrt(forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2]);
+  if (!(forwardLength > 1e-6)) {
+    panBlurU_ = 0.0F;
+    panBlurV_ = 0.0F;
+    return;
+  }
+  for (double& component : forward) {
+    component /= forwardLength;
+  }
+  // Right = forward x worldUp, matching Filament's lookAt basis.
+  std::array<double, 3> right{-forward[2], 0.0, forward[0]};
+  const double rightLength = std::sqrt(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
+  if (!(rightLength > 1e-6)) {
+    panBlurU_ = 0.0F;
+    panBlurV_ = 0.0F;
+    return;
+  }
+  for (double& component : right) {
+    component /= rightLength;
+  }
+  const std::array<double, 3> up{right[1] * forward[2] - right[2] * forward[1], right[2] * forward[0] - right[0] * forward[2],
+                                 right[0] * forward[1] - right[1] * forward[0]};
+  if (!hasPreviousCameraPose_) {
+    previousCameraForward_ = forward;
+    hasPreviousCameraPose_ = true;
+    panBlurU_ = 0.0F;
+    panBlurV_ = 0.0F;
+    return;
+  }
+  // Measure only angular camera pan between frames; straight-line speed blur comes from radialStrength
+  // in the shader so the car and ground HUD stay sharp inside the focal deadzone.
+  const std::array<double, 3> previousForward = previousCameraForward_;
+  previousCameraForward_ = forward;
+  const double aspect = heightPixels_ > 0 ? static_cast<double>(widthPixels_) / static_cast<double>(heightPixels_) : 1.0;
+  const double depth = previousForward[0] * forward[0] + previousForward[1] * forward[1] + previousForward[2] * forward[2];
+  const double tanHalfFov = std::tan(cameraPose.fieldOfViewDegrees * std::numbers::pi / 360.0);
+  if (!(depth > 0.1) || !(tanHalfFov > 1e-6)) {
+    panBlurU_ = 0.0F;
+    panBlurV_ = 0.0F;
+    return;
+  }
+  const double relativeRight = previousForward[0] * right[0] + previousForward[1] * right[1] + previousForward[2] * right[2];
+  const double relativeUp = previousForward[0] * up[0] + previousForward[1] * up[1] + previousForward[2] * up[2];
+  const double ndcX = relativeRight / (depth * tanHalfFov * aspect);
+  const double ndcY = relativeUp / (depth * tanHalfFov);
+  constexpr double kPanShutterScale = 1.2;
+  constexpr double kMaximumPanBlurUv = 0.045;
+  panBlurU_ = static_cast<float>(std::clamp(ndcX * 0.5 * kPanShutterScale, -kMaximumPanBlurUv, kMaximumPanBlurUv));
+  panBlurV_ = static_cast<float>(std::clamp(-ndcY * 0.5 * kPanShutterScale, -kMaximumPanBlurUv, kMaximumPanBlurUv));
+}
+
+void RenderEngine::applyVisualSettings(const settings::VisualSettings& settings) {
+  visualSettings_ = settings::sanitizedVisualSettings(settings);
+  if (engine_ == nullptr) {
+    return;
+  }
+  const bool supportsMsaa = activeFeatureLevel() >= 1;
+  view_->setAntiAliasing(visualSettings_.isFxaaEnabled ? View::AntiAliasing::FXAA : View::AntiAliasing::NONE);
+  MultiSampleAntiAliasingOptions sceneMsaa;
+  sceneMsaa.enabled = supportsMsaa && visualSettings_.msaaSamplesScene > 0;
+  sceneMsaa.sampleCount = static_cast<uint8_t>(sceneMsaa.enabled ? visualSettings_.msaaSamplesScene : 1);
+  view_->setMultiSampleAntiAliasingOptions(sceneMsaa);
+  MultiSampleAntiAliasingOptions userInterfaceMsaa;
+  userInterfaceMsaa.enabled = supportsMsaa && visualSettings_.msaaSamplesUserInterface > 0;
+  userInterfaceMsaa.sampleCount = static_cast<uint8_t>(userInterfaceMsaa.enabled ? visualSettings_.msaaSamplesUserInterface : 1);
+  userInterfaceView_->setMultiSampleAntiAliasingOptions(userInterfaceMsaa);
+
+  applyScenePostProcessEffects(*view_, supportsMsaa, visualSettings_);
+  view_->setShadowType(ShadowType::PCF);
+  view_->setDithering(Dithering::TEMPORAL);
+  applySunShadowSettings(*engine_, sunEntity_, visualSettings_.isHighQualityShadowsEnabled);
+
+  const float anisotropy = static_cast<float>(visualSettings_.anisotropyLevel);
+  userInterfaceRenderer_->setTextureAnisotropy(anisotropy);
+  applyTrackTextureAnisotropy(trackResources_, anisotropy);
 }
 
 void RenderEngine::updateUserInterfaceCameraProjection() {
@@ -362,7 +692,8 @@ void RenderEngine::updateUserInterfaceCameraProjection() {
 
 void RenderEngine::setCircuitScene(const world::CircuitDefinition& circuit) {
   trackResources_.destroy(*engine_);
-  trackResources_ = buildTrackScene(*engine_, *scene_, circuit, options_.materialsDirectory);
+  trackResources_ =
+      buildTrackScene(*engine_, *scene_, circuit, options_.materialsDirectory, static_cast<float>(visualSettings_.anisotropyLevel));
 }
 
 std::expected<void, std::string> RenderEngine::loadCarFromGlbFile(const std::filesystem::path& glbPath) {
@@ -385,12 +716,14 @@ std::expected<void, std::string> RenderEngine::loadCarFromGlbFile(const std::fil
 }
 
 void RenderEngine::applyCarPose(const sim::CarPose& pose, const world::VehicleDefinition& vehicle) {
+  carSpeedMetersPerSecond_ = std::isfinite(pose.forwardSpeedMetersPerSecond) ? std::abs(pose.forwardSpeedMetersPerSecond) : 0.0;
   if (carModel_ != nullptr) {
     carModel_->applyPose(*engine_, pose, vehicle);
   }
 }
 
 void RenderEngine::setCamera(const sim::CameraPose& cameraPose) {
+  updateMotionBlurVector(cameraPose);
   camera_->setProjection(static_cast<float>(cameraPose.fieldOfViewDegrees),
                          static_cast<double>(widthPixels_) / static_cast<double>(heightPixels_), 0.1, 1200.0);
   camera_->lookAt({static_cast<float>(cameraPose.positionMeters[0]), static_cast<float>(cameraPose.positionMeters[1]),
@@ -462,11 +795,35 @@ void RenderEngine::setClearColor(const float red, const float green, const float
 }
 
 void RenderEngine::setSceneRenderingEnabled(const bool isEnabled) {
+  isSceneRenderingEnabled_ = isEnabled;
   view_->setScene(isEnabled ? scene_ : nullptr);
 }
 
 void RenderEngine::renderScene() {
+  const float intensity = static_cast<float>(std::clamp(visualSettings_.motionBlurIntensity, 0.0, 1.0));
+  const float radialStrength = computeRadialMotionBlurStrength(carSpeedMetersPerSecond_, visualSettings_.motionBlurIntensity);
+  const float panU = panBlurU_ * intensity;
+  const float panV = panBlurV_ * intensity;
+  const bool hasVisibleBlur = radialStrength > 1e-4F || std::hypot(panU, panV) > 1e-4F;
+  if (!isMotionBlurActive() || !hasVisibleBlur) {
+    view_->setRenderTarget(nullptr);
+    renderer_->render(view_);
+    return;
+  }
+  view_->setRenderTarget(blurRenderTarget_);
   renderer_->render(view_);
+  view_->setRenderTarget(nullptr);
+  const filament::TextureSampler sampler(filament::TextureSampler::MinFilter::LINEAR, filament::TextureSampler::MagFilter::LINEAR,
+                                         filament::TextureSampler::WrapMode::CLAMP_TO_EDGE);
+  const float aspectRatio = heightPixels_ > 0 ? static_cast<float>(widthPixels_) / static_cast<float>(heightPixels_) : 1.0F;
+  const float flipSceneY = options_.backend == GraphicsBackendKind::Vulkan ? 0.0F : 1.0F;
+  blurMaterialInstance_->setParameter("sceneMap", blurTexture_, sampler);
+  blurMaterialInstance_->setParameter("panBlurVector", math::float2{panU, panV});
+  blurMaterialInstance_->setParameter("radialStrength", radialStrength);
+  blurMaterialInstance_->setParameter("aspectRatio", aspectRatio);
+  blurMaterialInstance_->setParameter("flipSceneY", flipSceneY);
+  blurView_->setRenderTarget(nullptr);
+  renderer_->render(blurView_);
 }
 
 void RenderEngine::renderUserInterface() {
@@ -503,6 +860,10 @@ void RenderEngine::resize(const uint32_t widthPixels, const uint32_t heightPixel
   userInterfaceView_->setViewport(Viewport{0, 0, widthPixels, heightPixels});
   updateUserInterfaceCameraProjection();
   userInterfaceRenderer_->setViewportSize(static_cast<int>(widthPixels), static_cast<int>(heightPixels));
+  if (blurView_ != nullptr) {
+    blurView_->setViewport(Viewport{0, 0, widthPixels, heightPixels});
+  }
+  ensureMotionBlurResources();
   if (swapChain_ != nullptr) {
     engine_->destroy(swapChain_);
   }

@@ -254,7 +254,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
 
   const topFloatPill = createEl(
     'div',
-    `absolute top-3 inset-x-2 mx-auto w-fit sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-max z-20 flex flex-wrap sm:flex-nowrap items-center justify-center gap-0.5 p-1 rounded-xl ${FLOAT_CARD} max-w-[calc(100%-1rem)]`,
+    `absolute top-3 inset-x-2 mx-auto w-fit sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-max z-20 flex flex-nowrap items-center justify-center gap-0.5 p-1 rounded-xl ${FLOAT_CARD} max-w-[calc(100%-1rem)]`,
   );
   topFloatPill.setAttribute('role', 'toolbar');
   topFloatPill.setAttribute('aria-label', 'Atalhos rápidos do estúdio');
@@ -281,7 +281,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   hideUiButton.append(createIcon(EyeOff, 14), createEl('span', 'hidden sm:inline', 'Ocultar UI'));
   hideUiButton.addEventListener('click', () => setViewport({ showChrome: false }));
 
-  const styleWrap = createEl('div', 'relative');
+  const styleWrap = createEl('div', 'sm:relative');
   const styleTrigger = createEl('button', pillSubButton);
   styleTrigger.type = 'button';
   styleTrigger.setAttribute('aria-haspopup', 'menu');
@@ -289,7 +289,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   styleTrigger.title = 'Estilo artístico';
   const styleIcon = createIcon(CircleDot, 13);
   styleIcon.classList.add('text-[#0f6858]', 'dark:text-teal-400');
-  const styleLabel = createEl('span', '', 'PBR realista');
+  const styleLabel = createEl('span', 'hidden sm:inline', 'PBR realista');
   const styleChevron = createIcon(ChevronDown, 12);
   styleChevron.classList.add('text-slate-400');
   styleTrigger.append(styleIcon, styleLabel, styleChevron);
@@ -308,7 +308,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   studioTrigger.title = 'Fundo e iluminação do estúdio';
   const studioIcon = createIcon(Sun, 13);
   studioIcon.classList.add('text-amber-500', 'dark:text-amber-300');
-  const studioLabel = createEl('span', '', 'Estúdio Claro');
+  const studioLabel = createEl('span', 'hidden sm:inline', 'Estúdio Claro');
   const studioChevron = createIcon(ChevronDown, 12);
   studioChevron.classList.add('text-slate-400');
   studioTrigger.append(studioIcon, studioLabel, studioChevron);
@@ -324,7 +324,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   projectionButton.dataset['action'] = 'toggle-projection';
   projectionButton.title = 'Alternar projeção Perspectiva / Ortográfica';
   projectionButton.setAttribute('aria-label', 'Alternar projeção Perspectiva / Ortográfica');
-  const projectionLabel = createEl('span', '', 'Perspectiva / Orto');
+  const projectionLabel = createEl('span', 'hidden sm:inline', 'Perspectiva / Orto');
   projectionButton.append(createIcon(Video, 14), projectionLabel);
   projectionButton.addEventListener('click', () => {
     const next = agent.getSnapshot().viewport.cameraProjection === 'orthographic' ? 'perspective' : 'orthographic';
@@ -361,7 +361,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   // ---- bottom-left grouped camera toolbar -------------------------------------------------------------------
   const bottomLeft = createEl(
     'div',
-    `absolute bottom-15 inset-x-2 mx-auto w-fit @[840px]:inset-x-auto @[840px]:mx-0 @[840px]:bottom-4 @[840px]:left-4 @[840px]:w-max z-20 flex items-center gap-0.5 p-1 rounded-xl ${FLOAT_CARD} max-w-[calc(100%-0.75rem)]`,
+    `absolute bottom-15 inset-x-2 mx-auto w-fit @[1000px]:inset-x-auto @[1000px]:mx-0 @[1000px]:bottom-4 @[1000px]:left-4 @[1000px]:w-max z-20 flex items-center gap-0.5 p-1 rounded-xl ${FLOAT_CARD} max-w-[calc(100%-0.75rem)]`,
   );
   bottomLeft.setAttribute('role', 'toolbar');
   bottomLeft.setAttribute('aria-label', 'Controles de câmera e visualização');
@@ -385,8 +385,11 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   bottomLeft.appendChild(pillDivider());
 
   // Group 2: Zoom / Reframe
-  toolbarButton('Afastar zoom', Minus, () => viewport?.zoomOut());
-  toolbarButton('Aproximar zoom', Plus, () => viewport?.zoomIn());
+  // On narrow screens the toolbar must fit one row; pinch already zooms there.
+  for (const zoomButton of [
+    toolbarButton('Afastar zoom', Minus, () => viewport?.zoomOut()),
+    toolbarButton('Aproximar zoom', Plus, () => viewport?.zoomIn()),
+  ]) zoomButton.className = zoomButton.className.replace(' flex ', ' hidden @[560px]:flex ');
   toolbarButton('Enquadrar modelo (F)', Maximize, () => viewport?.reframe());
   bottomLeft.appendChild(pillDivider());
 
@@ -404,7 +407,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   });
   snapshotButton.dataset['action'] = 'capture-png';
 
-  const animationWrap = createEl('div', 'relative');
+  const animationWrap = createEl('div', '@[1000px]:relative');
   const animationButton = createEl('button', toolbarButtonClass);
   animationButton.type = 'button';
   animationButton.dataset['action'] = 'animation-menu';
@@ -474,7 +477,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   inspectTrigger.appendChild(createIcon(Eye, 15));
   const inspectPopover = createEl(
     'div',
-    'hidden absolute bottom-11 right-0 sm:left-0 sm:right-auto w-56 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-2.5 z-30',
+    'hidden absolute bottom-11 right-0 w-56 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-2.5 z-30',
   );
   inspectPopover.setAttribute('role', 'menu');
   inspectPopover.addEventListener('click', (event) => event.stopPropagation());
@@ -485,7 +488,7 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   // ---- bottom-right dock (neutral buttons: Dirigir, Aleatório, Arquivo ▾, Personalizar) ---------------------
   const dock = createEl(
     'div',
-    'absolute bottom-2.5 inset-x-2 mx-auto w-fit @[840px]:inset-x-auto @[840px]:mx-0 @[840px]:bottom-3.5 @[840px]:right-4 @[840px]:w-max z-20 flex flex-wrap @[840px]:flex-nowrap items-center justify-center gap-1.5 @[840px]:gap-2 max-w-[calc(100%-0.75rem)]',
+    'absolute bottom-2.5 inset-x-2 mx-auto w-fit @[1000px]:inset-x-auto @[1000px]:mx-0 @[1000px]:bottom-3.5 @[1000px]:right-4 @[1000px]:w-max z-20 flex flex-nowrap items-center justify-center gap-1.5 @[1000px]:gap-2 max-w-[calc(100%-0.75rem)]',
   );
   const dockButton = `h-9 sm:h-10 px-2 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${FLOAT_CARD} hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100`;
 
@@ -493,27 +496,33 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   playButton.type = 'button';
   playButton.dataset['action'] = 'play-mode';
   playButton.title = 'Dirigir o carro no circuito';
-  playButton.append(createIcon(Gamepad2, 14), createEl('span', '', 'Dirigir'));
+  playButton.setAttribute('aria-label', 'Dirigir');
+  playButton.append(createIcon(Gamepad2, 14), createEl('span', 'hidden @[560px]:inline', 'Dirigir'));
 
   const dynoButton = createEl('button', `${dockButton} disabled:cursor-not-allowed disabled:opacity-45`);
   dynoButton.type = 'button';
   dynoButton.dataset['action'] = 'dyno-mode';
   dynoButton.title = 'Medir potência, torque e arrancadas no dinamômetro';
-  dynoButton.append(createIcon(Gauge, 14), createEl('span', '', 'Dinamômetro'));
+  dynoButton.setAttribute('aria-label', 'Dinamômetro');
+  dynoButton.append(createIcon(Gauge, 14), createEl('span', 'hidden @[560px]:inline', 'Dinamômetro'));
 
   const randomizeButton = createEl('button', dockButton);
   randomizeButton.type = 'button';
-  randomizeButton.append(createIcon(Shuffle, 14), createEl('span', '', 'Aleatório'));
+  randomizeButton.title = 'Sortear novas combinações';
+  randomizeButton.setAttribute('aria-label', 'Aleatório');
+  randomizeButton.append(createIcon(Shuffle, 14), createEl('span', 'hidden @[560px]:inline', 'Aleatório'));
   randomizeButton.addEventListener('click', () => {
     if (dispatchRandomize(registry).ok) showToast('Novas combinações sorteadas');
   });
 
-  const fileWrap = createEl('div', 'relative');
+  const fileWrap = createEl('div', '@[1000px]:relative');
   const fileTrigger = createEl('button', dockButton);
   fileTrigger.type = 'button';
+  fileTrigger.title = 'Arquivo: exportar ou importar';
+  fileTrigger.setAttribute('aria-label', 'Arquivo');
   fileTrigger.setAttribute('aria-haspopup', 'menu');
   fileTrigger.setAttribute('aria-expanded', 'false');
-  fileTrigger.append(createIcon(FolderOpen, 14), createEl('span', '', 'Arquivo'), createIcon(ChevronDown, 13));
+  fileTrigger.append(createIcon(FolderOpen, 14), createEl('span', 'hidden @[560px]:inline', 'Arquivo'), createIcon(ChevronDown, 13));
   const filePopover = createEl(
     'div',
     'hidden absolute bottom-11 right-0 w-56 rounded-2xl bg-white dark:bg-[#181e29] border border-slate-200 dark:border-slate-700 shadow-xl p-1.5 space-y-0.5 z-30',

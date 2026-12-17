@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -17,6 +18,7 @@
 #include <filament/Engine.h>
 #include <filament/IndirectLight.h>
 #include <filament/Material.h>
+#include <filament/RenderTarget.h>
 #include <filament/Renderer.h>
 #include <filament/Scene.h>
 #include <filament/Skybox.h>
@@ -28,6 +30,7 @@
 
 #include "vehiclecraft/render/rml-render-interface.hpp"
 #include "vehiclecraft/render/track-scene.hpp"
+#include "vehiclecraft/settings/visual-settings.hpp"
 
 namespace vehiclecraft::render {
 
@@ -77,6 +80,13 @@ public:
   std::expected<void, std::string> loadCarFromGlbFile(const std::filesystem::path& glbPath);
   void applyCarPose(const sim::CarPose& pose, const world::VehicleDefinition& vehicle);
   void setCamera(const sim::CameraPose& cameraPose);
+  // Applies anti-aliasing, anisotropy and motion blur settings to the live views (values are sanitized first).
+  void applyVisualSettings(const settings::VisualSettings& settings);
+  [[nodiscard]] const settings::VisualSettings& visualSettings() const {
+    return visualSettings_;
+  }
+  // True when the motion blur post-process is actually running (enabled, resources ready, scene visible).
+  [[nodiscard]] bool isMotionBlurActive() const;
 
   // Returns false when Filament's frame pacing says to skip this frame (GPU behind the CPU);
   // the caller must not render or call endFrame() for a skipped frame.
@@ -96,6 +106,8 @@ public:
   void setClearColor(float red, float green, float blue, float alpha);
   // False clears the frame to the clear color without drawing the 3D scene (HUD demo backdrop).
   void setSceneRenderingEnabled(bool isEnabled);
+  // Restricts motion blur to live driving so pause, start and settings screens stay sharp.
+  void setMotionBlurScreenAllowed(bool isAllowed);
   void renderScene();
   void renderUserInterface();
   void endFrame();
@@ -118,6 +130,9 @@ public:
 
 private:
   void updateUserInterfaceCameraProjection();
+  void ensureMotionBlurResources();
+  void destroyMotionBlurResources();
+  void updateMotionBlurVector(const sim::CameraPose& cameraPose);
 
   filament::Engine* engine_ = nullptr;
   filament::Renderer* renderer_ = nullptr;
@@ -140,6 +155,26 @@ private:
   std::unique_ptr<RmlRenderInterface> userInterfaceRenderer_;
   TrackSceneResources trackResources_;
   std::unique_ptr<CarModel> carModel_;
+  settings::VisualSettings visualSettings_;
+  bool isSceneRenderingEnabled_ = true;
+  bool isMotionBlurScreenAllowed_ = true;
+  bool hasPreviousCameraPose_ = false;
+  std::array<double, 3> previousCameraForward_{0.0, 0.0, -1.0};
+  float panBlurU_ = 0.0F;
+  float panBlurV_ = 0.0F;
+  double carSpeedMetersPerSecond_ = 0.0;
+  filament::Material* blurMaterial_ = nullptr;
+  filament::MaterialInstance* blurMaterialInstance_ = nullptr;
+  filament::Scene* blurScene_ = nullptr;
+  filament::View* blurView_ = nullptr;
+  filament::Camera* blurCamera_ = nullptr;
+  utils::Entity blurCameraEntity_;
+  utils::Entity blurQuadEntity_;
+  filament::VertexBuffer* blurVertexBuffer_ = nullptr;
+  filament::IndexBuffer* blurIndexBuffer_ = nullptr;
+  filament::Texture* blurTexture_ = nullptr;
+  filament::RenderTarget* blurRenderTarget_ = nullptr;
+  filament::ColorGrading* blurColorGrading_ = nullptr;
   uint64_t frameSkipCount_ = 0;
   uintptr_t nativeWindowHandle_ = 0;
   uint32_t widthPixels_ = 0;

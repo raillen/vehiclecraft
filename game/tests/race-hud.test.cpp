@@ -46,15 +46,187 @@ bool containsForbiddenRivalName(const std::string_view name) {
 
 } // namespace
 
-TEST_CASE("o bloco inferior gira acompanhando o yaw do carro em relação à câmera", "[race-hud]") {
-  REQUIRE(race::speedClusterRotationDegrees(0.0, 0.0) == 0.0);
-  // Carro à esquerda do olhar da câmera gira no sentido anti-horário na tela (graus CSS negativos).
-  REQUIRE(race::speedClusterRotationDegrees(0.1, 0.0) == Catch::Approx(-5.72957795).margin(1e-5));
-  REQUIRE(race::speedClusterRotationDegrees(0.0, 0.1) == Catch::Approx(5.72957795).margin(1e-5));
-  // Cruzar ±π não provoca uma volta quase inteira: o ângulo fica no caminho curto.
-  REQUIRE(race::speedClusterRotationDegrees(-3.0, 3.0) == Catch::Approx(-16.2253).margin(0.01));
-  REQUIRE(race::speedClusterRotationDegrees(std::nan(""), 0.0) == 0.0);
-  REQUIRE(race::speedClusterRotationDegrees(0.0, std::numeric_limits<double>::infinity()) == 0.0);
+namespace {
+
+// Mesmos números de race-format.cpp/race-hud.rcss: retângulo do bloco inferior em dp de design
+// e o quadrilátero no chão atrás do carro.
+constexpr double kTestDesignLeft = 808.0;
+constexpr double kTestDesignRight = 1192.0;
+constexpr double kTestDesignTop = 974.0;
+constexpr double kTestDesignBottom = 1074.0;
+constexpr double kTestTransformOriginX = 1000.0;
+constexpr double kTestTransformOriginY = 1022.0;
+constexpr double kTestDesignHeight = 1125.0;
+constexpr double kTestRearExtentMeters = 2.35;
+constexpr double kTestQuadBehindCarMeters = kTestRearExtentMeters + 0.92;
+constexpr double kTestQuadGroundElevationMeters = 0.03;
+constexpr double kTestQuadHalfWidthMeters = 1.12;
+constexpr double kTestQuadHalfDepthMeters = 0.54;
+constexpr double kTestAspect = 16.0 / 9.0;
+constexpr double kTestDensity = 720.0 / 1125.0;
+
+double testDot(const std::array<double, 3>& first, const std::array<double, 3>& second) {
+  return first[0] * second[0] + first[1] * second[1] + first[2] * second[2];
+}
+
+std::array<double, 3> testCross(const std::array<double, 3>& first, const std::array<double, 3>& second) {
+  return {first[1] * second[2] - first[2] * second[1], first[2] * second[0] - first[0] * second[2],
+          first[0] * second[1] - first[1] * second[0]};
+}
+
+std::array<double, 3> testNormalize(std::array<double, 3> vector) {
+  const double length = std::sqrt(testDot(vector, vector));
+  for (double& component : vector) {
+    component /= length;
+  }
+  return vector;
+}
+
+std::array<double, 2> projectWorldPointToDesign(const race::SpeedClusterCameraPose& camera, const std::array<double, 3>& worldPoint) {
+  std::array<double, 3> forward{};
+  std::array<double, 3> relative{};
+  for (std::size_t axis = 0; axis < 3; ++axis) {
+    forward[axis] = camera.targetMeters[axis] - camera.positionMeters[axis];
+    relative[axis] = worldPoint[axis] - camera.positionMeters[axis];
+  }
+  forward = testNormalize(forward);
+  const std::array<double, 3> right = testNormalize(testCross(forward, {0.0, 1.0, 0.0}));
+  const std::array<double, 3> up = testCross(right, forward);
+  const double depth = testDot(relative, forward);
+  const double tanHalfFov = std::tan(camera.fieldOfViewDegrees * 3.14159265358979323846 / 360.0);
+  const double ndcX = testDot(relative, right) / (depth * tanHalfFov * kTestAspect);
+  const double ndcY = testDot(relative, up) / (depth * tanHalfFov);
+  return {(ndcX * 0.5 + 0.5) * kTestDesignHeight * kTestAspect, (0.5 - ndcY * 0.5) * kTestDesignHeight};
+}
+
+// Aplica o matrix3d como o RmlUi: em pixels de layout, com a origem de transformação e a
+// divisão homogênea que o RmlRenderInterface faz; devolve coordenadas de design.
+std::array<double, 2> applyCssMatrixToDesignPoint(const std::array<double, 16>& matrixColumnMajor, const double designX,
+                                                  const double designY) {
+  const double originX = kTestTransformOriginX * kTestDensity;
+  const double originY = kTestTransformOriginY * kTestDensity;
+  const std::array<double, 4> input{(designX * kTestDensity) - originX, (designY * kTestDensity) - originY, 0.0, 1.0};
+  std::array<double, 4> transformed{};
+  for (std::size_t row = 0; row < 4; ++row) {
+    for (std::size_t column = 0; column < 4; ++column) {
+      transformed[row] += matrixColumnMajor[column * 4 + row] * input[column];
+    }
+  }
+  const double w = std::abs(transformed[3]) > 1e-6 ? transformed[3] : 1.0;
+  return {(transformed[0] / w + originX) / kTestDensity, (transformed[1] / w + originY) / kTestDensity};
+}
+
+race::SpeedClusterCameraPose chaseCameraFor(const race::SpeedClusterGroundAnchor& car) {
+  const double heading = car.headingRadians;
+  const std::array<double, 3> forward{std::sin(heading), 0.0, std::cos(heading)};
+  const std::array<double, 3> carPosition{car.xMeters, car.groundHeightMeters, car.zMeters};
+  constexpr double kDistance = 8.3;
+  constexpr double kElevation = 0.36;
+  constexpr double kReach = 4.0;
+  race::SpeedClusterCameraPose camera;
+  camera.positionMeters = {carPosition[0] - forward[0] * kDistance * std::cos(kElevation),
+                           carPosition[1] + 0.6 + kDistance * std::sin(kElevation),
+                           carPosition[2] - forward[2] * kDistance * std::cos(kElevation)};
+  camera.targetMeters = {carPosition[0] + forward[0] * kReach, carPosition[1] + 1.0, carPosition[2] + forward[2] * kReach};
+  camera.fieldOfViewDegrees = 60.0;
+  return camera;
+}
+
+} // namespace
+
+TEST_CASE("o bloco inferior é projetado no chão atrás do carro pela câmera real", "[race-hud]") {
+  const race::SpeedClusterGroundAnchor car{0.0, 0.0, 0.0, 0.0};
+  const race::SpeedClusterCameraPose camera = chaseCameraFor(car);
+  const auto matrix = race::speedClusterGroundMatrix3d(camera, car, kTestAspect, kTestDensity);
+  REQUIRE(matrix.has_value());
+  REQUIRE(matrix->size() == 16);
+
+  // Cantos do design: topo-esquerda, topo-direita, base-direita, base-esquerda.
+  const std::array<std::array<double, 2>, 4> designCorners = {{{kTestDesignLeft, kTestDesignTop},
+                                                               {kTestDesignRight, kTestDesignTop},
+                                                               {kTestDesignRight, kTestDesignBottom},
+                                                               {kTestDesignLeft, kTestDesignBottom}}};
+  // Os mesmos cantos no mundo: topo do design fica junto ao carro (v = +meia profundidade),
+  // esquerda do design fica no eixo direito do carro (u = -meia largura).
+  const std::array<double, 3> carForward{0.0, 0.0, 1.0};
+  const std::array<double, 3> groundRight{-1.0, 0.0, 0.0};
+  const std::array<double, 3> quadCenter{0.0, kTestQuadGroundElevationMeters, -kTestQuadBehindCarMeters};
+  std::array<std::array<double, 2>, 4> projectedCorners{};
+  for (std::size_t cornerIndex = 0; cornerIndex < 4; ++cornerIndex) {
+    const double u = designCorners[cornerIndex][0] < 1000.0 ? -kTestQuadHalfWidthMeters : kTestQuadHalfWidthMeters;
+    const double v = designCorners[cornerIndex][1] < 1024.0 ? kTestQuadHalfDepthMeters : -kTestQuadHalfDepthMeters;
+    std::array<double, 3> worldPoint{};
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+      worldPoint[axis] = quadCenter[axis] + groundRight[axis] * u + carForward[axis] * v;
+    }
+    const std::array<double, 2> expected = projectWorldPointToDesign(camera, worldPoint);
+    const std::array<double, 2> actual = applyCssMatrixToDesignPoint(*matrix, designCorners[cornerIndex][0], designCorners[cornerIndex][1]);
+    REQUIRE(actual[0] == Catch::Approx(expected[0]).margin(1e-6));
+    REQUIRE(actual[1] == Catch::Approx(expected[1]).margin(1e-6));
+    projectedCorners[cornerIndex] = actual;
+  }
+  // Sem espelhamento: esquerda do design à esquerda na tela, topo do design acima da base.
+  REQUIRE(projectedCorners[0][0] < projectedCorners[1][0]);
+  REQUIRE(projectedCorners[3][0] < projectedCorners[2][0]);
+  REQUIRE(projectedCorners[0][1] < projectedCorners[3][1]);
+  REQUIRE(projectedCorners[1][1] < projectedCorners[2][1]);
+
+  // O quadrilátero gira junto com o carro: mesma geometria relativa em outro rumo/posição.
+  const race::SpeedClusterGroundAnchor turnedCar{12.5, -7.25, 0.4, 0.7};
+  const race::SpeedClusterCameraPose turnedCamera = chaseCameraFor(turnedCar);
+  const auto turnedMatrix = race::speedClusterGroundMatrix3d(turnedCamera, turnedCar, kTestAspect, kTestDensity);
+  REQUIRE(turnedMatrix.has_value());
+  for (std::size_t cornerIndex = 0; cornerIndex < 4; ++cornerIndex) {
+    const std::array<double, 2> actual =
+        applyCssMatrixToDesignPoint(*turnedMatrix, designCorners[cornerIndex][0], designCorners[cornerIndex][1]);
+    REQUIRE(actual[0] == Catch::Approx(projectedCorners[cornerIndex][0]).margin(1e-5));
+    REQUIRE(actual[1] == Catch::Approx(projectedCorners[cornerIndex][1]).margin(1e-5));
+  }
+
+  // Curva: com o carro em rumo diferente do olhar da câmera, o quadrilátero inclina em vez de
+  // ficar alinhado à tela (topo-esquerda e topo-direita deixam de ter o mesmo y).
+  const race::SpeedClusterGroundAnchor curvedCar{0.0, 0.0, 0.0, 0.25};
+  const race::SpeedClusterCameraPose laggingCamera = chaseCameraFor(race::SpeedClusterGroundAnchor{0.0, 0.0, 0.0, 0.0});
+  const auto curvedMatrix = race::speedClusterGroundMatrix3d(laggingCamera, curvedCar, kTestAspect, kTestDensity);
+  REQUIRE(curvedMatrix.has_value());
+  const std::array<double, 2> curvedTopLeft = applyCssMatrixToDesignPoint(*curvedMatrix, kTestDesignLeft, kTestDesignTop);
+  const std::array<double, 2> curvedTopRight = applyCssMatrixToDesignPoint(*curvedMatrix, kTestDesignRight, kTestDesignTop);
+  REQUIRE(std::abs(curvedTopLeft[1] - curvedTopRight[1]) > 1.0);
+}
+
+TEST_CASE("a projeção do bloco inferior recusa câmera degenerada ou atrás do carro", "[race-hud]") {
+  const race::SpeedClusterGroundAnchor car{0.0, 0.0, 0.0, 0.0};
+  const race::SpeedClusterCameraPose chaseCamera = chaseCameraFor(car);
+  REQUIRE(race::speedClusterGroundMatrix3d(chaseCamera, car, kTestAspect, kTestDensity).has_value());
+
+  // Capô: câmera à frente do carro olhando para a frente; o chão atrás do carro fica para trás.
+  race::SpeedClusterCameraPose hoodCamera;
+  hoodCamera.positionMeters = {0.0, 1.02, 1.2};
+  hoodCamera.targetMeters = {0.0, 0.62, 13.2};
+  hoodCamera.fieldOfViewDegrees = 62.0;
+  REQUIRE_FALSE(race::speedClusterGroundMatrix3d(hoodCamera, car, kTestAspect, kTestDensity).has_value());
+
+  race::SpeedClusterCameraPose degenerateCamera = chaseCamera;
+  degenerateCamera.targetMeters = degenerateCamera.positionMeters;
+  REQUIRE_FALSE(race::speedClusterGroundMatrix3d(degenerateCamera, car, kTestAspect, kTestDensity).has_value());
+
+  // Olhando reto para baixo: o produto vetorial com o vetor "cima" do mundo zera.
+  race::SpeedClusterCameraPose topDownCamera;
+  topDownCamera.positionMeters = {0.0, 10.0, 0.0};
+  topDownCamera.targetMeters = {0.0, 0.0, 0.0};
+  REQUIRE_FALSE(race::speedClusterGroundMatrix3d(topDownCamera, car, kTestAspect, kTestDensity).has_value());
+
+  REQUIRE_FALSE(race::speedClusterGroundMatrix3d(chaseCamera, car, 0.0, kTestDensity).has_value());
+  REQUIRE_FALSE(race::speedClusterGroundMatrix3d(chaseCamera, car, kTestAspect, 0.0).has_value());
+  race::SpeedClusterCameraPose nanCamera = chaseCamera;
+  nanCamera.positionMeters[0] = std::nan("");
+  REQUIRE_FALSE(race::speedClusterGroundMatrix3d(nanCamera, car, kTestAspect, kTestDensity).has_value());
+  race::SpeedClusterGroundAnchor nanCar = car;
+  nanCar.headingRadians = std::numeric_limits<double>::infinity();
+  REQUIRE_FALSE(race::speedClusterGroundMatrix3d(chaseCamera, nanCar, kTestAspect, kTestDensity).has_value());
+  race::SpeedClusterGroundAnchor negativeRearCar = car;
+  negativeRearCar.rearExtentMeters = -0.5;
+  REQUIRE_FALSE(race::speedClusterGroundMatrix3d(chaseCamera, negativeRearCar, kTestAspect, kTestDensity).has_value());
 }
 
 TEST_CASE("a formatação do HUD segue os moldes da referência", "[race-hud]") {

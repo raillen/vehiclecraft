@@ -11,6 +11,7 @@ import {
   type OutlinePoint,
   type SurfaceFrame,
 } from '../../../shared/panel';
+import { counterClockwise, requireSolidKernel, solidToFrameMesh, withSolidScope } from '../../../shared/solid';
 import { buildHollowFrameSweep } from './shared';
 import type { FasciaLayout } from './fascia';
 import { isClassicEra } from '../../../../model/families/ground/car/archetypes';
@@ -20,6 +21,67 @@ export interface GrilleMeshes {
   readonly insert: MeshData;
   readonly bar: MeshData | null;
   readonly emblem: MeshData;
+  /** True when the insert has real through-holes (honeycomb): it then needs the dark radiator `backing` behind it. */
+  readonly insertHasHoles: boolean;
+  readonly backing: MeshData | null;
+}
+
+interface HoneycombCell {
+  /** Circumradius of each hexagonal hole. */
+  readonly holeRadius: number;
+  /** Plastic left between two neighbouring holes. */
+  readonly wall: number;
+}
+
+/** ~3 cm holes with 4 mm walls; only LOD 0 cuts them (LOD 1 and 2 keep the textured plate, see ground.car §orçamento). */
+const HONEYCOMB_CELL: HoneycombCell = { holeRadius: 0.0145, wall: 0.004 };
+/** Clipper tolerance: drops the hairline slivers a hexagon leaves when the rim cuts it almost at a corner. */
+const HONEYCOMB_SIMPLIFY_TOLERANCE = 0.0003;
+
+/** Uncut plastic kept around the honeycomb so no hole breaks through the insert's edge. */
+const HONEYCOMB_RIM = 0.006;
+/** How far behind the grille the dark radiator face sits, so the holes show depth instead of the empty engine bay. */
+const RADIATOR_SETBACK = 0.055;
+
+/** Flat-top hexagon contours tiling the outline's bounding box (columns 1.5 R apart, odd columns shifted half a row). */
+function hexagonGrid(outline: readonly OutlinePoint[], cell: HoneycombCell): [number, number][][] {
+  const pitchRadius = cell.holeRadius + cell.wall / Math.sqrt(3);
+  const columnStep = pitchRadius * 1.5;
+  const rowStep = pitchRadius * Math.sqrt(3);
+  const us = outline.map(([u]) => u);
+  const vs = outline.map(([, v]) => v);
+  const [minU, maxU, minV, maxV] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+  const hexagons: [number, number][][] = [];
+  const columns = Math.ceil((maxU - minU) / columnStep) + 2;
+  const rows = Math.ceil((maxV - minV) / rowStep) + 2;
+  for (let column = 0; column < columns; column += 1) {
+    const centerU = minU - pitchRadius + column * columnStep;
+    const shift = column % 2 === 0 ? 0 : rowStep / 2;
+    for (let row = 0; row < rows; row += 1) {
+      const centerV = minV - pitchRadius + shift + row * rowStep;
+      hexagons.push(
+        Array.from({ length: 6 }, (_, corner): [number, number] => {
+          const angle = (Math.PI / 3) * corner;
+          return [centerU + cell.holeRadius * Math.cos(angle), centerV + cell.holeRadius * Math.sin(angle)];
+        }),
+      );
+    }
+  }
+  return hexagons;
+}
+
+/** Honeycomb insert (ADR-35): the plate minus a hexagon grid clipped HONEYCOMB_RIM inside its outline, extruded along the frame normal. */
+function buildHoneycombInsert(outline: readonly OutlinePoint[], frame: SurfaceFrame, depth: number, backOffset: number): MeshData {
+  const kernel = requireSolidKernel();
+  return withSolidScope((own) => {
+    const plate = own(new kernel.CrossSection([counterClockwise(outline)]));
+    const inside = own(plate.offset(-HONEYCOMB_RIM, 'Miter'));
+    const holes = own(new kernel.CrossSection(hexagonGrid(outline, HONEYCOMB_CELL)));
+    const clippedHoles = own(holes.intersect(inside));
+    const section = own(own(plate.subtract(clippedHoles)).simplify(HONEYCOMB_SIMPLIFY_TOLERANCE));
+    const solid = own(own(kernel.Manifold.extrude(section, depth)).translate(0, 0, backOffset));
+    return solidToFrameMesh(solid, frame);
+  });
 }
 
 /** Era-tuned grille silhouette: classic rectangular (80s), rounded oval/trapezoid (90s), hexagonal shield (00s/modern). */
@@ -110,6 +172,7 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
 
   let frameMesh: MeshData;
   let insert: MeshData;
+  let backing: MeshData | null = null;
   const barPieces: MeshData[] = [];
 
   if (style === 'twin-kidney') {
@@ -147,12 +210,18 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
       lod < 2
         ? buildHollowFrameSweep(inner, center, [0, 0, 1], surroundProfile)
         : buildExtrudedOutlineMesh({ outline: grilleOutline(layout, width, height, 0), frame, depth: 0.014 });
-    insert = buildExtrudedOutlineMesh({
-      outline: inner,
-      frame,
-      depth: style === 'closed' ? 0.016 : 0.005,
-      backOffset: style === 'closed' ? 0.004 : 0.002,
-    });
+    insert =
+      style === 'mesh' && lod === 0
+        ? buildHoneycombInsert(inner, frame, 0.01, -0.002)
+        : buildExtrudedOutlineMesh({
+            outline: inner,
+            frame,
+            depth: style === 'closed' ? 0.016 : 0.005,
+            backOffset: style === 'closed' ? 0.004 : 0.002,
+          });
+    if (style === 'mesh' && lod === 0) {
+      backing = buildExtrudedOutlineMesh({ outline: inner, frame, depth: 0.004, backOffset: -RADIATOR_SETBACK });
+    }
   }
 
   // Layered automotive emblem medallion (outer beveled ring + crisp center bar)
@@ -228,5 +297,7 @@ export function buildGrille(layout: CarLayout, fascia: FasciaLayout, style: stri
     insert: sink(insert),
     bar: barPieces.length > 0 ? sink(mergeMeshes(barPieces)) : null,
     emblem: sink(emblem),
+    insertHasHoles: backing !== null,
+    backing: backing === null ? null : sink(backing),
   };
 }

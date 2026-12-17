@@ -54,6 +54,7 @@ makeLitInstance(Engine& /*engine*/, TrackSceneResources& resources, Material& ma
   if (texture != nullptr) {
     TextureSampler sampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR,
                            TextureSampler::WrapMode::REPEAT);
+    sampler.setAnisotropy(resources.textureAnisotropy);
     materialInstance->setParameter("albedoMap", texture, sampler);
   }
   resources.materialInstances.push_back(materialInstance);
@@ -229,9 +230,24 @@ void TrackSceneResources::destroy(Engine& engine) {
   }
 }
 
+void applyTrackTextureAnisotropy(TrackSceneResources& resources, const float anisotropy) {
+  const float clampedAnisotropy = anisotropy > 1.0F ? anisotropy : 1.0F;
+  resources.textureAnisotropy = clampedAnisotropy;
+  if (resources.asphaltTexture == nullptr) {
+    return;
+  }
+  TextureSampler sampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR,
+                         TextureSampler::WrapMode::REPEAT);
+  sampler.setAnisotropy(clampedAnisotropy);
+  for (MaterialInstance* materialInstance : resources.materialInstances) {
+    materialInstance->setParameter("albedoMap", resources.asphaltTexture, sampler);
+  }
+}
+
 TrackSceneResources buildTrackScene(Engine& engine, Scene& scene, const world::CircuitDefinition& circuit,
-                                    const std::filesystem::path& materialsDirectory) {
+                                    const std::filesystem::path& materialsDirectory, const float textureAnisotropy) {
   TrackSceneResources resources;
+  resources.textureAnisotropy = textureAnisotropy > 1.0F ? textureAnisotropy : 1.0F;
   resources.litMaterial = loadLitMaterial(engine, materialsDirectory);
   if (resources.litMaterial == nullptr) {
     return resources;

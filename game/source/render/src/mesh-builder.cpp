@@ -125,7 +125,7 @@ void MeshBuilder::addCylinder(const float centerX, const float baseY, const floa
 void MeshBuilder::addSphere(const float centerX, const float centerY, const float centerZ, const float radiusX, const float radiusY,
                             const float radiusZ, const int longitudeSegments, const int latitudeSegments) {
   const auto spherePoint = [&](const int longitudeIndex, const int latitudeIndex) {
-    const float longitudeRadians = static_cast<float>(longitudeIndex) * 3.141592653589793F / static_cast<float>(longitudeSegments);
+    const float longitudeRadians = static_cast<float>(longitudeIndex) * 2.0F * 3.141592653589793F / static_cast<float>(longitudeSegments);
     const float latitudeRadians =
         -3.141592653589793F / 2.0F + static_cast<float>(latitudeIndex) * 3.141592653589793F / static_cast<float>(latitudeSegments);
     return Vertex{centerX + std::cos(latitudeRadians) * std::cos(longitudeRadians) * radiusX,
@@ -139,8 +139,8 @@ void MeshBuilder::addSphere(const float centerX, const float centerY, const floa
   };
   for (int latitudeIndex = 0; latitudeIndex < latitudeSegments; ++latitudeIndex) {
     for (int longitudeIndex = 0; longitudeIndex < longitudeSegments; ++longitudeIndex) {
-      addQuad(spherePoint(longitudeIndex, latitudeIndex), spherePoint(longitudeIndex + 1, latitudeIndex),
-              spherePoint(longitudeIndex + 1, latitudeIndex + 1), spherePoint(longitudeIndex, latitudeIndex + 1));
+      addQuad(spherePoint(longitudeIndex, latitudeIndex), spherePoint(longitudeIndex, latitudeIndex + 1),
+              spherePoint(longitudeIndex + 1, latitudeIndex + 1), spherePoint(longitudeIndex + 1, latitudeIndex));
     }
   }
 }

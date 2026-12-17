@@ -1,6 +1,6 @@
 # Hardware de 2014 — perfil mínimo do jogo C++ (J01 · §1)
 
-Onda J01 · 16/12/2026 · iteração 4 em 17/12/2026 · Pesquisador. Pesquisa sem código. Regra: toda afirmação tem fonte; número sem fonte está marcado **hipótese**.
+Onda J01 · 16/12/2026 · iterações 4 e 5 em 17/12/2026 · Pesquisador. A iteração 5 acrescentou a **fonte secundária de H2** (CPU de 2012, §3 e lacunas) e a conferência do R7 265 com a página 1 do Tom's Hardware (§1). Pesquisa sem código. Regra: toda afirmação tem fonte; número sem fonte está marcado **hipótese**.
 
 ## Resposta curta
 
@@ -12,6 +12,8 @@ Onda J01 · 16/12/2026 · iteração 4 em 17/12/2026 · Pesquisador. Pesquisa se
 ## 1. Especificações
 
 Fonte das especificações: Wikipedia, listas de GPUs, consultadas em 16/12/2026. O TechPowerUp respondeu 403 e não foi usado.
+
+**Conferência cruzada do R7 265 e da HD 7850 (iteração 5).** A página 1 do review do R7 265 no Tom's Hardware (<https://www.tomshardware.com/reviews/radeon-r7-265-review,3748.html>, lida em 17/12/2026) traz a tabela de especificação das duas placas: R7 265 com 1 024 shaders, 64 TMUs, 32 ROPs, "up to 925 MHz" (base de 900 MHz), GDDR5 a 1 400 MHz, 256 bits, **179,2 GB/s**; HD 7850 com 860 MHz, GDDR5 a 1 200 MHz, **153,6 GB/s**. Confere com as duas linhas da tabela abaixo (shaders:TMU:ROP, banda e clocks). O texto diz que o R7 265 "sports the Radeon HD 7850's same configuration" e chama o chip de "Curaçao/Pitcairn" (mesmo silício; `referencias-visuais.md` §1.4). O rótulo "Pitcairn Pro" é do dossiê (Wikipedia) e **não aparece no Tom's**.
 
 - NVIDIA: <https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units>, <https://en.wikipedia.org/wiki/GeForce_600_series> e <https://en.wikipedia.org/wiki/GeForce_30_series>.
 - AMD: <https://en.wikipedia.org/wiki/List_of_AMD_graphics_processing_units>.
@@ -99,7 +101,7 @@ A única GPU da máquina é a RTX 3060 (`lspci`: GA106). Todo número do perfil 
 - **Escolha de projeto (hipótese):** o limite é decidido pelo **pior caso do próprio dossiê, 9,2× (750 Ti, FP32)**, com 6,6×–7,3× como cenário de Time Spy e 2,3× só como teto de "inconclusivo". As contas de `ORCAMENTO.md` §3.2 mostram os três.
 - Time Spy é sintético (DirectX 12); o FP32 ignora banda, que na 750 Ti é 0,24× da 3060. Nenhum dos dois é a medida de **este jogo**: continua hipótese até haver placa real.
 
-- Esse fator **não vale para a CPU**. O CPU do perfil mínimo (4 núcleos de 2012) não foi pesquisado. A máquina de dev tem 12 threads e 4,47 GHz máx. (`lscpu`). O fator de CPU é a **hipótese H2** em `ORCAMENTO.md`.
+- Esse fator **não vale para a CPU**. O fator de CPU é a **hipótese H2** em `ORCAMENTO.md`, que desde a **iteração 5** tem **fonte secundária**: nota de uma thread do PassMark (PerformanceTest, resultados enviados por usuários), com o dev (Ryzen 5 5600G, 3178 pontos) contra três CPUs de 4 núcleos de 2012: i5-3570K (2044) = **1,55×**, i5-3330 (1715) = **1,85×**, FX-4300 (1479) = **2,15×**. O valor adotado, **2×**, fica dentro dessa faixa; as quatro páginas, a aritmética e o pior caso estão em `ORCAMENTO.md` §3.3. É métrica sintética de uma thread, **não foi medida no nosso jogo** e **o chip real do mínimo não é conhecido**. A máquina de dev tem 12 threads e 4,47 GHz máx. (`lscpu`).
 - Para a HD 4600 o fator é 1/45 no Time Spy (**hipótese**; ela é meta de 720p30 e só OpenGL).
 - Ele não é prova. Quando houver placa real, substituir.
 
@@ -112,6 +114,6 @@ A única GPU da máquina é a RTX 3060 (`lspci`: GA106). Todo número do perfil 
 | Versão exata do driver Intel da HD 4600 | ramo 15.40 sustentado; versão exata divergente entre duas fontes (**hipótese**) |
 | Resolução e fps de jogos de corrida nas placas do perfil | **respondida em parte, com dado medido nas três placas** (iteração 4): GRID 2 no Tom's Hardware a 1080p Ultra 8×MSAA com GTX 660 52,6/42,0 fps, R7 265 50,1/41,0 e HD 7850 47,7/36,0 (média/mínimo, lidos de gráfico em imagem, **não** pior 1 %; `referencias-visuais.md` §1.4). Também: GRID 2, GRID Autosport e F1 2013 na 750 Ti e na HD 4600 (§1.1); HD 7850 no GRID Autosport (§1.2); GTX 660 no Dirt: Showdown (§1.1, Legit Reviews; o Tom's só tem texto). A R7 265 só aparece no GRID 2. **Continua não encontrado:** fps a 720p nessas placas e pior 1 % |
 | Versão Vulkan exigida pelo Filament | não pesquisada |
-| CPU de 2012 (IPC, fator contra o CPU de dev) | não pesquisado |
+| CPU de 2012 (IPC, fator contra o CPU de dev) | **pesquisado em parte (iteração 5):** nota de uma thread do PassMark, faixa 1,55× a 2,15× (`ORCAMENTO.md` §3.3). **Continua sem resposta:** IPC medido no nosso jogo, número de núcleos que o jogo usa de fato e o chip real do perfil mínimo; Cinebench R23 apareceu só em resumo de busca e **não foi aberto nem citado** |
 | Valores de Steam | vindos de extração automática; reconferir |
 | Clocks da GTX 660 | não usados (sem fonte) |

@@ -33,6 +33,9 @@ public:
   void setScissorOriginAtTop(const bool originAtTop) {
     isScissorOriginAtTop_ = originAtTop;
   }
+  void setTextureAnisotropy(const float anisotropy) {
+    textureAnisotropy_ = anisotropy > 1.0F ? anisotropy : 1.0F;
+  }
 
   // Uploads every geometry recorded since the last flush and draws them in the UI scene.
   // Call after RmlUi renders its documents, before the UI view is rendered.
@@ -80,6 +83,7 @@ private:
   filament::Engine& engine_;
   filament::Scene& uiScene_;
   filament::Material& uiMaterial_;
+  filament::Texture* fallbackWhiteTexture_ = nullptr;
 
   std::unordered_map<Rml::CompiledGeometryHandle, std::shared_ptr<const CompiledGeometry>> geometriesByHandle_;
   Rml::CompiledGeometryHandle nextGeometryHandle_ = 1;
@@ -102,6 +106,7 @@ private:
   int viewportWidthPixels_ = 1;
   int viewportHeightPixels_ = 1;
   bool isScissorOriginAtTop_ = true;
+  float textureAnisotropy_ = 1.0F;
 };
 
 } // namespace vehiclecraft::render

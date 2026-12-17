@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <optional>
 #include <string>
 
 namespace vehiclecraft::race {
@@ -28,8 +30,27 @@ std::string formatSlipPercent(double slipFraction);
 // Marcha exibida: número positivo é a marcha, 0 é ponto morto ("N") e negativo é ré ("R").
 std::string formatGearDisplay(int displayedGear);
 
-// Rotação em graus (convenção CSS: positivo horário) do bloco inferior do HUD para ele parecer
-// um holograma preso ao carro, acompanhando o yaw do carro em relação ao olhar da câmera.
-double speedClusterRotationDegrees(double carHeadingRadians, double cameraViewYawRadians);
+// Câmera real da cena (mesma posição/alvo/FOV vertical que chegam ao RenderEngine).
+struct SpeedClusterCameraPose {
+  std::array<double, 3> positionMeters{0.0, 0.0, 0.0};
+  std::array<double, 3> targetMeters{0.0, 0.0, 0.0};
+  double fieldOfViewDegrees = 60.0;
+};
+
+// Carro no chão: centro da projeção, rumo e alcance traseiro para orientar o holograma atrás dele.
+struct SpeedClusterGroundAnchor {
+  double xMeters = 0.0;
+  double zMeters = 0.0;
+  double groundHeightMeters = 0.0;
+  double headingRadians = 0.0;
+  double rearExtentMeters = 2.35;
+};
+
+// Matriz CSS (`transform: matrix3d(...)`, 16 valores em ordem coluna-maior) que leva os cantos do
+// bloco inferior do HUD, em dp de design, ao retângulo no chão atrás do carro, como se o bloco
+// estivesse deitado no asfalto. `aspectRatio` é largura/altura em pixels e `densityRatio` é a
+// razão dp→px do RmlUi. Retorna nullopt quando a câmera degenera ou algum canto fica atrás dela.
+std::optional<std::array<double, 16>> speedClusterGroundMatrix3d(const SpeedClusterCameraPose& camera, const SpeedClusterGroundAnchor& car,
+                                                                 double aspectRatio, double densityRatio);
 
 } // namespace vehiclecraft::race

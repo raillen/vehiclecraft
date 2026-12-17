@@ -1,4 +1,4 @@
-// Geometry of capability module `wheel-set` v7 (docs/vehicles/modules/wheel-set.md).
+// Geometry of capability module `wheel-set` v8 (docs/vehicles/modules/wheel-set.md).
 // Each wheel = tire + rim + ventilated brake disc + caliper, with node origin at the hub center (= spin/steer pivot).
 import { mergeMeshes, mirrorMeshX } from '../../core/geometry/mesh-math';
 import type { MeshData, NamedPivot, VectorTuple } from '../../model/assets/contract';
@@ -22,6 +22,7 @@ import {
 } from '../shared/build-context';
 import { buildLatheMesh, type LatheProfilePoint } from '../shared/lathe';
 import { buildExtrudedOutlineMesh, createSurfaceFrame, ellipseOutline, type OutlinePoint } from '../shared/panel';
+import { counterClockwise, requireSolidKernel, solidToFrameMesh, withSolidScope } from '../shared/solid';
 
 /** Half the distance between the rim flanges' inner faces, as a share of the tire half-width (175 mm tire on a 5J rim ≈ 0.73). */
 const BEAD_X_RATIO = 0.72;
@@ -122,27 +123,12 @@ function buildTireMesh(dims: WheelDimensions, segments: number, lod: number, tre
 const BARREL_RATIO = 0.94;
 const SPOKE_END_RATIO = 0.96;
 
-/** `flare` > 1 widens the outer foot (last 16 % of the blade, LOD0 only) so the blade grows into the rim instead of butting against it. */
-function spokeOutline(innerRadius: number, outerRadius: number, innerWidth: number, outerWidth: number, skew: number, flare: number): OutlinePoint[] {
-  if (flare <= 1) {
-    return [
-      [-innerWidth / 2, innerRadius],
-      [innerWidth / 2, innerRadius],
-      [outerWidth / 2 + skew, outerRadius],
-      [-outerWidth / 2 + skew, outerRadius],
-    ];
-  }
-  const t = 0.84;
-  const width = innerWidth + (outerWidth - innerWidth) * t;
-  const radial = innerRadius + (outerRadius - innerRadius) * t;
-  const lateral = skew * t;
+function spokeOutline(innerRadius: number, outerRadius: number, innerWidth: number, outerWidth: number, skew: number): OutlinePoint[] {
   return [
     [-innerWidth / 2, innerRadius],
     [innerWidth / 2, innerRadius],
-    [width / 2 + lateral, radial],
-    [(outerWidth / 2) * flare + skew, outerRadius],
-    [-(outerWidth / 2) * flare + skew, outerRadius],
-    [-width / 2 + lateral, radial],
+    [outerWidth / 2 + skew, outerRadius],
+    [-outerWidth / 2 + skew, outerRadius],
   ];
 }
 
@@ -157,7 +143,6 @@ function buildSpokes(
   skew: number,
   depth: number,
   angleOffset = 0,
-  flare = 1,
 ): MeshData[] {
   const meshes: MeshData[] = [];
   for (let k = 0; k < count; k += 1) {
@@ -165,13 +150,71 @@ function buildSpokes(
     const frame = createSurfaceFrame([faceX - depth, 0, 0], [1, 0, 0], [0, Math.cos(angle), Math.sin(angle)]);
     meshes.push(
       buildExtrudedOutlineMesh({
-        outline: spokeOutline(dims.rimRadius * innerRadiusRatio, dims.rimRadius * outerRadiusRatio, innerWidth, outerWidth, skew, flare),
+        outline: spokeOutline(dims.rimRadius * innerRadiusRatio, dims.rimRadius * outerRadiusRatio, innerWidth, outerWidth, skew),
         frame,
         depth,
       }),
     );
   }
   return meshes;
+}
+
+/** One ring of identical spokes on the rim face (the arguments of `buildSpokes`, without the face plane). */
+interface SpokeRing {
+  readonly count: number;
+  readonly innerRadiusRatio: number;
+  readonly outerRadiusRatio: number;
+  readonly innerWidth: number;
+  readonly outerWidth: number;
+  readonly skew: number;
+  readonly angleOffset: number;
+}
+
+/** Cast face (LOD0): hub disc and outer ring the spokes grow from, as shares of the rim radius. */
+const CAST_HUB_RATIO = 0.3;
+const CAST_RING_WIDTH_RATIO = 0.06;
+/** Fillet in the corners of the spoke windows, as a share of the rim radius (~11 mm on a 17" rim): a cast wheel has no sharp inner corner. */
+const CAST_FILLET_RATIO = 0.05;
+const CAST_ROUND_SEGMENTS = 32;
+/** Drops near-collinear points the fillets leave, which would extrude into zero-area slivers. */
+const CAST_SIMPLIFY_TOLERANCE = 0.0002;
+
+/** Spoke outline turned to its angle on the face plane (u, v of the frame `castFaceFrame`); same shape as one `buildSpokes` blade. */
+function spokeOnFace(dims: WheelDimensions, ring: SpokeRing, index: number): OutlinePoint[] {
+  const angle = ring.angleOffset + (index / ring.count) * Math.PI * 2;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const outline = spokeOutline(
+    dims.rimRadius * ring.innerRadiusRatio,
+    dims.rimRadius * ring.outerRadiusRatio,
+    ring.innerWidth,
+    ring.outerWidth,
+    ring.skew,
+  );
+  return outline.map(([u, v]): OutlinePoint => [u * cos - v * sin, u * sin + v * cos]);
+}
+
+/**
+ * One-piece cast face: every spoke united with the hub disc and an outer ring, with filleted window corners (closing = offset out, then back in).
+ * Spans x from `faceX - depth` to `faceX`, as the separate blades of `buildSpokes` did.
+ */
+function buildCastFace(faceX: number, dims: WheelDimensions, rings: readonly SpokeRing[], depth: number): MeshData {
+  const kernel = requireSolidKernel();
+  const r = dims.rimRadius;
+  const outerRadius = r * Math.max(...rings.map((ring) => ring.outerRadiusRatio));
+  const fillet = r * CAST_FILLET_RATIO;
+  const blades = rings.flatMap((ring) => Array.from({ length: ring.count }, (_, index) => counterClockwise(spokeOnFace(dims, ring, index))));
+  // Frame of `buildSpokes` at angle 0, so a blade's (u, v) lands where its separate prism used to be.
+  const frame = createSurfaceFrame([faceX - depth, 0, 0], [1, 0, 0], [0, 1, 0]);
+  return withSolidScope((own) => {
+    const circle = (radius: number) => own(kernel.CrossSection.circle(radius, CAST_ROUND_SEGMENTS * 2));
+    const ring = own(circle(outerRadius).subtract(circle(outerRadius - r * CAST_RING_WIDTH_RATIO)));
+    const star = own(own(new kernel.CrossSection(blades)).add(circle(r * CAST_HUB_RATIO)));
+    const united = own(star.add(ring));
+    const closed = own(own(united.offset(fillet, 'Round', 2, CAST_ROUND_SEGMENTS)).offset(-fillet, 'Round', 2, CAST_ROUND_SEGMENTS));
+    const section = own(closed.simplify(CAST_SIMPLIFY_TOLERANCE));
+    return solidToFrameMesh(own(kernel.Manifold.extrude(section, depth)), frame);
+  });
 }
 
 /** Lug nuts on a bolt circle of 0.18 r around the hub axis; `baseX` is the x of their base, sunk slightly into the surface they sit on. */
@@ -242,7 +285,6 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
   const faceX = lipX - readNumber(context.parameters, 'wheels.rimDepth') * 0.048;
   const barrelR = r * BARREL_RATIO;
   const inboardX = -lipX - FLANGE_THICKNESS;
-  const flare = context.lod === 0 ? 1.35 : 1;
   const pieces: MeshData[] = [];
 
   // Thin machined outer lip stepping down into the barrel. The profile must keep walking inboard (x never turns back):
@@ -289,6 +331,13 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
     });
 
   const spokeDepth = 0.026;
+  // Windowed alloys: one cast face with filleted windows in LOD0 (ADR-35); separate blades in LOD1/2, for the budget.
+  const spokes = (x: number, rings: readonly SpokeRing[]): MeshData[] =>
+    context.lod === 0
+      ? [buildCastFace(x, dims, rings, spokeDepth)]
+      : rings.flatMap((ring) =>
+          buildSpokes(x, dims, ring.count, ring.innerRadiusRatio, ring.outerRadiusRatio, ring.innerWidth, ring.outerWidth, ring.skew, spokeDepth, ring.angleOffset),
+        );
   // Hub reference plane: the deep-dish star sits 24 mm deeper than the others.
   const hubX = style === 'deep-dish' ? faceX - 0.024 : faceX;
   switch (style) {
@@ -324,13 +373,17 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
     }
     case 'five-spoke':
       // Sculpted sport 5-spoke alloy: beveled primary blades + subtle raised center spine
-      pieces.push(...buildSpokes(faceX, dims, 5, 0.27, SPOKE_END_RATIO, r * 0.22, r * 0.32, 0, spokeDepth, 0, flare));
+      pieces.push(...spokes(faceX, [{ count: 5, innerRadiusRatio: 0.27, outerRadiusRatio: SPOKE_END_RATIO, innerWidth: r * 0.22, outerWidth: r * 0.32, skew: 0, angleOffset: 0 }]));
       pieces.push(...buildSpokes(faceX + 0.005, dims, 5, 0.28, 0.89, r * 0.1, r * 0.14, 0, 0.012));
       break;
     case 'split-spoke':
       // Twin-blade 5x2 split-spoke performance wheel
-      pieces.push(...buildSpokes(faceX, dims, 5, 0.27, SPOKE_END_RATIO, r * 0.085, r * 0.11, r * 0.12, spokeDepth, -0.09));
-      pieces.push(...buildSpokes(faceX, dims, 5, 0.27, SPOKE_END_RATIO, r * 0.085, r * 0.11, -r * 0.12, spokeDepth, 0.09));
+      pieces.push(
+        ...spokes(faceX, [
+          { count: 5, innerRadiusRatio: 0.27, outerRadiusRatio: SPOKE_END_RATIO, innerWidth: r * 0.085, outerWidth: r * 0.11, skew: r * 0.12, angleOffset: -0.09 },
+          { count: 5, innerRadiusRatio: 0.27, outerRadiusRatio: SPOKE_END_RATIO, innerWidth: r * 0.085, outerWidth: r * 0.11, skew: -r * 0.12, angleOffset: 0.09 },
+        ]),
+      );
       break;
     case 'deep-dish': {
       // Deep stepped tuner barrel lip + recessed 6-spoke JDM star face (NFS / Juiced style)
@@ -345,17 +398,17 @@ function buildRimMesh(context: BuildContext, dims: WheelDimensions, segments: nu
           segments,
         }),
       );
-      pieces.push(...buildSpokes(recessedX, dims, 6, 0.27, 0.86, r * 0.18, r * 0.24, 0, spokeDepth, 0, flare));
+      pieces.push(...spokes(recessedX, [{ count: 6, innerRadiusRatio: 0.27, outerRadiusRatio: 0.86, innerWidth: r * 0.18, outerWidth: r * 0.24, skew: 0, angleOffset: 0 }]));
       break;
     }
     case 'eight-spoke':
       // Minilite-style: eight broad spokes widening toward the rim, windows about as wide as the spokes.
-      pieces.push(...buildSpokes(faceX, dims, 8, 0.3, SPOKE_END_RATIO, r * 0.2, r * 0.36, 0, spokeDepth, 0, flare));
+      pieces.push(...spokes(faceX, [{ count: 8, innerRadiusRatio: 0.3, outerRadiusRatio: SPOKE_END_RATIO, innerWidth: r * 0.2, outerWidth: r * 0.36, skew: 0, angleOffset: 0 }]));
       break;
     case 'multi-spoke': {
       const count = readNumber(context.parameters, 'wheels.spokeCount');
       // Sleek tapered turbine/multi-spoke alloy blades
-      pieces.push(...buildSpokes(faceX, dims, count, 0.27, SPOKE_END_RATIO, r * 0.1, r * 0.13, r * 0.06, spokeDepth, 0, flare));
+      pieces.push(...spokes(faceX, [{ count, innerRadiusRatio: 0.27, outerRadiusRatio: SPOKE_END_RATIO, innerWidth: r * 0.1, outerWidth: r * 0.13, skew: r * 0.06, angleOffset: 0 }]));
       break;
     }
     case 'mesh': {

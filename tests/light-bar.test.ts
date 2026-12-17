@@ -432,6 +432,7 @@ describe('light bar — every body, LOD, lamp shape and width', () => {
         worst = Math.min(worst, asset.metadata.triangleBudget - triangles(asset));
       }
     }
-    assert.ok(worst >= 0 && worst < 1000, `tightest preset margin ${worst}`);
+    // Guards that some preset sits near its budget; the cast wheel faces (wheel-set v8) freed a few hundred triangles.
+    assert.ok(worst >= 0 && worst < 1500, `tightest preset margin ${worst}`);
   });
 });
