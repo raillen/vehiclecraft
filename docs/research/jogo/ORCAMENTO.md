@@ -358,6 +358,7 @@ Em uma frase por linha: **`ui` estoura nas 4 de 4 cenas** (uma delas, `opala`, s
 ## Lacunas
 
 - **Medições:** só existe a J00.1 (3060, cena de pista + 1 carro, **julgada com 6,6**: contadores reproduzíveis, tempos **não reproduzíveis**, §15). Nenhuma medição em GPU de 2014. O texto "nenhum número foi medido" da versão anterior deixou de valer; o que continua verdade é "nenhum limite foi **confirmado**".
+- **Regressão pós-`3d661ec` no `main` (B-03):** a §15 inteira descreve apenas a base `a0cd1b4f0bf9` da J00.1. Depois do commit `3d661ec`, `RenderEngine::create` (`game/source/render/src/render-engine.cpp:472`) passou a aplicar `defaultVisualSettings()` no preset `Qualidade` por padrão, e o `main` (`d021dbb`, sem julgamento) mediu `gpu_ms` p99 = `2,386 ms` (pior `2,468 ms` em 5 repetições) no perfil mínimo emulado — acima do limite de `1,5 ms` e do teto de `2,12 ms`. Ver `docs/gauntlet/jogo/BLOQUEIOS.md` (B-03) e a seção `"Divergência atual do main"` em `docs/gauntlet/jogo/ESTADO.md`.
 - **H2** (CPU de dev = 2× o de 2012) tem **fonte secundária** (PassMark, nota por thread, faixa 1,55× a 2,15×, §3.3), mas é métrica sintética e **não foi medida no jogo**; o valor 2× adotado continua escolha de projeto dentro da faixa. Nenhum CPU de 2012 foi medido com o nosso `render_submissao`.
 - O texel das sombras e o custo do ubershader seguem como hipótese. A VRAM da 750 Ti foi respondida (1, 2 ou 4 GB); qual variante o usuário tem, não.
 - O orçamento do perfil integrado (HD 4600) não foi calculado.
