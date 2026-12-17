@@ -44,3 +44,7 @@ O que funcionou, o que falhou e por quê. Uma entrada por lição, com data e on
 ## 17/12/2026 — J01.8 (veredito 9,0)
 
 - **Relatórios curtos também precisam de todas as seções do `FORMATOS.md` e `CHANGELOG.md` em dia (`VEREDITO-8` L2/L3).** Compactar seções 4–7 num bloco único quebrou o contrato de `FORMATOS.md` (faltaram "medido × hipótese" e "não verificado"), e entradas iniciais do `CHANGELOG.md` ficam defasadas se não forem atualizadas ao lado do `ESTADO.md` e `ROADMAP.md`. Lição: manter sempre os 8 itens do `FORMATOS.md` e sincronizar `CHANGELOG.md` em toda iteração julgada.
+
+## 17/12/2026 — J01.9 (veredito 9,3 — critério 12 = 10, J01 estacionada)
+
+- **Parser HTML corrige células faltantes/extras por construção (`VEREDITO-9` observação).** Testar apenas `html_mismatches=0` no HTML gerado por `markdown_it` ou `marked` não detecta célula partida no Markdown bruto porque a especificação GFM normaliza cada `<tr>`. Lição: juntar sempre (1) contagem de pipes não escapados no Markdown bruto e (2) execução direta dos comandos extraídos do HTML renderizado.

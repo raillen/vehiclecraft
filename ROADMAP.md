@@ -109,7 +109,7 @@ Ordem aprovada pelo mantenedor em 15/12/2026 (a carroceria e o interior vêm ant
 Processo e estado em [docs/gauntlet/jogo/ESTADO.md](docs/gauntlet/jogo/ESTADO.md); cada onda fecha só com 10 de juiz independente confirmado.
 
 - [ ] **J00 — Infraestrutura de medição:** iteração 1 com nota 6,6 (auditoria de linha de base 3,0); iteração 2 parada no worktree por limite de cota do implementador (B-06).
-- [ ] **J01 — Pesquisa e orçamento por preset:** iteração 8 com nota 9,0 (0 médios, 3 leves `L1–L3`); iteração 9 fecha as 8 seções do `FORMATOS.md` e o `CHANGELOG.md` para estacionar no teto estrutural 9,3 até a J00 medir a cena completa. O critério 2 só chega a 10 com os limites medidos.
+- [ ] **J01 — Pesquisa e orçamento por preset:** **estacionada em 9,3** (iteração 9: critério 2 = 9, critério 12 = 10, **0 defeitos próprios**); aguarda a J00 medir a cena completa, controlar carga/descartes e medir pós-B-03/H4, mais validação humana em hardware de 2014 para o critério 2 chegar a 10.
 - [ ] **J02–J10:** decomposição do app, OpenGL em janela, orçamento do carro, escalabilidade, gráfico do mundo e do carro, física e sensação ([BACKLOG](docs/gauntlet/jogo/BACKLOG.md)).
 
 ## Proposta — Catálogo de peças, carrocerias e interiores
