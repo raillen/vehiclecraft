@@ -1,13 +1,14 @@
 # Orçamento final por preset (J01 · §5)
 
-Onda J01 · 16/12/2026 · Pesquisador. Cada linha traz **valor**, **origem** (dossiê, header ou "hipótese") e o **campo da J00** que mede. Número sem fonte é **hipótese**. Regra GPL (ADR-36): nenhuma constante, identificador ou valor de projeto GPL entrou aqui; relato de projeto GPL aparece só descrito em palavras, com a licença registrada (`referencias-visuais.md` §5). Iteração 2 (16/12/2026): §3.2 recalculada com o pior caso do dossiê (D1/D3). Iteração 3 (16/12/2026): faixas da §3.2 separadas por placa (N2), 1 GB de VRAM sem estouro afirmado (N5), §15 confronta o preset baixo com a J00.1 (item 12).
+Onda J01 · 16/12/2026 · Pesquisador. Cada linha traz **valor**, **origem** (dossiê, header ou "hipótese") e o **campo da J00** que mede. Número sem fonte é **hipótese**. Regra GPL (ADR-36): nenhuma constante, identificador ou valor de projeto GPL entrou aqui; relato de projeto GPL aparece só descrito em palavras, com a licença registrada (`referencias-visuais.md` §5). Iteração 2 (16/12/2026): §3.2 recalculada com o pior caso do dossiê (D1/D3). Iteração 3 (16/12/2026): faixas da §3.2 separadas por placa (N2), 1 GB de VRAM sem estouro afirmado (N5), §15 confronta o preset baixo com a J00.1 (item 12). Iteração 4 (17/12/2026): percentil e agregação das repetições declarados (§3.0); limite de GPU fixado em 1,5 ms com a faixa 1,5 a 1,52 separada (§3.2); a §15 passa a listar os estouros reais da J00.1, e a J00.1 está **julgada (6,6)** com tempos **não reproduzíveis**.
 
 ## Resposta curta
 
 - **Preset baixo** (GTX 750 Ti / HD 7850 a 1280×720, 60 fps): GPU ≤ **14,0 ms no alvo**, CPU ≤ **8,5 ms** (sim 3,0 + sessão 1,0 + render 3,5 + UI 1,0), ≤ **600 draw calls** (595 calculados, arredondados; §4), ≤ **324 mil triângulos** na passada de cor, ≤ **512 MB** de textura e buffers, **1 cascata de sombra a 1024**, **FXAA**, ≤ **8 `Material`** únicos.
-- **Limite de GPU na RTX 3060 para o baixo: ≤ 1,5 ms** (14,0 ÷ 9,2 = 1,52; pior caso FP32 da 750 Ti). Passa em todo cenário do dossiê. Entre 1,5 e 1,9 ms (14,0 ÷ 7,3 = 1,92) só passa se valer o Time Spy. De 1,9 a 2,12 ms reprova na GTX 660 (7,3×), mas passa na 750 Ti até 2,03 ms (6,9×) e na HD 7850 até 2,12 ms (6,6×), sempre pelo Time Spy. Acima de 2,12 ms reprova em todo cenário Time Spy e FP32 do dossiê. Acima de 6,1 ms (14,0 ÷ 2,3) reprova até no cenário mais indulgente. O **2,3 ms da versão anterior estava errado**: 2,3 × 7,3 = 16,8 ms e 2,3 × 9,2 = 21,2 ms no alvo, ambos acima de 14,0 (§3.2).
+- **Regra de leitura (hipótese de projeto, §3.0):** todo limite de tempo é de **p99** (pior 1 %), e vale **por repetição e por cena**: passa só se **as 5 repetições** ficarem dentro. A mediana e o pior valor das 5 são reportados ao lado.
+- **Limite de GPU na RTX 3060 para o baixo: ≤ 1,5 ms de `gpu_ms` p99** (14,0 ÷ 9,2 = 1,5217, arredondado para baixo; pior caso FP32 da 750 Ti). Passa em todo cenário do dossiê. Entre 1,5 e 1,52 ms estoura o limite adotado, mas ainda cabe nos 14,0 ms do alvo no FP32 (1,52 × 9,2 = 13,98). De 1,52 a 1,9 ms (14,0 ÷ 7,3 = 1,92) só passa se valer o Time Spy. De 1,9 a 2,12 ms reprova na GTX 660 (7,3×), mas passa na 750 Ti até 2,03 ms (6,9×) e na HD 7850 até 2,12 ms (6,6×), sempre pelo Time Spy. Acima de 2,12 ms reprova em todo cenário Time Spy e FP32 do dossiê. Acima de 6,1 ms (14,0 ÷ 2,3) reprova até no cenário mais indulgente. O **2,3 ms da versão anterior estava errado**: 2,3 × 7,3 = 16,8 ms e 2,3 × 9,2 = 21,2 ms no alvo, ambos acima de 14,0 (§3.2).
 - Os carros atuais **não cabem** no baixo: 47 a 64 mil triângulos contra 40 mil para o carro do jogador; 115 a 156 draws por passada contra 20; 53 a 59 materiais por carro contra 48 no total.
-- **Nenhum limite aqui está confirmado pelo jogo.** Todo número de CPU e GPU deriva de quatro hipóteses (H1 a H4, seção 2). Existe uma primeira medição, a J00.1 (RTX 3060 emulando o mínimo, pista + 1 carro, **não julgada**), confrontada limite a limite na §15: ela mostra **materiais (54 a 60) e instâncias (134 a 175) acima dos limites do baixo**, GPU p99 típico de 0,92 a 0,99 ms contra o limite de 1,5, e **não decide H4**. Não há medição em GPU de 2014.
+- **Nenhum limite aqui está confirmado pelo jogo.** Todo número de CPU e GPU deriva de quatro hipóteses (H1 a H4, seção 2). Existe uma primeira medição, a J00.1 (RTX 3060 emulando o mínimo, pista + 1 carro), **julgada com nota 6,6** (`ondas/J00-infraestrutura/VEREDITO-1.md`). O juiz considerou os **contadores** (draws, triângulos, materiais, MB) determinísticos e reproduzíveis, e os **tempos não reproduzíveis** nesta máquina (load 5,7 a 8,2 na base; p99 do juiz de +137 % a +609 % com load 9 a 22). Confronto limite a limite na §15. Pelos contadores (**medidos**), **materiais (54 a 60 contra 8) e instâncias (134 a 175 contra 48) estão acima do baixo**. Pelos tempos, na regra da §3.0 e **sujeitos à ressalva de carga**: o p99 de `render_submissao` de `evo-sedan` passa do equivalente de dev (1,75 ms) nas **10 de 10** repetições; o p99 de `ui` passa de 0,5 ms em **13 de 20**; o p99 de GPU da `opala` passa de 1,5 ms em **1 de 20** (1,518). A medição **não decide H4**. Não há medição em GPU de 2014.
 - O que **tem fonte**: especificações das GPUs, razões de desempenho, limites do GL 4.1, padrões do Filament, 18 variantes GLSL do `lit-textured` e as contagens de ativos dos carros. Tudo isso está nos quatro dossiês irmãos.
 
 ## 1. Definição dos presets
@@ -49,6 +50,19 @@ Se H4 falhar, o baixo precisa de CPU + GPU ≤ 16,7 ms. O orçamento atual (8,5 
 
 ## 3. Tempo
 
+### 3.0 Regra de leitura: percentil e agregação das repetições
+
+**Hipótese de projeto, sem fonte externa** (proposta do `VEREDITO-3.md` da J01, item M1; casa com o critério "pior 1 % ≤ 16,7 ms" do README do trilho). Vale para toda linha das §3.1 a §3.3 e para a §15.
+
+| Decisão | Regra adotada | Por quê |
+|---|---|---|
+| **Percentil** de cada limite de tempo (GPU e as quatro fases de CPU) | **p99** (pior 1 % dos quadros): `gpu_ms.p99`, `cpu_ms.<fase>.p99`. O p50 é **informativo**, não é limite | O critério do jogo é o pior 1 %; um limite de p50 deixaria passar quadros longos. Os limites de §3.1 já trazem p99, p95 e p50 próprios |
+| **Agregação das 5 repetições** | O limite vale **por repetição e por cena**: a cena **passa** só se **as 5 repetições** (p99 de cada uma) ficarem ≤ limite; **estoura** se qualquer uma exceder. Reportar sempre, ao lado, a **mediana** e o **pior valor** das 5 | A mediana esconde a repetição ruim, e é justamente o quadro ruim que o p99 quer pegar. Só `quadro_ms` tem o campo `agregado` no JSON (`quadro_ms_p99_mediana_das_repeticoes`); as demais medianas são **calculadas** das repetições com `python3 -I` |
+| **Limite de GPU: 1,5 ou 1,52 ms** | **1,5 ms**. O valor exato é 14,0 ÷ 9,2 = 1,5217; arredonda-se **para baixo**, para a folga ficar do lado seguro. **Estoura** se `gpu_ms.p99` > 1,5 | Uma repetição entre 1,5 e 1,52 **estoura o limite adotado**, mas, convertida (× 9,2), ainda dá ≤ 14,0 ms no alvo: a leitura dessa faixa está na tabela da §3.2 |
+| **Carga da máquina** | **Não há limite numérico de `load_average` adotado.** A J00 só tem o `load_average` gravado; o `VEREDITO-1.md` da J00 sugere recusar repetições acima de um limite, que ainda **não existe** | Inventar um número aqui seria hipótese sem base. Os estouros de tempo da §15 trazem a ressalva de que **os tempos não são reproduzíveis** nesta máquina |
+
+Os limites de **draws, triângulos, textura e buffers, materiais e instâncias** são **contadores determinísticos**: não têm percentil nem repetições a agregar (o valor é o mesmo nas 5).
+
 ### 3.1 Quadro
 
 | Linha | Baixo | Médio | Alto | Origem | Campo da J00 |
@@ -64,7 +78,7 @@ Se H4 falhar, o baixo precisa de CPU + GPU ≤ 16,7 ms. O orçamento atual (8,5 
 | `gpu_ms` p99 no hardware-alvo | ≤ 14,0 | ≤ 14,0 | ≤ 10,0 | 16,7 − ~2,7 de folga = hipótese; alto: alocação de projeto = hipótese | `gpu_ms.p99` (Filament `FrameInfo`, `Renderer.h:92`) |
 | Fator de escala (3060 ÷ alvo), cenário **Time Spy** | 6,6 a 7,3 | 3,3 a 3,65 | 1 | baixo: H1, Time Spy das três placas medidas; médio = baixo ÷ 2 (hipótese de definição); alto: GPU atual ≈ 3060 (hipótese) | — |
 | Fator de escala, **pior caso FP32** (750 Ti) | 9,2 | 4,6 | 1 | H1: 12 740 ÷ 1 388,8 (`hardware-2014.md` §4); médio = ÷ 2 | — |
-| `gpu_ms` p99 equivalente na RTX 3060, **pior caso FP32** (limite adotado) | **≤ 1,5** | **≤ 3,0** | **≤ 10,0** | 14,0 ÷ 9,2 = 1,52; 14,0 ÷ 4,6 = 3,04 | `gpu_ms.p99` medido na máquina de dev |
+| `gpu_ms` p99 equivalente na RTX 3060, **pior caso FP32** (limite adotado) | **≤ 1,5** | **≤ 3,0** | **≤ 10,0** | 14,0 ÷ 9,2 = 1,5217, arredondado **para baixo** a 1,5 (§3.0); 14,0 ÷ 4,6 = 3,04. Vale como p99, por repetição e por cena | `gpu_ms.p99` medido na máquina de dev |
 | idem, **Time Spy**, placa mais fraca (GTX 660, 7,3×: o **menos** favorável das três; 750 Ti até 2,03 e HD 7850 até 2,12) | ≤ 1,9 | ≤ 3,8 | ≤ 10,0 | 14,0 ÷ 7,3 = 1,92 (GTX 660); 14,0 ÷ 6,9 = 2,03 (750 Ti); 14,0 ÷ 6,6 = 2,12 (HD 7850); médio: 14,0 ÷ 3,65 = 3,84 | idem |
 
 **Como ler o valor medido `m` (ms na 3060) contra o baixo.** Cada linha mostra o tempo que a mesma carga teria no alvo (`m × fator`) e o confronta com 14,0 ms:
@@ -72,7 +86,8 @@ Se H4 falhar, o baixo precisa de CPU + GPU ≤ 16,7 ms. O orçamento atual (8,5 
 | `m` na 3060 | No alvo (× 7,3 / × 9,2) | Resultado |
 |---|---|---|
 | ≤ 1,5 | ≤ 10,95 / ≤ 13,8 | **passa** em todo cenário do dossiê |
-| 1,5 a 1,9 | 10,95–13,87 / 13,8–17,5 | passa no Time Spy e **reprova no pior caso FP32** da 750 Ti (acima de 14,0 ms; acima de 16,7 ms só a partir de `m` = 1,82, pois 16,7 ÷ 9,2 = 1,815) |
+| 1,5 a 1,52 | 10,95–11,1 / 13,8–13,98 | **estoura o limite adotado de 1,5** (§3.0), mas **ainda cabe nos 14,0 ms do alvo** no Time Spy **e** no FP32 (1,52 × 9,2 = 13,98). É a faixa em que cai a repetição de 1,518 da `opala` (§15): estoura a regra, não estoura o orçamento do alvo |
+| 1,52 a 1,9 | 11,1–13,87 / 13,98–17,5 | passa no Time Spy e **reprova no pior caso FP32** da 750 Ti (acima de 14,0 ms; acima de 16,7 ms só a partir de `m` = 1,82, pois 16,7 ÷ 9,2 = 1,815) |
 | 1,9 a 2,12 | 13,87–15,5 / 17,5–19,5 | **reprova na GTX 660** (7,3×; Time Spy) e no FP32; **passa na 750 Ti até 2,03 ms** (6,9×) e **na HD 7850 até 2,12 ms** (6,6×) pelo Time Spy |
 | 2,12 a 6,1 | 15,5–44,5 / 19,5–56,1 | **reprova** em todo cenário Time Spy e FP32 do dossiê; só passaria se o fator real fosse ≤ 14,0 ÷ `m`, abaixo de 6,6× e chegando a 2,3× em 6,1 ms (fonte secundária, resumo de busca). Fica **em aberto** até medir em placa real |
 | > 6,1 | > 44,5 / > 56,1 | **reprova** até com o fator mais indulgente (2,3×) |
@@ -80,6 +95,8 @@ Se H4 falhar, o baixo precisa de CPU + GPU ≤ 16,7 ms. O orçamento atual (8,5 
 **Erro da versão anterior (corrigido).** Ela dizia que "≤ 2,3 ms na 3060 passa em qualquer cenário de H1". Falso: 2,3 × 7,3 = **16,8 ms** (GTX 660 no Time Spy) e 2,3 × 9,2 = **21,2 ms** (750 Ti, FP32) no alvo, ambos acima de 14,0 ms e o segundo acima de 16,7 ms. O 2,3 vinha de dividir por 6, e 6× é menor que todo fator das placas do perfil (6,6× a 9,2×).
 
 ### 3.3 CPU por fase (no hardware-alvo)
+
+**Percentil: p99 por fase** (`cpu_ms.<fase>.p99`), por repetição e por cena (§3.0), hipótese de projeto. O p50 é informativo. A linha "Soma" é a soma dos **limites** de cada fase, não o p99 do tempo total de CPU: o total é cobrado pelo `quadro_ms.p99` (§3.1), e a soma dos p99 por fase não substitui esse campo.
 
 | Fase | Baixo | Médio | Alto | Origem | Campo da J00 |
 |---|---|---|---|---|---|
@@ -231,9 +248,14 @@ O README prevê **Intel HD 4600 a 720p, 30 fps**. Pelas razões do Time Spy, a H
 
 ## 15. Confronto do preset baixo com a J00.1
 
-Iteração 3. Esta seção responde ao item 12 do `VEREDITO-2.md`: o teto estrutural do critério 2 era "nenhum limite tem medição". Agora existe a primeira linha de base.
+Iteração 3. Esta seção responde ao item 12 do `VEREDITO-2.md`: o teto estrutural do critério 2 era "nenhum limite tem medição". Agora existe a primeira linha de base. Iteração 4: a J00.1 foi julgada, a regra de leitura é a da §3.0 e a §15.3 lista os estouros reais (`VEREDITO-3.md`, M1).
 
-**Estado da fonte.** Os números vêm de `docs/gauntlet/jogo/base/benchmark/*.json`: 6 arquivos, 5 repetições cada, commit `a0cd1b4f0bf9`, build Release `-O2`, preset `padrao`. A J00.1 **ainda não foi julgada**. Todo número desta seção é **"medido na J00.1, não julgado; contadores derivados, não do Filament"**: o campo `contadores.metodo` vale `derivado` em todos os contadores. Intervalos = menor e maior valor entre as 5 repetições; entre parênteses, a mediana das repetições (recalculados com `python3 -I` sobre os JSON em 16/12/2026).
+**Estado da fonte.** Os números vêm de `docs/gauntlet/jogo/base/benchmark/*.json`: 6 arquivos, 5 repetições cada, commit `a0cd1b4f0bf9`, build Release `-O2`, preset `padrao`. A J00.1 foi **julgada: nota 6,6** (`ondas/J00-infraestrutura/VEREDITO-1.md`). O juiz separou duas classes de número, e esta seção as rotula assim:
+
+- **Contadores** (draws, triângulos, materiais, instâncias, MB): **"medido na J00.1, julgado, reproduzível"**. São determinísticos e o juiz os reproduziu (`VEREDITO-1.md:41`). O campo `contadores.metodo` vale `derivado` em todos: **não vêm do Filament**.
+- **Tempos** (`quadro_ms`, `gpu_ms`, `cpu_ms.*`): **"medido na J00.1, julgado como não reproduzível"**. Na base o `load_average` ficou em 5,7 a 8,2 e, com load 9 a 22, o juiz mediu p99 de **+137 % a +609 %**; no OpenGL até o `gpu_ms` p99 infla sob carga de CPU, então **não é tempo puro de GPU** (`VEREDITO-1.md:42` e `:62`). Cada estouro de tempo abaixo pode ser **ruído de carga** e **nenhum** vale como confirmação.
+
+**Método único** (iteração 4): cada célula mostra o **menor e o maior valor entre as 20 repetições do mínimo** (4 arquivos × 5), a menos que a célula diga "por cena". Onde há "mediana por cena", é a mediana das 5 repetições de uma cena e **não** a faixa entre repetições. A regra de passa/estoura é a da §3.0 (p99, por repetição e por cena). Recalculado com `python3 -I` sobre os JSON em 17/12/2026.
 
 **O que a medição é, e o que não é** (verificado em `docs/game/README.md:46-95` e `game/source/render/include/vehiclecraft/render/render-counters.hpp:48-51`):
 
@@ -243,7 +265,7 @@ Iteração 3. Esta seção responde ao item 12 do `VEREDITO-2.md`: o teto estrut
 - `quadro_ms` vai do latch do quadro até o fim de `flushAndWait`, que roda a cada quadro. Com isso CPU e GPU **não se sobrepõem por construção**: **esta medição não consegue decidir H4** (pipeline CPU/GPU).
 - `draw_calls` = primitivas visíveis × (1 + luzes que projetam sombra): **inclui a passada de sombra** (356 = 2 × 178).
 - `textura_mb` conta o nível-base RGBA8 de cada imagem, **sem a cadeia de mips** (`render-counters.hpp:48-51`), e inclui o cubemap do céu (6 × 64 × 64 × 4 bytes).
-- A máquina **não estava livre**: o campo `load_average` das 30 repetições fica entre 5,73 e 8,20. O relatório da J00 atribui "parcialmente" a variação de p99/máximo a essa carga e diz que o quanto é hipótese (`ondas/J00-infraestrutura/RELATORIO-1.md:86`). Não conclua nada sobre p99/máximo além do que a tabela mostra.
+- A máquina **não estava livre**: o campo `load_average` das 30 repetições fica entre 5,73 e 8,20. O relatório da J00 atribui "parcialmente" a variação de p99/máximo a essa carga e diz que o quanto é hipótese (`ondas/J00-infraestrutura/RELATORIO-1.md:86`), e o juiz concluiu que os tempos **não são reproduzíveis** (acima). Não conclua nada sobre p99/máximo além do que a tabela mostra, e leia cada "estoura" de tempo com essa ressalva.
 - Não foi verificado se o preset `padrao` aplica os limites do baixo (1 cascata a 1024, FXAA, atlas): os contadores descrevem a cena carregada, qualquer que seja o preset.
 
 ### 15.1 Cada limite do baixo contra a J00.1
@@ -252,18 +274,18 @@ Cenas do perfil mínimo (OpenGL FL1, 1280×720): `evo-sedan` (arcade e simcade),
 
 | Limite do baixo (§) | Valor | J00.1 · mínimo OpenGL FL1 720p | Leitura | Evidência que o limite tem agora |
 |---|---|---|---|---|
-| `gpu_ms` na 3060 (§3.2) | ≤ 1,5 (≤ 14,0 ÷ 9,2 = 1,52) | p50 **0,730 a 0,748**; p99 **0,85 a 1,13** em 19 das 20 repetições (mediana por cena 0,92 a 0,99); `opala` tem **1 repetição com p99 = 1,518**, acima de 1,5 e abaixo de 1,52 | Folga de ≈ 35 % no p99 típico; uma repetição encosta no limite arredondado. Com H1 (hipótese), p99 0,99 × 9,2 = 9,1 ms no alvo; 1,518 × 9,2 = 13,97 ms. A cena **não tem os 8 carros distantes nem o cenário**: a folga não se transfere à cena completa | Primeira medição em GPU real, **só na 3060**. Nenhum dado em GPU de 2014 |
-| CPU `sim` (§3.3) | ≤ 3,0 no alvo; ≤ 1,5 no dev (÷ H2) | p50 **0,040 a 0,044** (mediana por cena); p99 ≤ **0,087** | Duas ordens de grandeza abaixo | Medido no PC de dev. H2 **segue sem fonte**; a tabela de §3.3 também **não diz qual percentil** (p50 ou p99) o limite cobre |
-| CPU `sessao` | ≤ 1,0 no alvo; ≤ 0,5 no dev | p50 **0,002**; p99 ≤ **0,008** | Idem | Idem |
-| CPU `render_submissao` | ≤ 3,5 no alvo; ≤ 1,75 no dev | p50 **0,084 a 0,094**; p99 **2,09 a 2,72** em `evo-sedan` (todas as 10 repetições acima de 1,75) e **1,14 a 1,35** em `opala` e `popular-classico` (abaixo) | O p50 passa com folga. O p99 de `evo-sedan` **excede** o equivalente de dev se o limite for lido como p99 | Não dá para dizer se o excesso é custo do carro ou carga da máquina (RELATORIO-1 da J00:86, hipótese) |
-| CPU `ui` | ≤ 1,0 no alvo; ≤ 0,5 no dev | p50 **0,010 a 0,011**; p99 **0,06 a 1,05** (mediana de `evo-sedan` arcade 0,88); p99 acima de 0,5 em 13 das 20 repetições | O p50 passa; o p99 passa em parte das repetições e excede em outras | Mesma ressalva: sem percentil declarado em §3.3 |
+| `gpu_ms` p99 na 3060 (§3.2) | ≤ 1,5 (14,0 ÷ 9,2 = 1,5217, arredondado para baixo; §3.0) | p50 **0,730 a 0,748**; p99 **0,85 a 1,13** em 19 das 20 repetições (mediana por cena 0,92 a 0,99; pior valor por cena: `evo-sedan` arcade 1,135, simcade 1,028; `popular-classico` 0,990); `opala` tem **1 repetição com p99 = 1,518** (pior valor da cena; mediana 0,925) | **19 das 20 repetições e 3 das 4 cenas passam; a `opala` estoura o limite adotado** (1,518 > 1,5) em 1 de 5 repetições. A faixa 1,5 a 1,52 **não** estoura o orçamento do alvo (1,518 × 9,2 = 13,97 ≤ 14,0 ms, §3.2). Com H1 (hipótese), p99 típico 0,99 × 9,2 = 9,1 ms no alvo. A cena **não tem os 8 carros distantes nem o cenário**: a folga não se transfere à cena completa | Primeira medição em GPU real, **só na 3060**; tempo **não reproduzível** (acima). Nenhum dado em GPU de 2014 |
+| CPU `sim` p99 (§3.3) | ≤ 3,0 no alvo; ≤ 1,5 no dev (÷ H2) | p50 **0,040 a 0,044**; p99 **0,075 a 0,087** (pior valor 0,0872) | **Passa nas 20 repetições**, duas ordens de grandeza abaixo do limite de p99 | Medido no PC de dev; tempo não reproduzível, mas a folga (≈ 17×: 1,5 ÷ 0,0872) é maior que o aumento de p99 que o juiz mediu sob carga (até +609 %, ≈ 7×), então o ruído de carga **provavelmente** não muda o resultado (hipótese). H2 **segue sem fonte** |
+| CPU `sessao` p99 | ≤ 1,0 no alvo; ≤ 0,5 no dev | p50 **0,0019 a 0,0021**; p99 **0,005 a 0,008** (pior valor 0,0078) | **Passa nas 20 repetições** | Idem |
+| CPU `render_submissao` p99 | ≤ 3,5 no alvo; ≤ 1,75 no dev | p50 **0,083 a 0,094**; p99 **2,09 a 2,72** em `evo-sedan` (mediana por cena: arcade 2,51, simcade 2,32) e **1,14 a 1,35** em `opala` e `popular-classico` (medianas 1,28 e 1,17) | **Estoura** em `evo-sedan`: o p99 passa de 1,75 em **10 das 10 repetições** (arcade 5 de 5, simcade 5 de 5); `opala` e `popular-classico` passam nas 10. O p50 passa com folga e não é o limite | Não dá para dizer se o excesso é custo do carro (356 draws, 60 materiais) ou carga da máquina (`RELATORIO-1.md:86` da J00, hipótese); tempo **não reproduzível** |
+| CPU `ui` p99 | ≤ 1,0 no alvo; ≤ 0,5 no dev | p50 **0,010 a 0,012**; p99 **0,06 a 1,05** (mediana por cena: `evo-sedan` arcade 0,88, simcade 0,99, `popular-classico` 0,79, `opala` 0,09) | **Estoura** em **13 das 20 repetições** (p99 > 0,5); `opala` tem 1 repetição acima (0,64) e as outras 4 abaixo. O p50 passa | Mesma ressalva de carga. O p99 do `ui` de `opala` (0,06 a 0,64) e o de `popular-classico` (0,07 a 0,93) mudam muito de uma repetição para outra: sinal de ruído, **hipótese** |
 | `draw_calls` (§4) | ≤ 600 (595 calculados) | **274 a 356** (`opala` 274, `popular-classico` 282, `evo-sedan` 356) | 46 % a 59 % do limite, **com a passada de sombra contada**. A cena não tem 8 × 3 draws de carros distantes nem extras | Primeiro contador do jogo; derivado da cena carregada, **não** de `FrameInfo` do Filament |
-| `render_submissao` ÷ `draw_calls` (H3) | 5 µs por draw (faixa 0,38 a 10 µs) | p50 **0,26 a 0,31 µs por draw** no PC de dev; p99 de `evo-sedan` arcade **7,05 µs por draw** (mediana das 5 repetições; 6,24 a 7,44 por repetição) | O p50 fica **abaixo** da faixa 0,38 a 10 µs do dossiê. A CPU de dev não é a do alvo e H2 é hipótese: **não confirma nem derruba** os 5 µs | H3 passa a ter um número de dev. Nenhum número no CPU de 2014 |
+| `render_submissao` ÷ `draw_calls` (H3) | 5 µs por draw (faixa 0,38 a 10 µs) | p50 **0,26 a 0,31 µs por draw** no PC de dev (faixa entre as 20 repetições); p99 de `evo-sedan` arcade **7,05 µs por draw** (mediana das 5 repetições; 6,24 a 7,44 por repetição) e simcade **6,53** (5,87 a 7,65); `opala` 4,67 e `popular-classico` 4,15 (medianas por cena) | O p50 fica **abaixo** da faixa 0,38 a 10 µs do dossiê. O p99 de `evo-sedan` fica **acima de 5 µs em 10 das 10 repetições**: é o mesmo dado da linha de `render_submissao`, **não** um achado independente. A CPU de dev não é a do alvo e H2 é hipótese: **não confirma nem derruba** os 5 µs | H3 passa a ter um número de dev. Nenhum número no CPU de 2014 |
 | `triangulos` (§5) | ≤ 324 000 na passada de cor | **95 676 a 112 388** (pista + 1 carro) | 30 % a 35 % do limite. O contador **não** inclui a passada de sombra e **não** separa pista de carro | Derivado do índice da pista ÷ 3 mais as malhas do carro |
 | `textura_mb` (§6) | ≤ 384 | **15,9 a 16,3** (nível-base, sem mips) | 4 % do limite. Com mips seria ≈ 21,2 a 21,7 (× 4/3), compatível com os 20,8 a 21,3 MB por carro com mips de `filament-hardware-fraco.md` §7.1: **hipótese**, não verificada, de que a pista contribui pouco | Contador **subestima** a memória real (sem mips) |
 | `buffers_mb` | ≤ 128 | **5,70 a 6,42** | 4 % a 5 % do limite | Soma de bytes de vértices e índices de pista e carro |
 | Textura + buffers (§6) | ≤ 512 | **21,6 a 22,7** (sem mips) | ≈ 4 % do limite | **Não mede VRAM** nem a reserva do sistema (sem fonte, §6) |
-| `materiais` (§9) | ≤ 8 | **54 a 60** | **Excede 6,8× a 7,5×** o limite, só com pista + 1 carro | A J00.1 **confirma** que o conteúdo atual não cabe; o atlas por carro continua pré-requisito |
+| `materiais` (§9) | ≤ 8 | **54 a 60** | **Excede 6,8× a 7,5×** o limite, só com pista + 1 carro | Contador **medido e reproduzível** (julgado). A J00.1 **confirma** que o conteúdo atual não cabe; o atlas por carro continua pré-requisito |
 | `instancias_material` (§9) | ≤ 48 | **134 a 175** | **Excede 2,8× a 3,6×** o limite | Idem |
 | Programas GLSL (§9) | ≤ 144 | **não medido** | O contador não existe na J00.1 | Segue em aberto (§11, item 6) |
 | `passes_sombra` (§7) | 1 cascata a 1024 | **1** em todas as cenas | O contador conta **luzes direcionais que projetam sombra**, não cascatas nem resolução do mapa | **Não confirma** 1 cascata a 1024. Segue hipótese |
@@ -273,7 +295,7 @@ Cenas do perfil mínimo (OpenGL FL1, 1280×720): `evo-sedan` (arcade e simcade),
 
 - **H4 (pipeline CPU/GPU).** Em `evo-sedan` arcade, `quadro_ms` p50 = 1,209 ms, enquanto CPU (soma dos p50: 0,041 + 0,002 + 0,093 + 0,011 = 0,147) mais GPU (0,737) dá 0,884 e o maior dos dois, 0,737. O quadro é **≈ 0,32 ms maior** que a soma. A causa **não está explicada** (hipótese: custo de sincronização e do driver em `flushAndWait`). Como `flushAndWait` roda a cada quadro, a medição não separa "soma" de "máximo".
 - **Resolução.** GPU p50 de `evo-sedan` arcade: 0,829 ms em Vulkan FL3 a 1080p contra 0,737 ms em OpenGL FL1 a 720p, ou **1,125×** para **2,25×** os pixels. Mas o backend e o feature level mudaram junto: **não é uma medição limpa de escala por pixel**. A premissa de §1.1 (100 % do custo por pixel) fica como **limite superior conservador**, sem confirmação nem refutação.
-- **Picos.** O `quadro_ms` máximo passa de 16,7 ms em **10 das 20 repetições** do perfil mínimo (1 a 4 por cena; chega a 26,9 ms em `opala`), embora o p99 fique em 4,0 a 5,3 ms. O limite de "pior 1 % ≤ 16,7 ms" é de p99 e passa na 3060; os picos isolados **não têm causa identificada** (carga da máquina é a hipótese da J00).
+- **Picos.** O `quadro_ms` máximo passa de 16,7 ms em **10 das 20 repetições** do perfil mínimo (1 a 4 por cena; chega a 26,9 ms em `opala`), embora o p99 fique em 4,0 a 5,3 ms. O limite de "pior 1 % ≤ 16,7 ms" é de p99 e passa na 3060 (`quadro_ms` p99 máximo 5,35 ms); o **máximo** não é um limite do projeto e entra aqui só como informação. Os picos isolados **não têm causa identificada** (carga da máquina é a hipótese da J00).
 - **Perfil alto.** `evo-sedan` em Vulkan FL3 a 1080p tem GPU p99 de 0,95 ms contra o limite de 10,0 ms do alto na 3060 (§3.2); 356 draws contra 2 500; 112 388 triângulos contra 1,5 milhão. A comparação só vale sob a hipótese de que o alto ≈ a 3060, e a cena é a mesma incompleta.
 - **GPU de 2014.** Nenhuma linha acima mede placa de 2014. Para o único dado de campo de uma placa do alvo, veja `referencias-visuais.md` §1.2 (GamersNexus, HD 7850 em GRID Autosport); ele não transfere para o nosso jogo.
 
@@ -281,18 +303,24 @@ Cenas do perfil mínimo (OpenGL FL1, 1280×720): `evo-sedan` (arcade e simcade),
 
 | Limite | Antes da J00.1 | Depois |
 |---|---|---|
-| GPU ≤ 1,5 ms na 3060 | sem medição | Passa no p99 típico (0,92 a 0,99) e encosta em 1 repetição (1,518), **numa cena incompleta** |
-| Materiais ≤ 8, instâncias ≤ 48 | cálculo a partir de `filament-hardware-fraco.md` §7.1 | **Medido como excedido** (54 a 60 e 134 a 175): é o único limite que a J00.1 mostra violado |
-| Draws ≤ 600, triângulos ≤ 324 mil | cálculo | Cena parcial dentro (46 a 59 % e 30 a 35 %); sem os 8 carros distantes não vale como confirmação |
-| CPU por fase | hipótese | p50 com 1 a 2 ordens de folga no dev; p99 de `render_submissao` em `evo-sedan` e de `ui` excede o equivalente de dev. **Falta declarar o percentil** de cada limite em §3.3 |
+| GPU p99 ≤ 1,5 ms na 3060 | sem medição | **Estoura em 1 de 20 repetições** (`opala`, 1,518 > 1,5); passa nas outras 19 e no p99 típico (0,92 a 0,99). Esse 1,518 cabe nos 14,0 ms do alvo (× 9,2 = 13,97), mas estoura o limite adotado. **Cena incompleta** e tempo **não reproduzível** |
+| Materiais ≤ 8, instâncias ≤ 48 | cálculo a partir de `filament-hardware-fraco.md` §7.1 | **Medido como excedido** (54 a 60 e 134 a 175), por **contador reproduzível**. É o único estouro **de contador**; não é o único limite violado (as três linhas abaixo) |
+| CPU `render_submissao` p99 ≤ 1,75 ms no dev | hipótese | **Estoura** em `evo-sedan`: 10 de 10 repetições (2,09 a 2,72). `opala` e `popular-classico` passam. Tempo **não reproduzível**: pode ser carga |
+| CPU `ui` p99 ≤ 0,5 ms no dev | hipótese | **Estoura** em 13 de 20 repetições (4 + 4 + 1 + 4 por cena). Mesma ressalva de carga |
+| CPU `sim` p99, `sessao` p99 | hipótese | **Passam** nas 20 repetições, com duas ordens de grandeza de folga |
+| Draws ≤ 600, triângulos ≤ 324 mil | cálculo | Cena parcial dentro (46 a 59 % e 30 a 35 %); sem os 8 carros distantes **não vale como confirmação** |
 | H1, H2, H4 | hipótese | **Continuam hipótese** |
 | H3 | hipótese (5 µs) | Um ponto de dev (0,26 a 0,31 µs no p50), sem o alvo |
 
+**Os limites de draws, triângulos, memória (textura e buffers) e de CPU por categoria continuam hipótese.** A J00.1 mediu pista + 1 carro. Eles só passam a ser confirmáveis quando a J00 medir a **cena completa** (8 carros distantes e cenário) em placa de 2014 ou num proxy que ela decida usar. Isso é limite da medição disponível, não defeito deste dossiê.
+
+**Total de limites confrontados na §15.1: 16 linhas** (a iteração 3 dizia 17 por contagem errada: a tabela tem 16 linhas de dados, `gpu_ms`, 4 de CPU, `draw_calls`, µs por draw, `triangulos`, `textura_mb`, `buffers_mb`, textura + buffers, `materiais`, `instancias_material`, programas GLSL, `passes_sombra` e AA). Delas, **estouram na J00.1**: 2 por contador (`materiais`, `instancias_material`) e 3 por tempo (`gpu_ms`, `render_submissao`, `ui`, estes sob a ressalva de carga).
+
 ## Lacunas
 
-- **Medições:** só existe a J00.1 (3060, cena de pista + 1 carro, não julgada, §15). Nenhuma medição em GPU de 2014. O texto "nenhum número foi medido" da versão anterior deixou de valer; o que continua verdade é "nenhum limite foi **confirmado**".
+- **Medições:** só existe a J00.1 (3060, cena de pista + 1 carro, **julgada com 6,6**: contadores reproduzíveis, tempos **não reproduzíveis**, §15). Nenhuma medição em GPU de 2014. O texto "nenhum número foi medido" da versão anterior deixou de valer; o que continua verdade é "nenhum limite foi **confirmado**".
 - H2 não foi pesquisado; os 2× são suposição de projeto.
 - O texel das sombras e o custo do ubershader seguem como hipótese. A VRAM da 750 Ti foi respondida (1, 2 ou 4 GB); qual variante o usuário tem, não.
 - O orçamento do perfil integrado (HD 4600) não foi calculado.
-- Resolução e fps de jogos de corrida: respondidos em parte (GRID 2, GRID Autosport e F1 2013 na 750 Ti e na HD 4600, `referencias-visuais.md` §1.1; HD 7850 só no GRID Autosport a 1080p, §1.2). **Não encontrados** para R7 265 e, para a GTX 660, só há o Dirt: Showdown (placa com overclock de fábrica, preset Ultra, média ~70,5 fps a 1080p; `referencias-visuais.md` §1.1), nenhum no nosso perfil.
+- Resolução e fps de jogos de corrida: respondidos em parte. GRID 2, GRID Autosport e F1 2013 na 750 Ti e na HD 4600 (`referencias-visuais.md` §1.1); HD 7850 no GRID Autosport a 1080p (§1.2); **GRID 2 do Tom's Hardware para R7 265, GTX 660 e HD 7850** (§1.4: 1080p Ultra 8×MSAA; R7 265 50,1 fps de média e 41,0 de mínimo; valores lidos de gráfico em imagem, **média e mínimo, não pior 1 %**). Dirt: Showdown na GTX 660 só em texto (sem fps do Tom's; Legit Reviews, §1.1). Nenhum desses é o nosso jogo; só a J00 mede o nosso perfil.
 - A meta estendida 1080p60 do perfil mínimo recebeu orçamento **derivado** (§1.1), não medido. O README (`docs/gauntlet/jogo/README.md:63`) foi editado no commit `b7aca74` e hoje só aponta para este documento: **não cita fontes**, então não sobra resíduo de fonte sem URL nele. As fontes sem URL que existiam estavam em `hardware-2014.md` e são tratadas lá (N9, `RELATORIO-3.md`).
