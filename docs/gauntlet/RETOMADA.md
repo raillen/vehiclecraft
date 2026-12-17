@@ -7,7 +7,7 @@ Atualizado em 17/12/2026. Documento para o próximo agente de código (Codex, Cl
 1. O mantenedor pediu um **gauntlet de qualidade**. Cada iteração é julgada por um juiz independente, com nota de 0 a 10, até sair um 10 confirmado por um segundo juiz. As regras estão em [README](README.md); a rubrica e as instruções do juiz estão congeladas em [RUBRICA](RUBRICA.md) e [JUIZ](JUIZ.md).
 2. Duas ondas estão abertas:
    - **00 (infraestrutura de captura):** nota 6,0 na iteração 1 e 7,6 na iteração 2. A próxima é a iteração 3.
-   - **01 (pesquisa de customização):** nota 5,0 na iteração 1. A iteração 2 está em andamento.
+   - **01 (pesquisa de customização):** nota 5,0 na iteração 1 e 7,0 na iteração 2. A próxima é a iteração 3.
 3. A auditoria de base do carro deu **4,0**. Dela saíram as ondas de base B1–B4 no [BACKLOG](BACKLOG.md).
 4. A física está **pausada** a pedido do mantenedor. São esperadas 3 falhas conhecidas no `npm test`.
 5. Há uma pergunta aberta ao mantenedor, a **Q1** em [BLOQUEIOS](BLOQUEIOS.md). Ela não trava nada.
@@ -35,20 +35,15 @@ Atualizado em 17/12/2026. Documento para o próximo agente de código (Codex, Cl
 | Item | Estado |
 |---|---|
 | Iteração 1 | Nota 5,0 ([VEREDITO-1](ondas/01-pesquisa-customizacao/VEREDITO-1.md)), commit `1cb09b7` |
-| Iteração 2: pesquisa | **Em andamento, pela metade.** O pesquisador corrige D01–D23. Os arquivos de `docs/research/customizacao/` já estão modificados. O `RELATORIO-2.md` **ainda não existe**. |
+| Iteração 2 | Nota 7,0 ([RELATORIO-2](ondas/01-pesquisa-customizacao/RELATORIO-2.md), [VEREDITO-2](ondas/01-pesquisa-customizacao/VEREDITO-2.md)) |
+| Iteração 3 | **Aberta.** Corrigir D24–D34. Comece pelo **D26 (grave)**: no catálogo, a largura e a altura do vidro do retrovisor de fábrica estão trocadas (a fonte dá 102 mm de altura × 179 mm de largura). Isso precisa sair antes da Onda 02 (retrovisores). |
 
-Para continuar:
-1. Releia o VEREDITO-1, a lista de trabalho.
-2. Compare com `git diff docs/research/customizacao/` para ver o que já foi feito.
-3. Termine os defeitos que faltam.
-4. Confira o JSON com `python3 -m json.tool docs/research/customizacao/catalogo.json`.
-5. Escreva o `RELATORIO-2.md`.
-6. Despache um juiz novo.
+O VEREDITO-2 é a lista de trabalho da iteração 3.
 
-Prioridade dos defeitos graves:
-- **D01:** S39 (CarX) tem 200 slots.
-- **D02:** a mediana de vinil precisa usar uma só unidade, camadas por carro.
-- **D03:** faltam metas para grade, luzes, acabamento, maçanetas, frisos, proteções, teto solar e acessórios de teto.
+Pontos que o pesquisador deixou para o mantenedor ([RELATORIO-2](ondas/01-pesquisa-customizacao/RELATORIO-2.md)):
+- a meta de 500 camadas de vinil por carro;
+- um ADR para parâmetro do tipo lista, porque `ParameterKind` não tem lista;
+- a divergência do GT Sport (750 contra 1 000) com `customizacao-externa/`.
 
 ## Próximas ondas (depois de fechar 00 e 01)
 

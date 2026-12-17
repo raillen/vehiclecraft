@@ -5,6 +5,7 @@ Resposta primeiro:
 - Medidas com fonte existem bem para **regras de aerodinâmica de competição**, **pneus e rodas** e **escapamentos**. São fracas para **capôs, para-lamas, retrovisores de fábrica, console e câmbio**.
 - Onde só há loja ou fórum, a fonte está marcada como **fraca**. Número sem fonte está marcado como **hipótese**.
 - `[geral]` quer dizer: descrição de conhecimento geral, sem número e sem fonte. Não use `[geral]` como medida.
+- Iteração 2: foram acrescentadas as seções 1.8 a 1.15 (grade, faróis, lanternas, luz diurna, acabamento de pintura, maçanetas, frisos e proteções, teto solar e acessórios de teto) e a seção 6.6 (lacunas do interior). As medidas dos retrovisores (seção 4.2) agora vêm de páginas exatas de produto, não de páginas iniciais de loja. Onde não achei página exata, a medida virou **hipótese** ou **lacuna declarada**.
 - Fontes: [README.md](README.md). Taxonomia em formato de dados: [catalogo.json](catalogo.json). Propostas: [propostas.md](propostas.md).
 
 Conversão usada: 1 pol. = 25,4 mm.
@@ -75,23 +76,24 @@ Combinação sem sentido: coifa de cowl em motor traseiro ou central [geral]; ex
 | Asa GT 2 pedestais | Asa de um elemento sobre 2 apoios | corda 250–300 mm; envergadura 1.400–2.000 mm; ângulo 0–15° | [S67][S68] (lojas) |
 | Pescoço de cisne (swan neck) | Asa presa por cima, apoios curvos | apoio 225–275 mm; corda 254–300 mm; lâmina 1.800×280 mm com suporte de 500 mm em um anúncio | [S67][S81] (lojas, fracas) |
 | Multielemento | Asa + flap | flap de 4 pol. (≈102 mm) em um modelo | [S67] |
-| Chapas laterais (endplates) | Placas nas pontas da asa | 239×434 mm em um modelo; limites SCCA de 64, 100 ou 144 pol.² | [S67][S53] |
-| Flap Gurney | Aba mínima na borda de fuga | até 0,5 pol. (≈12,7 mm) em regra de corrida | [S53][S66] |
+| Chapas laterais (endplates) | Placas nas pontas da asa | 239×434 mm em um modelo; SCCA Road Racing: 64, 100 ou 144 pol.² (asa pequena, média, grande) | [S67][S53] |
+| Flap Gurney | Aba mínima na borda de fuga | até 0,5 pol. (≈12,7 mm), em todas as classes de asa do SCCA Road Racing | [S53][S66] |
 | Asa de drift | Asa muito alta e larga | altura 250–400 mm: **hipótese** | [geral] |
 | Asa ativa | Muda de ângulo com a velocidade | exemplo citado: Bugatti Veyron | [S51] |
 
-Limites de competição para "altura e largura razoáveis":
+Limites de competição para "altura e largura razoáveis" (página lida de novo na iteração 2; as regras mudam todo ano [S53]):
 
-- Asa até a largura da carroceria e até 3 pol. (76 mm) acima do teto na faixa "Enthusiast" [S53].
-- Asa de hatch até 14 pol. (356 mm) acima do teto na faixa "Street" [S53].
-- Spoiler até 10 pol. (254 mm) de altura e asa até 10 pol. acima do teto no SCCA Time Trials [S53].
-- Cordas de asa SCCA em estrada: 8,5; 10,75 e 12 pol. (216; 273; 305 mm); larguras 48,25 e 72 pol. [S53].
+- "Enthusiast": asa até a altura do teto; chapas laterais e pescoços de cisne até 3 pol. (76 mm) acima do teto; asa de hatch até 10 pol. (254 mm); largura da asa até a da carroceria.
+- "Street": igual ao "Enthusiast", exceto a asa de hatch, até 14 pol. (356 mm).
+- "Limited": asa até 10 pol. (254 mm) acima do teto; hatch até 18 pol. (457 mm); um só elemento.
+- SCCA Time Trials: spoiler até 10 pol. (254 mm) de altura; asa até 10 pol. acima do teto e mais estreita que a carroceria.
+- SCCA **Road Racing** (outra tabela da mesma página): cordas de 8,5; 10,75 e 12 pol. (216; 273; 305 mm); larguras de 48,25 pol. (pequena) e 72 pol. (média e grande); chapas de 64, 100 e 144 pol.².
 
 ### 1.5 Deflectores de teto
 
 - Spoiler/aba de teto: [S51].
 - Coifa de teto (roof scoop) existe como peça no NFS Most Wanted 2005 [S6], sem medida.
-- Deflector de teto solar: **sem fonte nesta onda**.
+- Deflector de teto solar: **lacuna declarada**. O que tentei: [S107] (lida) cita o deflector de vento como item dos sistemas de teto de montagem superior, sem altura nem comprimento; [S108] (página bloqueada, só resumo de busca) lista os tipos de teto sem medida de deflector. Sem número, o deflector fica fora da meta numérica de `propostas.md` §1.
 
 ### 1.6 Escapamento
 
@@ -104,6 +106,86 @@ Limites de competição para "altura e largura razoáveis":
 ### 1.7 Antena e outros
 
 - Antena "barbatana de tubarão": 60–82 mm de altura [S75] (loja, fraca).
+- Barbatana × haste (whip): a barbatana reúne GNSS, celular e Wi-Fi numa caixa só e reduz ruído de vento; a haste é mais alta, mais barata e se troca rápido [S117] (fabricante, fraca). A página não dá altura nem comprimento; fora o [S75], **sem medida com fonte**.
+
+### 1.8 Grade
+
+| Tipo | Descrição | Medida | Fonte |
+| --- | --- | --- | --- |
+| Perfurada | Painel com muitos furos | sem medida | [S113] (loja, média) |
+| Colmeia (honeycomb) | Hexágonos lado a lado; comum em acabamento esportivo | sem medida | [S113] |
+| Barras (billet) | Linhas paralelas na horizontal ou na vertical; comum na versão básica | sem medida | [S113] |
+| Rede de arame (wire) | Fios cruzados como tela; comum em pacote de luxo ou esportivo | sem medida | [S113] |
+| Malha, billet e CNC | Os três nomes aparecem no título de [S112] (página bloqueada na leitura; só título e resumo de busca) | sem medida | [S112] (fraca) |
+
+**Lacuna declarada:** nenhuma das duas páginas dá tamanho de abertura, número de barras ou proporção da grade. A meta de `propostas.md` §1 (6 → 8) é hipótese de taxonomia.
+
+### 1.9 Faróis
+
+| Período | Formato | Fonte |
+| --- | --- | --- |
+| 1939–1940 | primeiro farol de feixe selado (1939); em 1940 os EUA exigem dois redondos de 7 pol. | [S111][S110] |
+| 1957 | quatro redondos de 5,75 pol. permitidos nos EUA | [S110][S111] |
+| 1962 | primeira lâmpada halógena substituível (H1, Europa) | [S111] |
+| 1974 ou 1975 | feixe selado retangular nos EUA: [S111] diz 1974 (opcional); [S110] diz 1975–1983, com 200 mm (dois faróis) ou 165 mm (quatro faróis); **as fontes divergem em um ano** | [S111][S110] |
+| 1983–1984 | faróis compostos com vidro rente liberados nos EUA em 1983; Lincoln Mark VII foi o primeiro de série em 1984 | [S110][S111] |
+| 1991 | xenônio (HID), BMW Série 7 | [S111] |
+| 2001–2002 | anel luminoso (halo) no BMW Série 5; projetor em carcaça composta popular, VW Passat 2002 entre os primeiros | [S110][S119] |
+| 2006 | LED, Lexus LS 600h | [S111] |
+
+- `lights.headlampShape` hoje tem 6 formas (`round`, `rectangular`, `swept`, `slim-led`, `twin-round`, `popup`), todas com correspondência nesta linha do tempo, exceto `popup` e `swept`, que **não aparecem nas fontes lidas** (hipótese de estilo).
+- Medida: só os diâmetros acima (7 pol., 5,75 pol., 200 mm, 165 mm). O resto é **lacuna**: nenhuma fonte lida dá largura ou altura de farol de estilo atual.
+- A meta de `propostas.md` §1 (6 → 8) é hipótese de taxonomia.
+
+### 1.10 Lanternas
+
+- Cores: luz traseira vermelha, seta lateral âmbar, luz dianteira branca ou amarelo seletivo; regra herdada das convenções de 1949 e 1968 [S120] (enciclopédia, média).
+- Primeiras lanternas de LED em carro de série: 1993 [S120]. (Um resumo de busca da iteração 1 dava 1999 para a primeira toda em LED; não confirmei em página, então é **hipótese**.)
+- Projetos: guia de luz de borda iluminada (BMW Série 5, depois no traseiro), segunda geração de guias curvos (mais caros e com brilho desigual) e retroiluminada difusa (menos LEDs, mais barata; Chrysler, Ford, Kia, BMW Série 3 2019) [S119] (fabricante, fraca). Microestruturas de 10–100 µm difundem a luz [S119].
+- Pisca sequencial: Thunderbird 1965–1971, Cougar 1967–1973, Mustang desde 2010; 60–120 pulsos por minuto [S120].
+- Intensidade: luz de freio 60–185 cd (ONU) ou 80–300 cd (América do Norte); neblina traseira 150–300 cd [S120].
+- **Lacuna declarada:** nenhuma fonte lida dá tamanho, proporção ou lista de formatos por era. O estúdio já tem 12 formas de lanterna (`lights.taillampShape`); `propostas.md` §1 mantém 12.
+
+### 1.11 Luz diurna (DRL)
+
+- Regras: Finlândia exige em estrada rural em 1972 e em todas as estradas em 1997; Suécia 1977; Noruega 1986; Islândia 1988; Canadá 1989; Dinamarca 1990; UE em carros novos desde fevereiro de 2011; os EUA não têm exigência federal [S118] (fabricante, fraca).
+- Cor: UE exige branca (Regulamento 87 da ONU); América do Norte aceita branca, amarela ou intermediária [S118].
+- Intensidade: UE 400–1.200 cd; América do Norte 400–1.500 cd [S118]. [S120] dá 400–1.200 cd pela ONU e até 7.000 cd nos EUA: **as fontes divergem no teto dos EUA**.
+- Estilos: contas (pontos em linha ou matriz), guia de luz contínuo, matriz digital, contorno em C, L, U ou anel, e layouts livres (dividido, largura total, vertical, pixel) [S118].
+- Posição: parte alta do farol; as primeiras eram lâmpadas pequenas separadas, sob o farol ou no para-choque [S118].
+- Anel luminoso: BMW Série 5, 2001 [S119][S110].
+- Sem medida de tamanho. `lights.drlStyle` hoje tem 6 valores (`none`, `strip`, `ring`, `eyebrow`, `four-point`, `light-bar`); a meta de 8 é hipótese de taxonomia.
+
+### 1.12 Acabamento de pintura
+
+- Heat tem 8 tipos de material (13 opções) e 3 acabamentos de camada [S15] (wiki de fã, fraca). Os nomes dos 8 não estão na página lida: **lacuna**.
+- O estúdio tem 7 (`gloss`, `metallic`, `pearl`, `satin`, `matte`, `chrome`, `chameleon`). Um oitavo é sugestão minha (`candy`): **hipótese**, sem fonte externa.
+- Sem medida: acabamento é parâmetro de material, não de geometria.
+
+### 1.13 Maçanetas
+
+- Torção/alavanca (até os anos 1950); puxar para fora (a mais duradoura); de levantar (hoje mais comum em esportivos de luxo); botão de apertar (anos 1960–1970); embutida que sai (por aerodinâmica) e abertura eletrônica ou por toque, com cabo de reserva [S109] (imprensa, média).
+- Sem medida: a página não dá tamanhos nem datas exatas para os tipos recentes. `car.handleStyle` tem 2 valores (`pull`, `flush`); a meta de 6 é hipótese.
+
+### 1.14 Frisos e proteções
+
+| Item | Medida | Fonte |
+| --- | --- | --- |
+| Friso lateral moldado, cromado, de fábrica | 44,2 mm de largura, 15,6 mm de espessura, 59,4 pol. de comprimento | [S121] (fabricante, média; resumo de busca) |
+| Friso de porta de cabine dupla, cromado | 38,4 mm de largura, 10,9 mm de espessura | [S123] (fabricante, média; resumo de busca) |
+| Fita universal adesiva de PVC, cromada | larguras de 6, 12, 40 e 50 mm; espessuras de 1,45 a 3,3 mm | [S122] (loja, fraca; resumo de busca) |
+| Protetor de soleira (rock slider) | protege a soleira e as portas; serve de degrau; aço, alumínio ou plástico UHMW | [S115] (guia de loja, fraca) |
+| Protetor de cárter, câmbio e caixa de transferência (skid plate) | aço, alumínio (30–40 % mais leve) ou plástico UHMW | [S115] |
+| Protetor de diferencial e de tanque; para-choque reforçado; bull bar | sem medida de espessura | [S115] |
+
+- A página de [S116] (guia de loja de acabamentos) devolveu erro 404; saiu das medidas.
+- `car.moldingStyle` tem 5 valores e `car.cladding` tem 3; as metas de 7 e 5 são hipóteses de taxonomia.
+
+### 1.15 Teto solar e acessórios de teto
+
+- Tipos de teto: pop-up, inclinar e deslizar (spoiler), embutido, de montagem superior, dobrável de tecido, panorâmico, moonroof (vidro fixo), painéis removíveis (T-top, targa) e solar [S107]. Datas: Pytchley 1925; Porsche 911 Targa 1966; Lamborghini Espada 1969; teto solar do Prius 2010 [S107]. [S107] só dá uma medida: um anúncio de 1927 dizia que o teto abria 50 % da área.
+- Acessórios de teto: barras transversais, trilhos longitudinais rentes ou elevados, bagageiro de bicicleta, caixa de teto, suporte de esqui, barraca de teto e rack de caçamba [S114] (enciclopédia, média). Sem espaçamento de barras na página; barra de luz não coberta. Regra de carga: carga permitida = limite do carro − peso do rack; fora de estrada, metade [S114].
+- O estúdio tem `car.sunroof` (3) e `car.roofRails` (bool). As metas de 6 tipos de teto e 6 acessórios são hipóteses de taxonomia.
 
 ## 2. Rodas
 
@@ -131,16 +213,24 @@ Limites de competição para "altura e largura razoáveis":
 
 ### 2.3 Desenhos de face
 
-| Desenho | Descrição | Fonte |
-| --- | --- | --- |
-| Malha (mesh) | Janelas em losango ou quadrado | [S60] |
-| Multirraios | 5 ou mais raios finos | [S60] |
-| Raio dividido (split-spoke) | Raios em Y ou W | [S60] |
-| Rally (aço) | Roda de aço estilo "Rallye" de fábrica | [S60] |
-| Lábio profundo | ver §2.2 | [S59] |
-| Raios de arame (wire) | Raios finos cruzados | [geral] |
-| Turbofan | **Sem fonte nesta onda** | — |
-| Raio duplo | **Sem fonte nesta onda** (só conhecimento geral) | — |
+Contagens de raios e janelas: [S92] (fabricante de rodas forjadas, média). As páginas [S59] e [S60] ficam só para construção (seção 2.2).
+
+| Desenho | Descrição | Contagem lida | Fonte |
+| --- | --- | --- | --- |
+| Raios (spoke) | Braços largos | 5, 6 ou 7 braços e janelas | [S92] |
+| Raio dividido (split-spoke), Y ou W | Cada braço se divide em dois | 10–14 janelas | [S92] |
+| Multirraios | Braços finos | 10–20 braços e janelas | [S92] |
+| Malha (mesh), cruzada | Janelas pequenas em rede | "várias dezenas" de janelas | [S92] |
+| Colmeia (honeycomb) | Células fechadas de 4 ou 6 paredes | "várias dezenas" de células | [S92] |
+| Turbina (turbine), direcional | Janelas inclinadas como pás | 5–20 janelas | [S92] |
+| Fechada ou aero | Quase maciça, com insertos | "poucas" janelas | [S92] |
+| Lábio profundo | ver §2.2 | — | [S59] |
+| Raios de arame (wire) | Raios finos cruzados | sem número | [geral] |
+| Rally (aço) | Roda de aço estilo "Rallye" de fábrica | sem número | hipótese de design |
+
+- Aerodinâmica: aumentar a cobertura do aro de 40 % para 90 % na frente e atrás reduz o coeficiente de arrasto em 0,012 (0,013 com as entradas de ar fechadas); as rodas respondem por cerca de 25 % do arrasto de um carro de passeio [S92], citando um estudo Chalmers/Volvo em túnel de vento.
+- Concavidade e profundidade: o parâmetro do estúdio é `wheels.rimDepth` (0 a 1, passo 0,05, padrão 0,35); a tabela de §2.1 (plana a muito côncava por largura de aro, de [S74]) é fraca e serve só de ordem de grandeza.
+- Turbofan e raio duplo: o que mais se aproxima nas fontes é "turbina" (5–20 janelas) e "raio dividido" (10–14 janelas) de [S92]; a geometria detalhada continua **lacuna**.
 
 Contagens de jogos para comparação estão na [matriz](matriz-jogos.md).
 
@@ -149,7 +239,7 @@ Contagens de jogos para comparação estão na [matriz](matriz-jogos.md).
 ### 3.1 Leitura da marcação
 
 - `225/50R17`: 225 mm de largura, perfil de 50 %, radial, aro de 17 pol. [S63].
-- Altura do flanco = largura × perfil / 100. Exemplo: 0,45 × 225 = 101,25 mm [S63].
+- Altura do flanco = largura × perfil / 100. Exemplo da fonte: perfil 60 sobre largura 225 = 135 mm [S63]. Cálculo meu, sem fonte: 225 × 0,45 = 101,25 mm.
 - Diâmetro externo = `aro + 2 × (largura_mm × perfil / 100) / 25,4` [S61]. Exemplos conferidos: 325/50R15 = 27,8 pol.; 275/60R15 = 28,0; 255/60R15 = 27,0; 305/45R17 = 27,8 [S61].
 
 ### 3.2 Tipos
@@ -162,8 +252,8 @@ Contagens de jogos para comparação estão na [matriz](matriz-jogos.md).
 | Todo-terreno (A/T) | de 255/75R17 a 33×12,5R18; vazio da banda ~15–25 % | desenho misto | [S62] |
 | Lama (M/T) | de 31×10,5R15 a 37×13,5R20; vazio 35–45 %; flanco de 3 lonas | blocos grandes | [S62] |
 | Off-road em geral | perfis 65–75 | — | [S62] |
-| Faixa branca (whitewall) | faixa clara no flanco | largura da faixa: **sem fonte** | [S64] |
-| Letras brancas em relevo (RWL) | texto em relevo no flanco | marcações RWL, BSW e OWL são só estéticas | [S63] |
+| Faixa branca (whitewall) | faixa clara no flanco | largas no início dos anos 1950; faixa de 1 pol. em 1957; mais estreitas (3/4 a 1 pol.) depois de 1962; faixa vermelha no fim dos anos 1960 [S64] | [S64] |
+| Letras brancas em relevo (RWL) | texto em relevo no flanco | [S64] diz só que são feitas de modo parecido a um pneu preto gasto até a borracha branca; **não dá ano nem carro de origem** (um AMC Javelin 1971 aparece só numa legenda de foto, como exemplo); que sejam só estéticas é **hipótese de design**, não vem de [S63] | [S64] |
 | Esticado | pneu mais estreito que o aro | largura do pneu a 1–2 pol. da do aro | [S74] (fraca) |
 
 ## 4. Retrovisores
@@ -176,25 +266,34 @@ Contagens de jogos para comparação estão na [matriz](matriz-jogos.md).
 - No Japão, retrovisores de para-lama foram exigidos até março de 1983 [S49].
 - Rebatimento (fold) existe desde os anos 2000 [S49].
 - UNECE R46 trata dos retrovisores que se soltam e dobram ao impacto (swing-away) [S49].
-- Retrovisor digital permitido desde 2018 [S49].
+- Retrovisor digital: introduzido em 2018 [S49].
 - Raio de curvatura convexo: 889–1.651 mm (FMVSS 111, EUA) e 890–1.800 mm (Canadá) [S49].
-- Espelho não deve passar de 250 mm da largura do carro, segundo uma tese [S72] (fraca).
+- Espelho não deve passar de 250 mm da largura do carro, segundo uma tese [S72] (fraca): **hipótese**, não regra.
+- R46 da ONU (via resumo de busca de [S71]; o PDF devolveu 403): retângulo de classe III com 40 mm de altura, segmento b de 70 mm, espelho circular até 150 mm e espelho não circular dentro de 120×200 mm. O trecho exato não foi confirmado: use como ordem de grandeza.
 
 ### 4.2 Tipos e medidas
 
-| Tipo | Medidas | Fonte (qualidade) |
+Medidas de **páginas exatas de produto** (lojas e fabricantes; média a fraca):
+
+| Tipo | Medidas | Fonte |
 | --- | --- | --- |
-| Haste de porta, de fábrica | classic atual do estúdio 135×88×56 mm; aero 168×94×88 mm (código do estúdio, não de fonte externa). Capsula moderna de fábrica: **sem fonte** | código |
-| Para-lama (fender) | base 85×35 mm, alcance 160 mm, vidro 128×72 mm | [S82] (loja, fraca) |
-| Bala (bullet) | vidro de 3,5 pol. (89 mm); base 3,75×1 pol. e cubo de 4,5 pol. | [S69] (loja, média) |
-| Pescoço de cisne | cabeça de 4 pol. (≈102 mm); braço de 5,5 pol. (≈140 mm) | [S69] |
-| Haste de corrida | vidro 110×50 mm; haste de 60 mm; estilo F1 com haste de 30 mm | [S70] (loja, média) |
-| Fórmula (F2/F3) | vidro 150×50 mm; haste 95–210 mm | [S70] |
-| Alumínio de corrida | vidro 115×45 mm; haste 100 mm | [S70] |
-| Adaptador de ângulo | 15° ou 25° | [S80] (fórum, fraca) |
-| Caminhão | **sem fonte** | — |
-| Pisca integrado, tamanho | **sem fonte** | — |
-| Pose dobrada | **sem fonte** (inferência) | — |
+| Bala (bullet) | vidro de 3,5 pol. (89 mm); base de 3,75×1 pol.; furos a 2 pol.; carcaça de 4,5 pol. de comprimento e 3 pol. de diâmetro | [S96][S97] |
+| Haste de corrida | vidro de 110×50 mm; haste de 33, 30 ou 70 mm conforme o modelo; base de 45 mm. Outro modelo: vidro de 115×50 mm | [S98][S100][S101]; [S99] |
+| Para-lama redondo (fender) | caixa de 5 pol.; vidro de 4,25 pol. (≈108 mm); base de 3 pol. Outro: ≈120 mm de largura, parafusos a 52 mm | [S105]; [S106] |
+| Porta de sedã de fábrica (só o vidro) | 95–116 × 171–179 mm (três modelos) | [S102][S103][S104] |
+
+**Hipótese ou lacuna** (valores da iteração 1 vieram de páginas iniciais de loja, sem página exata; ficam registrados, mas sem fonte conferível):
+
+| Tipo | Valor antigo | Estado |
+| --- | --- | --- |
+| Pescoço de cisne | cabeça de 4 pol. (≈102 mm); braço de 5,5 pol. (≈140 mm) | hipótese |
+| Fórmula (F2/F3) | vidro 150×50 mm; haste 95–210 mm | hipótese |
+| Alumínio de corrida | vidro 115×45 mm; haste 100 mm | hipótese |
+| Para-lama (outro modelo) | base 85×35 mm; alcance 160 mm; vidro 128×72 mm | hipótese |
+| Adaptador de ângulo | 15° ou 25° | hipótese |
+| Caixa clássica e cápsula aerodinâmica de porta | 135×88×56 mm e 168×94×88 mm eram medidas do próprio código do estúdio, o que é referência circular | **lacuna**: sem fonte externa |
+| Braço de caminhão | alcance 150–350 mm | hipótese |
+| Pisca integrado, tamanho; pose dobrada | — | **lacuna** (inferência) |
 
 ## 5. Portas
 
@@ -210,9 +309,16 @@ Contagens de jogos para comparação estão na [matriz](matriz-jogos.md).
 | Deslizante | Corre por trilho horizontal ou vertical | — | curso: **sem fonte** | [S47] |
 | Canopy | Teto, para-brisa e laterais sobem juntos | Saab Aero-X | sem número | [S47] |
 | Swan | Eixo ligeiramente inclinado | Lykan HyperSport 2013–2017 | sem número | [S47] |
-| Sill-descending, clamshell, telescopic | **não lido** | — | — | — |
+| Sill-descending, clamshell, telescopic | **lacuna declarada** (ver abaixo o que tentei) | — | — | — |
 
 As fontes discordam na definição de "diedro" [S47][S48]. Esta onda adota a de [S47].
+
+**O que tentei para soleira descendente, concha e telescópica** (iteração 2, resumos de busca, sem página lida):
+
+- "Sill-descending" e "telescopic": nenhum resultado usou esses termos. O mais próximo é a porta vertical deslizante, que desce para dentro da soleira (BMW Z1) ou do assoalho (conceito Lincoln Mark VIII, 1993). Não achei ângulo, curso nem página exata.
+- "Clamshell": as fontes discordam. Uma define como um subtipo de porta suicida presa por outra porta; outra, como porta de gaivota com metades convencionais (a traseira do RX-8 foi citada, com ressalva); o termo também nomeia uma tampa de caçamba da GM.
+- Resultados consultados (todos por resumo de busca, não lidos por inteiro): `shoppress.dormanproducts.com/automotive-door-styles/`, `en.wikipedia.org/wiki/Car_door`, `en.wikipedia.org/wiki/Sliding_door_(car)`, `theengineerspost.com/types-of-car-doors/`, `carbuzz.com/features/the-coolest-doors-on-everyday-cars/`.
+- Conclusão: ficam como **lacuna**; o estúdio não tem tipo de porta e a proposta P11 não depende desses três.
 
 ## 6. Interior
 
@@ -232,16 +338,24 @@ As fontes discordam na definição de "diedro" [S47][S48]. Esta onda adota a de 
 
 ### 6.2 Painel
 
+Linha do tempo conferida em [S55] (Wikipedia, página lida de novo na iteração 2):
+
 | Era | Característica | Fonte |
 | --- | --- | --- |
 | 1940s–fim dos 1980s (América do Norte) | madeira e cromo | [S55] |
-| 1937 / 1948 / anos 1970 | primeiro painel acolchoado (Chrysler 1937, Tucker 1948); acolchoado comum nos anos 1970 | [S55] |
-| 1976–1983 | primeiro painel eletrônico (Aston Martin Lagonda 1976; Cadillac Seville 1978; Renault 11 Electronic 1983) | [S55] |
-| Anos 1990 | painel digital abandonado | [S55] |
-| 1990s inicial/meio | airbag | [S55] |
-| 2007–2010 | LCD/TFT | [S55] |
-| 2014 | cockpit virtual (Audi) | [S55] |
-| Fim dos 1980s | tela sensível ao toque em CRT (GM) | [S55] |
+| 1937 | Chrysler, Dodge, DeSoto e Plymouth: "painel de segurança" plano, com comandos embutidos acima da altura do joelho (**não** era acolchoado) | [S55] |
+| 1948 | Tucker 48: primeiro painel acolchoado (a ideia vinha dos anos 1930) | [S55] |
+| anos 1970 | acolchoado comum (não reconferido nesta iteração) | [S55] |
+| 1976 | Aston Martin Lagonda: primeiro carro de série com painel eletrônico | [S55] |
+| 1978 | Cadillac Seville: primeiro americano com painel eletrônico e computador de viagem opcional | [S55] |
+| 1983 | Renault 11 Electronic: primeiro hatch europeu com painel digital | [S55] |
+| fim dos 1980s–início dos 1990s | GM com telas sensíveis ao toque em CRT (Toronado, Riviera, Reatta) | [S55] |
+| início/meio dos 1990s | airbag padrão | [S55] |
+| anos 1990 | painéis digitais trocados por analógicos (Renault e Citroën foram exceção); críticas: sol, perda da noção de aceleração, custo | [S55] |
+| 2007 | Lamborghini Reventón: LCD de alta resolução | [S55] |
+| 2009 | Lexus LFA: LCD moderno (afirmação disputada) | [S55] |
+| 2010 | Range Rover L322: TFT maiores | [S55] |
+| 2014 | Audi virtual cockpit (TT) | [S55] |
 | Tipos de instrumento | analógico, faixa horizontal (EUA, anos 1960), digital, HUD | [S78] (reaproveitado) |
 
 ### 6.3 Volante
@@ -279,15 +393,34 @@ Variantes: 3 raios, 4 raios, aro fino de madeira (400–500 mm), fundo chato, co
 ### 6.5 Combustão × elétrico
 
 - Elétrico tem piso plano, sem túnel de transmissão. Exemplo: Ioniq 5 com entre-eixos de 3.000 mm [S78] (dossiê interno, sem link próprio, fraca).
-- Detalhes além disso: **sem fonte nesta onda**.
+- Painel de elétrico: tela única ou dupla; sem túnel central [S78] (dossiê interno, reaproveitado).
+- Outros detalhes do interior de elétricos: **lacuna**.
+
+### 6.6 Lacunas do interior (iteração 2)
+
+Fonte interna reaproveitada: `docs/research/motor-chassi-interior/interior.md` (dossiê interno; os números citam normas da FIA e não foram reconferidos aqui).
+
+| Item | Dado | Estado |
+| --- | --- | --- |
+| Santo-antônio (roll cage) | tubo de 45×2,5 mm ou 50×2,0 mm na barra principal e nas laterais; 38×2,5 ou 40×2,0 mm nas demais (FIA Anexo J, art. 253) | dossiê interno |
+| Cinto de competição como peça | fitas de 50±5 mm ou 75±5 mm; ângulo do ombro 10–25° (FIA 8853-2016) | [S76]; dossiê interno |
+| Pedais | espaçamento de 50–100 mm; da altura do calcanhar ao fundo do assoalho (AHP→BOF) 203 mm; demais medidas | espaçamento [S78]; AHP→BOF dossiê interno; resto **sem fonte** |
+| Forro de teto e costura | — | **lacuna** |
+| Instrumentos extras (manômetros) | — | **lacuna** |
+| Elétrico | piso plano; tela única ou dupla; sem túnel | [S78] |
+
+- O motor visível e a parte de baixo do carro estão na **Onda 08** ("Motor e parte de baixo", `docs/gauntlet/BACKLOG.md`; pesquisa em `docs/research/motor-chassi-interior/README.md`): esta onda não repete aquele conteúdo.
+- Nomes de parâmetros do interior divergem entre este dossiê e `interior.md` (`steeringWheelStyle`/`dashboardStyle` aqui; `steeringWheelShape`/`dashStyle` lá). Registrado em `propostas.md` §5; o padrão final é decisão do mantenedor.
 
 ## 7. Lacunas
 
 1. Capôs: alturas e larguras de coifas e abaulados.
-2. Retrovisor de fábrica moderno (cápsula), de caminhão, tamanho do pisca, pose dobrada.
-3. Rodas turbofan e raio duplo (geometria).
-4. Largura da faixa branca do pneu.
-5. Portas sill-descending, clamshell, telescopic; ângulos gerais.
-6. Dimensões de console e câmbio.
-7. Interior de elétricos além do piso plano.
-8. Deflector de teto solar.
+2. Retrovisores: pescoço de cisne, fórmula, alumínio de corrida, caixa clássica e cápsula de porta, braço de caminhão, tamanho do pisca, pose dobrada e adaptador de ângulo (valores só como hipótese, seção 4.2).
+3. Rodas: geometria de turbofan e de raio duplo; geometria da concavidade além de `wheels.rimDepth`.
+4. Portas sill-descending, clamshell e telescopic; ângulos de abertura em geral (seção 5).
+5. Dimensões de console e câmbio; forro de teto, costura e instrumentos extras (seção 6.6).
+6. Interior de elétricos além do piso plano.
+7. Deflector de teto solar (seção 1.5).
+8. Lanternas: tamanho e lista de formatos por era (seção 1.10).
+9. Grade, faróis atuais, luz diurna, maçanetas e acabamento de pintura: nenhuma fonte lida dá medida; as metas são hipóteses de taxonomia (seções 1.8 a 1.13).
+10. Nomes dos 8 materiais de pintura do Heat (seção 1.12).

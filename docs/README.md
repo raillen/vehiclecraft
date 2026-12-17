@@ -26,6 +26,7 @@ Mapa de leitura. Cada fato tem um dono: motivos nos ADRs, contratos na fundaçã
 | [research/fisica-veicular](research/fisica-veicular.md) | Dossiê de física veicular e [7 repositórios de física avaliados](research/referencias-fisica-externas.md) (12/12/2026) |
 | [research/referencias](research/referencias/README.md) | Fichas de referência dos carros reais: fontes, medidas de fábrica, comparação vista a vista e defeitos (13/12/2026) |
 | [research/catalogo-pecas](research/catalogo-pecas/README.md) | Catálogo de peças, carrocerias e interiores: análise, matriz e referências (05/12/2026) |
+| [research/customizacao](research/customizacao/README.md) | Dossiê de customização (Onda 01): 17 jogos, 40 categorias de peça, 257 variantes, metas numéricas e 13 propostas (17/12/2026) |
 | [vehicles/README](vehicles/README.md) | Catálogo com prioridades e matriz de reuso |
 | [vehicles/FOUNDATION](vehicles/FOUNDATION.md) | Camadas, schema, sub-seeds, sockets, pivôs, bounds, diagnósticos, exportação |
 | [vehicles/modules/](vehicles/modules/README.md) | Fichas de módulos (7 implementados, 5 propostos) |

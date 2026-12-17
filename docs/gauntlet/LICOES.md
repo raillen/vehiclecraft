@@ -22,3 +22,5 @@ O que funcionou, o que falhou, técnicas descartadas e por quê. Uma entrada por
 - **Ruído 0 não calibra o limite.** Com SwiftShader determinístico, o limite precisa ser calibrado pela menor mudança que importa (retrovisor +10 mm, maçaneta +5 mm), não pelo ruído (O2).
 - **`open=0` não é "nenhuma abertura".** Na captura, `open=0` virava filtro `openOnly='0'` e fechava a porta da vista `interior` (O1).
 - **Teste de limpeza confere o efeito, não só o processo.** O teste de sinal conferia que o Chrome morre, mas não que o perfil em `/tmp` some; o README prometia as duas coisas (N1 da iteração 2).
+- **Versão de testes não é versão lançada.** O CarX Street saiu com 700 camadas; o 500 vinha do PTR. Confira a nota da versão pública (D24 da Onda 01).
+- **Largura × altura: confira a orientação na fonte.** O vidro do retrovisor saiu trocado no catálogo, e o critério de aceite herdaria o erro (D26).
