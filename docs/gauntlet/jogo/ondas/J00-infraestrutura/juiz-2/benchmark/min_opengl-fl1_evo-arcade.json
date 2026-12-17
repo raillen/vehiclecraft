@@ -1,0 +1,253 @@
+{
+  "agregado": {
+    "carga_aceitavel": true,
+    "quadro_ms_p99_mediana_das_repeticoes": 1.3575
+  },
+  "build": {
+    "commit": "5581aa516d5e-dirty",
+    "otimizacao": "-O2",
+    "tipo": "Release"
+  },
+  "carregamento_ms": 267.718,
+  "config": {
+    "backend": "opengl",
+    "carro": "car.evo-sedan",
+    "estilo": "arcade",
+    "feature_level": 1,
+    "limite_carga_alta": 4.0,
+    "preset": "padrao",
+    "repeticoes": 5,
+    "resolucao": [
+      1280,
+      720
+    ]
+  },
+  "contadores": {
+    "buffers_mb": 6.445,
+    "draw_calls": 356,
+    "instancias_material": 78,
+    "materiais": 60,
+    "metodo": {
+      "buffers_mb": "derivado",
+      "draw_calls": "derivado",
+      "instancias_material": "derivado",
+      "materiais": "derivado",
+      "passes_sombra": "derivado",
+      "renderables_visiveis": "medido",
+      "textura_mb": "derivado",
+      "triangulos": "derivado"
+    },
+    "passes_sombra": 1,
+    "renderables_visiveis": 179,
+    "textura_mb": 16.2826,
+    "triangulos": 112928
+  },
+  "esquema": 1,
+  "repeticoes": [
+    {
+      "carga_alta": false,
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.0949,
+          "p99": 0.1453
+        },
+        "sessao": {
+          "p50": 0.002,
+          "p99": 0.004
+        },
+        "sim": {
+          "p50": 0.04,
+          "p99": 0.0696
+        },
+        "ui": {
+          "p50": 0.0126,
+          "p99": 0.0226
+        }
+      },
+      "frames_skipped": 0,
+      "gpu_ms": {
+        "p50": 0.726,
+        "p99": 0.7885
+      },
+      "load_average": [
+        0.97,
+        1.05
+      ],
+      "quadro_ms": {
+        "max": 2.2775,
+        "media": 1.2053,
+        "p50": 1.2026,
+        "p95": 1.2723,
+        "p99": 1.392
+      },
+      "quadros": 2948,
+      "renderables_visiveis": 179,
+      "volta_completa": true,
+      "vsyncs_perdidos": null
+    },
+    {
+      "carga_alta": false,
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.0947,
+          "p99": 0.1467
+        },
+        "sessao": {
+          "p50": 0.002,
+          "p99": 0.0038
+        },
+        "sim": {
+          "p50": 0.0402,
+          "p99": 0.0687
+        },
+        "ui": {
+          "p50": 0.0104,
+          "p99": 0.0204
+        }
+      },
+      "frames_skipped": 0,
+      "gpu_ms": {
+        "p50": 0.7158,
+        "p99": 0.7854
+      },
+      "load_average": [
+        1.05,
+        1.05
+      ],
+      "quadro_ms": {
+        "max": 1.8987,
+        "media": 1.1921,
+        "p50": 1.1851,
+        "p95": 1.253,
+        "p99": 1.3255
+      },
+      "quadros": 2948,
+      "renderables_visiveis": 179,
+      "volta_completa": true,
+      "vsyncs_perdidos": null
+    },
+    {
+      "carga_alta": false,
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.0946,
+          "p99": 0.1371
+        },
+        "sessao": {
+          "p50": 0.002,
+          "p99": 0.0034
+        },
+        "sim": {
+          "p50": 0.04,
+          "p99": 0.0624
+        },
+        "ui": {
+          "p50": 0.0103,
+          "p99": 0.0214
+        }
+      },
+      "frames_skipped": 0,
+      "gpu_ms": {
+        "p50": 0.7158,
+        "p99": 0.7813
+      },
+      "load_average": [
+        1.05,
+        1.05
+      ],
+      "quadro_ms": {
+        "max": 1.8158,
+        "media": 1.1886,
+        "p50": 1.1834,
+        "p95": 1.2503,
+        "p99": 1.2932
+      },
+      "quadros": 2948,
+      "renderables_visiveis": 179,
+      "volta_completa": true,
+      "vsyncs_perdidos": null
+    },
+    {
+      "carga_alta": false,
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.093,
+          "p99": 0.1465
+        },
+        "sessao": {
+          "p50": 0.0018,
+          "p99": 0.004
+        },
+        "sim": {
+          "p50": 0.0398,
+          "p99": 0.067
+        },
+        "ui": {
+          "p50": 0.0094,
+          "p99": 0.0202
+        }
+      },
+      "frames_skipped": 0,
+      "gpu_ms": {
+        "p50": 0.7158,
+        "p99": 0.7793
+      },
+      "load_average": [
+        1.05,
+        1.04
+      ],
+      "quadro_ms": {
+        "max": 1.7978,
+        "media": 1.1948,
+        "p50": 1.1861,
+        "p95": 1.2689,
+        "p99": 1.4253
+      },
+      "quadros": 2948,
+      "renderables_visiveis": 179,
+      "volta_completa": true,
+      "vsyncs_perdidos": null
+    },
+    {
+      "carga_alta": false,
+      "cpu_ms": {
+        "render_submissao": {
+          "p50": 0.0929,
+          "p99": 0.1475
+        },
+        "sessao": {
+          "p50": 0.0018,
+          "p99": 0.0038
+        },
+        "sim": {
+          "p50": 0.0399,
+          "p99": 0.0726
+        },
+        "ui": {
+          "p50": 0.0091,
+          "p99": 0.0198
+        }
+      },
+      "frames_skipped": 0,
+      "gpu_ms": {
+        "p50": 0.7158,
+        "p99": 0.7813
+      },
+      "load_average": [
+        1.04,
+        1.04
+      ],
+      "quadro_ms": {
+        "max": 3.9948,
+        "media": 1.1932,
+        "p50": 1.1848,
+        "p95": 1.2562,
+        "p99": 1.3575
+      },
+      "quadros": 2948,
+      "renderables_visiveis": 179,
+      "volta_completa": true,
+      "vsyncs_perdidos": null
+    }
+  ]
+}

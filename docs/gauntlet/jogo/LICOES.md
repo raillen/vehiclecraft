@@ -56,3 +56,9 @@ O que funcionou, o que falhou e por quê. Uma entrada por lição, com data e on
 - **Estado de câmera no modo leitura deve ser puro (`const`).** Separar `cameraPose(..., previewPendingOrbitStep)` (`const`) de `commitCameraFrame(...)` impede mutação de estado em quadros pulados.
 - **Mailbox de áudio por snapshot com buffer triplo fecha rasgo lógico no SPSC.** Substituir atômicos isolados relaxed por `AudioStateMailbox` SPSC lock-free entrega snapshot inteiro ao callback SDL real sem rasgo sob TSan.
 - **Medição oficial no `main` só entra com `load_average` controlado e código já commitado.** Recolher os JSONs em dois tempos (primeiro commit do código C++/CMake, depois coleta com `load < 4,0` e commit da base/documentação) garante proveniência exata do `commit` nos JSONs e elimina divergência de worktree paralelo com `main`.
+
+## 17/12/2026 — J00.2 (veredito 8,2 — `0` graves, `1` médio `D2-M1`, `12` leves)
+
+- **Limite de `load_average = 4,0` deixa passar base ruidosa (`VEREDITO-2` D2-M1).** A `load 1,44–2,33` (`< 4,0`), 5 de 6 configurações bateram `p99` `2,84–5,41 ms`, enquanto o juiz a `load 0,97–1,13` mediu `1,27–1,74 ms`. Lição: baixar `kMaximumAcceptableLoadAverage` (≤ `1,2`) e validar estabilidade entre corridas antes de congelar base do portão de `±3%`.
+- **Quadro pulado isolado não pode gerar amostra curta (`VEREDITO-2` D2-L1).** Registrar o tempo de uma tentativa com `beginFrame() == false` puxa o p99 para baixo; acumular a duração pendente até o próximo quadro desenhado reflete o engasgo real.
+- **Revisão mecânica de nomes e destrutores antes do commit (`VEREDITO-2` D2-L2/L3/L4).** Checar `grep` de toda função citada no `RELATORIO`, comparar cada chave `"metodo"` contra o JSON emitido e verificar funções pré-existentes expandidas como `~RenderEngine` evita defeitos leves triviais.
