@@ -13,8 +13,10 @@ Saída: captures/jogo/<matriz>/<data-hora>/ (fora do git) com os PNGs e contato.
 """
 
 import argparse
+import collections
 import datetime
-import shutil
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -23,7 +25,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-GAME_BINARY = REPO_ROOT / "game" / "build-release" / "vehiclecraft-game"
+DEFAULT_GAME_BINARY = REPO_ROOT / "game" / "build-release" / "vehiclecraft-game"
 CAPTURES_ROOT = REPO_ROOT / "captures" / "jogo"
 BASE_ROOT = REPO_ROOT / "docs" / "gauntlet" / "jogo" / "base"
 CONTACT_MAX_BYTES = 400 * 1024
@@ -35,12 +37,17 @@ WIDTH, HEIGHT = 1280, 720
 HUD_WIDTH, HUD_HEIGHT = 2000, 1125
 
 # Limites de comparação (documentados em docs/game/README.md e base/README.md):
-# - diferença média absoluta por canal (0-255) <= 6,0: ruído medido entre corridas com JPEG fica <= 1,8;
-# - fração de pixels com diferença máxima de canal > 40/255 <= 1%: ruído medido fica <= 0,14% e uma
+# - diferença média absoluta por canal (0-255) <= 3,0: ruído medido entre corridas com JPEG fica <= 1,75,
+#   enquanto um desvio uniforme de +4 nos canais dá média >= 4,0 (rejeitado);
+# - fração de pixels com diferença máxima de canal > 40/255 <= 1%: ruído medido fica <= 0,16% e uma
 #   mudança localizada (carro/HUD/câmera) move essa fração bem acima de 1%.
-MAX_MEAN_DIFF = 6.0
+MAX_MEAN_DIFF = 3.0
 MAX_CHANGED_PIXEL_FRACTION = 0.01
 PIXEL_DELTA_THRESHOLD = 40
+CONSOLE_ERROR_PATTERN = re.compile(
+    r"(?i)(^|[\s\[\(:])(error|fatal|erro inesperado|falha ao|assertion failed|uncaught exception|segmentation fault|abort)\b"
+)
+CONSOLE_WARNING_PATTERN = re.compile(r"(?i)\bwarn(?:ing)?\b|sampler parameters not set")
 
 
 def capture_specs():
@@ -61,39 +68,60 @@ def capture_name(spec):
     return f"direcao_{spec[3]}_{spec[1]}_{spec[2]}"
 
 
-def capture_command(spec, output_path):
+def capture_command(spec, output_path, game_binary):
     common = ["--backend", "vulkan", "--mute", "--capture", str(output_path)]
     if spec == "menu":
-        return [str(GAME_BINARY), *common, "--capture-screen", "menu", "--window-size", f"{WIDTH}x{HEIGHT}"]
+        return [str(game_binary), *common, "--capture-screen", "menu", "--window-size", f"{WIDTH}x{HEIGHT}"]
     if spec == "hud-demo":
-        return [str(GAME_BINARY), *common, "--hud-demo", "--window-size", f"{HUD_WIDTH}x{HUD_HEIGHT}"]
+        return [str(game_binary), *common, "--hud-demo", "--window-size", f"{HUD_WIDTH}x{HUD_HEIGHT}"]
     if spec[0] == "pausa":
         _, car, style = spec
         return [
-            str(GAME_BINARY), *common, "--car", car, "--style", style, "--autopilot",
+            str(game_binary), *common, "--car", car, "--style", style, "--autopilot",
             "--capture-screen", "pause", "--window-size", f"{WIDTH}x{HEIGHT}",
         ]
     _, car, style, camera = spec
     return [
-        str(GAME_BINARY), *common, "--car", car, "--style", style, "--autopilot", "--capture-seconds", "4",
+        str(game_binary), *common, "--car", car, "--style", style, "--autopilot", "--capture-seconds", "4",
         "--camera", camera, "--capture-screen", "drive", "--window-size", f"{WIDTH}x{HEIGHT}",
     ]
 
 
-def run_captures(output_dir):
-    if not GAME_BINARY.is_file():
-        raise SystemExit(f"binário ausente: {GAME_BINARY} (rode cmake --build --preset release)")
+def report_console(name, output_dir, console_text, returncode):
+    lines = console_text.splitlines()
+    errors = [line for line in lines if CONSOLE_ERROR_PATTERN.search(line)]
+    warnings = collections.Counter(line for line in lines if CONSOLE_WARNING_PATTERN.search(line))
+    warning_total = sum(warnings.values())
+    if warning_total > 0:
+        print(f"  [avisos] {name}: {warning_total} ocorrência(s) ({len(warnings)} única(s))", flush=True)
+    for warning, count in warnings.items():
+        print(f"    [aviso x{count}] {warning}", flush=True)
+    if errors or returncode != 0:
+        if errors:
+            sys.stderr.write("linhas de erro no console:\n" + "\n".join(errors) + "\n")
+        raise SystemExit(
+            f"falha ao capturar {name} (código {returncode}); console em {output_dir / (name + '.console.log')}"
+        )
+    return warning_total
+
+
+def run_captures(output_dir, game_binary):
+    if not game_binary.is_file():
+        raise SystemExit(f"binário ausente: {game_binary} (rode cmake --build --preset release ou use --game-binary)")
     captured = []
+    total_warnings = 0
     for spec in capture_specs():
         name = capture_name(spec)
         target = output_dir / f"{name}.png"
-        command = capture_command(spec, target)
+        command = capture_command(spec, target, game_binary)
         print(f"[captura] {name}", flush=True)
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
-            sys.stderr.write(result.stdout + result.stderr)
-            raise SystemExit(f"falha ao capturar {name} (código {result.returncode})")
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        (output_dir / f"{name}.console.log").write_text(result.stdout, encoding="utf-8")
+        total_warnings += report_console(name, output_dir, result.stdout, result.returncode)
+        if not target.is_file() or target.stat().st_size == 0:
+            raise SystemExit(f"falha ao capturar {name}: PNG ausente ou vazio (código {result.returncode})")
         captured.append((name, target))
+    print(f"[console] {len(captured)} captura(s) sem linhas de erro · total de avisos: {total_warnings}", flush=True)
     return captured
 
 
@@ -193,7 +221,9 @@ def main(argv=None):
     parser.add_argument("--update-base", action="store_true")
     parser.add_argument("--captures-dir", type=Path, default=None, help="pula a captura e usa PNGs já existentes")
     parser.add_argument("--base-dir", type=Path, default=None)
+    parser.add_argument("--game-binary", type=Path, default=None, help="binário do jogo (padrão: build-release ou VEHICLECRAFT_GAME_BINARY)")
     args = parser.parse_args(argv)
+    game_binary = args.game_binary or Path(os.environ.get("VEHICLECRAFT_GAME_BINARY", DEFAULT_GAME_BINARY))
     if args.matrix != MATRIX_NAME:
         raise SystemExit(f"matriz desconhecida: {args.matrix} (disponível: {MATRIX_NAME})")
     base_dir = args.base_dir or (BASE_ROOT / args.matrix)
@@ -211,7 +241,7 @@ def main(argv=None):
         timestamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         output_dir = CAPTURES_ROOT / args.matrix / timestamp
         output_dir.mkdir(parents=True, exist_ok=True)
-        captured = run_captures(output_dir)
+        captured = run_captures(output_dir, game_binary)
         check_hud_demo(output_dir)
         build_contact_sheet(output_dir, captured)
         print(f"[saída] {output_dir}")

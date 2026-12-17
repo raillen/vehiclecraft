@@ -45,9 +45,13 @@ public:
 
   // `interpolation` is the share of the next fixed step already accumulated (0 = previous step, 1 = the current state; the default).
   CarPose carPose(double interpolation = 1.0) const;
-  CameraPose cameraPose(CameraMode cameraMode, double dtSeconds, double interpolation = 1.0);
+  // Pure preview of the camera pose: never mutates chase or orbit state, so a skipped frame changes nothing.
+  // previewPendingOrbitStep matches the advance-before-pose order for driving frames; menu previews the current angle.
+  CameraPose cameraPose(CameraMode cameraMode, double dtSeconds, double interpolation = 1.0, bool previewPendingOrbitStep = false) const;
   // Advances the orbit camera angle only when the caller wants that frame to count for the orbit animation.
   void advanceOrbitCamera(double dtSeconds);
+  // Commits camera state mutations for a frame that beginFrame() actually accepted (orbit step and chase state).
+  void commitCameraFrame(CameraMode cameraMode, double dtSeconds, double interpolation = 1.0);
   // Visual interpolation fraction between the previous and the current 120 Hz state (0..1).
   double interpolationFraction() const;
 
@@ -94,6 +98,7 @@ public:
 private:
   void stepAttitudeAndWheels();
   void updateLapTiming();
+  sim::DriveState interpolatedCameraState(double interpolation) const;
 
   std::unique_ptr<world::VehicleDefinition> vehicleDefinition_;
   std::shared_ptr<const world::CircuitDefinition> circuitDefinition_;

@@ -44,6 +44,11 @@ public:
     return renderStats_;
   }
 
+  // Distinct Filament material instances assigned to the loaded renderables, read from RenderableManager.
+  [[nodiscard]] uint64_t materialInstanceCount() const {
+    return materialInstanceCount_;
+  }
+
 private:
   struct WheelPivotNodes {
     std::string pivotIdentifier;
@@ -65,6 +70,7 @@ private:
   std::vector<WheelPivotNodes> wheelPivots_;
   std::vector<BrakeLightNode> brakeLightNodes_;
   GlbRenderStats renderStats_;
+  uint64_t materialInstanceCount_ = 0;
   bool isBrakeLightOn_ = false;
 };
 

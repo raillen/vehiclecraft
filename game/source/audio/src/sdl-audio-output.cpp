@@ -7,19 +7,38 @@
 namespace vehiclecraft::audio {
 namespace {
 
-constexpr unsigned int kIgnitionCutFlag = 1U << 0U;
-constexpr unsigned int kNitroActiveFlag = 1U << 1U;
 // Chunk rendered per SDL_PutAudioStreamData call, on the audio thread's stack (no allocation there).
 constexpr std::size_t kCallbackScratchSampleCount = 1024;
 
-float finiteFloatOrZero(const double value) {
-  return std::isfinite(value) ? static_cast<float>(value) : 0.0F;
+double finiteDoubleOrZero(const double value) {
+  return std::isfinite(value) ? value : 0.0;
+}
+
+DriveAudioState sanitizeState(const DriveAudioState& state) {
+  DriveAudioState sanitized = state;
+  sanitized.revolutionsPerMinute = finiteDoubleOrZero(state.revolutionsPerMinute);
+  sanitized.idleRevolutionsPerMinute = finiteDoubleOrZero(state.idleRevolutionsPerMinute);
+  sanitized.redlineRevolutionsPerMinute = finiteDoubleOrZero(state.redlineRevolutionsPerMinute);
+  sanitized.throttleFraction = finiteDoubleOrZero(state.throttleFraction);
+  sanitized.speedMetersPerSecond = finiteDoubleOrZero(state.speedMetersPerSecond);
+  sanitized.slipSeverityFraction = finiteDoubleOrZero(state.slipSeverityFraction);
+  sanitized.brakePressureFraction = finiteDoubleOrZero(state.brakePressureFraction);
+  sanitized.masterVolumeFraction = finiteDoubleOrZero(state.masterVolumeFraction);
+  return sanitized;
+}
+
+DriveAudioState initialMailboxState(const int cylinderCount) {
+  DriveAudioState state;
+  state.cylinderCount = cylinderCount;
+  return state;
 }
 
 } // namespace
 
 SdlAudioOutput::SdlAudioOutput(const double sampleRateHertz, const int cylinderCount)
-    : synthesizer_(sampleRateHertz, cylinderCount), cylinderCount_(synthesizer_.cylinderCount()) {}
+    : synthesizer_(sampleRateHertz, cylinderCount), mailbox_(initialMailboxState(synthesizer_.cylinderCount())),
+      lastPublishedState_(initialMailboxState(synthesizer_.cylinderCount())),
+      lastConsumedState_(initialMailboxState(synthesizer_.cylinderCount())) {}
 
 SdlAudioOutput::~SdlAudioOutput() {
   close();
@@ -62,51 +81,14 @@ void SdlAudioOutput::close() {
 }
 
 void SdlAudioOutput::publishState(const DriveAudioState& state) {
-  revolutionsPerMinute_.store(finiteFloatOrZero(state.revolutionsPerMinute), std::memory_order_relaxed);
-  idleRevolutionsPerMinute_.store(finiteFloatOrZero(state.idleRevolutionsPerMinute), std::memory_order_relaxed);
-  redlineRevolutionsPerMinute_.store(finiteFloatOrZero(state.redlineRevolutionsPerMinute), std::memory_order_relaxed);
-  cylinderCount_.store(state.cylinderCount, std::memory_order_relaxed);
-  throttleFraction_.store(finiteFloatOrZero(state.throttleFraction), std::memory_order_relaxed);
-  speedMetersPerSecond_.store(finiteFloatOrZero(state.speedMetersPerSecond), std::memory_order_relaxed);
-  slipSeverityFraction_.store(finiteFloatOrZero(state.slipSeverityFraction), std::memory_order_relaxed);
-  brakePressureFraction_.store(finiteFloatOrZero(state.brakePressureFraction), std::memory_order_relaxed);
-  masterVolumeFraction_.store(finiteFloatOrZero(state.masterVolumeFraction), std::memory_order_relaxed);
-  surfaceKind_.store(static_cast<int>(state.surfaceKind), std::memory_order_relaxed);
-  unsigned int flags = 0;
-  if (state.isIgnitionCut) {
-    flags |= kIgnitionCutFlag;
-  }
-  if (state.isNitroActive) {
-    flags |= kNitroActiveFlag;
-  }
-  flags_.store(flags, std::memory_order_relaxed);
-}
-
-DriveAudioState SdlAudioOutput::loadMailboxState() const {
-  DriveAudioState state;
-  state.revolutionsPerMinute = revolutionsPerMinute_.load(std::memory_order_relaxed);
-  state.idleRevolutionsPerMinute = idleRevolutionsPerMinute_.load(std::memory_order_relaxed);
-  state.redlineRevolutionsPerMinute = redlineRevolutionsPerMinute_.load(std::memory_order_relaxed);
-  state.cylinderCount = cylinderCount_.load(std::memory_order_relaxed);
-  state.throttleFraction = throttleFraction_.load(std::memory_order_relaxed);
-  state.speedMetersPerSecond = speedMetersPerSecond_.load(std::memory_order_relaxed);
-  state.slipSeverityFraction = slipSeverityFraction_.load(std::memory_order_relaxed);
-  state.brakePressureFraction = brakePressureFraction_.load(std::memory_order_relaxed);
-  state.masterVolumeFraction = masterVolumeFraction_.load(std::memory_order_relaxed);
-  const int surfaceKind = surfaceKind_.load(std::memory_order_relaxed);
-  state.surfaceKind =
-      surfaceKind == static_cast<int>(AudioSurfaceKind::Sidewalk)
-          ? AudioSurfaceKind::Sidewalk
-          : (surfaceKind == static_cast<int>(AudioSurfaceKind::Grass) ? AudioSurfaceKind::Grass : AudioSurfaceKind::Asphalt);
-  const unsigned int flags = flags_.load(std::memory_order_relaxed);
-  state.isIgnitionCut = (flags & kIgnitionCutFlag) != 0U;
-  state.isNitroActive = (flags & kNitroActiveFlag) != 0U;
-  return state;
+  const DriveAudioState sanitized = sanitizeState(state);
+  lastPublishedState_ = sanitized;
+  mailbox_.publish(sanitized);
 }
 
 void SdlAudioOutput::renderCurrentlyNeededSamples(SDL_AudioStream* const stream, const int additionalAmount) {
   std::array<float, kCallbackScratchSampleCount> scratchSamples{};
-  const DriveAudioState state = loadMailboxState();
+  lastConsumedState_ = mailbox_.consume();
   int remainingBytes = additionalAmount;
   while (remainingBytes > 0) {
     const std::size_t samplesToRender =
@@ -114,7 +96,8 @@ void SdlAudioOutput::renderCurrentlyNeededSamples(SDL_AudioStream* const stream,
     if (samplesToRender == 0) {
       break;
     }
-    synthesizer_.renderSamples(scratchSamples.data(), samplesToRender, state);
+    synthesizer_.renderSamples(scratchSamples.data(), samplesToRender, lastConsumedState_);
+    renderedSampleFrameCount_.fetch_add(samplesToRender, std::memory_order_relaxed);
     const int bytesToPut = static_cast<int>(samplesToRender * sizeof(float));
     if (!SDL_PutAudioStreamData(stream, scratchSamples.data(), bytesToPut)) {
       break;

@@ -1,19 +1,13 @@
 # Supressões do cppcheck para o jogo C++ (versão de referência: 2.13.0).
-# Cada linha tem um motivo; só entram achados estilísticos sem defeito de memória,
-# concorrência ou comportamento. Achados novos fora desta lista derrubam o verify.sh.
+# Sem supressões globais: achados estilísticos usam `// cppcheck-suppress <id>`
+# na linha anterior ou supressão exata por arquivo/linha abaixo com motivo.
 
-# Laços explícitos indexados são mais claros no código numérico/render e não têm
-# ganho de comportamento com std::transform/accumulate/find_if/any_of.
-useStlAlgorithm
-
-# Estruturas pequenas (BodyAttitude, ChaseState) passam por valor de propósito:
-# o chamador não as muta e a cópia evita aliasing com o estado da sessão.
-passedByValue
-
-# Lambdas/fachadas de render repassam o builder para a construção do renderable;
-# o parâmetro precisa de referência não-const porque buildRenderable consome o mesh.
-constParameterReference
-
-# RmlUi define RMLUI_RTTI_Define como macro de configuração própria; o cppcheck
-# não expande a macro sem a configuração do RmlUi e acusa "unknown macro".
+# Macro do RmlUi (`RMLUI_RTTI_Define`) que o parser do cppcheck não expande; o arquivo é isento só desse
+# erro de parse, sem suprimir estilo globalmente.
 unknownMacro:source/render/src/race-hud-elements.cpp
+
+# Acumula o mínimo na ordem original dos contatos no núcleo de simulação (congelado até a J08).
+useStlAlgorithm:source/sim/src/drive-physics.cpp:235
+
+# Laço de normalização de vetor em teste preexistente (>350 linhas, fora do escopo da J00).
+useStlAlgorithm:tests/race-hud.test.cpp:80

@@ -1,5 +1,6 @@
 #include "vehiclecraft/race/race-format.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 
@@ -144,9 +145,7 @@ bool normalizeInPlace(Vector3& vector) {
   if (!std::isfinite(length) || !(length > 1e-9)) {
     return false;
   }
-  for (double& component : vector) {
-    component /= length;
-  }
+  std::transform(vector.begin(), vector.end(), vector.begin(), [length](const double component) { return component / length; });
   return true;
 }
 

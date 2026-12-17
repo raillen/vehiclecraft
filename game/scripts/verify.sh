@@ -64,21 +64,21 @@ if [ "${#FORMAT_FILES[@]}" -gt 0 ]; then
   "$CLANG_FORMAT" --dry-run --Werror "${FORMAT_FILES[@]}"
 fi
 
-# 4. clang-tidy over our sources (fails when a warning lands on our files).
-if [ -n "$RUN_CLANG_TIDY" ]; then
-  echo "== clang-tidy =="
-  export PATH="$(dirname "$RUN_CLANG_TIDY"):$HOME/.cache/vehiclecraft-cpp/sysroot/usr/bin:$PATH"
-  tidy_output="$(nice -n 10 "$RUN_CLANG_TIDY" -p build-release $(find source tests -name '*.cpp' | sort) 2>&1 || true)"
-  own_warnings="$(printf '%s\n' "$tidy_output" | grep -E "^$GAME_DIR/(source|tests)/.*warning:" || true)"
-  if [ -n "$own_warnings" ]; then
-    printf '%s\n' "$own_warnings" >&2
-    echo "clang-tidy encontrou avisos nos nossos arquivos" >&2
-    exit 1
-  fi
-  echo "clang-tidy limpo nos arquivos do jogo"
-else
-  echo "run-clang-tidy não encontrado; pulando esta etapa" >&2
+# 4. clang-tidy over our sources (fails when a warning or error lands on our files; missing tool is a failure, not a skip).
+if [ -z "$RUN_CLANG_TIDY" ]; then
+  echo "run-clang-tidy não encontrado (rode cpp-game-kit/toolchain/setup.sh); esta etapa não pode ser pulada" >&2
+  exit 1
 fi
+echo "== clang-tidy =="
+export PATH="$(dirname "$RUN_CLANG_TIDY"):$HOME/.cache/vehiclecraft-cpp/sysroot/usr/bin:$PATH"
+tidy_output="$(nice -n 10 "$RUN_CLANG_TIDY" -p build-release $(find source tests -name '*.cpp' | sort) 2>&1 || true)"
+own_warnings="$(printf '%s\n' "$tidy_output" | grep -E "^$GAME_DIR/(source|tests)/.*(warning|error):" || true)"
+if [ -n "$own_warnings" ]; then
+  printf '%s\n' "$own_warnings" >&2
+  echo "clang-tidy encontrou avisos ou erros nos nossos arquivos" >&2
+  exit 1
+fi
+echo "clang-tidy limpo nos arquivos do jogo"
 
 # 5. Tests (release preset).
 echo "== ctest (preset release) =="
@@ -104,6 +104,14 @@ echo "== ThreadSanitizer (preset tsan, build-tsan/) =="
 nice -n 10 cmake --preset tsan
 nice -n 10 cmake --build --preset tsan --target vehiclecraft-tests -j 12
 ./build-tsan/vehiclecraft-tests "[audio],[j00]"
+
+# 8b. Debug and RelWithDebInfo build all targets and run their tests (catches asserts and NDEBUG-only defects).
+for preset in debug relwithdebinfo; do
+  echo "== preset $preset: configurar, compilar e testar =="
+  nice -n 10 cmake --preset "$preset"
+  nice -n 10 cmake --build --preset "$preset" -j 12
+  ctest --preset "$preset" --output-on-failure
+done
 
 # 9. Escape hatches registry and forbidden constructions, including planted self-test.
 echo "== política de código (escape hatches e construções proibidas) =="

@@ -4,7 +4,7 @@
     {
       "id": "filament-window",
       "arquivo": "game/source/render/src/render-engine.cpp",
-      "linha_aproximada": 383,
+      "linha_aproximada": 449,
       "construcao": "reinterpret_cast<void*>(uintptr_t)",
       "motivo": "O identificador nativo da janela atravessa a API C do Filament como ponteiro opaco em Engine::Builder::nativeWindow.",
       "dono": "trilho do jogo C++ (camada render)"
@@ -12,7 +12,7 @@
     {
       "id": "filament-window",
       "arquivo": "game/source/render/src/render-engine.cpp",
-      "linha_aproximada": 871,
+      "linha_aproximada": 934,
       "construcao": "reinterpret_cast<void*>(uintptr_t)",
       "motivo": "O identificador nativo da janela atravessa a API C do Filament como ponteiro opaco em SwapChain::create.",
       "dono": "trilho do jogo C++ (camada render)"

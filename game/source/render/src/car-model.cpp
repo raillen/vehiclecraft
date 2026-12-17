@@ -1,5 +1,9 @@
 #include "vehiclecraft/render/car-model.hpp"
 
+#include <algorithm>
+#include <vector>
+
+#include <filament/RenderableManager.h>
 #include <filament/Scene.h>
 #include <filament/TransformManager.h>
 #include <gltfio/ResourceLoader.h>
@@ -52,6 +56,24 @@ math::mat4f axisAngleMatrix(const math::float3& axis, const float angleRadians) 
   return rotationMatrix;
 }
 
+uint64_t countDistinctMaterialInstances(Engine& engine, const gltfio::FilamentAsset& asset) {
+  const RenderableManager& renderableManager = engine.getRenderableManager();
+  std::vector<const MaterialInstance*> instances;
+  const utils::Entity* renderables = asset.getRenderableEntities();
+  for (std::size_t entityIndex = 0; entityIndex < asset.getRenderableEntityCount(); ++entityIndex) {
+    const RenderableManager::Instance instance = renderableManager.getInstance(renderables[entityIndex]);
+    for (std::size_t primitiveIndex = 0; primitiveIndex < renderableManager.getPrimitiveCount(instance); ++primitiveIndex) {
+      const MaterialInstance* materialInstance = renderableManager.getMaterialInstanceAt(instance, primitiveIndex);
+      if (materialInstance != nullptr) {
+        instances.push_back(materialInstance);
+      }
+    }
+  }
+  std::sort(instances.begin(), instances.end());
+  instances.erase(std::unique(instances.begin(), instances.end()), instances.end());
+  return static_cast<uint64_t>(instances.size());
+}
+
 } // namespace
 
 CarModel::~CarModel() = default;
@@ -82,6 +104,7 @@ std::expected<std::unique_ptr<CarModel>, std::string> CarModel::load(Engine& eng
     return std::unexpected(statsResult.error());
   }
   carModel->renderStats_ = *statsResult;
+  carModel->materialInstanceCount_ = countDistinctMaterialInstances(engine, *carModel->asset_);
   return carModel;
 }
 
@@ -171,13 +194,9 @@ void CarModel::applyPose(Engine& engine, const sim::CarPose& pose, const world::
   const float centerX = static_cast<float>((vehicle.boundsMinimum[0] + vehicle.boundsMaximum[0]) / 2.0);
   const float centerZ = static_cast<float>((vehicle.boundsMinimum[2] + vehicle.boundsMaximum[2]) / 2.0);
   for (const WheelPivotNodes& nodes : wheelPivots_) {
-    const sim::PivotSummary* pivot = nullptr;
-    for (const sim::PivotSummary& candidate : vehicle.pivots) {
-      if (candidate.identifier == nodes.pivotIdentifier) {
-        pivot = &candidate;
-        break;
-      }
-    }
+    const auto foundPivot = std::ranges::find_if(
+        vehicle.pivots, [&nodes](const sim::PivotSummary& candidate) { return candidate.identifier == nodes.pivotIdentifier; });
+    const sim::PivotSummary* pivot = foundPivot == vehicle.pivots.end() ? nullptr : &*foundPivot;
     if (pivot == nullptr) {
       continue;
     }

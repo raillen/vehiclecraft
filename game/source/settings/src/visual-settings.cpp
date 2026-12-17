@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <numeric>
 #include <sstream>
 
 #include <nlohmann/json.hpp>
@@ -34,13 +35,9 @@ template <std::size_t Size> uint32_t snapToAllowed(const double value, const std
   if (!(value > static_cast<double>(allowed.front()))) {
     return allowed.front();
   }
-  uint32_t snapped = allowed.front();
-  for (const uint32_t candidate : allowed) {
-    if (value >= static_cast<double>(candidate)) {
-      snapped = candidate;
-    }
-  }
-  return snapped;
+  return std::accumulate(allowed.begin(), allowed.end(), allowed.front(), [value](const uint32_t current, const uint32_t candidate) {
+    return value >= static_cast<double>(candidate) ? candidate : current;
+  });
 }
 
 std::expected<bool, std::string> readBoolean(const nlohmann::json& object, const char* key, const bool currentValue) {

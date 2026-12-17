@@ -154,6 +154,8 @@ def check_policy(root, registry_path):
 
 
 def policy_self_test_cases():
+    # Sem cast: um caso de anotação órfã que também tivesse reinterpret_cast falharia por dois motivos (D-L12).
+    orphan_code = "// PRUMO:ESCAPE_HATCH[test-hatch] anotação de teste sem registro\nvoid plain() {}\n"
     base_code = """// PRUMO:ESCAPE_HATCH[test-hatch] cast opaco de teste
 void* raw(const int value) { return reinterpret_cast<void*>(static_cast<std::uintptr_t>(value)); }
 """
@@ -172,19 +174,19 @@ void* raw(const int value) { return reinterpret_cast<void*>(static_cast<std::uin
     }
     empty_registry = {"versao": 1, "escape_hatches": []}
     return [
-        ("válido", base_code, valid_registry, True),
-        ("anotação órfã", base_code, empty_registry, False),
-        ("registro órfão", "void plain() {}\n", valid_registry, False),
+        ("válido", base_code, valid_registry, []),
+        ("anotação órfã isolada", orphan_code, empty_registry, ["anotação órfã test-hatch"]),
+        ("registro órfão", "void plain() {}\n", valid_registry, ["registro órfão test-hatch"]),
         (
             "reinterpret_cast sem anotação",
             "void* raw(const int value) {\n  return reinterpret_cast<void*>(static_cast<std::uintptr_t>(value));\n}\n",
             empty_registry,
-            False,
+            ["reinterpret_cast fora de linha anotada"],
         ),
-        ("goto", "void a() { goto fim; fim: return; }\n", empty_registry, False),
-        ("new cru", "void a() { int* p = new int(1); delete p; }\n", empty_registry, False),
-        ("delete cru", "void a(int* p) { delete p; }\n", empty_registry, False),
-        ("#define de constante", "#define BUFFER_SIZE 1024\n", empty_registry, False),
+        ("goto", "void a() { goto fim; fim: return; }\n", empty_registry, ["goto proibido"]),
+        ("new cru", "void a() { int* p = new int(1); }\n", empty_registry, ["new cru proibido"]),
+        ("delete cru", "void a(int* p) { delete p; }\n", empty_registry, ["delete cru proibido"]),
+        ("#define de constante", "#define BUFFER_SIZE 1024\n", empty_registry, ["#define proibido"]),
     ]
 
 
@@ -196,14 +198,20 @@ def run_self_test():
         (root / "source").mkdir(parents=True)
         registry_path = Path(temporary) / ".prumo" / "escape-hatches.json"
         registry_path.parent.mkdir(parents=True)
-        for name, code, registry, expect_clean in cases:
+        for name, code, registry, expected_fragments in cases:
             (root / "source" / "a.cpp").write_text(code, encoding="utf-8")
             registry_path.write_text(json.dumps(registry), encoding="utf-8")
             errors, _, _ = check_policy(root, registry_path)
-            passed = (not errors) == expect_clean
+            joined = "\n".join(errors)
+            # Cada caso declara a lista exata de erros esperados, para provar que isola o defeito plantado.
+            passed = len(errors) == len(expected_fragments) and all(fragment in joined for fragment in expected_fragments)
             print(f"  [{'OK   ' if passed else 'FALHA'}] caso plantado: {name}")
             if not passed:
                 failures += 1
+                print(
+                    f"    esperado {len(expected_fragments)} erro(s) {expected_fragments}; obtido {len(errors)}: {errors}",
+                    file=sys.stderr,
+                )
     if failures:
         print(f"política de código: {failures} caso(s) plantado(s) não detectado(s)", file=sys.stderr)
         return 1

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <numeric>
 
 namespace vehiclecraft::app {
 namespace {
@@ -11,7 +12,6 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr double kFixedFrameSeconds = 1.0 / 60.0;
-constexpr double kMaximumLapSeconds = 300.0;
 constexpr int kMaxBlankWarmupAttempts = 12;
 
 double millisecondsBetween(const Clock::time_point start, const Clock::time_point end) {
@@ -20,15 +20,47 @@ double millisecondsBetween(const Clock::time_point start, const Clock::time_poin
 
 void appendGpuSample(render::RenderEngine& renderEngine, FrameSamples& samples) {
   const auto timings = renderEngine.recentFrameTimings(8);
-  const render::FrameTimingSnapshot* latest = nullptr;
-  for (const render::FrameTimingSnapshot& timing : timings) {
-    if (latest == nullptr || timing.frameIdentifier > latest->frameIdentifier) {
-      latest = &timing;
-    }
+  const auto latest = std::max_element(timings.begin(), timings.end(),
+                                       [](const render::FrameTimingSnapshot& first, const render::FrameTimingSnapshot& second) {
+                                         return first.frameIdentifier < second.frameIdentifier;
+                                       });
+  if (latest == timings.end() ||
+      (samples.lastGpuFrameIdentifier.has_value() && latest->frameIdentifier <= *samples.lastGpuFrameIdentifier)) {
+    return;
   }
-  if (latest != nullptr && latest->gpuFrameDurationNanoseconds > 0) {
+  samples.lastGpuFrameIdentifier = latest->frameIdentifier;
+  if (latest->gpuFrameDurationNanoseconds > 0) {
     samples.gpuMilliseconds.push_back(static_cast<double>(latest->gpuFrameDurationNanoseconds) / 1.0e6);
   }
+}
+
+void recordFrame(const render::RenderEngine& renderEngine, const double elapsedMilliseconds, const bool isDrawn, FrameSamples& samples) {
+  samples.frameMilliseconds.push_back(elapsedMilliseconds);
+  if (!isDrawn) {
+    samples.skippedFrameCount += 1;
+    return;
+  }
+  samples.frameCount += 1;
+  samples.visibleRenderables = renderEngine.visibleRenderableCount();
+}
+
+struct FramePhases {
+  double submitSceneMilliseconds = 0.0;
+  double uiMilliseconds = 0.0;
+  double submitTailMilliseconds = 0.0;
+};
+
+FramePhases renderAndTimePhases(render::RenderEngine& renderEngine) {
+  const auto submitStart = Clock::now();
+  renderEngine.renderScene();
+  const auto submitSceneEnd = Clock::now();
+  const auto uiStart = Clock::now();
+  renderEngine.renderUserInterface();
+  const auto uiEnd = Clock::now();
+  renderEngine.endFrame();
+  const auto submitEnd = Clock::now();
+  return FramePhases{millisecondsBetween(submitStart, submitSceneEnd), millisecondsBetween(uiStart, uiEnd),
+                     millisecondsBetween(uiEnd, submitEnd)};
 }
 
 void measureFrame(render::RenderEngine& renderEngine, session::DrivingSession& drivingSession, const sim::CameraMode cameraMode,
@@ -42,29 +74,23 @@ void measureFrame(render::RenderEngine& renderEngine, session::DrivingSession& d
   const auto sessionStart = Clock::now();
   const double interpolation = drivingSession.interpolationFraction();
   renderEngine.applyCarPose(drivingSession.carPose(interpolation), drivingSession.vehicle());
-  drivingSession.advanceOrbitCamera(kFixedFrameSeconds);
-  renderEngine.setCamera(drivingSession.cameraPose(cameraMode, kFixedFrameSeconds, interpolation));
+  renderEngine.setCamera(drivingSession.cameraPose(cameraMode, kFixedFrameSeconds, interpolation, true));
   const auto sessionEnd = Clock::now();
-  if (!renderEngine.beginFrame()) {
-    return;
-  }
-  const auto submitStart = Clock::now();
-  renderEngine.renderScene();
-  const auto submitSceneEnd = Clock::now();
-  const auto uiStart = Clock::now();
-  renderEngine.renderUserInterface();
-  const auto uiEnd = Clock::now();
-  renderEngine.endFrame();
-  const auto submitEnd = Clock::now();
-  renderEngine.flushAndWait();
-  const auto latchEnd = Clock::now();
-  samples.frameMilliseconds.push_back(millisecondsBetween(latchStart, latchEnd));
   samples.simMilliseconds.push_back(millisecondsBetween(simStart, simEnd));
   samples.sessionMilliseconds.push_back(millisecondsBetween(sessionStart, sessionEnd));
-  samples.uiMilliseconds.push_back(millisecondsBetween(uiStart, uiEnd));
-  samples.submitMilliseconds.push_back(millisecondsBetween(submitStart, submitSceneEnd) + millisecondsBetween(uiEnd, submitEnd));
+  if (!renderEngine.beginFrame()) {
+    // A skipped frame still cost the wall time of the whole attempt: keep it as a stutter sample.
+    recordFrame(renderEngine, millisecondsBetween(latchStart, Clock::now()), false, samples);
+    return;
+  }
+  drivingSession.commitCameraFrame(cameraMode, kFixedFrameSeconds, interpolation);
+  const FramePhases phases = renderAndTimePhases(renderEngine);
+  renderEngine.flushAndWait();
+  const auto latchEnd = Clock::now();
+  recordFrame(renderEngine, millisecondsBetween(latchStart, latchEnd), true, samples);
+  samples.uiMilliseconds.push_back(phases.uiMilliseconds);
+  samples.submitMilliseconds.push_back(phases.submitSceneMilliseconds + phases.submitTailMilliseconds);
   appendGpuSample(renderEngine, samples);
-  samples.frameCount += 1;
 }
 
 } // namespace
@@ -107,10 +133,7 @@ FrameSummary summarizeFrames(const std::vector<double>& samples) {
   if (samples.empty()) {
     return summary;
   }
-  double sum = 0.0;
-  for (const double value : samples) {
-    sum += value;
-  }
+  const double sum = std::accumulate(samples.begin(), samples.end(), 0.0);
   summary.p50 = percentileOf(samples, 50.0);
   summary.p95 = percentileOf(samples, 95.0);
   summary.p99 = percentileOf(samples, 99.0);
@@ -129,11 +152,11 @@ TwoPercentiles summarizeTwo(const std::vector<double>& samples) {
 bool warmUpWithBlankRetry(render::RenderEngine& renderEngine, session::DrivingSession& drivingSession, const sim::CameraMode cameraMode) {
   for (int attempt = 0; attempt < kMaxBlankWarmupAttempts; ++attempt) {
     renderEngine.applyCarPose(drivingSession.carPose(1.0), drivingSession.vehicle());
-    drivingSession.advanceOrbitCamera(kFixedFrameSeconds);
-    renderEngine.setCamera(drivingSession.cameraPose(cameraMode, kFixedFrameSeconds, 1.0));
+    renderEngine.setCamera(drivingSession.cameraPose(cameraMode, kFixedFrameSeconds, 1.0, true));
     if (!renderEngine.beginFrame()) {
       continue;
     }
+    drivingSession.commitCameraFrame(cameraMode, kFixedFrameSeconds, 1.0);
     renderEngine.renderScene();
     renderEngine.renderUserInterface();
     const std::vector<uint8_t> pixels = renderEngine.endFrameAndReadPixelsRgba();
@@ -155,6 +178,7 @@ FrameSamples runBenchmarkLap(render::RenderEngine& renderEngine, session::Drivin
       awaitingFirstFrame = false;
     }
   }
+  samples.isLapComplete = drivingSession.lastLapTimeSeconds().has_value();
   return samples;
 }
 

@@ -2,8 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <fstream>
+#include <iterator>
 #include <numeric>
 
 #include <backend/PixelBufferDescriptor.h>
@@ -12,6 +11,7 @@
 #include <utils/EntityManager.h>
 
 #include "mesh-builder.hpp"
+#include "vehiclecraft/render/render-counters.hpp"
 #include "vehiclecraft/sim/math-functions.hpp"
 
 namespace vehiclecraft::render {
@@ -51,11 +51,12 @@ makeLitInstance(Engine& /*engine*/, TrackSceneResources& resources, Material& ma
   materialInstance->setParameter("roughness", roughness);
   materialInstance->setParameter("metallic", metallic);
   materialInstance->setParameter("textureStrength", textureStrength);
-  if (texture != nullptr) {
+  Texture* boundTexture = texture != nullptr ? texture : resources.asphaltTexture;
+  if (boundTexture != nullptr) {
     TextureSampler sampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR,
                            TextureSampler::WrapMode::REPEAT);
     sampler.setAnisotropy(resources.textureAnisotropy);
-    materialInstance->setParameter("albedoMap", texture, sampler);
+    materialInstance->setParameter("albedoMap", boundTexture, sampler);
   }
   resources.materialInstances.push_back(materialInstance);
   return materialInstance;
@@ -135,9 +136,8 @@ std::vector<Point3> pointRowOf(const world::CircuitDefinition& circuit, const st
                                const float heightOffset) {
   std::vector<Point3> row;
   row.reserve(points.size());
-  for (const sim::TrackPoint& point : points) {
-    row.push_back(trackPointAt(circuit, point, heightOffset));
-  }
+  std::transform(points.begin(), points.end(), std::back_inserter(row),
+                 [&circuit, heightOffset](const sim::TrackPoint& point) { return trackPointAt(circuit, point, heightOffset); });
   return row;
 }
 
@@ -147,8 +147,8 @@ sim::TrackPoint offsetPoint(const sim::TrackPoint& point, const sim::TrackPoint&
 }
 
 Texture* makeAsphaltTexture(Engine& engine) {
-  constexpr int textureSize = 256;
-  std::vector<uint8_t> pixels(static_cast<std::size_t>(textureSize * textureSize * 4));
+  constexpr int textureSize = static_cast<int>(kTrackAsphaltTextureSizePixels);
+  std::vector<uint8_t> pixels(static_cast<std::size_t>(textureSize * textureSize * static_cast<int>(kRgbaBytesPerPixel)));
   uint32_t scatterState = 987654321U;
   const auto nextByte = [&scatterState]() {
     scatterState = scatterState * 1664525U + 1013904223U;
@@ -185,22 +185,6 @@ Texture* makeAsphaltTexture(Engine& engine) {
   return texture;
 }
 
-Material* loadLitMaterial(Engine& engine, const std::filesystem::path& materialsDirectory) {
-  const std::filesystem::path materialPath = materialsDirectory / "lit-textured.filamat";
-  std::ifstream materialStream(materialPath, std::ios::binary);
-  std::vector<char> materialBytes((std::istreambuf_iterator<char>(materialStream)), std::istreambuf_iterator<char>());
-  if (materialBytes.empty()) {
-    std::fprintf(stderr, "material lit-textured.filamat vazio ou ausente em %s\n", materialPath.string().c_str());
-    return nullptr;
-  }
-  Material* material = Material::Builder().package(materialBytes.data(), materialBytes.size()).build(engine);
-  if (material == nullptr) {
-    std::fprintf(stderr, "falha ao construir o material lit-textured de %s (%zu bytes)\n", materialPath.string().c_str(),
-                 materialBytes.size());
-  }
-  return material;
-}
-
 } // namespace
 
 void TrackSceneResources::destroy(Engine& engine) {
@@ -224,10 +208,6 @@ void TrackSceneResources::destroy(Engine& engine) {
     engine.destroy(asphaltTexture);
     asphaltTexture = nullptr;
   }
-  if (litMaterial != nullptr) {
-    engine.destroy(litMaterial);
-    litMaterial = nullptr;
-  }
 }
 
 void applyTrackTextureAnisotropy(TrackSceneResources& resources, const float anisotropy) {
@@ -244,17 +224,12 @@ void applyTrackTextureAnisotropy(TrackSceneResources& resources, const float ani
   }
 }
 
-TrackSceneResources buildTrackScene(Engine& engine, Scene& scene, const world::CircuitDefinition& circuit,
-                                    const std::filesystem::path& materialsDirectory, const float textureAnisotropy) {
+TrackSceneResources buildTrackScene(Engine& engine, Scene& scene, const world::CircuitDefinition& circuit, Material& litMaterial,
+                                    const float textureAnisotropy) {
   TrackSceneResources resources;
   resources.textureAnisotropy = textureAnisotropy > 1.0F ? textureAnisotropy : 1.0F;
-  resources.litMaterial = loadLitMaterial(engine, materialsDirectory);
-  if (resources.litMaterial == nullptr) {
-    return resources;
-  }
-  Material& litMaterial = *resources.litMaterial;
   resources.asphaltTexture = makeAsphaltTexture(engine);
-  resources.textureBytes = 256ULL * 256ULL * 4ULL;
+  resources.textureBytes = static_cast<uint64_t>(kTrackAsphaltTextureSizePixels) * kTrackAsphaltTextureSizePixels * kRgbaBytesPerPixel;
   resources.materialCount = 1;
 
   auto* asphaltInstance = makeLitInstance(engine, resources, litMaterial, "asphalt", 0x70767C, 0.95F, 0.0F, resources.asphaltTexture, 1.0F);
@@ -277,7 +252,7 @@ TrackSceneResources buildTrackScene(Engine& engine, Scene& scene, const world::C
   auto* poleInstance = makeLitInstance(engine, resources, litMaterial, "pole", 0x4A4D4F, 0.6F, 0.6F);
   auto* lampHeadInstance = makeLitInstance(engine, resources, litMaterial, "lampHead", 0xD8D5C8, 0.5F, 0.2F);
 
-  const auto finishMesh = [&engine, &scene, &resources](MeshBuilder& builder, MaterialInstance* materialInstance) {
+  const auto finishMesh = [&engine, &scene, &resources](const MeshBuilder& builder, MaterialInstance* materialInstance) {
     if (builder.isEmpty()) {
       return;
     }

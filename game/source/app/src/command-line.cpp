@@ -1,217 +1,269 @@
 #include "command-line.hpp"
 
+#include <algorithm>
+#include <array>
 #include <exception>
 #include <string>
-#include <vector>
+#include <string_view>
+
+#include "vehiclecraft/render/feature-level.hpp"
 
 namespace vehiclecraft::app {
+namespace {
+
+using Options = CommandLineOptions;
+
+std::expected<int, std::string> parseInteger(const std::string& text) {
+  try {
+    std::size_t parsedCharacters = 0;
+    const int value = std::stoi(text, &parsedCharacters);
+    if (parsedCharacters != text.size()) {
+      return std::unexpected(std::string("inteiro inválido"));
+    }
+    return value;
+  } catch (const std::exception&) {
+    return std::unexpected(std::string("inteiro inválido"));
+  }
+}
+
+std::expected<double, std::string> parseNumber(const std::string& text) {
+  try {
+    std::size_t parsedCharacters = 0;
+    const double value = std::stod(text, &parsedCharacters);
+    if (parsedCharacters != text.size()) {
+      return std::unexpected(std::string("número inválido"));
+    }
+    return value;
+  } catch (const std::exception&) {
+    return std::unexpected(std::string("número inválido"));
+  }
+}
+
+template <typename Value> struct Choice {
+  std::string_view name;
+  Value value;
+};
+
+template <typename Value, std::size_t Count>
+std::optional<Value> chooseValue(const std::string& text, const std::array<Choice<Value>, Count>& choices) {
+  const auto found = std::ranges::find_if(choices, [&text](const Choice<Value>& choice) { return choice.name == text; });
+  return found == choices.end() ? std::nullopt : std::optional<Value>{found->value};
+}
+
+std::expected<std::pair<int, int>, std::string> parseWindowSize(const std::string& text) {
+  const std::size_t separator = text.find('x');
+  if (separator == std::string::npos || separator == 0 || separator + 1 >= text.size()) {
+    return std::unexpected(std::string("formato inválido"));
+  }
+  const auto width = parseInteger(text.substr(0, separator));
+  const auto height = parseInteger(text.substr(separator + 1));
+  if (!width || !height || *width <= 0 || *height <= 0) {
+    return std::unexpected(std::string("formato inválido"));
+  }
+  return std::pair<int, int>{*width, *height};
+}
+
+std::expected<void, std::string> applyBenchmarkRepeats(Options& options, const std::string& value) {
+  const auto parsed = parseInteger(value);
+  if (!parsed || *parsed <= 0) {
+    return std::unexpected("`--benchmark-repeats` precisa ser um inteiro maior que zero");
+  }
+  options.benchmarkRepeats = *parsed;
+  return {};
+}
+
+std::expected<void, std::string> applyBenchmarkOut(Options& options, const std::string& value) {
+  options.benchmarkOutputPath = std::filesystem::path(value);
+  return {};
+}
+
+std::expected<void, std::string> applyCapture(Options& options, const std::string& value) {
+  options.captureFilePath = std::filesystem::path(value);
+  return {};
+}
+
+std::expected<void, std::string> applyFeatureLevel(Options& options, const std::string& value) {
+  const auto parsed = parseInteger(value);
+  if (!parsed || !render::validateFeatureLevelRange(*parsed)) {
+    return std::unexpected("feature level `" + value + "` não existe. Use 0, 1, 2 ou 3");
+  }
+  options.featureLevel = *parsed;
+  return {};
+}
+
+std::expected<void, std::string> applyCamera(Options& options, const std::string& value) {
+  static constexpr std::array<Choice<sim::CameraMode>, 3> kChoices{{
+      {"chase", sim::CameraMode::Chase},
+      {"hood", sim::CameraMode::Hood},
+      {"orbit", sim::CameraMode::Orbit},
+  }};
+  const auto chosen = chooseValue(value, kChoices);
+  if (!chosen) {
+    return std::unexpected("câmera `" + value + "` não existe. Use chase, hood ou orbit");
+  }
+  options.cameraMode = chosen;
+  return {};
+}
+
+std::expected<void, std::string> applyBackend(Options& options, const std::string& value) {
+  static constexpr std::array<Choice<GraphicsBackendChoice>, 2> kChoices{{
+      {"vulkan", GraphicsBackendChoice::Vulkan},
+      {"opengl", GraphicsBackendChoice::OpenGL},
+  }};
+  const auto chosen = chooseValue(value, kChoices);
+  if (!chosen) {
+    return std::unexpected("backend `" + value + "` não existe. Use vulkan ou opengl");
+  }
+  options.backend = *chosen;
+  return {};
+}
+
+std::expected<void, std::string> applyCar(Options& options, const std::string& value) {
+  options.carIdentifier = value;
+  return {};
+}
+
+std::expected<void, std::string> applyStyle(Options& options, const std::string& value) {
+  static constexpr std::array<Choice<sim::DrivingStyleKind>, 2> kChoices{{
+      {"arcade", sim::DrivingStyleKind::Arcade},
+      {"simcade", sim::DrivingStyleKind::Simcade},
+  }};
+  const auto chosen = chooseValue(value, kChoices);
+  if (!chosen) {
+    return std::unexpected("estilo `" + value + "` não existe. Use arcade ou simcade");
+  }
+  options.drivingStyle = chosen;
+  return {};
+}
+
+std::expected<void, std::string> applyQuitAfterSeconds(Options& options, const std::string& value) {
+  const auto parsed = parseNumber(value);
+  if (!parsed) {
+    return std::unexpected("`--quit-after-seconds` precisa ser um número de segundos");
+  }
+  if (!(*parsed > 0.0)) {
+    return std::unexpected("`--quit-after-seconds` precisa ser maior que zero");
+  }
+  options.quitAfterSeconds = *parsed;
+  return {};
+}
+
+std::expected<void, std::string> applyWindowSize(Options& options, const std::string& value) {
+  const auto parsed = parseWindowSize(value);
+  if (!parsed) {
+    return std::unexpected("`--window-size` precisa ser LARGURAxALTURA com dois inteiros positivos, ex.: 2000x1125");
+  }
+  options.windowSizePixels = *parsed;
+  return {};
+}
+
+std::expected<void, std::string> applyLatencyMode(Options& options, const std::string& value) {
+  static constexpr std::array<Choice<LatencyModeChoice>, 2> kChoices{{
+      {"low", LatencyModeChoice::Low},
+      {"vsync", LatencyModeChoice::Vsync},
+  }};
+  const auto chosen = chooseValue(value, kChoices);
+  if (!chosen) {
+    return std::unexpected("modo de latência `" + value + "` não existe. Use low ou vsync");
+  }
+  options.latencyMode = *chosen;
+  return {};
+}
+
+std::expected<void, std::string> applyCaptureSeconds(Options& options, const std::string& value) {
+  const auto parsed = parseNumber(value);
+  if (!parsed) {
+    return std::unexpected("`--capture-seconds` precisa ser um número de segundos");
+  }
+  if (!(*parsed > 0.0)) {
+    return std::unexpected("`--capture-seconds` precisa ser maior que zero");
+  }
+  options.captureSeconds = *parsed;
+  return {};
+}
+
+std::expected<void, std::string> applyCaptureScreen(Options& options, const std::string& value) {
+  static constexpr std::array<Choice<CaptureScreenKind>, 4> kChoices{{
+      {"menu", CaptureScreenKind::Menu},
+      {"drive", CaptureScreenKind::Drive},
+      {"pause", CaptureScreenKind::Pause},
+      {"settings", CaptureScreenKind::Settings},
+  }};
+  const auto chosen = chooseValue(value, kChoices);
+  if (!chosen) {
+    return std::unexpected("tela de captura `" + value + "` não existe. Use menu, drive, pause ou settings");
+  }
+  options.captureScreen = *chosen;
+  return {};
+}
+
+struct FlagOption {
+  std::string_view name;
+  bool Options::*member;
+};
+
+struct ValueOption {
+  std::string_view name;
+  std::expected<void, std::string> (*apply)(Options&, const std::string&);
+};
+
+constexpr std::array<FlagOption, 8> kFlagOptions{{
+    {"--help", &Options::showHelp},
+    {"-h", &Options::showHelp},
+    {"--version", &Options::showVersion},
+    {"--benchmark", &Options::isBenchmarkEnabled},
+    {"--autopilot", &Options::isAutopilotEnabled},
+    {"--mute", &Options::isMuted},
+    {"--hud-demo", &Options::isRaceHudDemoEnabled},
+    {"--measure-input-latency", &Options::isInputLatencyMeasurementEnabled},
+}};
+
+constexpr std::array<ValueOption, 13> kValueOptions{{
+    {"--benchmark-repeats", applyBenchmarkRepeats},
+    {"--benchmark-out", applyBenchmarkOut},
+    {"--feature-level", applyFeatureLevel},
+    {"--camera", applyCamera},
+    {"--backend", applyBackend},
+    {"--car", applyCar},
+    {"--style", applyStyle},
+    {"--quit-after-seconds", applyQuitAfterSeconds},
+    {"--window-size", applyWindowSize},
+    {"--latency-mode", applyLatencyMode},
+    {"--capture", applyCapture},
+    {"--capture-seconds", applyCaptureSeconds},
+    {"--capture-screen", applyCaptureScreen},
+}};
+
+const FlagOption* findFlag(const std::string& argument) {
+  const auto found = std::ranges::find_if(kFlagOptions, [&argument](const FlagOption& option) { return option.name == argument; });
+  return found == kFlagOptions.end() ? nullptr : &*found;
+}
+
+const ValueOption* findValueOption(const std::string& argument) {
+  const auto found = std::ranges::find_if(kValueOptions, [&argument](const ValueOption& option) { return option.name == argument; });
+  return found == kValueOptions.end() ? nullptr : &*found;
+}
+
+} // namespace
 
 std::expected<CommandLineOptions, std::string> parseCommandLine(const std::vector<std::string>& arguments) {
   CommandLineOptions options;
   for (std::size_t index = 0; index < arguments.size(); ++index) {
     const std::string& argument = arguments[index];
-    const auto requireValue = [&arguments, index](const char* flagName) -> std::expected<std::string, std::string> {
-      if (index + 1 >= arguments.size()) {
-        return std::unexpected(std::string("a opção ") + flagName + " precisa de um valor");
-      }
-      return arguments[index + 1];
-    };
-    if (argument == "--help" || argument == "-h") {
-      options.showHelp = true;
-    } else if (argument == "--version") {
-      options.showVersion = true;
-    } else if (argument == "--benchmark") {
-      options.isBenchmarkEnabled = true;
-    } else if (argument == "--benchmark-repeats") {
-      auto valueResult = requireValue("--benchmark-repeats");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      try {
-        std::size_t parsedCharacters = 0;
-        options.benchmarkRepeats = std::stoi(*valueResult, &parsedCharacters);
-        if (parsedCharacters != valueResult->size() || options.benchmarkRepeats <= 0) {
-          return std::unexpected("`--benchmark-repeats` precisa ser um inteiro maior que zero");
-        }
-      } catch (const std::exception&) {
-        return std::unexpected("`--benchmark-repeats` precisa ser um inteiro maior que zero");
-      }
-    } else if (argument == "--benchmark-out") {
-      auto valueResult = requireValue("--benchmark-out");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      options.benchmarkOutputPath = std::filesystem::path(*valueResult);
-    } else if (argument == "--feature-level") {
-      auto valueResult = requireValue("--feature-level");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      int level = -1;
-      try {
-        std::size_t parsedCharacters = 0;
-        level = std::stoi(*valueResult, &parsedCharacters);
-        if (parsedCharacters != valueResult->size() || level < 0 || level > 3) {
-          level = -1;
-        }
-      } catch (const std::exception&) {
-        level = -1;
-      }
-      if (level < 0) {
-        return std::unexpected("feature level `" + *valueResult + "` não existe. Use 0, 1, 2 ou 3");
-      }
-      options.featureLevel = level;
-    } else if (argument == "--camera") {
-      auto valueResult = requireValue("--camera");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      if (*valueResult == "chase") {
-        options.cameraMode = sim::CameraMode::Chase;
-      } else if (*valueResult == "hood") {
-        options.cameraMode = sim::CameraMode::Hood;
-      } else if (*valueResult == "orbit") {
-        options.cameraMode = sim::CameraMode::Orbit;
-      } else {
-        return std::unexpected("câmera `" + *valueResult + "` não existe. Use chase, hood ou orbit");
-      }
-    } else if (argument == "--backend") {
-      auto valueResult = requireValue("--backend");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      if (*valueResult == "vulkan") {
-        options.backend = GraphicsBackendChoice::Vulkan;
-      } else if (*valueResult == "opengl") {
-        options.backend = GraphicsBackendChoice::OpenGL;
-      } else {
-        return std::unexpected("backend `" + *valueResult + "` não existe. Use vulkan ou opengl");
-      }
-    } else if (argument == "--car") {
-      auto valueResult = requireValue("--car");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      options.carIdentifier = *valueResult;
-    } else if (argument == "--style") {
-      auto valueResult = requireValue("--style");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      if (*valueResult == "arcade") {
-        options.drivingStyle = sim::DrivingStyleKind::Arcade;
-      } else if (*valueResult == "simcade") {
-        options.drivingStyle = sim::DrivingStyleKind::Simcade;
-      } else {
-        return std::unexpected("estilo `" + *valueResult + "` não existe. Use arcade ou simcade");
-      }
-    } else if (argument == "--quit-after-seconds") {
-      auto valueResult = requireValue("--quit-after-seconds");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      try {
-        options.quitAfterSeconds = std::stod(*valueResult);
-      } catch (const std::exception&) {
-        return std::unexpected("`--quit-after-seconds` precisa ser um número de segundos");
-      }
-      if (!(options.quitAfterSeconds.value_or(0.0) > 0.0)) {
-        return std::unexpected("`--quit-after-seconds` precisa ser maior que zero");
-      }
-    } else if (argument == "--autopilot") {
-      options.isAutopilotEnabled = true;
-    } else if (argument == "--mute") {
-      options.isMuted = true;
-    } else if (argument == "--hud-demo") {
-      options.isRaceHudDemoEnabled = true;
-    } else if (argument == "--window-size") {
-      auto valueResult = requireValue("--window-size");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      const std::size_t separator = valueResult->find('x');
-      bool isValid = separator != std::string::npos && separator > 0 && separator + 1 < valueResult->size();
-      int width = 0;
-      int height = 0;
-      if (isValid) {
-        try {
-          std::size_t parsedCharacters = 0;
-          width = std::stoi(valueResult->substr(0, separator), &parsedCharacters);
-          isValid = parsedCharacters == separator;
-          height = std::stoi(valueResult->substr(separator + 1), &parsedCharacters);
-          isValid = isValid && parsedCharacters == valueResult->size() - separator - 1;
-        } catch (const std::exception&) {
-          isValid = false;
-        }
-      }
-      if (!isValid || width <= 0 || height <= 0) {
-        return std::unexpected("`--window-size` precisa ser LARGURAxALTURA com dois inteiros positivos, ex.: 2000x1125");
-      }
-      options.windowSizePixels = std::make_pair(width, height);
-    } else if (argument == "--measure-input-latency") {
-      options.isInputLatencyMeasurementEnabled = true;
-    } else if (argument == "--latency-mode") {
-      auto valueResult = requireValue("--latency-mode");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      if (*valueResult == "low") {
-        options.latencyMode = LatencyModeChoice::Low;
-      } else if (*valueResult == "vsync") {
-        options.latencyMode = LatencyModeChoice::Vsync;
-      } else {
-        return std::unexpected("modo de latência `" + *valueResult + "` não existe. Use low ou vsync");
-      }
-    } else if (argument == "--capture") {
-      auto valueResult = requireValue("--capture");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      options.captureFilePath = std::filesystem::path(*valueResult);
-    } else if (argument == "--capture-seconds") {
-      auto valueResult = requireValue("--capture-seconds");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      try {
-        options.captureSeconds = std::stod(*valueResult);
-      } catch (const std::exception&) {
-        return std::unexpected("`--capture-seconds` precisa ser um número de segundos");
-      }
-      if (!(options.captureSeconds > 0.0)) {
-        return std::unexpected("`--capture-seconds` precisa ser maior que zero");
-      }
-    } else if (argument == "--capture-screen") {
-      auto valueResult = requireValue("--capture-screen");
-      if (!valueResult) {
-        return std::unexpected(valueResult.error());
-      }
-      index += 1;
-      if (*valueResult == "menu") {
-        options.captureScreen = CaptureScreenKind::Menu;
-      } else if (*valueResult == "drive") {
-        options.captureScreen = CaptureScreenKind::Drive;
-      } else if (*valueResult == "pause") {
-        options.captureScreen = CaptureScreenKind::Pause;
-      } else if (*valueResult == "settings") {
-        options.captureScreen = CaptureScreenKind::Settings;
-      } else {
-        return std::unexpected("tela de captura `" + *valueResult + "` não existe. Use menu, drive, pause ou settings");
-      }
-    } else {
+    if (const FlagOption* flag = findFlag(argument)) {
+      options.*(flag->member) = true;
+      continue;
+    }
+    const ValueOption* option = findValueOption(argument);
+    if (option == nullptr) {
       return std::unexpected("opção desconhecida `" + argument + "`");
+    }
+    if (index + 1 >= arguments.size()) {
+      return std::unexpected("a opção " + std::string(option->name) + " precisa de um valor");
+    }
+    auto applied = option->apply(options, arguments[++index]);
+    if (!applied) {
+      return std::unexpected(applied.error());
     }
   }
   return options;

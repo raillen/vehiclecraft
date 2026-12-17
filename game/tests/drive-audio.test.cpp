@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <vector>
 
@@ -46,10 +47,10 @@ std::vector<float> renderBlocks(audio::DriveAudioSynthesizer& synthesizer, const
 }
 
 double rootMeanSquareOf(const std::vector<float>& samples) {
-  double sumOfSquares = 0.0;
-  for (const float sample : samples) {
-    sumOfSquares += static_cast<double>(sample) * static_cast<double>(sample);
-  }
+  const double sumOfSquares = std::accumulate(samples.begin(), samples.end(), 0.0, [](const double sum, const float sample) {
+    const double value = static_cast<double>(sample);
+    return sum + value * value;
+  });
   return std::sqrt(sumOfSquares / static_cast<double>(samples.size()));
 }
 

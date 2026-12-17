@@ -83,6 +83,8 @@ std::array<double, 4> wheelTravelSharesOf(const BodyAttitude& attitude, const Bo
                                shareOf(tailDropMeters + rearRollMeters, spec.rearVisualJounceMeters)};
 }
 
+// O tipo pequeno é copiado por design na API do sim (chamado em passo fixo de 120 Hz).
+// cppcheck-suppress passedByValue
 BodyAttitude stepBodyAttitude(const BodyAttitude attitude, const BodyAttitudeSpec& spec,
                               const double lateralAccelerationMetersPerSecondSquared,
                               const double longitudinalAccelerationMetersPerSecondSquared, const double dtSeconds) {

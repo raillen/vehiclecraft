@@ -2,13 +2,19 @@
 
 #include <chrono>
 #include <cstdint>
-#include <filesystem>
+#include <optional>
 #include <vector>
 
 #include "vehiclecraft/render/render-engine.hpp"
 #include "vehiclecraft/session/driving-session.hpp"
 
 namespace vehiclecraft::app {
+
+// Load average (1 min) above which measured frame times are contaminated by host background work.
+// On this 12-thread host free load sits around 1.4-2.0, so 4.0 (~33% saturation) flags noisy runs.
+inline constexpr double kMaximumAcceptableLoadAverage = 4.0;
+// The autopilot lap must close within this much simulated time; a partial lap is a failure.
+inline constexpr double kMaximumLapSeconds = 300.0;
 
 struct LoadAverage {
   double oneMinute = 0.0;
@@ -22,6 +28,14 @@ struct FrameSamples {
   std::vector<double> uiMilliseconds;
   std::vector<double> gpuMilliseconds;
   uint64_t frameCount = 0;
+  // Frames Filament's pacing refused to draw. Their wall time stays in frameMilliseconds (a skip is
+  // a stutter, not an absence) and the count is reported separately in `frames_skipped`.
+  uint64_t skippedFrameCount = 0;
+  // Last GPU frame identifier already sampled, so a stale history entry is never counted twice.
+  std::optional<uint32_t> lastGpuFrameIdentifier;
+  // Visible renderables in the last drawn frame; -1 when Filament has no cached value.
+  int visibleRenderables = -1;
+  bool isLapComplete = false;
   double loadingMilliseconds = 0.0;
 };
 

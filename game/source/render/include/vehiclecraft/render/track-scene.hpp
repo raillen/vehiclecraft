@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <filesystem>
 #include <vector>
 
 // World headers first: Filament's utils/debug.h defines an `assert_invariant` macro that would break nlohmann/json.
@@ -18,9 +17,9 @@
 
 namespace vehiclecraft::render {
 
-// Everything the static track scene owns, destroyed in bulk by destroy().
+// Everything the static track scene owns, destroyed in bulk by destroy(). The lit material belongs to
+// RenderEngine and is passed in by buildTrackScene.
 struct TrackSceneResources {
-  filament::Material* litMaterial = nullptr;
   filament::Texture* asphaltTexture = nullptr;
   std::vector<filament::MaterialInstance*> materialInstances;
   std::vector<utils::Entity> entities;
@@ -39,7 +38,7 @@ struct TrackSceneResources {
 
 // Builds the road, kerbs, walls, scenery and the Pirulito obelisk from the circuit contract, and adds them to the scene.
 TrackSceneResources buildTrackScene(filament::Engine& engine, filament::Scene& scene, const world::CircuitDefinition& circuit,
-                                    const std::filesystem::path& materialsDirectory, float textureAnisotropy = 1.0F);
+                                    filament::Material& litMaterial, float textureAnisotropy = 1.0F);
 
 // Re-binds the track texture sampler with a new anisotropy level without rebuilding the meshes.
 void applyTrackTextureAnisotropy(TrackSceneResources& resources, float anisotropy);

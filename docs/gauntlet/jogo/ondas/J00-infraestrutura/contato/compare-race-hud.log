@@ -12,7 +12,7 @@ Caixas de tinta (tolerância de ±3 px por borda):
   [OK   ] delta: esperado x 1811-1923, y 121-150; medido x 1812-1925, y 123-151; erros px 1, 2, 2, 1
   [OK   ] marcha: esperado x 978-1022, y 982-1033; medido x 978-1023, y 982-1034; erros px 0, 1, 0, 1
   [OK   ] velocidade: esperado x 940-1058, y 1044-1066; medido x 940-1059, y 1044-1066; erros px 0, 1, 0, 0
-  [OK   ] asas: esperado x 830-1171, y 997-1037; medido x 829-1172, y 999-1036; erros px 1, 1, 2, 1
+  [OK   ] asas: esperado x 830-1171, y 997-1037; medido x 831-1170, y 998-1036; erros px 1, 1, 1, 1
   [OK   ] combustivel-slip: esperado x 78-321, y 1037-1057; medido x 78-319, y 1037-1056; erros px 0, 2, 0, 1
 
 Cores (ΔE < 5.0):
@@ -23,9 +23,9 @@ Cores (ΔE < 5.0):
   [OK   ] delta-verde (delta negativo em verde): medido [101, 179, 123], ΔE 0.546
   [OK   ] marcha-nuclea (núcleo da marcha em ciano claro): medido [202, 242, 245], ΔE 2.661
   [OK   ] velocidade (número da velocidade em ciano claro): medido [213, 244, 247], ΔE 2.675
-  [OK   ] traco-minimapa (traçado do minimapa em cinza): medido [164, 166, 171], ΔE 0.374
-  [OK   ] ponto-jogador-minimapa (ponto do jogador no minimapa em ciano forte): medido [67, 210, 230], ΔE 0.927
+  [OK   ] traco-minimapa (traçado do minimapa em cinza): medido [163, 165, 170], ΔE 0.000
+  [OK   ] ponto-jogador-minimapa (ponto do jogador no minimapa em ciano forte): medido [70, 210, 230], ΔE 1.310
 
-sobreposição: /home/raillen/Documentos/Projetos/vehicle-craft/captures/jogo/sentinelas/20261216-142444/hud-comparacao/sobreposicao.png
-diferença: /home/raillen/Documentos/Projetos/vehicle-craft/captures/jogo/sentinelas/20261216-142444/hud-comparacao/diferenca.png
-relatório JSON: /home/raillen/Documentos/Projetos/vehicle-craft/captures/jogo/sentinelas/20261216-142444/hud-comparacao/relatorio.json
+sobreposição: captures/jogo/sentinelas/20261217-130931/hud-compare/sobreposicao.png
+diferença: captures/jogo/sentinelas/20261217-130931/hud-compare/diferenca.png
+relatório JSON: captures/jogo/sentinelas/20261217-130931/hud-compare/relatorio.json

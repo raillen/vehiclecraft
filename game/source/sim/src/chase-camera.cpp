@@ -39,6 +39,8 @@ ChaseState startChaseCamera(const ChaseCar& car) {
   return state;
 }
 
+// O tipo pequeno é copiado por design na API do sim (chamado em passo fixo de 120 Hz).
+// cppcheck-suppress passedByValue
 ChaseState updateChaseCamera(const ChaseState state, const ChaseCar& car, const ChaseLook& look, const double dtSeconds,
                              const bool followHeading) {
   const double aheadSpeed =

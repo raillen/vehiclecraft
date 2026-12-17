@@ -52,11 +52,12 @@ Alternativa para o passo 1: a variável de ambiente `VEHICLECRAFT_GAME_ASSETS` p
 # sem --benchmark-out, o JSON vai para a saída padrão (o log de inicialização do Filament vai para stderr)
 ```
 
-- Roda uma volta completa no piloto automático em modo headless (swapchain offscreen, sem vsync: `vsyncs_perdidos: null`), com passo fixo de 1/60 s (2 passos de 120 Hz por quadro) — mesmos argumentos dão os mesmos `quadros` e `contadores`.
-- `--benchmark-repeats N` (padrão 5) repete a volta; cada repetição grava `/proc/loadavg` no início e no fim (`load_average: [inicio_1min, fim_1min]`).
-- `quadro_ms` vai do latch do quadro até a conclusão do `flushAndWait` (inclui GPU). `cpu_ms` tem `sim`, `sessao`, `render_submissao` e `ui` (p50/p99). `gpu_ms` vem do `FrameInfo.gpuFrameDuration` do Filament 1.82 (p50/p99); se o backend não fornecer, sai `null`.
-- `carregamento_ms` mede do início do processo até o primeiro quadro submetido da primeira volta. O `build` (`tipo`, `otimizacao`, `commit`) acompanha o JSON; o benchmark recusa rodar em build sem otimização (`Debug`/`-O0`), com mensagem em português e código diferente de 0. Erros de argumento também saem em português com código diferente de 0.
-- O warm-up faz readback síncrono e verifica que o quadro não está em branco (até 12 tentativas); se o backend offscreen (OpenGL às vezes) devolver quadro vazio, o benchmark reporta o erro em vez de medir pixels vazios.
+- Roda uma volta completa no piloto automático em modo headless (swapchain offscreen, sem vsync: `vsyncs_perdidos: null`), com passo fixo de 1/60 s (2 passos de 120 Hz por quadro; limite explícito de 300 s — volta incompleta falha com código diferente de 0) — mesmos argumentos dão os mesmos `quadros` e `contadores`.
+- **Mitigação provisória de B-03 até a J05:** `--benchmark` aplica internamente `VisualQualityPreset::Performance` ao `RenderEngine` (mantendo `"preset": "padrao"` no JSON de esquema `1` e preservando `VisualQualityPreset::Qualidade` como padrão do modo interativo), para não inflar o perfil mínimo antes da entrega dos presets na J05.
+- `--benchmark-repeats N` (padrão 5) repete a volta; cada repetição grava `/proc/loadavg` no início e no fim (`load_average: [inicio_1min, fim_1min]`), marca `carga_alta: true` se qualquer leitura ultrapassar `limite_carga_alta` (`4.0`, emitindo aviso em `stderr`) e consolida `agregado.carga_aceitavel`.
+- `quadro_ms` vai do latch do quadro até a conclusão do `flushAndWait` (inclui GPU e contabiliza o tempo total quando há quadros pulados pelo `beginFrame`, cujo total sai em `frames_skipped`). `cpu_ms` tem `sim`, `sessao`, `render_submissao` e `ui` (p50/p99). `gpu_ms` vem do `FrameInfo.gpuFrameDuration` do Filament 1.82 (p50/p99); se o backend não fornecer, sai `null`.
+- `carregamento_ms` mede do início do processo até o primeiro quadro submetido da primeira volta. O `build` (`tipo`, `otimizacao`, `commit` com sufixo `-dirty` quando há alterações locais) acompanha o JSON; o benchmark recusa rodar em build sem otimização (`Debug`/`-O0`), com mensagem em português e código diferente de 0. Erros de argumento ou falha ao gravar o JSON também saem em português com código diferente de 0.
+- O warm-up faz readback síncrono e verifica que o quadro não está em branco (até 12 tentativas); se o backend offscreen (OpenGL às vezes) devolver quadro vazio, o benchmark reporta o erro em vez de medir pixels vazios. O redirecionamento temporário de `stdout` → `stderr` durante a inicialização descarrega ambos os fluxos (`fflush`/`std::cout.flush`) antes de restaurar `stdout`, mantendo o JSON sem `--benchmark-out` limpo.
 
 Esquema JSON (`"esquema": 1`):
 
@@ -65,35 +66,37 @@ Esquema JSON (`"esquema": 1`):
   "esquema": 1,
   "build": {"tipo": "Release", "otimizacao": "-O2", "commit": "<hash ou desconhecido>"},
   "config": {"carro": "car.evo-sedan", "estilo": "arcade", "backend": "opengl", "feature_level": 1,
-             "resolucao": [1280, 720], "preset": "padrao", "repeticoes": 5},
+             "resolucao": [1280, 720], "preset": "padrao", "repeticoes": 5, "limite_carga_alta": 4.0},
   "carregamento_ms": 0.0,
   "repeticoes": [
-    {"load_average": [0.0, 0.0], "quadros": 0,
+    {"load_average": [0.0, 0.0], "carga_alta": false, "volta_completa": true,
+     "quadros": 0, "frames_skipped": 0, "renderables_visiveis": 0,
      "quadro_ms": {"p50": 0, "p95": 0, "p99": 0, "max": 0, "media": 0},
      "cpu_ms": {"sim": {"p50": 0, "p99": 0}, "sessao": {}, "render_submissao": {}, "ui": {}},
      "gpu_ms": {"p50": null, "p99": null},
      "vsyncs_perdidos": null}
   ],
   "contadores": {"draw_calls": 0, "triangulos": 0, "textura_mb": 0, "buffers_mb": 0,
-                 "passes_sombra": 0, "materiais": 0, "instancias_material": 0,
-                 "metodo": {"draw_calls": "derivado", "...": "derivado"}},
-  "agregado": {"quadro_ms_p99_mediana_das_repeticoes": 0}
+                 "passes_sombra": 0, "renderables_visiveis": 0, "materiais": 0, "instancias_material": 0,
+                 "metodo": {"draw_calls": "derivado", "renderables_visiveis": "medido", "...": "derivado"}},
+  "agregado": {"quadro_ms_p99_mediana_das_repeticoes": 0, "carga_aceitavel": true}
 }
 ```
 
 ### Contadores de render e métodos
 
-O Filament 1.82 não expõe na API pública um contador de draw calls/triângulos/texturas (headers conferidos em `~/.cache/vehiclecraft-cpp/filament-1.82.0/include/filament/Renderer.h`, `filament/Engine.h` e `backend/DriverEnums.h`). Todos os contadores são **derivados** da cena carregada e declaram `"metodo": "derivado"` no JSON:
+O Filament 1.82 não expõe na API pública um contador de draw calls/triângulos/texturas (headers conferidos em `~/.cache/vehiclecraft-cpp/filament-1.82.0/include/filament/Renderer.h`, `filament/Engine.h`, `filament/View.h` e `backend/DriverEnums.h`). A contagem de renderables visíveis na view é medida diretamente por `filament::View::getVisibleRenderableCount()` (`"metodo": {"renderables_visiveis": "medido"}`), e os demais contadores são **derivados** dos ativos e da configuração de sombras (`"derivado"`):
 
-| Contador | Derivação |
+| Contador | Origem |
 |---|---|
-| `draw_calls` | primitivas dos renderables visíveis × (1 + luzes com sombra) |
+| `draw_calls` | primitivas dos renderables visíveis × (1 + `passes_sombra`) |
 | `triangulos` | índices/3 do cenário da pista + malhas do carro |
 | `textura_mb` | bytes das imagens carregadas (inclui cubemap do céu 6×64×64×4) / 1048576 |
 | `buffers_mb` | bytes de vértices + índices da pista e do carro / 1048576 |
-| `passes_sombra` | luzes direcionais com sombra (1 no jogo atual) |
+| `passes_sombra` | `shadowCascadeCount` das luzes direcionais com sombra (1 em `Desempenho`, 3 em `Qualidade`) |
+| `renderables_visiveis` | contagem direta de renderables visíveis na view via `filament::View::getVisibleRenderableCount()` (`medido`) |
 | `materiais` | materiais da pista + materiais do carro |
-| `instancias_material` | instâncias de material da pista + malhas do carro |
+| `instancias_material` | instâncias de material da pista + malhas do carro (contagem real do modelo) |
 
 Os valores são determinísticos e há teste de cena conhecida (`tests/j00-infrastructure.test.cpp`) e de entrada inválida (resolução zero, carro inexistente, feature level inexistente/câmera inexistente — todos com mensagem em português e código ≠ 0).
 
@@ -113,11 +116,12 @@ python3 game/scripts/capture-matrix.py                 # captura a matriz sentin
 python3 game/scripts/capture-matrix.py --compare       # captura e compara com docs/gauntlet/jogo/base/sentinelas/
 python3 game/scripts/capture-matrix.py --update-base   # grava a base candidata (JPEG) em docs/gauntlet/jogo/base/sentinelas/
 python3 game/scripts/capture-matrix.py --compare --captures-dir captures/jogo/sentinelas/<data-hora>  # compara sem recapturar
+python3 game/scripts/capture-matrix.py --game-binary game/build-release/vehiclecraft-game  # aponta para binário alternativo (ou VEHICLECRAFT_GAME_BINARY)
 ```
 
-A matriz `sentinelas` usa Vulkan e 1280×720: menu (uma vez), os três carros × dois estilos × direção a 4 s de piloto automático nas câmeras chase/hood/orbit e pausa, e `--hud-demo` uma vez a 2000×1125. A saída fica em `captures/jogo/sentinelas/<data-hora>/` (fora do git), com uma folha de contato `contato.jpg` de até 400 KB. Ao final, o script roda `compare-race-hud.py` sobre `hud-demo.png` e falha se ele reprovar.
+A matriz `sentinelas` usa Vulkan e 1280×720: menu (uma vez), os três carros × dois estilos × direção a 4 s de piloto automático nas câmeras chase/hood/orbit e pausa, e `--hud-demo` uma vez a 2000×1125. A saída fica em `captures/jogo/sentinelas/<data-hora>/` (fora do git), com `<nome>.console.log` por captura e uma folha de contato `contato.jpg` de até 400 KB. O script falha se qualquer captura sair com código ≠ 0 ou emitir linha de erro no console, conta e resume avisos de shader/render no relatório, e ao final roda `compare-race-hud.py` sobre `hud-demo.png` (falhando se reprovar).
 
-A comparação contra a base (JPEG em `docs/gauntlet/jogo/base/sentinelas/`) reprova (código 1) quando: **diferença média absoluta por canal > 6,0** (0–255) **ou** a **fração de pixels com diferença máxima de canal > 40/255 passa de 1%**. O ruído medido entre duas corridas + JPEG fica ≤ 1,75 na média e ≤ 0,16% nos pixels acima de 40; os limites absorvem compressão JPEG/serrilhado sem esconder mudança visível de carro, câmera, HUD ou céu. Base ausente também sai com código 1. `--update-base` grava a base candidata; ela só vira base aprovada quando o veredito da J00 não apontar defeito nela. Detalhes e limiares em [docs/gauntlet/jogo/base/README.md](../gauntlet/jogo/base/README.md).
+A comparação contra a base (JPEG em `docs/gauntlet/jogo/base/sentinelas/`) reprova (código 1) quando: **diferença média absoluta por canal > 3,0** (0–255) **ou** a **fração de pixels com diferença máxima de canal > 40/255 passa de 1%**. Os limites absorvem compressão JPEG/serrilhado sem esconder mudança visível de carro, câmera, HUD ou céu. Base ausente também sai com código 1. `--update-base` grava a base candidata; ela só vira base aprovada quando o veredito da J00 não apontar defeito nela. Detalhes e limiares em [docs/gauntlet/jogo/base/README.md](../gauntlet/jogo/base/README.md).
 
 ## Diagnóstico de latência de entrada
 
@@ -144,7 +148,7 @@ Com o latch atrasado (`low`), a espera de apresentação sai da conta: tecla→a
 bash game/scripts/verify.sh   # clang-format, ban do sim, preset release -Werror, clang-tidy, ctest, cppcheck, ASan+UBSan, TSan, escape hatches
 ```
 
-O `verify.sh` usa os presets `release` (build `-Werror` e `ctest`), `sanitizer` (ASan+UBSan sobre `vehiclecraft-tests`) e `tsan` (ThreadSanitizer sobre `[audio],[j00]`, cobrindo a troca de thread do áudio e o mailbox atômico). Também roda **cppcheck** (`--project=build-release/compile_commands.json`, filtrado para `source/` e `tests/`) com `game/scripts/cppcheck-suppressions.txt` versionado — só supressões estilísticas com motivo escrito; achado novo nos nossos arquivos derruba o script. O passo de política de código (`game/scripts/check-source-policy.py`) confere `.prumo/escape-hatches.json`: falha em anotação sem registro, registro sem anotação, `reinterpret_cast` fora de linha anotada e construções proibidas (`goto`, `new`/`delete` crus, `#define` de constante), e roda um autoteste com casos plantados em arquivo temporário. Versões e licenças das ferramentas de verificação (cppcheck 2.13.0 GPL-3.0+, runtime TSan do Clang 18 Apache-2.0 WITH LLVM-exception) estão na emenda ao [ADR-34](../decisoes/adr-34-stack-cpp-filament.md).
+O `verify.sh` usa os presets `release` (build `-Werror` e `ctest`), `sanitizer` (ASan+UBSan sobre `vehiclecraft-tests`), `tsan` (ThreadSanitizer sobre `[audio],[j00]`, cobrindo a troca de thread do áudio e o mailbox lock-free SPSC com buffer triplo) e também configura, compila e testa os presets `debug` e `relwithdebinfo`. Roda `run-clang-tidy` de forma obrigatória (falha se o script não existir) e **cppcheck** (`--project=build-release/compile_commands.json`, filtrado para `source/` e `tests/`) com `game/scripts/cppcheck-suppressions.txt` versionado — apenas entradas específicas por arquivo/linha (sem supressões globais); achado novo nos nossos arquivos derruba o script. O passo de política de código (`game/scripts/check-source-policy.py`) confere `.prumo/escape-hatches.json`: falha em anotação sem registro, registro sem anotação, `reinterpret_cast` fora de linha anotada e construções proibidas (`goto`, `new`/`delete` crus, `#define` de constante), e roda um autoteste com casos plantados em arquivo temporário (incluindo anotação órfã isolada). Versões e licenças das ferramentas de verificação (cppcheck 2.13.0 GPL-3.0+, runtime TSan do Clang 18 Apache-2.0 WITH LLVM-exception) estão na emenda ao [ADR-34](../decisoes/adr-34-stack-cpp-filament.md).
 
 Os testes de contrato e o de piloto automático leem os assets exportados: rode `npm run game:assets` antes do `ctest` numa árvore limpa.
 
@@ -185,7 +189,7 @@ game/tests             Catch2: aceite de dirigibilidade (9 cenários da ficha), 
 game/assets            documentos .rml/.rcss, materiais .mat, fonte Roboto (Apache-2.0, ver Roboto-License.txt)
 ```
 
-Dependências, sempre nesta direção: `app → render/session/platform`, `session → world → sim`, `render → world/sim` (só tipos por valor). O `sim` não conhece janela, GPU, relógio, arquivos, JSON ou rede — o `verify.sh` barra includes proibidos lá dentro.
+Dependências, sempre nesta direção: `app → render/session/race/settings/audio/platform`, `session → world → sim`, `render → world/sim/race/settings`. O `sim` não conhece janela, GPU, relógio, arquivos, JSON ou rede — o `verify.sh` barra includes proibidos lá dentro.
 
 ## Contrato com o estúdio (v1)
 
@@ -208,7 +212,7 @@ O som é gerado amostra a amostra, sem arquivos e sem dependência nova (o áudi
 - **Motor:** pulsos de escape na ordem de disparo — cada ignição abre um pulso sobre o intervalo de disparo (`720°/cilindros`), a fundamental é `rpm/60 · cilindros/2` (quatro tempos; 3000 rpm com 4 cilindros = 100 Hz). O trem de pulsos passa por um passa-baixa de coletor cujo corte segue o acelerador, um tom senoidal na fundamental soma corpo, um bloqueador de CC torna o trem bipolar e um limitador suave (`tanh` + corte em ±1) fecha a mistura. O **gate de ignição** apaga o escape durante o corte de troca (janela de 0,12 s a cada troca, ou o `shiftTimer` da física) e no ciclo do limitador perto do redline; uma redução ganha um **blip** de acelerador de ~0,14 s; combustível acumulado no corte e ao tirar o pé em giro alto estoura como **estalo de escape**.
 - **Cilindros:** o loader do contrato lê `powertrain.engineLayout` da receita exportada (`i4` → 4, `i6` → 6; campo aditivo `engineCylinderCount` do `VehicleDefinition`) e troca a contagem no sintetizador pela caixa atômica, sem tocar na thread de áudio. Sem receita legível, o padrão documentado é **4 cilindros**.
 - **Pneus e freios:** ruído de rolamento filtrado que cresce com a velocidade, chiado de escorregamento (tom ~950–1450 Hz com wobble + ruído em faixa) proporcional à severidade derivada do estado — uso de aderência acima de 0,85, ângulos de escorregamento além do pico de 9°, deriva lateral além de 8°, freio de mão, patinagem (burnout) e travamento sem ABS — atenuado por superfície (asfalto ×1, calçada ×1,1 no chiado, grama ×0,3 e abafada), ruído de freio sob pressão e uma camada de "sopro" de nitro enquanto ativo. No ar não há contato: o chiado zera.
-- **Arquitetura:** `game/source/audio/` separa a síntese pura (`DriveAudioSynthesizer` + `DriveAudioController`, sem SDL, sem dispositivo, determinística: mesma sequência de estados → mesmo buffer) da ponte fina `SdlAudioOutput` (stream de playback do SDL3, 44,1 kHz mono float). O laço principal só publica o estado derivado do `DriveState` por quadro, por atômicos relaxados; o callback da thread de áudio lê a caixa, interpola os parâmetros no bloco e renderiza em buffer fixo de pilha — sem bloquear, sem alocar, sem lock. Menu e pausa são mudos (volume mestre 0,8 na direção), e `--mute` nem abre o dispositivo.
+- **Arquitetura:** `game/source/audio/` separa a síntese pura (`DriveAudioSynthesizer` + `DriveAudioController`, sem SDL, sem dispositivo, determinística: mesma sequência de estados → mesmo buffer) da ponte fina `SdlAudioOutput` (stream de playback do SDL3, 44,1 kHz mono float). O laço principal publica o snapshot do estado em um mailbox SPSC lock-free com buffer triplo (`AudioStateMailbox`), garantindo que o callback da thread de áudio leia sempre um conjunto coerente (`throttle`, marcha, rpm, nitro etc.) sem mistura entre quadros, sem bloquear, sem alocar e sem lock. Menu e pausa são mudos (volume mestre 0,8 na direção), e `--mute` nem abre o dispositivo.
 - **Sem dispositivo:** se o SDL não abre áudio (headless/CI), o jogo imprime um aviso em português e segue sem som; `--mute` dispensa o aviso.
 
 ```bash

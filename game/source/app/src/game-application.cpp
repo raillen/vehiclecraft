@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <random>
@@ -160,12 +161,9 @@ bool containsFile(const std::filesystem::path& directoryPath, const std::string&
 
 std::optional<std::filesystem::path> firstExistingDirectory(const std::vector<std::filesystem::path>& candidates,
                                                             const std::string& requiredFile) {
-  for (const std::filesystem::path& candidate : candidates) {
-    if (containsFile(candidate, requiredFile)) {
-      return candidate;
-    }
-  }
-  return std::nullopt;
+  const auto found = std::ranges::find_if(
+      candidates, [&requiredFile](const std::filesystem::path& candidate) { return containsFile(candidate, requiredFile); });
+  return found == candidates.end() ? std::nullopt : std::optional<std::filesystem::path>{*found};
 }
 
 std::filesystem::path findGeneratedDirectory() {
@@ -180,12 +178,9 @@ std::filesystem::path findGeneratedDirectory() {
   candidates.push_back(currentDir / "game" / "assets" / "generated");
   candidates.push_back(currentDir / "game" / "build" / "assets" / "generated");
   candidates.push_back(currentDir / "assets" / "generated");
-  for (const std::filesystem::path& candidate : candidates) {
-    if (containsFile(candidate, "circuit.json")) {
-      return candidate;
-    }
-  }
-  return exeDir / "assets" / "generated";
+  const auto found =
+      std::ranges::find_if(candidates, [](const std::filesystem::path& candidate) { return containsFile(candidate, "circuit.json"); });
+  return found == candidates.end() ? exeDir / "assets" / "generated" : *found;
 }
 
 std::filesystem::path findDocumentsDirectory() {
@@ -298,6 +293,8 @@ struct FramePacingTracker {
     const render::FrameTimingSnapshot* latestTiming = nullptr;
     for (const render::FrameTimingSnapshot& timing : timings) {
       if (timing.vsyncNanoseconds >= 0 && (latestTiming == nullptr || timing.beginFrameNanoseconds > latestTiming->beginFrameNanoseconds)) {
+        // Escolhe o quadro mais recente com carimbo de vsync; guardar o ponteiro do elemento é direto aqui.
+        // cppcheck-suppress useStlAlgorithm
         latestTiming = &timing;
       }
     }
@@ -415,6 +412,8 @@ private:
       for (const render::FrameTimingSnapshot& timing : timings) {
         if (timing.beginFrameNanoseconds >= pendingFrame.latchSteadyNanoseconds &&
             (submissionTiming == nullptr || timing.beginFrameNanoseconds < submissionTiming->beginFrameNanoseconds)) {
+          // Escolhe o primeiro quadro posterior ao latch; guardar o ponteiro do elemento é direto aqui.
+          // cppcheck-suppress useStlAlgorithm
           submissionTiming = &timing;
         }
       }
@@ -514,9 +513,8 @@ private:
   std::vector<race::NormalizedTrackPoint> buildMinimapTrace() const {
     std::vector<race::RaceTrackPoint> points;
     points.reserve(circuit_->centerline.size());
-    for (const sim::TrackPoint& sample : circuit_->centerline) {
-      points.push_back(race::RaceTrackPoint{sample.xMeters, sample.zMeters});
-    }
+    std::transform(circuit_->centerline.begin(), circuit_->centerline.end(), std::back_inserter(points),
+                   [](const sim::TrackPoint& sample) { return race::RaceTrackPoint{sample.xMeters, sample.zMeters}; });
     return race::projectTrackPointsToBox(points, kMinimapBoxAspect);
   }
 
@@ -1535,11 +1533,8 @@ private:
     // (Filament skips startup frames) or captures differ with the number of skipped frames.
     const bool isMenuOrbit =
         screenKind_ == ScreenKind::Menu || (screenKind_ == ScreenKind::Settings && screenBeforeSettings_ == ScreenKind::Menu);
-    if (!isMenuOrbit) {
-      session_->advanceOrbitCamera(frameDeltaSeconds);
-    }
-    const sim::CameraPose cameraPose = isMenuOrbit ? session_->cameraPose(sim::CameraMode::Orbit, frameDeltaSeconds, interpolation)
-                                                   : session_->cameraPose(cameraMode_, frameDeltaSeconds, interpolation);
+    const sim::CameraMode activeCameraMode = isMenuOrbit ? sim::CameraMode::Orbit : cameraMode_;
+    const sim::CameraPose cameraPose = session_->cameraPose(activeCameraMode, frameDeltaSeconds, interpolation, !isMenuOrbit);
     renderEngine_->setCamera(cameraPose);
     if (screenKind_ == ScreenKind::Drive && hudDocument_ != nullptr) {
       updateSpeedClusterGroundProjection(pose, cameraPose);
@@ -1551,9 +1546,7 @@ private:
     if (!renderEngine_->beginFrame()) {
       return false;
     }
-    if (isMenuOrbit) {
-      session_->advanceOrbitCamera(frameDeltaSeconds);
-    }
+    session_->commitCameraFrame(activeCameraMode, frameDeltaSeconds, interpolation);
     renderEngine_->renderScene();
     if (context_ != nullptr) {
       context_->Render();

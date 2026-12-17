@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 #include <filament/Engine.h>
@@ -40,9 +42,7 @@ public:
     const uint32_t baseIndex = static_cast<uint32_t>(vertices_.size());
     Vertex quadVertices[4] = {first, second, third, fourth};
     computeFlatNormalForQuad(quadVertices);
-    for (const Vertex& vertex : quadVertices) {
-      vertices_.push_back(vertex);
-    }
+    std::copy(std::begin(quadVertices), std::end(quadVertices), std::back_inserter(vertices_));
     addTriangleIndices(baseIndex, baseIndex + 1, baseIndex + 2);
     addTriangleIndices(baseIndex, baseIndex + 2, baseIndex + 3);
   }

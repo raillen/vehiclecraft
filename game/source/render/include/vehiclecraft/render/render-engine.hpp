@@ -97,7 +97,9 @@ public:
   std::vector<FrameTimingSnapshot> recentFrameTimings(size_t historySize);
   [[nodiscard]] int activeFeatureLevel() const;
   [[nodiscard]] int supportedFeatureLevel() const;
-  // Derived scene counters (see render-counters.hpp and docs/game/README.md).
+  // Filament's own count of renderables visible in the last render of the 3D view (-1 when the cache is invalid).
+  [[nodiscard]] int visibleRenderableCount() const;
+  // Derived scene counters + measured visible renderables (see render-counters.hpp and docs/game/README.md).
   [[nodiscard]] RenderCounters renderCounters() const;
   void flushAndWait() {
     engine_->flushAndWait();
@@ -130,6 +132,11 @@ public:
 
 private:
   void updateUserInterfaceCameraProjection();
+  void createSwapChain(const RenderEngineOptions& options);
+  void createViews(const RenderEngineOptions& options);
+  void createCameras();
+  void createLightingAndSky();
+  void createUserInterfaceAndBlur(const RenderEngineOptions& options);
   void ensureMotionBlurResources();
   void destroyMotionBlurResources();
   void updateMotionBlurVector(const sim::CameraPose& cameraPose);
@@ -152,6 +159,7 @@ private:
   filament::ColorGrading* userInterfaceColorGrading_ = nullptr;
   filament::Texture* skyCubemapTexture_ = nullptr;
   filament::Material* userInterfaceMaterial_ = nullptr;
+  filament::Material* litMaterial_ = nullptr;
   std::unique_ptr<RmlRenderInterface> userInterfaceRenderer_;
   TrackSceneResources trackResources_;
   std::unique_ptr<CarModel> carModel_;

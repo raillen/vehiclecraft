@@ -7,10 +7,16 @@
 
 namespace vehiclecraft::render {
 
+// Shared scene texture dimensions: the render engine creates them and the counter derivation reads them.
+inline constexpr uint32_t kSkyCubemapFaceSizePixels = 64;
+inline constexpr uint64_t kSkyCubemapFaceCount = 6;
+inline constexpr uint32_t kTrackAsphaltTextureSizePixels = 256;
+inline constexpr uint64_t kRgbaBytesPerPixel = 4;
+
 enum class CounterMethod { Derived, Measured };
 
 // Scene data used to derive the render counters. Filament 1.82 exposes no public draw-call,
-// triangle, shadow-pass or texture-memory counter, so every metric here is derived.
+// triangle, shadow-pass or texture-memory counter; View::getVisibleRenderableCount() is measured.
 struct RenderSceneStats {
   uint64_t carPrimitiveCount = 0;
   uint64_t carTriangleCount = 0;
@@ -28,6 +34,8 @@ struct RenderSceneStats {
   uint64_t trackMaterialInstanceCount = 0;
   uint64_t skyTextureBytes = 0;
   uint64_t shadowCastingLightCount = 0;
+  uint64_t shadowCascadeCount = 1;
+  int visibleRenderableCount = -1;
 };
 
 struct CounterMetric {
@@ -43,12 +51,13 @@ struct RenderCounters {
   CounterMetric shadowPasses;
   CounterMetric materials;
   CounterMetric materialInstances;
+  CounterMetric visibleRenderables;
 };
 
 // Derived formulas (documented in docs/game/README.md):
-// draw_calls = primitives x (1 + shadow-casting lights); triangles = track + instanced car triangles;
+// draw_calls = primitives x (1 + shadow_passes); triangles = track + instanced car triangles;
 // MB = bytes / 1048576 (base-level RGBA8 textures and source attribute/index bytes);
-// shadow_passes = shadow-casting lights; materials/material instances = track + car.
+// shadow_passes = shadow-casting lights x active cascades; materials/instances = track + car.
 RenderCounters deriveRenderCounters(const RenderSceneStats& stats);
 
 // Metric identifier in the benchmark JSON: "medido" or "derivado".
