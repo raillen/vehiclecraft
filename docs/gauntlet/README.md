@@ -136,9 +136,11 @@ Todas rodam com o dev server no ar (`npm run dev`, porta 3020) e Chrome headless
 
 ```
 node scripts/gauntlet-capture.mjs --matrix sentinelas|global|onda [--plano <PLANO.md>] [--out <pasta>]
-       [--contact-dir <pasta>] [--compare | --approve] [--patch '<json>'] [--base <pasta>]
+       [--contact-dir <pasta>] [--compare | --approve] [--patch '<json>'] [--base <url>]
 node scripts/capture.mjs --shot <preset>:<vista>:<lod> --env zebra     # uma tomada avulsa
 ```
+
+- **`--base` é a URL do dev server** (padrão `http://127.0.0.1:3020`), não uma pasta. A pasta da base é fixa: `docs/gauntlet/base/<rótulo>/`.
 
 - **Matrizes.**
   - `sentinelas`: 36 tomadas (6 presets × `three-quarter` e `rear-three-quarter` × 3 estilos, LOD 0).
@@ -149,9 +151,15 @@ node scripts/capture.mjs --shot <preset>:<vista>:<lod> --env zebra     # uma tom
 - **Folhas de contato:** grade rotulada (preset, vista, estilo, LOD, ambiente), 15 tomadas por folha, JPEG de até 400 KB. Com mais de 15 tomadas, uma sequência de folhas por preset.
 - **Regressão visual:** `--compare` mede cada tomada contra `docs/gauntlet/base/<rótulo>/<nome>.jpg`.
   - Métrica: diferença por pixel = maior variação entre R, G e B. Conta como mudado o pixel com diferença acima de 24 (de 255).
-  - Limite: reprova se mais de **0,2 %** dos pixels mudaram **ou** a diferença média passou de **0,5**.
-  - Ruído medido (mesma máquina, SwiftShader): 0 nas duas medidas. O limite é margem para outra máquina.
+  - Limite: reprova se mais de **0,002 %** dos pixels mudaram (cerca de 12 px em 1000×600) **ou** a diferença média passou de **0,5**.
+  - Calibração: o limite é a menor mudança que importa, não uma folga de ruído. Ruído medido (mesma máquina, SwiftShader): 0 nas duas medidas, em duas rodadas de `--compare` nas sentinelas. Mudanças plantadas nas 36 sentinelas: espelho +10 mm muda de 111 a 1112 px (0,019 % a 0,185 %); maçaneta +5 mm muda de 30 a 329 px (0,005 % a 0,055 %). O limite antigo de 0,2 % não pegava nenhuma das duas (0 de 36); com 0,002 % as duas saem 36 de 36 reprovadas. Um pixel solto continua passando. A média fica para deslocamentos globais.
+  - Em outra máquina o ruído pode deixar de ser 0: nesse caso meça de novo o ruído (duas rodadas de `--compare`) antes de manter o limite.
   - Reprovada: grava um painel `[base | atual | diferença]` em `<out>/diff/<nome>.jpg`.
+- **Nomes das tomadas:** `<preset>_<vista>_<estilo>[_lodN][_env]`. Tomada com `eye`, `at` ou `patch` na matriz ganha um sufixo curto de hash (`_closeup_<hash6>` com `eye`, `_<hash6>` sem), então duas tomadas que só diferem nesses campos não se sobrescrevem; nome repetido é recusado antes de capturar. O `--patch` da linha de comando não altera os nomes, para a mudança plantada comparar com os mesmos arquivos da base.
+- **Vista `interior`:** abre a porta do motorista (`door.front.left`) para mostrar o assento; a vista `cabin` (olho do motorista) fica com as portas fechadas de propósito.
+- **Zebra:** faixas de 12° (cerca de 0,2 m de largura num flanco a 1 m do espelho); faixas mais estreitas viram moiré a 1000 px.
+- **Ctrl+C / SIGTERM:** fecham o Chrome filho e apagam o perfil temporário (teste em `tests/capture-session-signal.test.ts`).
+- **Geometria da página × Node (O3):** a mesma receita gera contagens de triângulos um pouco diferentes na página (Chrome 159, V8 do navegador) e no Node (v26.15.0), por exemplo hot-hatch 60389 × 60373 e eletrico-urbano `stylized-hq` 43795 × 43840. A causa medida é a libm do motor: `Math.sin`, `cos`, `atan2`, `tan`, `exp`, `log` e `cbrt` diferem no último bit entre os dois (`Math.sin(69.93)`: Node 0.7276992751373665, Chrome 0.7276992751373664; 55 de 1999 entradas `i·0.37` divergem); `hypot` e `pow` são idênticos. No eletrico-urbano a diferença se reduz a `body.greenhouse` (996 × 1000), `interior.headliner` (960 × 964), `glazing.fixed.glass` (126 × 131) e `glazing.fixed.frame` (608 × 640), peças com contagem sensível a um arredondamento. As duas rotas do Node dão o mesmo número, então não é a ferramenta. Por isso **a página é a fonte canônica da base visual**: regrave a base com `--approve` ao trocar de versão do Chrome. Corrigir de vez exigiria trocar essas funções por versões determinísticas em `src/`, fora do escopo da onda; fica registrado como pendência para o mantenedor. O +16 do hot-hatch não foi remedido na página.
 - **Aprovar a base:** `--approve` regrava `docs/gauntlet/base/<rótulo>/` com as tomadas que saíram sem erro. Só aprove depois de olhar as folhas e quando a mudança visual for intencional. `--compare` e `--approve` não rodam juntos.
 - **Mudança plantada:** `--patch '{"base.palette":"custom","base.primaryColor":"#d0021b"}'` repinta todos os presets. Sem `base.palette=custom`, as paletas nomeadas (`racing`, `midnight` etc.) ignoram `base.primaryColor` e o patch não aparece.
 - **Não mexa** em arquivos de `tools/capture/` nem de `src/` com uma captura em andamento: o recarregamento automático do Vite derruba a página e a execução trava.

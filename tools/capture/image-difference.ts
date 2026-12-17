@@ -26,11 +26,13 @@ export interface DifferenceLimits {
 export const DEFAULT_CHANNEL_THRESHOLD = 24;
 
 /**
- * Measured on the 36 sentinel shots, two runs against the approved base (SwiftShader, same machine): noise was 0 in
- * both limits. The margin is for other machines (GPU/driver rounding); repainting the primary color of all 36 shots
- * moved at least 1.2% of the pixels and 3.8 levels of mean delta, far above it (RELATORIO-1.md of wave 0).
+ * Calibrated by the smallest change that matters, not by noise: noise is 0 here (SwiftShader, two runs). Against the
+ * approved base of the 36 sentinel shots (1000×600), a door handle moved 5 mm changed 30 to 329 pixels (0.005 % to 0.055 %)
+ * and a mirror moved 10 mm changed 111 to 1112 (0.019 % to 0.185 %); the old 0.2 % limit missed both. 0.002 % (12 pixels)
+ * is the margin below the smallest of them; a single stray pixel (0.0002 %) still passes. The mean limit stays high on
+ * purpose: it exists for a global shift (tint, exposure), which a handful of pixels cannot reach. RELATORIO-2.md of wave 0.
  */
-export const DEFAULT_DIFFERENCE_LIMITS: DifferenceLimits = { changedPixelFraction: 0.002, meanChannelDelta: 0.5 };
+export const DEFAULT_DIFFERENCE_LIMITS: DifferenceLimits = { changedPixelFraction: 0.00002, meanChannelDelta: 0.5 };
 
 function describeSize(image: RgbaImage): string {
   return `${image.width}×${image.height}`;

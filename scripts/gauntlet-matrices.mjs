@@ -1,6 +1,9 @@
 // Capture matrices of the quality gauntlet (docs/gauntlet/README.md). Pure data and parsing: no browser, no file system.
 // A shot is { preset, view, lod, open, style, env, eye?, at?, patch? }; scripts/gauntlet-capture.mjs runs them.
 
+import { createHash } from 'node:crypto';
+import { shotFileStem } from './capture-session.mjs';
+
 export const STYLES = ['realistic-pbr', 'stylized-hq', 'retro-ps1'];
 
 export const SENTINEL_PRESETS = ['car.base', 'car.hot-hatch', 'car.suv-urbano', 'car.picape-cabine-dupla', 'car.tuner-rx7', 'car.eletrico-urbano'];
@@ -91,4 +94,18 @@ export function parseWaveMatrix(markdown) {
   }
   if (!Array.isArray(parsed?.shots) || parsed.shots.length === 0) throw new Error('O bloco gauntlet-matrix precisa de "shots": uma lista com ao menos uma tomada.');
   return parsed.shots.map(normalizeShot);
+}
+
+const VARIANT_HASH_LENGTH = 6;
+const sortedEntries = (record) => Object.entries(record).sort(([left], [right]) => left.localeCompare(right));
+
+/**
+ * File name of a shot. Eye, at and patch change the picture without changing the stem, so any of them adds a short hash
+ * of their values; two shots that differ only there never share a file. Shots without them keep the plain stem.
+ */
+export function shotName(shot) {
+  const patchEntries = shot.patch ? sortedEntries(shot.patch) : [];
+  if (!shot.eye && !shot.at && patchEntries.length === 0) return shotFileStem(shot);
+  const hash = createHash('sha1').update(JSON.stringify({ eye: shot.eye ?? null, at: shot.at ?? null, patch: patchEntries })).digest('hex').slice(0, VARIANT_HASH_LENGTH);
+  return `${shotFileStem(shot)}${shot.eye ? '_closeup' : ''}_${hash}`;
 }

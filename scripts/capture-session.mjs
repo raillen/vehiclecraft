@@ -98,7 +98,14 @@ export async function openCaptureSession({ chromeBinary, width, height }) {
     ],
     { stdio: 'ignore' },
   );
-  const killChromeOnExit = () => chrome.kill();
+  const killChromeOnExit = () => {
+    chrome.kill();
+    try {
+      rmSync(profileDirectory, { recursive: true, force: true });
+    } catch {
+      // shortcut: Chrome may still be writing its profile as it dies; the leftover is a temp folder, the OS clears it.
+    }
+  };
   process.once('exit', killChromeOnExit);
   // SIGINT/SIGTERM skip the 'exit' event by default, which would leave this Chrome running after a Ctrl+C or kill.
   for (const signalName of ['SIGINT', 'SIGTERM']) process.once(signalName, () => process.exit(128));

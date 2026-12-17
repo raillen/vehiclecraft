@@ -21,3 +21,4 @@ O que funcionou, o que falhou, técnicas descartadas e por quê. Uma entrada por
 - **Mudança plantada precisa mudar todos os alvos.** As paletas nomeadas (`base.palette`) têm precedência sobre `base.primaryColor`; o patch só com a cor detectou 12/36. Use `{"base.palette":"custom","base.primaryColor":"#d0021b"}`.
 - **Ruído 0 não calibra o limite.** Com SwiftShader determinístico, o limite precisa ser calibrado pela menor mudança que importa (retrovisor +10 mm, maçaneta +5 mm), não pelo ruído (O2).
 - **`open=0` não é "nenhuma abertura".** Na captura, `open=0` virava filtro `openOnly='0'` e fechava a porta da vista `interior` (O1).
+- **Teste de limpeza confere o efeito, não só o processo.** O teste de sinal conferia que o Chrome morre, mas não que o perfil em `/tmp` some; o README prometia as duas coisas (N1 da iteração 2).

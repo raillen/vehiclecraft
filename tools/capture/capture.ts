@@ -2,7 +2,7 @@
 // geometry can be compared against blueprints. Driven by scripts/capture.mjs and scripts/gauntlet-capture.mjs
 // through Chrome + SwiftShader.
 // Query: ?preset=car.base&view=side&lod=0&style=realistic-pbr&open=0&w=1200&h=700 (open=1 opens every panel to 85 %;
-// open=<pivot id> opens just that pivot fully, e.g. open=headlamps)
+// open=<pivot id> opens just that pivot fully, e.g. open=headlamps; the interior view opens door.front.left by itself)
 // Views: side, front, back, top (orthographic, blueprint-like), three-quarter, rear-three-quarter, interior, cabin, bay, cargo.
 // env=studio (default) or env=zebra (striped sky, painted parts as mirrors, to read surface continuity).
 // token=<n> is echoed in window.__CAPTURE__.token so the driver never reads the state of the previous page.
@@ -41,8 +41,10 @@ const view = params.get('view') ?? 'three-quarter';
 const lod = Number(params.get('lod') ?? '0');
 const style = params.get('style');
 const openParam = params.get('open') ?? '0';
-const open = openParam !== '0';
-const openOnly = openParam === '1' ? null : openParam;
+/** The interior view looks in through the driver's door, so it opens that door when nothing else was asked. */
+const DRIVER_DOOR_ID = 'door.front.left';
+/** null opens every panel to 85 %; a list opens exactly those pivots fully; an empty list opens nothing. */
+const openOnly: readonly string[] | null = openParam === '1' ? null : openParam !== '0' ? [openParam] : view === 'interior' ? [DRIVER_DOOR_ID] : [];
 const width = Number(params.get('w') ?? '1200');
 const height = Number(params.get('h') ?? '700');
 const patch = params.get('patch');
@@ -94,7 +96,7 @@ function openPanels(pivots: readonly NamedPivot[], nodes: ReadonlyMap<string, TH
   for (const pivot of pivots) {
     if (pivot.role === 'wheel-spin' || pivot.role === 'wheel-steer') continue;
     const node = nodes.get(pivot.id);
-    if (!node || (openOnly !== null && pivot.id !== openOnly)) continue;
+    if (!node || (openOnly !== null && !openOnly.includes(pivot.id))) continue;
     const value = pivot.limits[1] * (openOnly === null ? 0.85 : 1);
     const axis = new THREE.Vector3(...pivot.axis).normalize();
     if (pivot.kind === 'rotation') node.quaternion.setFromAxisAngle(axis, THREE.MathUtils.degToRad(value));
@@ -209,7 +211,7 @@ function render(): void {
   for (const [partId, mesh] of group.parts) {
     if (hidden.some((rule) => (rule.endsWith('*') ? partId.startsWith(rule.slice(0, -1)) : partId === rule))) mesh.visible = false;
   }
-  if (open || view === 'interior') openPanels(asset.metadata.pivots, group.pivots);
+  openPanels(asset.metadata.pivots, group.pivots);
   scene.add(group.root);
   const box = new THREE.Box3().setFromObject(group.root);
   const camera = placeCamera(box, asset);

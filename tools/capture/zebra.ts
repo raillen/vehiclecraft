@@ -8,8 +8,8 @@ export const ZEBRA_MIRRORED_PRESETS: ReadonlySet<MaterialPresetId> = new Set<Mat
 
 const ENVIRONMENT_WIDTH = 2048;
 const ENVIRONMENT_HEIGHT = 1024;
-/** Stripe height in degrees of latitude: about 0,1 m wide on a flank 1 m from the mirror. */
-const STRIPE_DEGREES = 6;
+/** Stripe height in degrees of latitude: about 0,2 m wide on a flank 1 m from the mirror; narrower stripes alias into moiré at 1000 px. */
+const STRIPE_DEGREES = 12;
 const LIGHT_STRIPE = '#ffffff';
 const DARK_STRIPE = '#101418';
 const MIRROR_ROUGHNESS = 0.04;

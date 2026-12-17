@@ -11,8 +11,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildCaptureUrl, buildToolsUrl, DEFAULT_BASE_URL, openCaptureSession, shotFileStem } from './capture-session.mjs';
-import { globalShots, MATRIX_NAMES, parseWaveMatrix, sentinelShots } from './gauntlet-matrices.mjs';
+import { buildCaptureUrl, buildToolsUrl, DEFAULT_BASE_URL, openCaptureSession } from './capture-session.mjs';
+import { globalShots, MATRIX_NAMES, parseWaveMatrix, sentinelShots, shotName } from './gauntlet-matrices.mjs';
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const APPROVED_BASE_DIRECTORY = join(REPOSITORY_ROOT, 'docs', 'gauntlet', 'base');
@@ -29,14 +29,14 @@ const SHOT_ERROR_DIAGNOSTIC_PREFIX = 'error:';
 
 const VALUE_OPTIONS = ['matrix', 'plano', 'out', 'contact-dir', 'patch', 'base', 'chrome', 'w', 'h', 'quality', 'timeout', 'limit-fraction', 'limit-mean'];
 const FLAG_OPTIONS = ['compare', 'approve', 'help'];
-const USAGE = `Uso: node scripts/gauntlet-capture.mjs --matrix ${MATRIX_NAMES.join('|')} [--plano <PLANO.md>] [--out <dir>] [--contact-dir <dir>]
+export const USAGE = `Uso: node scripts/gauntlet-capture.mjs --matrix ${MATRIX_NAMES.join('|')} [--plano <PLANO.md>] [--out <dir>] [--contact-dir <dir>]
        [--compare | --approve] [--patch '<json>'] [--base ${DEFAULT_BASE_URL}] [--chrome <bin>]
        [--w ${DEFAULT_WIDTH}] [--h ${DEFAULT_HEIGHT}] [--quality ${DEFAULT_JPEG_QUALITY}] [--timeout ${DEFAULT_SHOT_TIMEOUT_SECONDS}]
        [--limit-fraction <0..1>] [--limit-mean <0..255>]`;
 
-class UsageError extends Error {}
+export class UsageError extends Error {}
 
-function parseCommandLine(argumentsList) {
+export function parseCommandLine(argumentsList) {
   const parsed = {};
   for (let index = 0; index < argumentsList.length; index += 1) {
     const argument = argumentsList[index];
@@ -73,7 +73,7 @@ function readJsonObject(text, optionName) {
   return value;
 }
 
-function resolveOptions(parsed) {
+export function resolveOptions(parsed) {
   if (!MATRIX_NAMES.includes(parsed.matrix)) throw new UsageError(`Informe --matrix com uma de: ${MATRIX_NAMES.join(', ')}.`);
   if (parsed.matrix === 'onda' && !parsed.plano) throw new UsageError('A matriz "onda" lê o bloco gauntlet-matrix de um PLANO: informe --plano <arquivo>.');
   if (parsed.compare && parsed.approve) throw new UsageError('Use --compare ou --approve, não os dois: aprovar grava a base nova sem compará-la com a antiga.');
@@ -97,26 +97,27 @@ function resolveOptions(parsed) {
   };
 }
 
-function loadMatrix(options) {
+export function loadMatrix(options) {
   if (options.matrix === 'sentinelas') return { label: 'sentinelas', shots: sentinelShots() };
   if (options.matrix === 'global') return { label: 'global', shots: globalShots() };
   if (!existsSync(options.planPath)) throw new UsageError(`O plano ${options.planPath} não existe. Informe o caminho do PLANO.md da onda em --plano.`);
   return { label: `onda-${basename(dirname(options.planPath))}`, shots: parseWaveMatrix(readFileSync(options.planPath, 'utf8')) };
 }
 
-/** The command-line patch wins over the patch written in the matrix, so one planted change applies to every shot. */
-function applyCommandLinePatch(shots, patch) {
-  if (!patch) return shots;
-  return shots.map((shot) => ({ ...shot, patch: { ...shot.patch, ...patch } }));
+/**
+ * The command-line patch wins over the patch written in the matrix, so one planted change applies to every shot.
+ * Names are fixed before it is applied: a planted run must keep the file names of the approved base to be compared with it.
+ */
+export function applyCommandLinePatch(shots, patch) {
+  const named = shots.map((shot) => ({ ...shot, name: shotName(shot) }));
+  if (!patch) return named;
+  return named.map((shot) => ({ ...shot, patch: { ...shot.patch, ...patch } }));
 }
 
-const shotName = (shot) => `${shotFileStem(shot)}${shot.eye ? '_closeup' : ''}`;
-
-function assertUniqueNames(shots) {
+export function assertUniqueNames(shots) {
   const seen = new Set();
-  for (const shot of shots) {
-    const name = shotName(shot);
-    if (seen.has(name)) throw new UsageError(`Duas tomadas da matriz geram o mesmo arquivo (${name}). Diferencie preset, view, lod, open, style, env ou eye/at.`);
+  for (const { name } of shots) {
+    if (seen.has(name)) throw new UsageError(`Duas tomadas da matriz geram o mesmo arquivo (${name}). Diferencie preset, view, lod, open, style, env, eye/at ou patch.`);
     seen.add(name);
   }
 }
@@ -154,7 +155,7 @@ async function captureShot(session, options, shot, position, runIdentifier) {
   const consoleErrors = session.drainProblems();
   const jpeg = state.ready && !state.error ? await session.takeScreenshot({ format: 'jpeg', quality: options.jpegQuality }) : null;
   const problems = listShotProblems(state, consoleErrors);
-  return { name: shotName(shot), shot, info: state.info ?? {}, consoleErrors, jpeg, problems, status: problems.length > 0 ? 'erro' : 'ok', seconds: (Date.now() - startedAt) / 1000 };
+  return { name: shot.name, shot, info: state.info ?? {}, consoleErrors, jpeg, problems, status: problems.length > 0 ? 'erro' : 'ok', seconds: (Date.now() - startedAt) / 1000 };
 }
 
 async function openToolsPage(session, baseUrl, runIdentifier) {
@@ -329,7 +330,10 @@ async function main() {
   printResult(await runMatrix(resolveOptions(parsed)));
 }
 
-main().catch((error) => {
-  console.error(error instanceof UsageError ? `${error.message}\n${USAGE}` : error instanceof Error ? error.stack ?? error.message : String(error));
-  process.exitCode = 1;
-});
+// Imported by tests/capture-cli.test.ts without running anything.
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error instanceof UsageError ? `${error.message}\n${USAGE}` : error instanceof Error ? error.stack ?? error.message : String(error));
+    process.exitCode = 1;
+  });
+}

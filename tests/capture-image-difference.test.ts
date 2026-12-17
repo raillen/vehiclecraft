@@ -76,6 +76,14 @@ describe('capture image difference', () => {
     assert.equal(exceedsDifferenceLimits({ ...onlyMean, meanChannelDelta: DEFAULT_DIFFERENCE_LIMITS.meanChannelDelta }, DEFAULT_DIFFERENCE_LIMITS), false);
   });
 
+  it('flags the smallest real change measured on the sentinels and ignores a stray pixel at the capture size', () => {
+    const base = solidImage(1000, 600, 90, 90, 90);
+    const handleShiftedFiveMillimeters = measureImageDifference(base, withRepaintedPixels(base, 30, 255, 255, 255));
+    const strayPixel = measureImageDifference(base, withRepaintedPixels(base, 1, 255, 255, 255));
+    assert.equal(exceedsDifferenceLimits(handleShiftedFiveMillimeters), true);
+    assert.equal(exceedsDifferenceLimits(strayPixel), false);
+  });
+
   it('refuses images of different sizes with a message that says how to fix it', () => {
     assert.throws(() => measureImageDifference(solidImage(10, 10, 0, 0, 0), solidImage(10, 12, 0, 0, 0)), /tamanhos diferentes: base 10×10 e atual 10×12.*--approve/);
     assert.throws(() => renderDifferenceImage(solidImage(8, 8, 0, 0, 0), solidImage(9, 8, 0, 0, 0)), /tamanhos diferentes/);
