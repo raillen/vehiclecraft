@@ -1,17 +1,17 @@
 # Estado do gauntlet do jogo
 Atualizado: 16/12/2026 · Modelo: Opus 5.5 (orquestrador) · Commit: veredito J01.3
 
-- **Onda atual:** J00 — infraestrutura · Iteração: 2 · Estado: em andamento (implementador despachado). A J01 (pesquisa) está na iteração 4.
+- **Onda atual:** J00 — infraestrutura · Iteração: 2 · Estado: parada por B-06 (implementador indisponível). A J01 (pesquisa) está na iteração 4.
 - **Últimas notas:** J00.1 = **6,6** (critérios 10: 6; 11: 8; 12: 7; 1 grave, 9 médios, 18 leves) e auditoria de linha de base = **3,0** (média 5,07; critério 6 = 2). J01.3 = **8,0** (critérios 2: 8; 12: 8; 1 médio, 6 leves). Ver [VEREDITO-3 da J01](ondas/J01-pesquisa/VEREDITO-3.md) e [VEREDITO-1 da J00](ondas/J00-infraestrutura/VEREDITO-1.md).
 - **Próxima ação concreta:**
-  1. **J00.2:** implementador DeepSeek despachado com o VEREDITO-1 (itens 1–9 de "Para chegar a 10"). O grave é o aceite de funções ≤ 40 linhas úteis.
+  1. **J00.2:** PARADA (B-06). As três rotas do DeepSeek esgotaram; o trabalho parcial está sem commit no worktree `/home/raillen/.t3/worktrees/vehicle-craft/t3-28f44bc4-1669d6358fcb768f`. Ao voltar o implementador, retomar nesse worktree: terminar, rodar os 3 comandos, RELATORIO-2 e commit.
   2. **J01.4:** pesquisador despachado com o VEREDITO-3 (M1: percentil e agregação dos limites; L1–L6). Depois do veredito, se só restar o teto estrutural do critério 2 (cena completa sem medição), a J01 estaciona até a J00 medir a cena completa.
   3. Os graves da auditoria (A-G1 a A-G5) estão no [BACKLOG](BACKLOG.md#defeitos-de-linha-de-base-auditoria-j001-16122026) com a onda de destino.
 - **Escopo da física (P9, 16/12/2026):** por ordem do mantenedor, J08–J10 mexem só no sim-cade, em todos os carros. O arcade fica congelado como não-regressão até a onda J11, que só começa com J00–J10 fechadas. Todo despacho de implementador repete essa regra.
 - **Ondas fechadas:** nenhuma. **Estacionadas:** nenhuma.
-- **Bloqueios abertos:** B-01 (perfil de hardware), B-02 (confirmador), B-03 (concorrência com outras threads), B-05 (limite de uso trava os juízes; o reset das 15h destravou, mas pode voltar). Todos seguindo com o padrão. Ver [BLOQUEIOS](BLOQUEIOS.md).
+- **Bloqueios abertos:** B-01 (perfil de hardware), B-02 (confirmador), B-03 (concorrência com outras threads), B-06 (as três rotas do DeepSeek esgotaram), B-05 (limite de uso trava os juízes; o reset das 15h destravou, mas pode voltar). Todos seguindo com o padrão. Ver [BLOQUEIOS](BLOQUEIOS.md).
 - **Implementador:** DeepSeek V4.1 Flash 1214, variante `high`, pela rota `opencode/deepseek-v4.1-flash-free`. As rotas `opencode-go` (limite mensal) e `qwen-token-plan` (cota mensal até 29/12) esgotaram em 16/12 (B-04). A J00.2 roda num worktree isolado por causa do trabalho não commitado de outra frente nos mesmos arquivos (B-03).
-- **Em execução:** implementador J00.2 (DeepSeek V4.1 Flash 1214) e pesquisador J01.4 (Sonnet 5.5 xhigh). Limite de 2 ocupado.
+- **Em execução:** pesquisador J01.4 (Sonnet 5.5 xhigh). Implementador indisponível (B-06).
 - **Orçamento proposto pela J01.2 (nota 7,6; contas conferidas pelo juiz):** preset baixo com GPU ≤ 14,0 ms na placa-alvo, **≤ 1,5 ms na RTX 3060** (14,0 ÷ 9,2, pior caso; 1,5–1,9 ms só sob o Time Spy), CPU ≤ 8,5 ms, ≤ 600 draws, ≤ 324 mil triângulos, ≤ 512 MB, 1 cascata de sombra a 1024, FXAA, ≤ 8 materiais. Nenhum carro atual cabe nele. Ver `docs/research/jogo/ORCAMENTO.md`.
 
 ## Desempenho do perfil mínimo

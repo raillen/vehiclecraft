@@ -26,6 +26,11 @@ Perguntas ao mantenedor que pausam **só** o trabalho que depende delas. O ciclo
 - **Segunda vez (16/12/2026, ~19h):** o juiz da J00.1 e o pesquisador da J01.3 caíram juntos no limite ("resets 8pm"), sem entregar. Ficaram parciais: capturas do juiz em `ondas/J00-infraestrutura/juiz-1/` e o worktree `/tmp/claude-judge-j00` (commit `d540ea5`, com builds); edições do pesquisador em 4 arquivos de `docs/research/jogo/`. Às 20h14 redespachei um juiz novo (pode reaproveitar o worktree, mas refaz a evidência) e um pesquisador novo, que conclui a partir das edições parciais.
 - **Pergunta:** se o limite voltar a travar, prefere esperar o reset ou aprovar outro modelo para o juiz?
 
+### B-06 As três rotas do DeepSeek V4.1 Flash 1214 esgotaram
+- **Fato (17/12/2026, ~01h):** `opencode-go/deepseek-v4.1-flash` (limite mensal), `qwen-token-plan/deepseek-v4.1-flash-1214` (cota mensal até 29/12/2026 16h UTC) e `opencode/deepseek-v4.1-flash-free` ("Free usage limit reached") recusam. Não uso `bitllm/…-uncensored` (variante modificada) nem troco de modelo por conta própria.
+- **Efeito:** a J00.2 parou no meio. O trabalho está preservado, sem commit, no worktree `/home/raillen/.t3/worktrees/vehicle-craft/t3-28f44bc4-1669d6358fcb768f` (31 arquivos, +1129/−656; sem RELATORIO-2). As alterações em `game/source/sim/` são só comentários de supressão do cppcheck. Nenhuma onda de código anda até o implementador voltar; a pesquisa (J01) segue.
+- **Pergunta ao mantenedor:** (a) esperar o reset (a `qwen-token-plan` volta em 29/12); (b) ligar o Extra Usage do OpenCode Go, mantendo o mesmo modelo; ou (c) aprovar outro implementador. Recomendação: (b).
+
 ## Resolvidos
 
 ### B-04 Identificador do DeepSeek V4.1 Flash 1214 — resolvido em 16/12/2026
