@@ -26,6 +26,6 @@ Cores (ΔE < 5.0):
   [OK   ] traco-minimapa (traçado do minimapa em cinza): medido [163, 165, 170], ΔE 0.000
   [OK   ] ponto-jogador-minimapa (ponto do jogador no minimapa em ciano forte): medido [70, 210, 230], ΔE 1.310
 
-sobreposição: captures/jogo/sentinelas/20261217-143647/hud-compare/sobreposicao.png
-diferença: captures/jogo/sentinelas/20261217-143647/hud-compare/diferenca.png
-relatório JSON: captures/jogo/sentinelas/20261217-143647/hud-compare/relatorio.json
+sobreposição: captures/jogo/sentinelas/20261217-162140/hud-compare/sobreposicao.png
+diferença: captures/jogo/sentinelas/20261217-162140/hud-compare/diferenca.png
+relatório JSON: captures/jogo/sentinelas/20261217-162140/hud-compare/relatorio.json

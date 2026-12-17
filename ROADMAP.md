@@ -108,7 +108,7 @@ Ordem aprovada pelo mantenedor em 15/12/2026 (a carroceria e o interior vêm ant
 
 Processo e estado em [docs/gauntlet/jogo/ESTADO.md](docs/gauntlet/jogo/ESTADO.md); cada onda fecha só com 10 de juiz independente confirmado.
 
-- [ ] **J00 — Infraestrutura de medição:** iteração 1 com nota 6,6 (auditoria de linha de base 3,0); **iteração 2 com nota 8,2** (0 graves, 1 médio `D2-M1` — limite de carga / reprodutibilidade da base — e 12 leves `D2-L1..L12` em [VEREDITO-2](docs/gauntlet/jogo/ondas/J00-infraestrutura/VEREDITO-2.md)); iteração 3 em andamento para zerar D2-M1 e D2-L1..L12.
+- [ ] **J00 — Infraestrutura de medição:** iteração 1 com nota 6,6 (auditoria de linha de base 3,0); iteração 2 com nota 8,2 (`0` graves, `1` médio `D2-M1`, `12` leves); **iteração 3 integrada e verificada no `main`** (`12f15c6` + bases a `load 0,40–1,18` e `RELATORIO-3.md`; zero defeitos pendentes do `VEREDITO-2`), aguardando veredito do Juiz J00.3.
 - [ ] **J01 — Pesquisa e orçamento por preset:** **estacionada em 9,3** (iteração 9: critério 2 = 9, critério 12 = 10, **0 defeitos próprios**); aguarda a J00 medir a cena completa, controlar carga/descartes e medir pós-B-03/H4, mais validação humana em hardware de 2014 para o critério 2 chegar a 10.
 - [ ] **J02–J10:** decomposição do app, OpenGL em janela, orçamento do carro, escalabilidade, gráfico do mundo e do carro, física e sensação ([BACKLOG](docs/gauntlet/jogo/BACKLOG.md)).
 

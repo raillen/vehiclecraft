@@ -59,6 +59,11 @@ O que funcionou, o que falhou e por quê. Uma entrada por lição, com data e on
 
 ## 17/12/2026 — J00.2 (veredito 8,2 — `0` graves, `1` médio `D2-M1`, `12` leves)
 
-- **Limite de `load_average = 4,0` deixa passar base ruidosa (`VEREDITO-2` D2-M1).** A `load 1,44–2,33` (`< 4,0`), 5 de 6 configurações bateram `p99` `2,84–5,41 ms`, enquanto o juiz a `load 0,97–1,13` mediu `1,27–1,74 ms`. Lição: baixar `kMaximumAcceptableLoadAverage` (≤ `1,2`) e validar estabilidade entre corridas antes de congelar base do portão de `±3%`.
+- **Limite de `load_average = 4,0` deixa passar base ruidosa (`VEREDITO-2` D2-M1).** A `load 1,44–2,33` (`< 4,0`), 5 de 6 configurações bateram `p99` `2,84–5,41 ms`, enquanto o juiz a `load 0,97–1,13` mediu `1,27–1,74 ms`. Lição: baixar `kMaximumAcceptableLoadAverage` (`1,2`) e validar estabilidade entre corridas antes de congelar base do portão de `±3%`.
 - **Quadro pulado isolado não pode gerar amostra curta (`VEREDITO-2` D2-L1).** Registrar o tempo de uma tentativa com `beginFrame() == false` puxa o p99 para baixo; acumular a duração pendente até o próximo quadro desenhado reflete o engasgo real.
 - **Revisão mecânica de nomes e destrutores antes do commit (`VEREDITO-2` D2-L2/L3/L4).** Checar `grep` de toda função citada no `RELATORIO`, comparar cada chave `"metodo"` contra o JSON emitido e verificar funções pré-existentes expandidas como `~RenderEngine` evita defeitos leves triviais.
+
+## 17/12/2026 — J00.3 (entrega integrada em `12f15c6` e coleta a `load ≤ 1,18`)
+
+- **Coletar base com `load ≤ 1,2` estabiliza as 6 configurações.** Baixar `kMaximumAcceptableLoadAverage` para `1,2` e aguardar `load ~0,4–1,1` trouxe `evo-sedan × simcade` de `3,42 ms` para `1,51 ms` e `popular-classico` de `5,41 ms` para `1,41 ms`, com reprodutibilidade `−3,54%` a `−0,41%` sem regressão de `> +3%`.
+- **Não compilar paralelamente antes de medir.** O `verify.sh` sobe o `load_average` temporariamente; no `main`, coletar os 6 JSONs antes (ou após pausa de 90 s) e rodar o `verify.sh` depois evita contaminação de p99.

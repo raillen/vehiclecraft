@@ -4,6 +4,17 @@ Histórico factual. Formato: data, o que mudou, evidência.
 
 ## Não publicada — 12–17/12/2026
 
+### Corrigido — gauntlet do jogo C++: J00.3 (`D2-M1` e `D2-L1..L12` do `VEREDITO-2`) integrada no `main` (17/12/2026)
+
+- **O que mudou:** implementada pelo substituto `gemini-4-hydrogen` (`antigravity_ORI` / `t3/25465594` @ `7a1107a`), integrada em `12f15c6` e fechada com coleta em máquina livre no `main`:
+  - **Base estável sob carga controlada (`D2-M1`):** `kMaximumAcceptableLoadAverage` reduzido de `4,0` para `1,2` em `benchmark-measure.hpp` (`limite_carga_alta: 1.2`) e todas as 6 configurações da matriz recoletadas com `load_average` `0,40–1,18` (`30/30` `carga_alta: false`, `carga_aceitavel: true`, `frames_skipped: 0`, `volta_completa: true`).
+  - **Medição honesta e contrato JSON (`D2-L1`, `D2-L7`, `D2-L10`, `D2-L12`):** `recordFrameAttempt` e `finalizePendingSkippedMilliseconds` acumulam tentativas em que `beginFrame()` retorna falso para o próximo quadro desenhado (engasgo real em vez de amostra curta); `validateBenchmarkOutputPath` valida `--benchmark-out` antes das 5 voltas sem truncar arquivo existente; JSON `config` passa a registrar `"preset_visual": "desempenho"` ao lado de `"preset": "padrao"`; e `isBlankOrUniformFrame` substitui `byte != 0` exigindo contraste `> 4/255` sobre a cor de limpeza uniforme.
+  - **Limites, segurança glTF, contratos e CLI (`D2-L4`, `D2-L6`, `D2-L8`, `D2-L9`):** `~RenderEngine()` decomposto para `8` linhas úteis (`destroySceneAssets`, `destroyLightingAndSky`, `destroyViewsAndCameras`, `destroySwapChainAndEngine` em `render-engine.cpp` = `924` L, escape hatches `:431`/`:916`); `validateAssetsDirectory` + `loadVehicleContractEntries` checando `std::error_code` em `benchmark-assets.cpp`; mensagens e faixas centralizadas em `feature-level.hpp`; guarda contra overflow de `offset` em `pngPixelBytes` (`render-counters.cpp`).
+  - **Testes, capturas e documentação (`D2-L2`, `D2-L3`, `D2-L5`, `D2-L11`):** isolado `game/tests/j00-audio-tsan.test.cpp`, teste `captureFlushedStdout` sem prefixos e com caminho único, `REQUIRE` em `j00-benchmark-session.test.cpp` (sem `WARN`), `CONSOLE_WARNING_PATTERN` em `capture-matrix.py` contando `Descriptor set ... between begin/endRenderPass` (`104 931` avisos totais nas 26 capturas) e investigação registrada no `BACKLOG.md` (J05).
+- **Evidência:**
+  - Matriz Release em `12f15c665ad5-dirty` (`load 0,40–1,18`): `evo-sedan × arcade` OpenGL FL1 720p `quadro_ms` `1,2069 / 1,5082 ms` (`repro 1,4836 ms`, `−1,63%`), GPU `0,7281 / 0,8018 ms`; `evo-sedan × simcade` `1,5134 ms` (`repro 1,4599 ms`, `−3,54%`); `opala` `1,4237 ms`; `popular-classico` `1,4116 ms`; Vulkan FL3 1080p `evo-sedan × arcade` `1,8348 ms` (`repro 1,8272 ms`, `−0,41%`), GPU `0,8264 / 0,9513 ms`.
+  - `capture-matrix.py --matrix sentinelas --compare`: saída `0` (`26/26`, pior média `1,589`, `pixels>40 ≤ 0,107%`, `0` erros, `104 931` avisos reportados), `compare-race-hud.py` saída `0` e regressões em `contato/regressao-plantada.txt`. `bash game/scripts/verify.sh` verde no commit final.
+
 ### Corrigido — gauntlet do jogo C++: infraestrutura J00.2 integrada no `main` pós-`3d661ec` (17/12/2026)
 
 - **O que mudou:** retomadas no reset de cota (B-06) as duas execuções extra de `gemini-4-hydrogen` (`t3/a79daf8a` @ `74fcee3` em `antigravity_ORI` e `t3/eccb667f` @ `ce631f0` em `antigravity`); comparadas as entregas, integrada `t3/eccb667f` ao `main` (`5965662`) e aplicados ajustes do orquestrador (`3d33ad2`):
