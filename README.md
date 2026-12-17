@@ -21,6 +21,10 @@ Detalhes e pendências: [ROADMAP](ROADMAP.md).
 ## Comandos
 
 ```bash
+./run.sh                 # atalho rápido: exporta/compila se precisar e abre o jogo C++ (Release)
+./run.sh estudio         # sobe o estúdio web em http://127.0.0.1:3020
+./run.sh tudo            # sobe o estúdio web e o jogo C++ juntos (ver ./run.sh --help)
+
 npm install
 npm run dev        # http://127.0.0.1:3020
 npm test           # testes headless (node --test via tsx), incluindo golden de geometria/materiais
