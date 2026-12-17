@@ -1534,7 +1534,7 @@ private:
     const bool isMenuOrbit =
         screenKind_ == ScreenKind::Menu || (screenKind_ == ScreenKind::Settings && screenBeforeSettings_ == ScreenKind::Menu);
     const sim::CameraMode activeCameraMode = isMenuOrbit ? sim::CameraMode::Orbit : cameraMode_;
-    const sim::CameraPose cameraPose = session_->cameraPose(activeCameraMode, frameDeltaSeconds, interpolation, !isMenuOrbit);
+    const sim::CameraPose cameraPose = session_->cameraPose(activeCameraMode, frameDeltaSeconds, interpolation, false);
     renderEngine_->setCamera(cameraPose);
     if (screenKind_ == ScreenKind::Drive && hudDocument_ != nullptr) {
       updateSpeedClusterGroundProjection(pose, cameraPose);
@@ -1546,7 +1546,7 @@ private:
     if (!renderEngine_->beginFrame()) {
       return false;
     }
-    session_->commitCameraFrame(activeCameraMode, frameDeltaSeconds, interpolation);
+    session_->commitCameraFrame(activeCameraMode, frameDeltaSeconds, interpolation, isMenuOrbit);
     renderEngine_->renderScene();
     if (context_ != nullptr) {
       context_->Render();

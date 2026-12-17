@@ -46,12 +46,12 @@ public:
   // `interpolation` is the share of the next fixed step already accumulated (0 = previous step, 1 = the current state; the default).
   CarPose carPose(double interpolation = 1.0) const;
   // Pure preview of the camera pose: never mutates chase or orbit state, so a skipped frame changes nothing.
-  // previewPendingOrbitStep matches the advance-before-pose order for driving frames; menu previews the current angle.
+  // previewPendingOrbitStep previews an uncommitted step (e.g. menu preview); driving steps advance orbit in stepOnce.
   CameraPose cameraPose(CameraMode cameraMode, double dtSeconds, double interpolation = 1.0, bool previewPendingOrbitStep = false) const;
   // Advances the orbit camera angle only when the caller wants that frame to count for the orbit animation.
   void advanceOrbitCamera(double dtSeconds);
-  // Commits camera state mutations for a frame that beginFrame() actually accepted (orbit step and chase state).
-  void commitCameraFrame(CameraMode cameraMode, double dtSeconds, double interpolation = 1.0);
+  // Commits camera state mutations for a frame that beginFrame() actually accepted (optional orbit step and chase state).
+  void commitCameraFrame(CameraMode cameraMode, double dtSeconds, double interpolation = 1.0, bool advanceOrbit = true);
   // Visual interpolation fraction between the previous and the current 120 Hz state (0..1).
   double interpolationFraction() const;
 

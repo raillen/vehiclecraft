@@ -95,7 +95,15 @@ TEST_CASE("cameraPose é pura e não muta estado em quadros pulados", "[j00]") {
   const sim::CameraPose orbitSecond = session.cameraPose(sim::CameraMode::Orbit, 1.0 / 60.0, 1.0, false);
   CHECK(orbitFirst.positionMeters == orbitSecond.positionMeters);
 
-  session.commitCameraFrame(sim::CameraMode::Orbit, 1.0 / 60.0, 1.0);
+  session.commitCameraFrame(sim::CameraMode::Orbit, 1.0 / 60.0, 1.0, false);
+  const sim::CameraPose orbitAfterDisabledCommit = session.cameraPose(sim::CameraMode::Orbit, 1.0 / 60.0, 1.0, false);
+  CHECK(orbitAfterDisabledCommit.positionMeters == orbitFirst.positionMeters);
+
+  session.commitCameraFrame(sim::CameraMode::Orbit, 1.0 / 60.0, 1.0, true);
   const sim::CameraPose orbitAfterCommit = session.cameraPose(sim::CameraMode::Orbit, 1.0 / 60.0, 1.0, false);
   CHECK(orbitAfterCommit.positionMeters != orbitFirst.positionMeters);
+
+  session.stepOnce(session.autopilotInput());
+  const sim::CameraPose orbitAfterStep = session.cameraPose(sim::CameraMode::Orbit, 1.0 / 60.0, 1.0, false);
+  CHECK(orbitAfterStep.positionMeters != orbitAfterCommit.positionMeters);
 }

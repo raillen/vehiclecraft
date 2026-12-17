@@ -190,6 +190,7 @@ void DrivingSession::stepOnce(const sim::DriveInput& input) {
   state_ = sim::stepDrive(request);
   simulationTimeSeconds_ += sim::kPhysicsStepSeconds;
   stepAttitudeAndWheels();
+  advanceOrbitCamera(sim::kPhysicsStepSeconds);
   updateLapTiming();
 }
 

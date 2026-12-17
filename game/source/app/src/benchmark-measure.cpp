@@ -74,7 +74,7 @@ void measureFrame(render::RenderEngine& renderEngine, session::DrivingSession& d
   const auto sessionStart = Clock::now();
   const double interpolation = drivingSession.interpolationFraction();
   renderEngine.applyCarPose(drivingSession.carPose(interpolation), drivingSession.vehicle());
-  renderEngine.setCamera(drivingSession.cameraPose(cameraMode, kFixedFrameSeconds, interpolation, true));
+  renderEngine.setCamera(drivingSession.cameraPose(cameraMode, kFixedFrameSeconds, interpolation, false));
   const auto sessionEnd = Clock::now();
   samples.simMilliseconds.push_back(millisecondsBetween(simStart, simEnd));
   samples.sessionMilliseconds.push_back(millisecondsBetween(sessionStart, sessionEnd));
@@ -83,7 +83,7 @@ void measureFrame(render::RenderEngine& renderEngine, session::DrivingSession& d
     recordFrame(renderEngine, millisecondsBetween(latchStart, Clock::now()), false, samples);
     return;
   }
-  drivingSession.commitCameraFrame(cameraMode, kFixedFrameSeconds, interpolation);
+  drivingSession.commitCameraFrame(cameraMode, kFixedFrameSeconds, interpolation, false);
   const FramePhases phases = renderAndTimePhases(renderEngine);
   renderEngine.flushAndWait();
   const auto latchEnd = Clock::now();
@@ -152,11 +152,11 @@ TwoPercentiles summarizeTwo(const std::vector<double>& samples) {
 bool warmUpWithBlankRetry(render::RenderEngine& renderEngine, session::DrivingSession& drivingSession, const sim::CameraMode cameraMode) {
   for (int attempt = 0; attempt < kMaxBlankWarmupAttempts; ++attempt) {
     renderEngine.applyCarPose(drivingSession.carPose(1.0), drivingSession.vehicle());
-    renderEngine.setCamera(drivingSession.cameraPose(cameraMode, kFixedFrameSeconds, 1.0, true));
+    renderEngine.setCamera(drivingSession.cameraPose(cameraMode, kFixedFrameSeconds, 1.0, false));
     if (!renderEngine.beginFrame()) {
       continue;
     }
-    drivingSession.commitCameraFrame(cameraMode, kFixedFrameSeconds, 1.0);
+    drivingSession.commitCameraFrame(cameraMode, kFixedFrameSeconds, 1.0, false);
     renderEngine.renderScene();
     renderEngine.renderUserInterface();
     const std::vector<uint8_t> pixels = renderEngine.endFrameAndReadPixelsRgba();

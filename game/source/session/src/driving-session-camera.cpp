@@ -85,8 +85,11 @@ void DrivingSession::advanceOrbitCamera(const double dtSeconds) {
   orbitAngleRadians_ += dtSeconds * kOrbitAngularSpeedRadiansPerSecond;
 }
 
-void DrivingSession::commitCameraFrame(const CameraMode cameraMode, const double dtSeconds, const double interpolation) {
-  advanceOrbitCamera(dtSeconds);
+void DrivingSession::commitCameraFrame(const CameraMode cameraMode, const double dtSeconds, const double interpolation,
+                                       const bool advanceOrbit) {
+  if (advanceOrbit) {
+    advanceOrbitCamera(dtSeconds);
+  }
   if (cameraMode != CameraMode::Chase) {
     return;
   }
