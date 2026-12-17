@@ -40,3 +40,7 @@ O que funcionou, o que falhou e por quê. Uma entrada por lição, com data e on
 ## 17/12/2026 — J01.7 (veredito 9,0)
 
 - **Escape `\|` dentro de crase em tabela GFM some no texto renderizado (`VEREDITO-7` L1).** A divisão de tabela roda antes do código inline e consome a barra invertida antes do pipe. Um comando BRE com `\(h\|cpp\)` renderiza como `\(h|cpp\)` e devolve 0 em vez de 23. Lição: usar `-E` (`\.(h\|cpp)`) quando precisar de alternância em tabela (ou evitar `\|` dentro de regex usando `-e`) e sempre **rodar a string exatamente como ela aparece renderizada no HTML/GFM**, em vez de apenas contar células.
+
+## 17/12/2026 — J01.8 (veredito 9,0)
+
+- **Relatórios curtos também precisam de todas as seções do `FORMATOS.md` e `CHANGELOG.md` em dia (`VEREDITO-8` L2/L3).** Compactar seções 4–7 num bloco único quebrou o contrato de `FORMATOS.md` (faltaram "medido × hipótese" e "não verificado"), e entradas iniciais do `CHANGELOG.md` ficam defasadas se não forem atualizadas ao lado do `ESTADO.md` e `ROADMAP.md`. Lição: manter sempre os 8 itens do `FORMATOS.md` e sincronizar `CHANGELOG.md` em toda iteração julgada.
