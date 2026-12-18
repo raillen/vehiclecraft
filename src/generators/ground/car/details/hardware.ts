@@ -1,5 +1,5 @@
 // Body hardware of ground.car: door moldings, cladding, wheel liners, roof cap, rails and exterior accents.
-import { mergeMeshes, mirrorMeshX, rotateMeshEulerXYZ, translateMesh } from '../../../../core/geometry/mesh-math';
+import { buildInnerShell, mergeMeshes, mirrorMeshX, rotateMeshEulerXYZ, translateMesh } from '../../../../core/geometry/mesh-math';
 import type { MeshData } from '../../../../model/assets/contract';
 import type { CarLayout, DoorSpan } from '../../../../model/families/ground/car';
 import { buildLatheMesh, buildVerticalLatheMesh } from '../../../shared/lathe';
@@ -150,7 +150,10 @@ export function buildWheelLiners(layout: CarLayout, segments: number): MeshData 
   const inner = Math.max(0.18, Math.min(layout.wheelInnerFaceX - 0.14, layout.halfWidth - 0.34));
   const outer = layout.halfWidth - 0.008;
   const radius = layout.archRadius + 0.014;
-  const left = buildLatheMesh({ profile: [[outer, radius], [inner, radius], [inner, 0.01]], segments, startAngle: -Math.PI / 2, endAngle: Math.PI / 2 });
+  const barrel = buildLatheMesh({ profile: [[outer, radius], [inner, radius], [inner, 0.01]], segments, startAngle: -Math.PI / 2, endAngle: Math.PI / 2 });
+  // Its back faces too: the barrel reaches inboard of the bay and cargo tubs, and from an open hood or trunk its
+  // culled back showed the tire and the floor through the liner.
+  const left = mergeMeshes([barrel, buildInnerShell(barrel, 0.004)]);
   const both = mergeMeshes([left, mirrorMeshX(left)]);
   const y = layout.wheel.tireRadius;
   return mergeMeshes([translateMesh(both, 0, y, layout.zFrontAxle), translateMesh(both, 0, y, layout.zRearAxle)]);

@@ -2,6 +2,18 @@
 
 Histórico factual. Formato: data, o que mudou, evidência.
 
+## Não publicada — 18/12/2026
+
+### Alterado — modo Dirigir desligado no estúdio (18/12/2026)
+
+- **O que mudou:** `DRIVE_MODE_ENABLED = false` em `src/model/settings.ts`. O botão `Dirigir` (`data-action="play-mode"`) deixa de entrar no dock (`src/ui/shell.ts`) e o botão `Ir para o modo Dirigir` deixa de entrar nos resultados da sala do dinamômetro (`src/ui/dyno-room.ts`). HUD, menu de pausa, física, comandos `drive.pause`/`drive.exit` e `session.setViewport { playMode: true }` seguem no código e nos testes; religar é trocar a constante para `true`. Docs atualizados: `AGENTS.md` (layout), `docs/ARCHITECTURE.md`, `README.md` e `ROADMAP.md`.
+- **Evidência:** `npm run build` exit 0; `dist/` servido em Chrome headless (`--use-angle=swiftshader --enable-unsafe-swiftshader`): 0 ocorrências de `data-action="play-mode"` e de "Dirigir" no DOM montado, `data-action="dyno-mode"` presente.
+
+### Corrigido (em andamento) — wheel liners, abas das caixas de roda e piso externo sem fresta para o lado de dentro da lataria (18/12/2026)
+
+- **O que mudou:** `buildWheelLiners` ganha casca interna (`buildInnerShell`, 4 mm) no barril; `buildContouredInnerApron` aceita `flangeOuterXAt` e a aba superior e a contraface vão até a largura da pele; `buildOutboardFloorPair` vira chapa contornada estação a estação pelo contorno da pele em vez de caixa retangular limitada à largura mínima do vão. Comentários do código registram o defeito: de capô ou porta-malas aberto aparecia a face interna (culada) da lataria.
+- **Evidência:** `npx tsc --noEmit` e `npm run build` exit 0. `npm test` **1259 de 1264**. Falham: `tests/golden.test.ts` (geometria mudou; golden não regerado) e `tests/fitment.test.ts` ("door seals and bay walls never poke through…") — os dois introduzidos por este WIP —; `tests/drive-physics.test.ts` (2) e `tests/physics-powertrain.test.ts` (1) já falhavam em `0572187` sem o WIP (conferido com `git stash` só das três alterações do carro). Não verificado em WebGL com capô/porta-malas aberto.
+
 ## Não publicada — 12–17/12/2026
 
 ### Corrigido — gauntlet do jogo C++: J00.3 (`D2-M1` e `D2-L1..L12` do `VEREDITO-2`) integrada no `main` (17/12/2026)

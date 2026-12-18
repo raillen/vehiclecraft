@@ -620,6 +620,7 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
         hoodOpenHalf - 0.018,
         0.022,
         detailed,
+        (z, y) => skinHalfWidthAt(layout, z, y) - 0.006,
       ),
     );
     // Hollow inner front wheel-house tub strictly INBOARD of and OVER the front tire (zero wheel occlusion!)
@@ -696,6 +697,7 @@ export function buildInterior(layout: CarLayout, tumblehome: number, segments: n
           cargoShelfInnerX,
           0.022,
           detailed,
+          (z, y) => skinHalfWidthAt(layout, z, y) - 0.006,
         ),
       );
       // Hollow carpeted inner rear wheel-house enclosure strictly INBOARD of and OVER the rear tire!

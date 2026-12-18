@@ -4,6 +4,7 @@
 import { Gauge, X } from 'lucide';
 import type { DynoPlaybackFrame } from '../rendering/viewport/viewport';
 import type { PhysicsDescription, PhysicsDynoMode, PhysicsDynoResult, StudioAgent } from '../agent/commands';
+import { DRIVE_MODE_ENABLED } from '../model/settings';
 import { createEl, createIcon, formatDecimalPtBr, formatIntegerPtBr } from './dom';
 import { createDynoChart, type DynoChartHandle, type DynoChartSeries } from './dyno-chart';
 import { createEngineSoundControls } from './engine-sound-controls';
@@ -546,7 +547,8 @@ export function createDynoRoom(agent: StudioAgent, callbacks: DynoRoomCallbacks)
     const drive = createEl('button', SECONDARY_BUTTON, 'Ir para o modo Dirigir');
     drive.type = 'button';
     drive.addEventListener('click', () => callbacks.onGoToDrive());
-    resultsCard.append(sheet, drive);
+    resultsCard.append(sheet);
+    if (DRIVE_MODE_ENABLED) resultsCard.append(drive);
   };
 
   const renderStage = (): void => {

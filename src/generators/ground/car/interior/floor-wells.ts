@@ -18,6 +18,7 @@ export function buildContouredInnerApron(
   shelfInnerX: number,
   wallThickness = 0.022,
   includeOuterBack = true,
+  flangeOuterXAt?: (z: number, y: number) => number,
 ): MeshData {
   const b = createMeshBuilder();
   const n = zs.length;
@@ -82,6 +83,9 @@ export function buildContouredInnerApron(
     const xi1 = Math.max(0.12, x1 - wallThickness);
     const s0 = Math.min(x0, Math.max(0.12, shelfInnerX));
     const s1 = Math.min(x1, Math.max(0.12, shelfInnerX));
+    // The flange reaches the skin: stopping at the wall left a slot down to the culled inside of the fender.
+    const f0 = flangeOuterXAt ? Math.max(x0, flangeOuterXAt(z0, y0)) : x0;
+    const f1 = flangeOuterXAt ? Math.max(x1, flangeOuterXAt(z1, y1)) : x1;
 
     // Only emit vertical apron wall where top edge sits above the wheel-arch clearance boundary
     if (y0 - b0 > 0.004 || y1 - b1 > 0.004) {
@@ -109,18 +113,18 @@ export function buildContouredInnerApron(
     }
     // Top shoulder flange bridging cleanly from outer fender edge inward to the opening edge
     emitStrip(
-      [side * x0, y0, z0],
+      [side * f0, y0, z0],
       [side * s0, y0, z0],
       [side * s1, y1, z1],
-      [side * x1, y1, z1],
+      [side * f1, y1, z1],
       0,
       1,
       0,
     );
     if (includeOuterBack) {
       emitStrip(
-        [side * x0, y0 - 0.012, z0],
-        [side * x1, y1 - 0.012, z1],
+        [side * f0, y0 - 0.012, z0],
+        [side * f1, y1 - 0.012, z1],
         [side * s1, y1 - 0.012, z1],
         [side * s0, y0 - 0.012, z0],
         0,
@@ -172,21 +176,29 @@ export function buildOutboardFloorPair(
   outerXAt: (z: number) => number,
 ): MeshData[] {
   if (zEnd - zStart < 0.015) return [];
-  const zMid = (zStart + zEnd) * 0.5;
-  // A box covers the whole span, so it must stop at the narrowest skin of the span (the nose and tail narrow in plan).
-  let minOuterX = Infinity;
-  // Sample the box's real span (it overhangs each end by 6 mm).
-  for (let k = 0; k <= 6; k += 1) minOuterX = Math.min(minOuterX, outerXAt(zStart - 0.006 + ((zEnd - zStart + 0.012) * k) / 6));
   const xIn = Math.max(0.14, innerX - 0.014);
-  if (minOuterX - xIn < 0.012) return []; // The skin is already narrower than the inboard floor here.
-  const xOut = minOuterX;
-  const w = xOut - xIn;
-  const xCenter = xIn + w * 0.5;
-  const len = zEnd - zStart + 0.012;
-  return [
-    buildBoxMesh([xCenter, floorYVal, zMid], [w, thickness, len]),
-    buildBoxMesh([-xCenter, floorYVal, zMid], [w, thickness, len]),
-  ];
+  // The outer edge follows the skin station by station: a box had to stop at the narrowest skin of the span, and
+  // where the nose or tail widens again that left a slot down to the culled inside of the bottom skin.
+  const steps = 8;
+  const outerEdge: [number, number][] = [];
+  let widest = 0;
+  for (let k = steps; k >= 0; k -= 1) {
+    // The panel overhangs each end by 6 mm.
+    const z = zStart - 0.006 + ((zEnd - zStart + 0.012) * k) / steps;
+    const x = Math.max(xIn + 0.002, outerXAt(z));
+    widest = Math.max(widest, x - xIn);
+    outerEdge.push([x, z]);
+  }
+  if (widest < 0.012) return []; // The skin is already narrower than the inboard floor here.
+  const pieces: MeshData[] = [];
+  for (const side of [1, -1] as const) {
+    // Plan outline in the frame below: u = -x, v = z.
+    const raw: OutlinePoint[] = [[-side * xIn, zStart - 0.006], [-side * xIn, zEnd + 0.006], ...outerEdge.map(([x, z]): OutlinePoint => [-side * x, z])];
+    const outline = normalizePolygon(raw) as OutlinePoint[];
+    if (outline.length < 3) continue;
+    pieces.push(buildExtrudedOutlineMesh({ outline, frame: createSurfaceFrame([0, floorYVal - thickness * 0.5, 0], [0, 1, 0], [0, 0, 1]), depth: thickness }));
+  }
+  return pieces;
 }
 
 /**

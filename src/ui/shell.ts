@@ -11,7 +11,7 @@ import { ARTISTIC_STYLES, type AssetPart, type Diagnostic } from '../model/asset
 import { NO_DRIVE_INPUT, type DriveInput } from '../model/play/drive-physics';
 import { type ParameterGroupId } from '../model/assets/parameter-schema';
 import type { VehiclePreset } from '../model/presets';
-import { CAMERA_PRESETS, VIEWPORT_BACKGROUNDS, type ViewportSettings } from '../model/settings';
+import { CAMERA_PRESETS, DRIVE_MODE_ENABLED, VIEWPORT_BACKGROUNDS, type ViewportSettings } from '../model/settings';
 import { createThumbnailRenderer, type ThumbnailRenderer } from '../rendering/thumbnails/part-thumbnails';
 import { createViewport, type DriveHudState, type ViewportController } from '../rendering/viewport/viewport';
 import { focusTargetForParameter, focusTargetForPivot } from './camera-focus';
@@ -560,7 +560,8 @@ export function mountStudioShell(container: HTMLElement, agent: StudioAgent): ()
   customizeButton.type = 'button';
   customizeButton.append(createIcon(SlidersHorizontal, 14), createEl('span', '', 'Personalizar'));
 
-  dock.append(playButton, dynoButton, randomizeButton, fileWrap, customizeButton);
+  if (DRIVE_MODE_ENABLED) dock.append(playButton);
+  dock.append(dynoButton, randomizeButton, fileWrap, customizeButton);
   viewportMain.appendChild(dock);
 
   // ---- Dirigir game: HUD, pause menu and keys (ADR-18, ADR-25) -------------------------------------------------

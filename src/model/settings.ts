@@ -12,6 +12,9 @@ export type StudioThemeId = 'light' | 'dark';
 /** How the Dirigir game drives (ADR-30): `arcade` holds a drift as a game state, `simcade` leaves it to the tires and the assists. */
 export type DrivingStyleId = 'arcade' | 'simcade';
 
+/** O modo Dirigir está desligado no estúdio: sem botão no dock e sem entrada pela sala do dinamômetro. O jogo, o HUD e a física seguem no código e nos testes. */
+export const DRIVE_MODE_ENABLED = false;
+
 export interface ViewportSettings {
   readonly showPreviewPane: boolean;
   /** Shows the full studio chrome (top bar, inspector, toolbars). False leaves only 3D + restore pill. */
