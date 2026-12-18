@@ -1,0 +1,277 @@
+{
+  "schema": "flora-gen-manifest",
+  "schemaVersion": 1,
+  "generator": "flora-gen",
+  "assetId": "tree-jacaranda",
+  "category": "trees",
+  "speciesId": "jacaranda",
+  "seed": "BH-JACARANDA-001",
+  "style": "faceted",
+  "lod": 0,
+  "units": "meters",
+  "upAxis": "Y",
+  "bounds": {
+    "min": [
+      -3.8095,
+      0,
+      -2.7102
+    ],
+    "max": [
+      3.1292,
+      5.5183,
+      3.3905
+    ],
+    "dimensions": [
+      6.9388,
+      5.5183,
+      6.1006
+    ],
+    "pivot": [
+      0,
+      0,
+      0
+    ],
+    "groundOffsetY": 0
+  },
+  "collision": {
+    "stemCylinder": {
+      "center": [
+        -0.3402,
+        1.2416,
+        0.3402
+      ],
+      "radius": 1.0981,
+      "height": 2.4832
+    },
+    "canopySphere": {
+      "center": [
+        -0.3402,
+        3.2006,
+        0.3402
+      ],
+      "radius": 5.0733
+    },
+    "capsules": [
+      {
+        "id": "trunk:0-seg-0",
+        "role": "trunk",
+        "start": [
+          0,
+          0,
+          0
+        ],
+        "end": [
+          -0.009,
+          2.496,
+          0.0433
+        ],
+        "radius": 0.226
+      },
+      {
+        "id": "trunk:0-seg-1",
+        "role": "trunk",
+        "start": [
+          -0.009,
+          2.496,
+          0.0433
+        ],
+        "end": [
+          -0.0079,
+          5.2,
+          0.1879
+        ],
+        "radius": 0.0891
+      },
+      {
+        "id": "trunk:0/branch:0-capsule",
+        "role": "limb",
+        "start": [
+          -0.0046,
+          2.1857,
+          0.0333
+        ],
+        "end": [
+          0.032,
+          2.8264,
+          0.4933
+        ],
+        "radius": 0.0553
+      },
+      {
+        "id": "trunk:0/branch:2-capsule",
+        "role": "limb",
+        "start": [
+          -0.0177,
+          2.9139,
+          0.0588
+        ],
+        "end": [
+          0.5475,
+          3.4505,
+          0.027
+        ],
+        "radius": 0.0514
+      },
+      {
+        "id": "trunk:0/branch:1-capsule",
+        "role": "limb",
+        "start": [
+          -0.0098,
+          2.5499,
+          0.0452
+        ],
+        "end": [
+          -0.1611,
+          3.137,
+          -0.3878
+        ],
+        "radius": 0.0534
+      },
+      {
+        "id": "trunk:0/branch:3-capsule",
+        "role": "limb",
+        "start": [
+          -0.0264,
+          3.2778,
+          0.0744
+        ],
+        "end": [
+          -0.3117,
+          3.839,
+          0.3455
+        ],
+        "radius": 0.0495
+      },
+      {
+        "id": "trunk:0/branch:4-capsule",
+        "role": "limb",
+        "start": [
+          -0.0317,
+          3.6417,
+          0.0921
+        ],
+        "end": [
+          0.1409,
+          4.1778,
+          -0.3163
+        ],
+        "radius": 0.0476
+      },
+      {
+        "id": "trunk:0/branch:6-capsule",
+        "role": "limb",
+        "start": [
+          -0.0251,
+          4.3691,
+          0.1344
+        ],
+        "end": [
+          -0.3922,
+          4.8604,
+          -0.137
+        ],
+        "radius": 0.0437
+      },
+      {
+        "id": "trunk:0/root:3-capsule",
+        "role": "limb",
+        "start": [
+          0,
+          0.1456,
+          0
+        ],
+        "end": [
+          0.3365,
+          0.0842,
+          -0.4271
+        ],
+        "radius": 0.0532
+      },
+      {
+        "id": "trunk:0/root:1-capsule",
+        "role": "limb",
+        "start": [
+          0,
+          0.1456,
+          0
+        ],
+        "end": [
+          -0.5136,
+          0.0842,
+          0.1728
+        ],
+        "radius": 0.0532
+      }
+    ]
+  },
+  "geometry": {
+    "meshCount": 4,
+    "drawCalls": 4,
+    "triangles": 167774,
+    "vertices": 147779,
+    "materialNames": [
+      "bark",
+      "corollas",
+      "foliage",
+      "pedicels"
+    ]
+  },
+  "lodFiles": [
+    {
+      "lod": 0,
+      "filename": "flora-tree-jacaranda-lod0.glb",
+      "targetTriangleRatio": 1,
+      "screenHeightThreshold": 0.45,
+      "triangles": 167774,
+      "meshes": 4
+    },
+    {
+      "lod": 1,
+      "filename": "flora-tree-jacaranda-lod1.glb",
+      "targetTriangleRatio": 0.55,
+      "screenHeightThreshold": 0.18,
+      "triangles": 34698,
+      "meshes": 4
+    },
+    {
+      "lod": 2,
+      "filename": "flora-tree-jacaranda-lod2.glb",
+      "targetTriangleRatio": 0.25,
+      "screenHeightThreshold": 0.05,
+      "triangles": 12002,
+      "meshes": 4
+    }
+  ],
+  "plantGraph": {
+    "axisCount": 27,
+    "rootCount": 1,
+    "maxOrder": 2,
+    "totalAxisLength": 29.75234689784324,
+    "organCount": 44,
+    "organCountsByKind": {
+      "leaf": 22,
+      "needle": 0,
+      "flower": 22,
+      "bud": 0,
+      "fruit": 0,
+      "frond": 0
+    },
+    "bounds": {
+      "min": [
+        -1.2196432411912475,
+        -0.3199999928474426,
+        -1.5208778080826508
+      ],
+      "max": [
+        1.8430946795703314,
+        5.713080800526134,
+        1.5397380944572021
+      ],
+      "dimensions": [
+        3.062737920761579,
+        6.033080793373577,
+        3.060615902539853
+      ]
+    }
+  }
+}

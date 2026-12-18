@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 2,
+  "recipe": {
+    "generatorId": "deciduous-tree",
+    "generatorVersion": 10,
+    "category": "vegetation",
+    "style": "faceted",
+    "seed": "BH-IPE-AMARELO-001",
+    "lod": 0,
+    "parameters": {
+      "ornamental": "ipe-yellow",
+      "species": "oak",
+      "season": "summer",
+      "age": "adult",
+      "health": "healthy",
+      "height": 5.2,
+      "trunkRadius": 0.32,
+      "curvature": 0.26,
+      "crownWidth": 1,
+      "density": 0.82,
+      "rootExposure": 0.65
+    }
+  }
+}
